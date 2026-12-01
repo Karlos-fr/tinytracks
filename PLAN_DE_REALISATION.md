@@ -44,7 +44,7 @@ Le socle existe ; pas de réécriture.
 
   **Recette Linux du 1er décembre 2026** — Clone HTTPS complet de GitHub sous Linux, à partir de `e404146`. Release avec GCC 14.2 et Raylib 6.0 officiel précompilé, formatage et analyse statique bloquants avec LLVM 20.1.2, génération des deux GLB et **18/18 CTest**, dont l'interface depuis deux répertoires et le cache GPU sous Xvfb. Le cœur Debug passe **13/13 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites. Le [guide de build](docs/BUILD.md#recette-de-phase-1-linux-depuis-une-source-propre-prioritaire) consigne les commandes et les particularités du chroot. Les critères P1.01, P1.03 et P1.13 sont couverts sur Linux.
 
-- [ ] P1.B — Plateau plat borné avec caméra existante ; garder le diorama en démonstration distincte. Recette : pan, zoom, orbite, picking du sol et capture du menu.
+- [x] P1.B — Plateau plat borné avec caméra existante ; garder le diorama en démonstration distincte. Recette : pan, zoom, orbite, picking du sol et capture du menu.
 
   **Recette Linux du 1er décembre 2026** — Le lancement normal affiche le plateau 128 × 128 avec grille, cible caméra bornée et picking limité au plateau ; `tinytracks --demo` conserve le diorama séparément. Le build qualité GCC 14.2/LLVM 20.1.2 passe **18/18 CTest**. Les recettes X11 réelles sous Xvfb/Mesa valident pan, zoom, orbite, picking, menu FR/EN, redimensionnement et fermeture sur le plateau puis sur le diorama. Les captures du plateau, de son marqueur de picking et du diorama ont été vérifiées visuellement.
 
@@ -91,4 +91,4 @@ Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métie
 
 Correspondance historique : P2.01/P2.02/P2.05/P2.06 → P2.A/C/D ; P2.03/P2.07 → P2.B/E ; P2.08/P2.11/P2.12 → P2.C/D et P5.B ; P2.04 et ancienne phase 3 → nouvelle phase 3 ; P2.09/P2.10 et ancienne phase 4 → nouvelle phase 4 ; anciennes phases 5 à 8 → nouvelles phases 5 et 6. Les éléments reportés ne sont ni cochés ni perdus.
 
-La prochaine étape du socle est le plateau plat de P1.B. La recette des portages reste prévue en P6.B.
+La prochaine étape est la liste simple des rails posés de P2.A. La recette des portages reste prévue en P6.B.
