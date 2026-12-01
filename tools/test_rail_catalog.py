@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""@file test_rail_catalog.py
+@brief Vérifie les définitions du catalogue et ses principaux refus.
+"""
+import copy
+import json
+import sys
+from pathlib import Path
+
+from validate_rail_catalog import validate
+
+
+def main():
+    """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
+    path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert validate(data) == 4
+    cases = [
+        lambda d: d["pieces"][1].update(id=d["pieces"][0]["id"]),
+        lambda d: d["pieces"][1]["ports"][1]["point"].__setitem__(0, 0.0),
+        lambda d: d["pieces"][2]["ports"][2].update(heading=3),
+        lambda d: d["pieces"][3]["geometry"].update(main_length=4.5),
+        lambda d: d["pieces"][2]["routes"][1].update(to="missing"),
+        lambda d: d["pieces"][2]["mobile_nodes"].pop(),
+        lambda d: d["pieces"][0].update(model="../evil.glb"),
+        lambda d: d["pieces"][0]["ports"][1].update(heading=32),
+        lambda d: d["pieces"][0]["footprint"].append([float("nan"), 0]),
+        lambda d: d.update(schema_version=99),
+        lambda d: d["pieces"][2].update(initial_state="missing"),
+    ]
+    for index, mutate in enumerate(cases):
+        sample = copy.deepcopy(data)
+        mutate(sample)
+        try:
+            validate(sample)
+        except ValueError:
+            continue
+        raise AssertionError(f"Mutation {index} acceptée à tort")
+    print(f"Catalogue : 4 définitions valides, {len(cases)} mutations rejetées")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -126,6 +126,7 @@ endif()
 
 # Les catalogues vérifiés sont intégrés au programme sur les quatre plateformes.
 include(cmake/catalogs.cmake)
+include(cmake/rail_catalog.cmake)
 
 # Cibles applicatives de P1.02, indépendantes des sondes de phase 0.
 include(cmake/targets.cmake)

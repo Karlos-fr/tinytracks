@@ -5,5 +5,9 @@
     "ui.menu.orbit": "Rotate camera",
     "ui.menu.zoom": "Zoom",
     "ui.status.trains.one": "{count} train",
-    "ui.status.trains.other": "{count} trains"
+    "ui.status.trains.other": "{count} trains",
+    "rail.straight_2": "Straight 2 units",
+    "rail.curve_r72_45": "Curve R72 45°",
+    "rail.turnout_r40_right": "Right turnout R40",
+    "rail.turnout_r104_right": "Right turnout R104"
 }

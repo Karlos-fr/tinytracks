@@ -38,7 +38,7 @@ function(tinytracks_configure_target target)
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO
     )
-    add_dependencies(${target} check_coding_rules check_catalogs)
+    add_dependencies(${target} check_coding_rules check_catalogs check_rail_catalog)
     target_include_directories(${target} PRIVATE "${TINYTRACKS_GENERATED_DIR}")
     tinytracks_apply_quality(${target})
 endfunction()
