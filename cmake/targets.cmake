@@ -38,7 +38,8 @@ function(tinytracks_configure_target target)
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO
     )
-    add_dependencies(${target} check_coding_rules)
+    add_dependencies(${target} check_coding_rules check_catalogs)
+    target_include_directories(${target} PRIVATE "${TINYTRACKS_GENERATED_DIR}")
     tinytracks_apply_quality(${target})
 endfunction()
 
@@ -68,6 +69,11 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_headless_tests)
     add_test(NAME tinytracks_headless_tests COMMAND tinytracks_headless_tests
         "${CMAKE_CURRENT_BINARY_DIR}/fixtures/phase1-headless")
+
+    add_executable(tinytracks_session_tests "${PROJECT_SOURCE_DIR}/tests/unit/session_test.cpp")
+    target_link_libraries(tinytracks_session_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_session_tests)
+    add_test(NAME tinytracks_session_tests COMMAND tinytracks_session_tests)
 endif()
 
 if(TINYTRACKS_BUILD_APP)

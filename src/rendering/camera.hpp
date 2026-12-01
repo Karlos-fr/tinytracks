@@ -72,6 +72,27 @@ public:
     }
 
     /**
+     * @brief Positionne le zoom à partir d'un curseur logarithmique.
+     * @param fraction Position normalisée, zéro éloigné et un rapproché.
+     * @return Aucun (void).
+     */
+    void setZoomFraction(double fraction) noexcept {
+        if (std::isfinite(fraction)) {
+            desiredSize_ = std::clamp(80.0 * std::exp(-std::clamp(fraction, 0.0, 1.0) * std::log(40.0)),
+                                      2.0, 80.0);
+        }
+    }
+
+    /**
+     * @brief Consulte le zoom cible pour synchroniser un curseur.
+     * @param none Aucun paramètre.
+     * @return Position normalisée du zoom souhaité.
+     */
+    [[nodiscard]] double zoomFraction() const noexcept {
+        return std::clamp(std::log(80.0 / desiredSize_) / std::log(40.0), 0.0, 1.0);
+    }
+
+    /**
      * @brief Revient à la pose de référence de la scène.
      * @param none Aucun paramètre.
      * @return Aucun (void).

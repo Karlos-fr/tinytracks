@@ -1,0 +1,9 @@
+{
+    "ui.menu.title": "TinyTracks",
+    "ui.menu.language": "Language: English",
+    "ui.menu.recenter": "Recenter camera",
+    "ui.menu.orbit": "Rotate camera",
+    "ui.menu.zoom": "Zoom",
+    "ui.status.trains.one": "{count} train",
+    "ui.status.trains.other": "{count} trains"
+}

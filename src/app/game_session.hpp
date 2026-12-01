@@ -1,0 +1,152 @@
+/**
+ * @file game_session.hpp
+ * @brief Compose horloge, entrées, caméra, menu et traductions sans API graphique.
+ */
+#pragma once
+
+#include "app/frame_loop.hpp"
+#include "i18n/catalog_data.hpp"
+#include "platform/common/services.hpp"
+#include "rendering/renderer.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string_view>
+
+/** @brief Orchestration commune du socle applicatif. */
+namespace tinytracks::app {
+
+/** @brief Session de démonstration indépendante du lanceur natif ou Web. */
+class GameSession {
+public:
+    /**
+     * @brief Associe un renderer dont la durée de vie dépasse celle de la session.
+     * @param renderer Interface de rendu non propriétaire.
+     * @return Aucun (constructeur).
+     */
+    explicit GameSession(rendering::IRenderer& renderer) noexcept : renderer_(renderer) {}
+
+    /**
+     * @brief Démarre la session avec une locale initiale.
+     * @param locale Identifiant système ou choix explicite de langue.
+     * @return Vrai si la session a été initialisée.
+     */
+    bool init(std::string_view locale) {
+        if (!loop_.init()) {
+            return false;
+        }
+        catalogs_.setLocale(i18n::resolveLocale(locale));
+        camera_ = {};
+        input_.reset();
+        menu_.reset();
+        selected_.reset();
+        ticks_ = 0;
+        suppressInput_ = false;
+        return true;
+    }
+
+    /**
+     * @brief Orchestre une image avec capture UI et suspension du temps logique.
+     * @param seconds Delta réel en secondes.
+     * @param raw État des entrées fourni par l'hôte.
+     * @param viewport Dimensions de la surface.
+     * @param lifecycle État de vie et disponibilité graphique fournis par l'hôte.
+     * @return Vrai si une image a été dessinée.
+     */
+    bool frame(double seconds, const platform::RawInput& raw, core::Viewport viewport,
+               platform::LifecycleSample lifecycle) {
+        if (lifecycle.quitRequested) {
+            shutdown();
+            return false;
+        }
+        if (!lifecycle.active || !lifecycle.graphicsReady) {
+            loop_.pause();
+            input_.reset();
+            menu_.reset();
+            return false;
+        }
+        if (loop_.state() == AppState::Paused) {
+            loop_.resume();
+            seconds = 0.0;
+            // Un geste commencé avant la suspension ne doit pas produire de tap.
+            suppressInput_ = true;
+        }
+        const auto batch = loop_.frame(seconds);
+        if (!batch) {
+            return false;
+        }
+        ticks_ += static_cast<std::uint64_t>(batch->steps);
+        platform::RawInput effective = raw;
+        if (suppressInput_) {
+            suppressInput_ = raw.touchCount > 0 || raw.primaryDown || raw.panDown || raw.orbitDown;
+            effective = {};
+            effective.pointer = raw.pointer;
+        }
+        const auto actions = input_.map(effective);
+        const auto layout = ui::makeMenuLayout(viewport);
+        const auto controls = menu_.process(layout, actions);
+        if (controls.toggleLanguage) {
+            catalogs_.setLocale(catalogs_.locale() == i18n::Locale::French ?
+                                i18n::Locale::English : i18n::Locale::French);
+        }
+        if (controls.recenter || actions.recenter) {
+            camera_.recenter();
+        }
+        if (controls.orbit) {
+            camera_.orbit({-65.0, 0.0});
+        }
+        if (controls.zoom) {
+            camera_.setZoomFraction(*controls.zoom);
+        }
+        if (!controls.consumed) {
+            camera_.pan(actions.pan, viewport);
+            camera_.orbit(actions.orbit);
+            camera_.zoom(actions.zoom);
+            if (actions.tap) {
+                selected_ = camera_.pickGround(actions.pointer, viewport);
+            }
+        }
+        if (actions.cancel) {
+            selected_.reset();
+        }
+        camera_.update(seconds);
+        renderer_.draw({camera_.view(), layout, catalogs_.text("ui.menu.title"),
+                        catalogs_.text("ui.menu.language"), catalogs_.text("ui.menu.recenter"),
+                        catalogs_.text("ui.menu.orbit"), catalogs_.text("ui.menu.zoom"),
+                        camera_.zoomFraction(), selected_, ticks_, batch->interpolation});
+        return true;
+    }
+
+    /**
+     * @brief Arrête la session sans dépendre de la fermeture du contexte graphique.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void shutdown() noexcept {
+        loop_.shutdown();
+        input_.reset();
+        menu_.reset();
+    }
+
+private:
+    /** @brief Renderer non propriétaire. */
+    rendering::IRenderer& renderer_;
+    /** @brief Horloge et état de vie. */
+    FrameLoop loop_;
+    /** @brief Normalisation des gestes. */
+    platform::InputMapper input_;
+    /** @brief Caméra de la scène. */
+    rendering::CameraController camera_;
+    /** @brief Contrôleur de capture du menu. */
+    ui::MenuController menu_;
+    /** @brief Catalogues générés et intégrés au programme. */
+    i18n::Catalogs catalogs_{i18n::kEnglish, i18n::kFrench, i18n::kPseudo};
+    /** @brief Sélection de contrôle au sol. */
+    std::optional<core::Vec3> selected_;
+    /** @brief Nombre de pas exécutés, avant introduction de la simulation ferroviaire. */
+    std::uint64_t ticks_{};
+    /** @brief Attend la fin des gestes maintenus pendant la suspension. */
+    bool suppressInput_{};
+};
+
+} // namespace tinytracks::app
