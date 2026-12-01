@@ -40,7 +40,7 @@ Les patchs non poussés d'index multi-zones ne sont plus prioritaires. La correc
 
 Le socle existe ; pas de réécriture.
 
-- [ ] P1.A — Build Linux depuis un checkout complet et tests existants ; terminer les contrôles P1.01/P1.03/P1.13. Documenter les blocages réels.
+- [x] P1.A — Build Linux depuis un checkout complet et tests existants ; terminer les contrôles P1.01/P1.03/P1.13. Documenter les blocages réels.
 
   **Recette Linux du 1er décembre 2026** — Clone HTTPS complet de GitHub sous Linux, à partir de `e404146`. Release avec GCC 14.2 et Raylib 6.0 officiel précompilé, formatage et analyse statique bloquants avec LLVM 20.1.2, génération des deux GLB et **18/18 CTest**, dont l'interface depuis deux répertoires et le cache GPU sous Xvfb. Le cœur Debug passe **13/13 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites. Le [guide de build](docs/BUILD.md#recette-de-phase-1-linux-depuis-une-source-propre-prioritaire) consigne les commandes et les particularités du chroot. Les critères P1.01, P1.03 et P1.13 sont couverts sur Linux.
 
