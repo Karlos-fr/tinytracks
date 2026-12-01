@@ -457,7 +457,29 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   **Compromis provisoires :** GLSL 330/ES 300, framebuffer RGBA8, émissifs LDR et mélange additif pour les halos, transparences triées, ressources GPU reconstructibles depuis les assets. Bloom facultatif en résolution réduite ; pas de HDR ou d'ombres avancées imposés avant mesure. Prévoir un état CPU conservé indépendamment du contexte GPU. Les shaders pourront partager leur logique avec préambules propres à chaque profil. Aucun backend moderne supplémentaire requis par ces résultats préliminaires.
 
   **Blocages :** Raylib 6.0 et SDK cibles non disponibles dans l'environnement ; connexion réseau du conteneur indisponible. Tree-sitter Python et sa grammaire C++ restent absents, donc le contrôleur et ses auto-tests n'ont pas été exécutés. P0.07 reste ouverte. Ne pas assimiler une sonde écrite à un test réussi. Aucune GitHub Actions utilisée.
-- [ ] P0.08 — Faire deux prototypes artistiques low poly toy-like (variantes de matériaux/éclairage) avec un rail, un train, un sapin et une guirlande → direction visuelle sélectionnée.
+- [x] P0.08 — Faire deux prototypes artistiques low poly toy-like (variantes de matériaux/éclairage) avec un rail, un train, un sapin et une guirlande → direction visuelle sélectionnée (1er décembre 2026).
+
+  **Recette P0.08 :** deux scènes originales produites par [art/prototypes/p008/prototype.py](art/prototypes/p008/prototype.py), sans assets externes ni génération d'image. Même géométrie low poly, caméra orthographique et deux variantes de palette, matériau et éclairage :
+
+  | Variante | Matériaux et ambiance | Objets | Triangles | Taille GLB |
+  |---|---|---:|---:|---:|
+  | Pastel Toy | Couleurs douces, mat, jour | 200 | 12 264 | 185 968 octets |
+  | Twilight Toy | Couleurs nocturnes, satiné, lumières chaudes | 200 | 12 264 | 185 912 octets |
+
+  - [x] Géométrie créée par programme : plateau, rails ovales et traverses, locomotive, wagon, maison, sapins, cadeaux, guirlandes et lampadaires.
+  - [x] Rendu de contrôle PNG de chaque variante (1400 × 1000), exécuté via VTK/EGL sur Linux.
+  - [x] Export GLB de chaque variante et relecture réelle via trimesh : 200 maillages, 12 264 triangles et 54 éléments émissifs chacun ; repère glTF Y vertical.
+  - [x] Générateur et [dépendances épinglées](art/prototypes/p008/requirements.txt) versionnés. Blob Git du générateur identique au script exécuté : 20c86744ddf5b65458673a56512d04fd41fa431d. Compilation Python et contrôle AST documentaire des 12 fonctions réussis.
+  - [x] Direction visuelle retenue pour le développement : jouet miniature pastel, matériaux plastiques mats à satinés, chanfreins lisibles, palette chaude, nuit bleutée et éclairage doré. Les deux ambiances illustrent un même style et non deux moteurs ou jeux d'assets. Le choix reste ajustable après retour du propriétaire.
+
+  Reproduction sur une machine hôte avec Python 3.13 (environnement réellement testé : 3.13.5) et un backend VTK compatible :
+
+  ```sh
+  python -m pip install -r art/prototypes/p008/requirements.txt
+  python art/prototypes/p008/prototype.py build-art/p008
+  ```
+
+  Les sorties pastel.png, twilight.png, pastel.glb et twilight.glb sont générées localement. Les binaires de cette expérimentation ont été fournis au propriétaire séparément ; le dépôt conserve le générateur et les dépendances, pas les binaires. VTK, trimesh, NumPy et Pillow sont des outils de production expérimentaux, pas des dépendances d'exécution de TinyTracks. Les halos du rendu nocturne sont une postproduction 2D de contrôle : ils ne démontrent ni le bloom Raylib, ni l'occlusion des sources lumineuses, ni la performance du moteur. Les maillages sont une maquette statique, non un catalogue de pièces ferroviaires modulaires ; les pivots, connexions, animation et budgets du jeu seront traités dans leurs tâches dédiées. Le rendu manque encore d'ombres de contact et de finitions. P0.07 et la validation Raylib/plateformes restent ouvertes ; contrôle documentaire C++ Tree-sitter toujours indisponible, aucun nouveau C++ dans cette tâche. Aucun GitHub Actions utilisé.
 - [ ] P0.09 — Définir appareils/navigateurs de référence, budgets de performance et profils qualité → scène benchmark et protocole reproductible.
 - [ ] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement.
 
