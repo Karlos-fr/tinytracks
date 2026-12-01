@@ -49,6 +49,7 @@ endfunction()
 
 add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/world.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
@@ -110,6 +111,12 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_rail_catalog_tests)
     add_test(NAME tinytracks_rail_catalog_tests COMMAND tinytracks_rail_catalog_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    add_executable(tinytracks_placed_rail_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/placed_rail_list_test.cpp")
+    target_link_libraries(tinytracks_placed_rail_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_placed_rail_tests)
+    add_test(NAME tinytracks_placed_rail_tests COMMAND tinytracks_placed_rail_tests)
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"

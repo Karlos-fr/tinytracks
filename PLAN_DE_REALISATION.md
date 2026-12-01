@@ -51,6 +51,8 @@ Le socle existe ; pas de réécriture.
 ### Phase 2 — Construire un circuit
 
 - [ ] P2.A — Liste simple des rails posés (ajout, retrait, recherche, limites), pose unique et identifiant stable. Recette sans GPU : doublons, limites, positions obliques et retrait.
+
+  **Recette Linux du 1er décembre 2026** — `PlacedRailList` conserve une unique liste linéaire limitée à 512 instances, avec type catalogue, pose quantifiée et identifiant monotone non réutilisé. Les entrées invalides, pivots hors du plateau et poses strictement dupliquées sont refusés par erreurs typées. Le build qualité GCC 14.2/LLVM 20.1.2 passe **19/19 CTest** ; le cœur Debug passe **14/14 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites. La recette dédiée couvre ajout, recherche, retrait, ordre relatif, limites du plateau, capacité, doublons et position oblique.
 - [ ] P2.B — Intégrer le petit catalogue GLB existant au build et au renderer ; commencer avec droit, courbe et aiguillage V4. Recette : vrais modèles affichés dans le jeu, angles et raccords visibles.
 - [ ] P2.C — Palette FR/EN, aperçu, rotation, clic pour poser, sélectionner et supprimer ; aimantation sur port libre et refus des poses incompatibles ou manifestement superposées. Pas de transaction générique.
 - [ ] P2.D — Connexions simples entre ports et routes internes. Recette : construire à la souris un ovale et une dérivation, sans rail manquant ni chevauchement manifeste.

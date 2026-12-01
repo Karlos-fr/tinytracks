@@ -1,0 +1,113 @@
+/**
+ * @file placed_rail_list.cpp
+ * @brief Implémente les ajouts, recherches et retraits de rails posés.
+ */
+#include "placed_rail_list.hpp"
+
+#include "world/flat_board.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <utility>
+
+namespace {
+
+/** @brief Limite du plateau convertie dans l'unité entière des poses. */
+constexpr std::int64_t kBoardPoseLimit =
+    static_cast<std::int64_t>(tinytracks::world::FlatBoard::kHalfExtent) *
+    tinytracks::railway::kPoseScale;
+
+/**
+ * @brief Compare deux poses quantifiées sans tolérance géométrique supplémentaire.
+ * @param first Première pose valide.
+ * @param second Seconde pose valide.
+ * @return Vrai si tous les champs sérialisables sont identiques.
+ */
+[[nodiscard]] bool samePose(tinytracks::railway::RailPose first,
+                            tinytracks::railway::RailPose second) noexcept {
+    return first.x == second.x && first.z == second.z && first.level == second.level &&
+           first.heading == second.heading;
+}
+
+} // namespace
+
+/** @brief Modèle métier minimal des voies du circuit. */
+namespace tinytracks::railway {
+
+/**
+ * @brief Ajoute un rail après validation du type, de la pose et des limites.
+ * @param type Identifiant de catalogue copié dans la nouvelle instance.
+ * @param pose Pose quantifiée dont le pivot doit appartenir au plateau.
+ * @return Identifiant stable créé, ou erreur métier sans modification de la liste.
+ */
+std::expected<core::InstanceId, RailPlacementError> PlacedRailList::add(core::TypeId type,
+                                                                        RailPose pose) {
+    if (!type.valid()) {
+        return std::unexpected(RailPlacementError::InvalidType);
+    }
+    if (!validPose(pose)) {
+        return std::unexpected(RailPlacementError::InvalidPose);
+    }
+    if (pose.x < -kBoardPoseLimit || pose.x > kBoardPoseLimit || pose.z < -kBoardPoseLimit ||
+        pose.z > kBoardPoseLimit) {
+        return std::unexpected(RailPlacementError::OutOfBounds);
+    }
+    if (std::ranges::any_of(rails_,
+                            [pose](const PlacedRail &rail) { return samePose(rail.pose, pose); })) {
+        return std::unexpected(RailPlacementError::DuplicatePose);
+    }
+    if (rails_.size() >= kCapacity) {
+        return std::unexpected(RailPlacementError::CapacityReached);
+    }
+    if (!nextId_.valid()) {
+        return std::unexpected(RailPlacementError::IdExhausted);
+    }
+    const auto id = nextId_;
+    rails_.push_back({id, std::move(type), pose});
+    nextId_.value = id.value == std::numeric_limits<std::uint64_t>::max() ? 0 : id.value + 1;
+    return id;
+}
+
+/**
+ * @brief Retire l'instance désignée sans réutiliser son identifiant.
+ * @param id Identifiant stable du rail à retirer.
+ * @return Succès ou erreur NotFound sans modification de la liste.
+ */
+std::expected<void, RailPlacementError> PlacedRailList::remove(core::InstanceId id) noexcept {
+    const auto rail = std::ranges::find(rails_, id, &PlacedRail::id);
+    if (rail == rails_.end()) {
+        return std::unexpected(RailPlacementError::NotFound);
+    }
+    rails_.erase(rail);
+    return {};
+}
+
+/**
+ * @brief Recherche linéairement une instance par son identifiant stable.
+ * @param id Identifiant du rail recherché.
+ * @return Pointeur non propriétaire valide jusqu'à une modification de la liste, ou nullptr.
+ */
+const PlacedRail *PlacedRailList::find(core::InstanceId id) const noexcept {
+    const auto rail = std::ranges::find(rails_, id, &PlacedRail::id);
+    return rail == rails_.end() ? nullptr : &*rail;
+}
+
+/**
+ * @brief Expose les rails dans leur ordre d'ajout relatif.
+ * @param none Aucun paramètre.
+ * @return Vue en lecture seule invalidée par la prochaine modification de la liste.
+ */
+std::span<const PlacedRail> PlacedRailList::rails() const noexcept {
+    return rails_;
+}
+
+/**
+ * @brief Retourne le nombre actuel de rails posés.
+ * @param none Aucun paramètre.
+ * @return Taille comprise entre zéro et kCapacity.
+ */
+std::size_t PlacedRailList::size() const noexcept {
+    return rails_.size();
+}
+
+} // namespace tinytracks::railway

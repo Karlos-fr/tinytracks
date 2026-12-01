@@ -1,0 +1,96 @@
+/**
+ * @file placed_rail_list.hpp
+ * @brief Déclare la liste bornée des rails posés sur le plateau.
+ */
+#pragma once
+
+#include "core/identifiers.hpp"
+#include "railway/rail_pose.hpp"
+
+#include <cstddef>
+#include <expected>
+#include <span>
+#include <vector>
+
+/** @brief Modèle métier minimal des voies du circuit. */
+namespace tinytracks::railway {
+
+/** @brief Rail posé, indépendant du catalogue chargé et du moteur graphique. */
+struct PlacedRail {
+    /** @brief Identifiant persistant de cette instance. */
+    core::InstanceId id;
+    /** @brief Identifiant stable de sa définition dans le catalogue. */
+    core::TypeId type;
+    /** @brief Position et orientation quantifiées sur le plateau. */
+    RailPose pose;
+};
+
+/** @brief Échecs métier possibles lors de la modification de la liste. */
+enum class RailPlacementError : std::uint8_t {
+    /** @brief Identifiant de type absent ou mal formé. */
+    InvalidType,
+    /** @brief Pose mal formée ou hors des limites techniques. */
+    InvalidPose,
+    /** @brief Pivot situé hors du plateau jouable. */
+    OutOfBounds,
+    /** @brief Une instance occupe déjà exactement cette pose. */
+    DuplicatePose,
+    /** @brief La limite provisoire du nombre de rails est atteinte. */
+    CapacityReached,
+    /** @brief Tous les identifiants persistants ont été consommés. */
+    IdExhausted,
+    /** @brief L'instance demandée n'existe pas dans la liste. */
+    NotFound,
+};
+
+/** @brief Liste linéaire des rails posés, adaptée au premier circuit jouable. */
+class PlacedRailList {
+public:
+    /** @brief Nombre maximal provisoire de rails sur le plateau. */
+    static constexpr std::size_t kCapacity{512};
+
+    /**
+     * @brief Ajoute un rail après validation du type, de la pose et des limites.
+     * @param type Identifiant de catalogue copié dans la nouvelle instance.
+     * @param pose Pose quantifiée dont le pivot doit appartenir au plateau.
+     * @return Identifiant stable créé, ou erreur métier sans modification de la liste.
+     */
+    [[nodiscard]] std::expected<core::InstanceId, RailPlacementError> add(core::TypeId type,
+                                                                          RailPose pose);
+
+    /**
+     * @brief Retire l'instance désignée sans réutiliser son identifiant.
+     * @param id Identifiant stable du rail à retirer.
+     * @return Succès ou erreur NotFound sans modification de la liste.
+     */
+    [[nodiscard]] std::expected<void, RailPlacementError> remove(core::InstanceId id) noexcept;
+
+    /**
+     * @brief Recherche linéairement une instance par son identifiant stable.
+     * @param id Identifiant du rail recherché.
+     * @return Pointeur non propriétaire valide jusqu'à une modification de la liste, ou nullptr.
+     */
+    [[nodiscard]] const PlacedRail *find(core::InstanceId id) const noexcept;
+
+    /**
+     * @brief Expose les rails dans leur ordre d'ajout relatif.
+     * @param none Aucun paramètre.
+     * @return Vue en lecture seule invalidée par la prochaine modification de la liste.
+     */
+    [[nodiscard]] std::span<const PlacedRail> rails() const noexcept;
+
+    /**
+     * @brief Retourne le nombre actuel de rails posés.
+     * @param none Aucun paramètre.
+     * @return Taille comprise entre zéro et kCapacity.
+     */
+    [[nodiscard]] std::size_t size() const noexcept;
+
+private:
+    /** @brief Stockage linéaire unique des instances posées. */
+    std::vector<PlacedRail> rails_;
+    /** @brief Prochain identifiant monotone, zéro après épuisement. */
+    core::InstanceId nextId_{1};
+};
+
+} // namespace tinytracks::railway
