@@ -146,7 +146,7 @@ La météo est essentiellement cosmétique et ne perturbe pas la conduite. Les r
 | Build | CMake, CMakePresets.json, Ninja ; dépendances et toolchains versionnées ; FetchContent ou équivalent épinglé. |
 | Tests | Catch2 v3 + CTest, tests sans rendu, tests d'intégration et smoke tests graphiques. |
 | Qualité | clang-format, clang-tidy, warnings, ASan/UBSan sur plateformes compatibles. |
-| CI | GitHub Actions : Windows, Linux, Android, Web ; artefacts de compilation et rapports de tests. |
+| Contrôles locaux | CMake/CTest, contrôleur documentaire Tree-sitter C++ et matrice locale Windows/Linux/Android/Web ; aucun GitHub Actions. |
 | Web | Emscripten SDK épinglé, HTML minimal, JavaScript limité au démarrage, persistance, téléchargement/import et intégration navigateur. |
 | Android | NDK Clang, SDK, Gradle/AGP, Activity compatible Raylib et petit pont JNI uniquement si requis. APK ARM64 ; AAB pour une éventuelle distribution Play Store. |
 
@@ -249,7 +249,7 @@ Optimisations après mesure : modèles/maillages partagés, instancing si valid�
 - Formatage via arguments nommés, jamais de concaténation de morceaux de phrases. Pluriels par locale ; première implémentation en/fr testée et extensible. Les traductions contiennent la même liste de paramètres que la référence.
 - Résolution de langue à chaud, réévaluation des layouts, dimensions calculées d'après le texte ; police et atlas de glyphes Unicode adaptés.
 - Noms de types internes, IDs, chemins et schémas de sauvegarde indépendants de la langue. Les noms personnalisés par le joueur ne sont pas traduits.
-- Vérification CI des clés manquantes, doublons, paramètres incompatibles et JSON invalide ; pseudo-locale pour détecter les textes coupés et non traduits.
+- Vérification locale automatique des clés manquantes, doublons, paramètres incompatibles et JSON invalide ; pseudo-locale pour détecter les textes coupés et non traduits.
 - Tester accents, apostrophes, texte plus long et changement de langue en jeu. Préparer l'interface pour d'autres langues ; le support RTL et les écritures nécessitant shaping ne sont pas promis pour le MVP, une intégration HarfBuzz/équivalent sera étudiée avant leur ajout.
 - Les erreurs techniques ont un code stable et un détail de diagnostic séparé ; les messages utilisateur sont localisés.
 
@@ -310,7 +310,7 @@ tinytracks/
     TESTS.md
     CODING_RULES.md
     BUILD.md
-  .github/workflows/
+  AGENTS.md              # règles impératives et vérification locale
 ```
 
 Cibles CMake proposées : tinytracks_core (métier), tinytracks_app (orchestration et interface), tinytracks_render (Raylib), tinytracks (exécutable/entrée) et tinytracks_tests. Les dépendances sont orientées vers le core ; les tests peuvent compiler le core sans Raylib.
@@ -324,16 +324,18 @@ Cibles CMake proposées : tinytracks_core (métier), tinytracks_app (orchestrati
 | Android ARM64 | Clang NDK, CMake, Gradle | APK, AAB en V1 | tactile, orientation paysage initiale, reprise, stockage privé |
 | Web wasm32 | Emscripten/Clang, CMake | HTML + JS + WASM + ressources | WebGL2, boucle navigateur, audio au geste, IndexedDB |
 
-Tous les outils et dépendances sont épinglés après les tests de phase 0. Les scripts spécifiques ne contiennent pas de gameplay. Compiler toutes les cibles à chaque PR ou push, tests métier natifs systématiques ; tests de navigateur avec Playwright si faisable, appareils Android réels pour les validations graphiques et tactiles. Les profils de build debug/release et les commandes de lancement sont documentés.
+Tous les outils et dépendances sont épinglés après les tests de phase 0. Les scripts spécifiques ne contiennent pas de gameplay. Compiler localement les quatre cibles selon la disponibilité des SDK avant validation d'un jalon, tests métier natifs systématiques ; tests de navigateur avec Playwright si faisable, appareils Android réels pour les validations graphiques et tactiles. Les profils de build debug/release et les commandes de lancement sont documentés.
 
 ## 6. Règles de réalisation
+
+Le fichier [AGENTS.md](AGENTS.md) est le référentiel normatif des conventions et des en-têtes documentaires. Le contrôleur local obligatoire et ses auto-tests sont intégrés au build CMake et à CTest dès l'amorçage. Aucun workflow GitHub Actions ne doit être créé. Les tests doivent être réellement exécutés avant de déclarer une tâche validée.
 
 - Langage des documents, commentaires et en-têtes : français ; identifiants de code en anglais cohérents avec les API. UTF-8 et fins de lignes normalisées.
 - Chaque fichier de code possède un en-tête : rôle, responsabilité et informations utiles. Chaque classe, structure, énumération, fonction et méthode déclarée est documentée : objectif, paramètres, retour (y compris absence de retour si pertinent), erreurs et invariants utiles. Ne pas inventer d'auteur/date ni répéter du commentaire sans valeur.
 - RAII, ownership explicite, pas de new/delete manuels dans le code applicatif ; const-correctness, std::span, types forts lorsque pertinents. Pas de singleton global mutable, de macro métier ou de duplication de logique.
 - Les fonctions métier pures sont privilégiées ; tests avant correction d'un bug ; comportement des erreurs explicite. Une décision technique significative est documentée dans docs/decisions.
 - Backlog en Markdown, pas d'obligation de créer des issues. Une tâche = un changement cohérent, revue, tests, documentation et mise à jour des cases. Commits de portée limitée, pas de mélange entre fonctionnalité et refactorisation massive.
-- Definition of Done (DoD) : critères de tâche satisfaits, build des quatre cibles vert, tests concernés verts, aucun warning nouveau dans notre code, régression vérifiée, textes localisés, ressources/licences référencées, état de recette documenté. Une compilation seule ne prouve pas une recette graphique ou tactile.
+- Definition of Done (DoD) : critères de tâche satisfaits, build des quatre cibles validé localement au jalon (état des cibles non disponibles explicitement consigné), tests concernés verts, aucun warning nouveau dans notre code, régression vérifiée, textes localisés, ressources/licences référencées, état de recette documenté. Une compilation seule ne prouve pas une recette graphique ou tactile.
 - Jalons : P0 socle prouvé ; P1 fenêtre portable ; P2 circuit éditable ; P3 premier train ; P4 MVP localisé et sauvegardable ; P5 univers toy-like complet ; P6 V1 jouable ; P7 V1 distribuable. Les tâches E restent optionnelles.
 
 ## 7. Plan de réalisation détaillé
@@ -359,15 +361,15 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
 - [ ] P1.01 — Créer arborescence, README, gitignore, fichiers CMake et presets → build propre reproductible.
 - [ ] P1.02 — Isoler les cibles core/app/render/tests, épingler Raylib, JSON et Catch2 → core compilable sans GPU.
-- [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests CI → contrôle automatique reproductible.
-- [ ] P1.04 — Créer pipeline GitHub Actions Windows/Linux/Android/Web et publier les artefacts de build → quatre jobs verts.
+- [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests locaux CMake/CTest → contrôle automatique reproductible.
+- [ ] P1.04 — Créer scripts de recette locaux Windows/Linux/Android/Web et produire les artefacts de build → quatre compilations vérifiées sans GitHub Actions.
 - [ ] P1.05 — Implémenter App init/frame/shutdown, horloge fixe et gestion pause/reprise → test de delta anormal et suspension.
 - [ ] P1.06 — Introduire services stockage/ressources/cycle de vie et adaptateurs minimaux → tests avec faux services.
 - [ ] P1.07 — Normaliser souris, clavier et tactile en actions communes → mêmes commandes métier sur les quatre cibles.
 - [ ] P1.08 — Créer gestionnaire de ressources RAII, chargement/caches/erreurs, rechargement GPU → libération et reprise testées.
 - [ ] P1.09 — Créer catalogues de traductions en/fr, fallback, formatage et choix de locale → tests de clés, accents et paramètres.
 - [ ] P1.10 — Créer UI minimale responsive : bouton, panneau, label, slider, layout, capture des entrées → menu bilingue utilisable souris/tactile.
-- [ ] P1.11 — Ajouter pseudo-locale et vérificateur de catalogues en CI → échec contrôlé pour une clé manquante ou paramètre incorrect.
+- [ ] P1.11 — Ajouter pseudo-locale et vérificateur de catalogues dans le build local → échec contrôlé pour une clé manquante ou paramètre incorrect.
 - [ ] P1.12 — Implémenter caméra orthographique, pan, zoom, orbit, recentrage et picking du sol → démonstration navigable sans pose involontaire.
 - [ ] P1.13 — Documenter commandes de compilation, lancement et dépannage par cible → un clone neuf peut être compilé.
 
