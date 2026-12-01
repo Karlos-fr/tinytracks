@@ -10,12 +10,12 @@ extern "C" {
 /**
  * @brief Lance une requête en copiant les données avant le retour.
  * @param key Identifiant terminé par un zéro.
- * @param data Octets à écrire, inutilisés en lecture.
+ * @param data Pointeur opaque vers les octets à écrire, inutilisé en lecture.
  * @param size Nombre d'octets à écrire.
  * @param write Vrai (1) pour écrire, faux (0) pour lire.
  * @return 1 si acceptée, 0 si le pont est occupé.
  */
-int tinytracks_web_begin(const char* key, const char* data, int size, int write);
+int tinytracks_web_begin(const char* key, const void* data, int size, int write);
 /**
  * @brief Consulte le résultat du pont IDBFS sans le consommer.
  * @param none Aucun paramètre.

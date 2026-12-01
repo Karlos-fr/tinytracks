@@ -41,18 +41,18 @@ extern "C" {
 /**
  * @brief Simule le démarrage du pont en copiant les données immédiatement.
  * @param key Identifiant du document.
- * @param data Octets à écrire.
+ * @param data Pointeur opaque vers les octets à écrire.
  * @param size Taille en octets.
  * @param write Indication d'écriture.
  * @return 1 si acceptée, 0 si occupé.
  */
-int tinytracks_web_begin(const char* key, const char* data, int size, int write) {
+int tinytracks_web_begin(const char* key, const void* data, int size, int write) {
     require(std::string_view(key) == "world", "bridge key");
     if (bridge.status != 0) {
         return 0;
     }
     bridge.status = 1;
-    bridge.bytes = write ? std::string(data, static_cast<std::size_t>(size)) : std::string{};
+    bridge.bytes = write ? std::string(static_cast<const char*>(data), static_cast<std::size_t>(size)) : std::string{};
     return 1;
 }
 /**
