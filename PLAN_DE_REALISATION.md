@@ -431,6 +431,29 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
   Le commit de recette `bb7e233` a été vérifié sur `origin/main` avant la clôture de P0.03. La recette a été exécutée localement, sans GitHub Actions.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
+
+  La [scène minimale](tests/probes/scene_probe.cpp) dessine un plateau, un rail et un cube-locomotive en projection orthographique. Le test ouvre une fenêtre de 640 × 480 et vérifie la présence du cube en relisant le pixel central. Le binaire peut aussi être lancé en mode interactif, sans l'option `--verify`.
+
+  Raylib 6.0 a été compilée depuis le commit `dbc56a87da87d973a9c5baa4e7438a9d20121d28` ([sources et licence zlib/libpng](https://github.com/raysan5/raylib/tree/dbc56a87da87d973a9c5baa4e7438a9d20121d28)), en statique avec GLFW et OpenGL 3.3. TinyTracks relie WinMM sous Windows, car le paquet CMake statique de cette version n'exporte pas cette dépendance.
+
+  | Cible | Recette locale |
+  |---|---|
+  | Windows x64 | MSVC 19.44.35228, GLFW/Win32, Intel HD Graphics 630 et OpenGL 3.3. Centre RGB (0, 121, 241), CTest 3/3. |
+  | Linux x86_64 | GCC 14.2.0 sous Ubuntu 24.04/WSL2, GLFW/X11 via Xvfb et Mesa llvmpipe 25.2.8, contexte OpenGL Core 4.5. Centre RGB (0, 121, 241), CTest 3/3. |
+
+  Une fois les dépendances locales d'AGENTS.md installées, compiler et installer Raylib 6.0 auprès d'un préfixe local. Les options X11 utilisées sous Linux sont `-DGLFW_BUILD_X11=ON -DGLFW_BUILD_WAYLAND=OFF`. Sous Windows la chaîne utilisée est Visual Studio 17 2022 x64.
+
+  ```sh
+  cmake -S /chemin/raylib-6.0 -B build-raylib -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/chemin/prefixe-raylib
+  cmake --build build-raylib --config Release
+  cmake --install build-raylib --config Release
+  cmake -S . -B build-scene -DTINYTRACKS_SCENE_PROBE=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/chemin/prefixe-raylib
+  cmake --build build-scene --config Release
+  ctest --test-dir build-scene -C Release --output-on-failure
+  ```
+
+  Sous Linux sans écran, la commande de recette est `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ctest --test-dir build-scene -C Release --output-on-failure`. Le rendu Linux a été validé avec un pilote logiciel. Aucun test de performance ou de pilote matériel Linux n'est déduit de cette recette.
+
 - [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
 - [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
 - [ ] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.

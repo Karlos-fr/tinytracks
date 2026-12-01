@@ -34,6 +34,27 @@ enable_testing()
 add_test(NAME coding_rules_selftest COMMAND "${Python3_EXECUTABLE}" "${TINYTRACKS_RULES_TESTS}")
 add_test(NAME coding_rules_sources COMMAND "${Python3_EXECUTABLE}" "${TINYTRACKS_RULES}" --root "${CMAKE_CURRENT_SOURCE_DIR}")
 
+# Scène minimale P0.04, indépendante du jeu.
+option(TINYTRACKS_SCENE_PROBE "Compiler et tester la scène minimale Raylib" OFF)
+if(TINYTRACKS_SCENE_PROBE)
+    enable_language(CXX)
+    find_package(raylib 6.0 EXACT CONFIG REQUIRED)
+    add_executable(scene_probe tests/probes/scene_probe.cpp)
+    set_target_properties(scene_probe PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED YES
+        CXX_EXTENSIONS NO
+    )
+    target_link_libraries(scene_probe PRIVATE raylib)
+    if(WIN32)
+        # Le paquet statique Raylib 6.0 n'exporte pas sa dépendance WinMM.
+        target_link_libraries(scene_probe PRIVATE winmm)
+    endif()
+    add_dependencies(scene_probe check_coding_rules)
+    add_test(NAME scene_probe COMMAND scene_probe --verify)
+    set_tests_properties(scene_probe PROPERTIES TIMEOUT 20)
+endif()
+
 # Sonde expérimentale desktop P0.07, indépendante du jeu.
 # N'est activée qu'après installation locale de Raylib 6.0.
 option(TINYTRACKS_GRAPHICS_PROBE "Compiler et tester la sonde graphique desktop" OFF)
