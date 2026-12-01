@@ -13,8 +13,8 @@ from PIL import Image
 
 def main():
     """Affiche les géométries dans VTK et exporte les images et le GIF."""
-    cli=argparse.ArgumentParser(description=__doc__);cli.add_argument('output',type=Path); out=cli.parse_args().output
-    base=tm.load(out/'r104-direct.glb',force='scene',process=False);target=tm.load(out/'r104-devie.glb',force='scene',process=False)
+    cli=argparse.ArgumentParser(description=__doc__);cli.add_argument('output',type=Path);cli.add_argument('--radius',type=int,choices=(40,104),default=104);args=cli.parse_args();out=args.output;stem=f'r{args.radius}'
+    base=tm.load(out/f'{stem}-direct.glb',force='scene',process=False);target=tm.load(out/f'{stem}-devie.glb',force='scene',process=False)
     ren=vtk.vtkRenderer(); ren.SetBackground(.92,.925,.90)
     win=vtk.vtkRenderWindow();win.SetOffScreenRendering(1);win.AddRenderer(ren);win.SetSize(1800,1400);win.SetMultiSamples(4)
     ren.AutomaticLightCreationOff();center=base.bounds.mean(axis=0)
@@ -42,9 +42,9 @@ def main():
         return Image.fromarray(arr.copy()).resize((1350,1050),Image.Resampling.LANCZOS)
     cam.SetFocalPoint(*center);cam.SetPosition(*(center+np.array([3.8,6.8,4.2])));cam.SetViewUp(0,1,0);cam.OrthogonalizeViewUp()
     vertices=np.concatenate([m.vertices for m in base.geometry.values()])-center;up=np.array(cam.GetViewUp());right=np.cross(np.array(cam.GetDirectionOfProjection()),up);cam.SetParallelScale(max(np.max(np.abs(vertices@up)),np.max(np.abs(vertices@right))/(1800/1400))*1.12)
-    for p,name in [(0,'direct'),(1,'devie')]:pose(p);shot().save(out/f'r104-{name}.png')
-    cam.SetPosition(center[0],center[1]+10,center[2]);cam.SetViewUp(0,0,-1);cam.SetParallelScale(2.4)
-    for p,name in [(0,'direct'),(1,'devie')]:pose(p);shot().save(out/f'r104-{name}-dessus.png')
+    for p,name in [(0,'direct'),(1,'devie')]:pose(p);shot().save(out/f'{stem}-{name}.png')
+    cam.SetPosition(center[0],center[1]+10,center[2]);cam.SetViewUp(0,0,-1);cam.SetParallelScale(max((base.bounds[1,2]-base.bounds[0,2])*.57,(base.bounds[1,0]-base.bounds[0,0])*.57/(1800/1400)))
+    for p,name in [(0,'direct'),(1,'devie')]:pose(p);shot().save(out/f'{stem}-{name}-dessus.png')
     # Gros plan stable sur les lames, avec la course réelle issue des deux poses exportées.
     cam.SetFocalPoint(.02,0,-1.13);cam.SetPosition(.02,10,-1.13);cam.SetParallelScale(1.34)
     weights=[0,.15625,.5,.84375,1]; frames=[]

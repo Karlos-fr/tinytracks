@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """@file animate_turnout.py
-@brief Produit un aiguillage R104 révisé avec cœur à ornières et mécanisme animé.
+@brief Produit les aiguillages de référence R40 et R104 avec cœur à ornières et mécanisme animé.
 """
 import argparse
 import json
@@ -10,9 +10,9 @@ from pathlib import Path
 
 import numpy as np
 import trimesh as tm
-from shapely import LineString, constrained_delaunay_triangles
+from shapely import LineString, Point, Polygon, box as rectangle, constrained_delaunay_triangles
 
-from generate import Model, GAUGE, WIDTH, TOP, box, curve, frame, port, straight, sweep
+from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, port, straight, sweep
 
 RADIUS = 6.5
 ANGLE = math.pi / 8
@@ -28,6 +28,26 @@ FROG_Z = LEAD + (RADIUS+G)*math.sin(CROSS_ANGLE)
 TOE, HEEL = .48, 1.98
 FROG_HALF = .32
 MOBILE = ('blade_direct', 'blade_diverging', 'throwbar', 'lever')
+
+
+def configure(radius_class):
+    """Sélectionne les dimensions du prototype avant de construire ses deux poses."""
+    global RADIUS, ANGLE, LEAD, TAIL, END, LENGTH, CROSS_ANGLE, CROSS, FROG_Z, TOE, HEEL, FROG_HALF
+    if radius_class == 40:
+        RADIUS, ANGLE, LEAD, TAIL = 2.5, math.pi/4, .20, .12
+        TOE, HEEL, FROG_HALF = .23, .95, .20
+    elif radius_class == 104:
+        RADIUS, ANGLE, LEAD, TAIL = 6.5, math.pi/8, .45, 1.35
+        TOE, HEEL, FROG_HALF = .48, 1.98, .32
+    else:
+        raise ValueError('Rayon de référence non supporté')
+    END = LEAD + RADIUS*ANGLE + TAIL
+    LENGTH = 2.65 if radius_class == 40 else -BRANCH(END)[1]
+    CROSS_ANGLE = math.acos((RADIUS-G)/(RADIUS+G))
+    CROSS = LEAD+RADIUS*CROSS_ANGLE
+    FROG_Z = LEAD+(RADIUS+G)*math.sin(CROSS_ANGLE)
+    assert TOE < HEEL < min(CROSS,FROG_Z)-FROG_HALF
+
 
 
 def strip(path, start, end, offset, width):
@@ -96,20 +116,115 @@ def blade(path, offset, opened):
     return mesh
 
 
+def sleeper_layout():
+    """Construit les traverses droites et radiales, réunies par un coude local.
+
+    La partie sous la voie directe reste horizontale. La partie déviée
+    suit la normale de son axe. Les deux parties partagent une jonction
+    verticale dans la zone commune, sans superposition de maillages.
+    """
+    rows = []
+    thickness = TIE_THICKNESS
+    spacing = TIE_SPACING
+    margin = TIE_MARGIN
+    half = thickness / 2
+    split_x = G + .075
+    for q in np.linspace(margin, END-margin, round(END/spacing)+1):
+        x,z,t = BRANCH(q)
+        n = np.array([math.cos(t),math.sin(t)])
+        v = np.array([math.sin(t),-math.cos(t)])
+        center = np.array([x,z])
+        radial = Polygon([center+a*WIDTH/2*n+b*half*v
+                          for a,b in [(-1,-1),(1,-1),(1,1),(-1,1)]])
+        # Les voies deviennent indépendantes dès que les deux rails intérieurs
+        # laissent assez de place aux attaches. Raccourcir la traverse côté joint
+        # si nécessaire ; ne pas attendre la séparation de deux lits entiers.
+        if x-G*math.cos(t) >= split_x+.075:
+            clipped = radial.intersection(rectangle(split_x,-LENGTH-2,WIDTH+END,2))
+            rows.append((clipped,None,float(q),t,None))
+            continue
+        # La jonction avance vers le rail droit intérieur en suivant la divergence.
+        seam = min(G, max(-.10, x-G*math.cos(t)-.045))
+        seam_z = z+(seam-x)*math.tan(t)
+        direct = -seam_z
+        # Mitre : coupe verticale de la traverse radiale, puis raccord horizontal.
+        section = half/math.cos(t)
+        right = center+WIDTH/2*n
+        poly = Polygon([(-WIDTH/2,seam_z-half), (seam-.03,seam_z-half),
+                        (seam,seam_z-section), tuple(right+half*v),tuple(right-half*v),
+                        (seam,seam_z+section),(seam-.03,seam_z+half),(-WIDTH/2,seam_z+half)])
+        if t < 1e-12:
+            poly = Polygon([(-WIDTH/2,z-half),(WIDTH/2,z-half),
+                            (WIDTH/2,z+half),(-WIDTH/2,z+half)])
+        assert poly.is_valid and poly.area>0, 'Contour commun invalide'
+        rows.append((poly,direct,float(q),t,seam))
+    shared = [row for row in rows if row[1] is not None]
+    assert shared and len(shared)<len(rows), 'Séparation impossible'
+    # Compléter la voie droite avec des traverses horizontales indépendantes.
+    first = shared[-1][1]+spacing
+    last = LENGTH-margin
+    candidates = np.linspace(first,last,max(1,round((last-first)/spacing)+1)) if first<=last else [last]
+    if candidates[-1] != last:
+        candidates = np.append(candidates,last)
+    for d in candidates:
+        poly = Polygon([(-WIDTH/2,-d-half),(WIDTH/2,-d-half),
+                        (WIDTH/2,-d+half),(-WIDTH/2,-d+half)])
+        if any(poly.intersection(row[0]).area>=1e-9 for row in rows if row[1] is None):
+            poly = poly.intersection(rectangle(-WIDTH,-LENGTH-2,split_x-.015,2))
+        if all(poly.intersection(row[0]).area<1e-9 for row in rows):
+            rows.append((poly,float(d),None,0.,None))
+    assert any(q is None and abs(d-last)<1e-8 for _,d,q,_,_ in rows), 'Traverse terminale absente'
+    for i,(poly,d,q,t,seam) in enumerate(rows):
+        assert all(poly.intersection(other[0]).area<1e-9 for other in rows[:i]), 'Traverses superposées'
+        if d is not None:
+            for offset in (-G,G):
+                station = d if seam is None or offset<=seam else d-(offset-seam)*math.tan(t)
+                assert poly.buffer(1e-8).covers(Point(offset,-station)), 'Rail droit sans support'
+        if q is not None:
+            for offset in (-G,G):
+                point = frame(BRANCH,q,offset)[0][[0,2]]
+                assert poly.buffer(1e-8).covers(Point(point)), 'Rail courbe sans support'
+        if seam is not None:
+            # Le bord externe de la voie directe ne doit jamais s'incliner.
+            for x in (-WIDTH/2+.02,-G-.02,-G+.02):
+                edge = poly.intersection(LineString([(x,-LENGTH-1),(x,1)]))
+                assert abs(edge.length-thickness)<1e-9, 'Traverse droite déformée'
+                assert abs((edge.bounds[1]+edge.bounds[3])/2+d)<1e-9
+    for index in (1,2):
+        stations = sorted(row[index] for row in rows if row[index] is not None)
+        assert len(stations)>=2 and np.all(np.diff(stations)>.15) and np.all(np.diff(stations)<.4), 'Espacement incohérent'
+    return rows
+
+
+def add_sleepers(model):
+    """Extrude les traverses coudées et place les attaches aux intersections."""
+    for poly,d,q,t,seam in sleeper_layout():
+        if seam is None and abs(poly.area-WIDTH*TIE_THICKNESS)<1e-9:
+            if q is None:
+                model.tie(straight,d,chairs=False)
+            else:
+                model.tie(BRANCH,q,chairs=False)
+        else:
+            # Une seule pièce moulée, plutôt que deux planches qui se traversent.
+            model.add('tie',extrude(poly,0.,.042))
+        contacts=[]
+        if d is not None:
+            for offset in (-G,G):
+                station = d if seam is None or offset<=seam else d-(offset-seam)*math.tan(t)
+                model.chair(straight,station,offset)
+                contacts.append(frame(straight,station,offset)[0])
+        if q is not None:
+            for offset in (-G,G):
+                point=frame(BRANCH,q,offset)[0]
+                if all(np.linalg.norm(point-contact)>.075 for contact in contacts):
+                    model.chair(BRANCH,q,offset)
+                    contacts.append(point)
+
+
 def build(progress):
     """Construit les maillages fixes et une pose interpolée du mécanisme."""
     m=Model()
-    ss=np.linspace(0,END,500); zs=[-BRANCH(s)[1] for s in ss]
-    for s in np.linspace(.075,LENGTH-.075,round(LENGTH/.19)):
-        q=float(np.interp(s,zs,ss)); x,_,t=BRANCH(q)
-        if x < WIDTH+.04:
-            m.tie(straight,s,WIDTH+x,x/2,False)
-            for o in (-G,G): m.chair(straight,s,o)
-            for o in (-G,G):
-                if abs(x+o*math.cos(t)-G)>.075 and abs(x+o*math.cos(t)+G)>.075:
-                    m.chair(BRANCH,q,o)
-        else:
-            m.tie(straight,s); m.tie(BRANCH,q)
+    add_sleepers(m)
     # Les deux files extérieures et le cœur sont fixes, les lames intérieures bougent.
     m.rail(straight,0,LENGTH,-G)
     m.rail(BRANCH,0,END,G)
@@ -159,15 +274,16 @@ def animate(base, target, path):
 
 def main():
     """Exporte les poses, le GLB animé et les métadonnées de contrôle."""
-    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('output',type=Path); args=parser.parse_args(); out=args.output; out.mkdir(parents=True,exist_ok=True)
+    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('output',type=Path); parser.add_argument('--radius',type=int,choices=(40,104),default=104); args=parser.parse_args(); out=args.output; out.mkdir(parents=True,exist_ok=True)
+    configure(args.radius); stem=f'r{args.radius}'
     a,b=build(0),build(1)
     for scene in (a,b): assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
     for name in a.geometry:
         assert np.array_equal(a.geometry[name].faces,b.geometry[name].faces)
         assert (np.max(np.abs(a.geometry[name].vertices-b.geometry[name].vertices))>1e-8)==(name in MOBILE)
-    a.export(out/'r104-direct.glb',include_normals=True); b.export(out/'r104-devie.glb',include_normals=True); animate(a,b,out/'r104-anime.glb')
-    desc={'gauge':GAUGE,'radius':RADIUS,'angle_deg':22.5,'duration_s':.25,'mobile_nodes':list(MOBILE),'ports':[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)],'triangles':sum(len(m.faces) for m in a.geometry.values())}
-    (out/'r104.json').write_text(json.dumps(desc,indent=2)+'\n'); print(desc)
+    a.export(out/f'{stem}-direct.glb',include_normals=True); b.export(out/f'{stem}-devie.glb',include_normals=True); animate(a,b,out/f'{stem}-anime.glb')
+    desc={'gauge':GAUGE,'sleeper_width':WIDTH,'sleeper_thickness':TIE_THICKNESS,'sleeper_spacing':TIE_SPACING,'radius':RADIUS,'angle_deg':math.degrees(ANGLE),'duration_s':.25,'mobile_nodes':list(MOBILE),'ports':[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)],'triangles':sum(len(m.faces) for m in a.geometry.values())}
+    (out/f'{stem}.json').write_text(json.dumps(desc,indent=2)+'\n'); print(desc)
 
 
 if __name__=='__main__': main()

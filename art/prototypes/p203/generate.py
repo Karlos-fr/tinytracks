@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """@file generate.py
-@brief Produit trois références ferroviaires originales et leurs aperçus 3D.
+@brief Produit les références de rails droits et courbes et leurs aperçus 3D.
 """
 import argparse
 import json
@@ -12,7 +12,10 @@ import trimesh as tm
 from shapely import Polygon, constrained_delaunay_triangles
 
 GAUGE = .36
-WIDTH = .76
+WIDTH = .60
+TIE_THICKNESS = .125
+TIE_SPACING = .28
+TIE_MARGIN = .075
 TOP = .10
 PALETTE = {
     'rail': ('#737e88', .65, .34), 'tie': ('#80604b', .0, .66),
@@ -114,7 +117,7 @@ class Model:
     def tie(self,path,s,width=WIDTH,shift=0.,chairs=True):
         """Ajoute une traverse chanfreinée et ses attaches stylisées."""
         p,t=frame(path,s,shift); p[1]=.021
-        self.add('tie',box(p,(width,.042,.105),t))
+        self.add('tie',box(p,(width,.042,TIE_THICKNESS),t))
         if chairs:
             for offset in (-GAUGE/2, GAUGE/2):
                 self.chair(path,s,offset)
@@ -143,61 +146,12 @@ def port(path,s,sign):
 def plain(name,path,length,radius=None,angle=None):
     """Crée un droit ou une courbe à double file de rails et traverses régulières."""
     m=Model()
-    for s in np.linspace(.075,length-.075, max(2,round(length/.19))):
+    for s in np.linspace(TIE_MARGIN,length-TIE_MARGIN, max(2,round((length-2*TIE_MARGIN)/TIE_SPACING)+1)):
         m.tie(path,s)
     for o in (-GAUGE/2,GAUGE/2):
         m.rail(path,0,length,o)
     return m,{'id':name,'length':length,'radius':radius,'angle_deg':angle,
               'ports':[port(path,0,-1),port(path,length,1)]}
-
-
-def turnout():
-    """Crée un aiguillage progressif avec approche, lames séparées et lacune au cœur."""
-    r=6.5; a=math.pi/8; lead=.45; tail=1.35
-    end=lead+r*a+tail
-    branch=lambda s:curve(s,r,a,lead)
-    length=-branch(end)[1]
-    g=GAUGE/2
-    cross_angle=math.acos((r-g)/(r+g))
-    crossing=lead+r*cross_angle
-    frog_z=lead+(r+g)*math.sin(cross_angle)
-    m=Model()
-    # Traverses communes élargies jusqu'à séparation des deux voies.
-    for s in np.linspace(.075,length-.075,round(length/.19)):
-        q=float(np.interp(s,[-branch(u)[1] for u in np.linspace(0,end,300)],np.linspace(0,end,300)))
-        x,_,t=branch(q)
-        if x<WIDTH+.04:
-            m.tie(straight,s,WIDTH+x,x/2,False)
-            for o in (-g,g): m.chair(straight,s,o)
-            for o in (-g,g):
-                if abs(x+o*math.cos(t)-g)>.075 and abs(x+o*math.cos(t)+g)>.075: m.chair(branch,q,o)
-        else:
-            m.tie(straight,s)
-            m.tie(branch,q)
-    # Rails fixes, lames effilées et cœur à lacunes : état de référence, non animé.
-    m.rail(straight,0,length,-g)
-    m.rail(straight,0,frog_z-.035,g)
-    m.rail(straight,frog_z+.035,length,g,'frog','frog_straight')
-    for o,node in [(-g,'blade_inner'),(g,'blade_outer')]:
-        blade_start=lead+.56; blade_end=lead+1.12
-        m.rail(branch,blade_start,blade_end,o,'blade',node,True)
-        if o<0:
-            m.rail(branch,blade_end,crossing-.040,o)
-            m.rail(branch,crossing+.040,end,o,'frog','frog_branch')
-        else:
-            m.rail(branch,blade_end,end,o)
-    # Contre-rails en retrait des files de roulement.
-    m.rail(straight,frog_z-.34,frog_z+.34,-g+.076,'chair','guard_straight')
-    m.rail(branch,crossing-.30,crossing+.30,g-.076,'chair','guard_branch')
-    # Traverse de commande, boîtier et levier contrasté, à côté de la voie.
-    pos=lead+.65
-    m.add('chair',box((-.02,.046,-pos),(.88,.022,.045),0,.005),'throwbar')
-    m.add('chair',box((-.49,.035,-pos),(.23,.070,.22),0,.018),'switch_case')
-    m.add('lever',box((-.52,.087,-pos),(.19,.035,.075),.28,.012),'lever')
-    return m,{'id':'rail.turnout_r104_right','radius':r,'angle_deg':22.5,'lead':lead,
-              'tail':tail,'length':length,'branch_length':end,'ports':[port(straight,0,-1),
-              port(straight,length,1),port(branch,end,1)],'routes':[[0,1],[0,2]],
-              'mobile_nodes':['blade_inner','blade_outer','throwbar','lever']}
 
 
 def render(scene,path,top=False):
@@ -240,10 +194,10 @@ def render(scene,path,top=False):
 
 
 def main():
-    """Exporte les trois références, leurs paramètres et les captures de contrôle."""
+    """Exporte les deux références, leurs paramètres et les captures de contrôle."""
     parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('output',type=Path);args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
-    models=[plain('rail.straight_2',straight,2.),plain('rail.curve_r72_45',lambda s:curve(s,4.5,math.pi/4),4.5*math.pi/4,4.5,45),turnout()]
+    models=[plain('rail.straight_2',straight,2.),plain('rail.curve_r72_45',lambda s:curve(s,4.5,math.pi/4),4.5*math.pi/4,4.5,45)]
     manifest={'gauge':GAUGE,'width':WIDTH,'rail_top':TOP,'pieces':[]}
     for model,desc in models:
         scene=model.scene();name=desc['id'].removeprefix('rail.')
