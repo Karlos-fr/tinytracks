@@ -636,6 +636,26 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   Aucun workflow GitHub Actions créé. Les cibles applicatives et dépendances seront isolées en P1.02, les recettes Android/Web en P1.04. Aucun changement de code de phase 0. P1.01 reste ouverte jusqu'au build reproductible et aux tests obligatoires réussis.
 
 - [ ] P1.02 — Isoler les cibles core/app/render/tests, épingler Raylib, JSON et Catch2 → core compilable sans GPU.
+
+  **Avancement (1er décembre 2026) :**
+  - [x] Cibles CMake séparées dans [cmake/targets.cmake](cmake/targets.cmake) : tinytracks_core, tinytracks_render, tinytracks_app, tinytracks et tinytracks_tests. Le cœur ne dépend pas de Raylib ; les presets natifs activent le cœur et les tests sans GPU. Catch2 n'est pas lié au jeu. Les cibles propres dépendent toutes de check_coding_rules. Les sondes P0 sont conservées et utilisent des builds distincts.
+  - [x] Dépendances FetchContent épinglées par SHA exact : Raylib 6.0 dbc56a87da87d973a9c5baa4e7438a9d20121d28 (zlib/libpng), nlohmann/json 3.12.0 55f93686c01528224f448c19128836e7df245f72 (MIT), Catch2 3.8.1 2b60af89e23d28eefc081bc930831ee9d45ea58b (BSL-1.0, tests seulement). Références Git vérifiées ; aucun code tiers copié dans le dépôt. Conserver les licences et notices en distribution.
+  - [x] Le script [cmake/apply_raylib_patch.cmake](cmake/apply_raylib_patch.cmake) applique le correctif ES3 de P0.07 au checkout Android FetchContent ; la macro de destruction forcée du contexte n'est pas activée pour le jeu. Un override local doit être au commit Raylib retenu et déjà corrigé sur Android. Test d'idempotence du script effectué sur un patch synthétique, pas sur Raylib.
+  - [x] Premier point d'entrée et bibliothèque de cœur en C++23, sans simulation anticipée. Le socle applicatif journalise le nom du projet et le backend compilé ; il ne crée pas de fenêtre (cycle de vie prévu en P1.05). Le test Catch2 vérifie l'identité et un round-trip JSON.
+  - [x] Compilation et exécution autonomes du vrai fichier src/core/project_info.cpp, avec un programme de contrôle temporaire utilisant assert et sans dépendance GPU ni tierce, sous GCC 14.2.0 et Clang 17.0.0, -std=c++23 -Wall -Wextra -Wpedantic -Werror. Deux réussites. Vérification syntaxique de src/app/application.cpp et src/main.cpp avec les deux compilateurs, deux réussites. Les blobs de ces fichiers correspondent exactement aux fichiers contrôlés. Le module CMake est analysé en mode script, options désactivées.
+  - [ ] Recette complète CMake/Catch2, import JSON et liaison Raylib : non exécutés. Modules Python Tree-sitter absents, installation hors ligne infructueuse, résolution DNS de GitHub indisponible dans le terminal, bibliothèques et en-têtes tiers absents. Aucune désactivation du contrôle documentaire ; le test autonome du cœur ne constitue pas un build CMake validé. Vérifier également l'intégration Android/Web dans les tâches dédiées. P1.01 et P1.02 restent ouvertes jusqu'à recette réelle.
+
+  Commandes de reprise :
+  ```sh
+  python -m pip install -r tools/requirements-dev.txt
+  cmake --preset native-debug
+  cmake --build --preset native-debug
+  ctest --preset native-debug
+  cmake -S . -B build/app-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTINYTRACKS_BUILD_APP=ON -DTINYTRACKS_BUILD_TESTS=ON
+  cmake --build build/app-debug
+  ctest --test-dir build/app-debug --output-on-failure
+  ```
+  Aucun GitHub Actions. Aucun résultat de performance déduit de ces contrôles.
 - [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests locaux CMake/CTest → contrôle automatique reproductible.
 - [ ] P1.04 — Créer scripts de recette locaux Windows/Linux/Android/Web et produire les artefacts de build → quatre compilations vérifiées sans GitHub Actions.
 - [ ] P1.05 — Implémenter App init/frame/shutdown, horloge fixe et gestion pause/reprise → test de delta anormal et suspension.

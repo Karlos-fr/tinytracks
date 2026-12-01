@@ -122,3 +122,6 @@ if(TINYTRACKS_GRAPHICS_PROBE)
         set_tests_properties(graphics_probe PROPERTIES TIMEOUT 20)
     endif()
 endif()
+
+# Cibles applicatives de P1.02, indépendantes des sondes de phase 0.
+include(cmake/targets.cmake)

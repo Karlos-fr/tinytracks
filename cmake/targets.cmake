@@ -1,0 +1,155 @@
+# @file targets.cmake
+# @brief Sépare les composants du jeu et fixe les dépendances de P1.02.
+
+option(TINYTRACKS_BUILD_CORE "Compiler le cœur indépendant du GPU" OFF)
+option(TINYTRACKS_BUILD_APP "Compiler le socle applicatif et Raylib" OFF)
+option(TINYTRACKS_BUILD_TESTS "Compiler les tests natifs Catch2" OFF)
+
+if(TINYTRACKS_BUILD_APP AND (TINYTRACKS_SCENE_PROBE OR TINYTRACKS_GRAPHICS_PROBE))
+    message(FATAL_ERROR "Utiliser des dossiers de build distincts pour le jeu et les sondes P0.")
+endif()
+if(TINYTRACKS_BUILD_TESTS AND (ANDROID OR EMSCRIPTEN))
+    message(FATAL_ERROR "Les tests Catch2 sont exécutés sur une chaîne native distincte.")
+endif()
+if(NOT (TINYTRACKS_BUILD_CORE OR TINYTRACKS_BUILD_APP OR TINYTRACKS_BUILD_TESTS))
+    return()
+endif()
+
+enable_language(CXX)
+include(FetchContent)
+
+# Versions épinglées au commit exact, pas à une branche ou un tag mutable.
+set(JSON_BuildTests OFF CACHE BOOL "Tests propres à nlohmann/json" FORCE)
+set(JSON_Install OFF CACHE BOOL "Installation propre à nlohmann/json" FORCE)
+FetchContent_Declare(tinytracks_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG 55f93686c01528224f448c19128836e7df245f72 # v3.12.0
+    UPDATE_DISCONNECTED TRUE
+)
+FetchContent_MakeAvailable(tinytracks_json)
+
+# @brief Applique le standard et le contrôle documentaire à une cible propre.
+# @param target Nom de la cible CMake.
+# @return Aucun (void).
+function(tinytracks_configure_target target)
+    set_target_properties(${target} PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED YES
+        CXX_EXTENSIONS NO
+    )
+    add_dependencies(${target} check_coding_rules)
+endfunction()
+
+add_library(tinytracks_core STATIC "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp")
+target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
+set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+tinytracks_configure_target(tinytracks_core)
+
+if(TINYTRACKS_BUILD_TESTS)
+    set(CATCH_BUILD_TESTING OFF CACHE BOOL "Tests propres à Catch2" FORCE)
+    set(CATCH_INSTALL_DOCS OFF CACHE BOOL "Documentation Catch2" FORCE)
+    set(CATCH_INSTALL_EXTRAS OFF CACHE BOOL "Extras Catch2" FORCE)
+    FetchContent_Declare(tinytracks_catch2
+        GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+        GIT_TAG 2b60af89e23d28eefc081bc930831ee9d45ea58b # v3.8.1
+        UPDATE_DISCONNECTED TRUE
+    )
+    FetchContent_MakeAvailable(tinytracks_catch2)
+    add_executable(tinytracks_tests "${PROJECT_SOURCE_DIR}/tests/unit/project_info_test.cpp")
+    target_link_libraries(tinytracks_tests PRIVATE tinytracks_core Catch2::Catch2)
+    tinytracks_configure_target(tinytracks_tests)
+    add_test(NAME tinytracks_core_tests COMMAND tinytracks_tests)
+endif()
+
+if(TINYTRACKS_BUILD_APP)
+    enable_language(C)
+    find_package(Git REQUIRED)
+    set(TINYTRACKS_RAYLIB_COMMIT dbc56a87da87d973a9c5baa4e7438a9d20121d28)
+    set(BUILD_EXAMPLES OFF CACHE BOOL "Exemples Raylib" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "Bibliothèques statiques" FORCE)
+    if(ANDROID)
+        set(PLATFORM Android)
+        set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
+        set(raylibPatchCommand
+            "${CMAKE_COMMAND}"
+            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+            "-DPATCH_FILE=${PROJECT_SOURCE_DIR}/platforms/android/raylib_es3.patch"
+            "-DSOURCE_DIR=<SOURCE_DIR>"
+            -P "${PROJECT_SOURCE_DIR}/cmake/apply_raylib_patch.cmake"
+        )
+    elseif(EMSCRIPTEN)
+        set(PLATFORM Web)
+        set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
+        set(raylibPatchCommand "")
+    else()
+        set(PLATFORM Desktop)
+        set(GRAPHICS GRAPHICS_API_OPENGL_33)
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+            set(GLFW_BUILD_X11 ON CACHE BOOL "Backend X11 validé en P0" FORCE)
+            set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Backend non recetté en P0" FORCE)
+        endif()
+        set(raylibPatchCommand "")
+    endif()
+    FetchContent_Declare(tinytracks_raylib
+        GIT_REPOSITORY https://github.com/raysan5/raylib.git
+        GIT_TAG ${TINYTRACKS_RAYLIB_COMMIT}
+        UPDATE_DISCONNECTED TRUE
+        PATCH_COMMAND ${raylibPatchCommand}
+    )
+    # Un override local FetchContent doit être le même commit, corrigé sur Android.
+    if(FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB)
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+            WORKING_DIRECTORY "${FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB}"
+            RESULT_VARIABLE raylibHeadResult
+            OUTPUT_VARIABLE raylibHead
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+        )
+        if(NOT raylibHeadResult EQUAL 0 OR NOT raylibHead STREQUAL TINYTRACKS_RAYLIB_COMMIT)
+            message(FATAL_ERROR "Le checkout local de Raylib doit être au commit ${TINYTRACKS_RAYLIB_COMMIT}.")
+        endif()
+        if(ANDROID)
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" apply --ignore-space-change --reverse --check
+                    "${PROJECT_SOURCE_DIR}/platforms/android/raylib_es3.patch"
+                WORKING_DIRECTORY "${FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB}"
+                RESULT_VARIABLE raylibPatchResult
+            )
+            if(NOT raylibPatchResult EQUAL 0)
+                message(FATAL_ERROR "Appliquer le correctif ES3 au checkout Android local avant la configuration.")
+            endif()
+        endif()
+    endif()
+    FetchContent_MakeAvailable(tinytracks_raylib)
+
+    add_library(tinytracks_render STATIC "${PROJECT_SOURCE_DIR}/src/rendering/backend_info.cpp")
+    target_include_directories(tinytracks_render PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(tinytracks_render PRIVATE raylib)
+    if(WIN32)
+        target_link_libraries(tinytracks_render PRIVATE winmm)
+    endif()
+    set_target_properties(tinytracks_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    tinytracks_configure_target(tinytracks_render)
+
+    add_library(tinytracks_app STATIC "${PROJECT_SOURCE_DIR}/src/app/application.cpp")
+    target_include_directories(tinytracks_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(tinytracks_app PRIVATE tinytracks_core tinytracks_render)
+    set_target_properties(tinytracks_app PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    tinytracks_configure_target(tinytracks_app)
+
+    if(ANDROID)
+        add_library(tinytracks SHARED "${PROJECT_SOURCE_DIR}/src/main.cpp")
+        target_link_options(tinytracks PRIVATE -u ANativeActivity_onCreate)
+    else()
+        add_executable(tinytracks "${PROJECT_SOURCE_DIR}/src/main.cpp")
+        if(EMSCRIPTEN)
+            set_target_properties(tinytracks PROPERTIES SUFFIX ".html")
+        endif()
+    endif()
+    target_link_libraries(tinytracks PRIVATE tinytracks_app)
+    tinytracks_configure_target(tinytracks)
+    if(NOT ANDROID AND NOT EMSCRIPTEN)
+        add_test(NAME tinytracks_link_probe COMMAND tinytracks)
+    endif()
+endif()
