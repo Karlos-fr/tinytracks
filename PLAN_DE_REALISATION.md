@@ -242,6 +242,14 @@ Lumière directionnelle + ambiante ; matériaux simples et palette cohérente. O
 
 Optimisations après mesure : modèles/maillages partagés, instancing si validé sur les quatre cibles, regroupement par matériau, culling par zone, distance d'affichage, niveaux de détail si nécessaires, atlas de textures. Budgets de particules, ombres, résolution interne et post-traitement configurables. Ne pas introduire prématurément de multithreading GPU ou de renderer Vulkan spécifique.
 
+#### Portabilité des API graphiques
+
+Le rendu initial utilise Raylib/OpenGL 3.3, OpenGL ES 3.0 et WebGL 2. Vulkan, DirectX et WebGPU ne sont pas des exigences du MVP. Prévoir une frontière légère IRenderer (caméra, soumission de scène, ressources par identifiants, matériaux, effets et UI) avec RaylibRenderer comme seule implémentation initiale. Les types et handles Raylib ne doivent pas traverser cette frontière vers la simulation et l'éditeur. Ne pas reproduire une API GPU générique complète. En cas de limitation mesurée, évaluer SDL GPU, Dawn ou Diligent Engine et leur compatibilité effective sur les quatre cibles, avant tout second backend. La migration des shaders et des ressources reste un coût réel.
+
+#### Production interne des modèles 3D
+
+Les modèles de TinyTracks sont originaux et produits dans le cadre du développement, par les agents de codage ; ne pas reporter leur création sur le propriétaire du projet ni imposer l'achat de packs. Utiliser Blender en mode headless avec scripts Python bpy reproductibles pour les modèles complexes, et des générateurs géométriques déterministes pour les rails, éléments modulaires et variantes. Conserver les scripts, sources et paramètres dans art/ ; exporter les GLB dans assets/models/ avec catalogue, matériaux, unités et pivots normalisés. Blender est un outil de production sur machine hôte, pas une dépendance d'exécution. Pour les rails, dériver les ports, trajectoires et maillages d'une définition commune afin d'éviter les raccords visuels incohérents. Vérifier automatiquement les dimensions, pivots, ports, budget de triangles et présence des fichiers ; produire des rendus de contrôle sous plusieurs angles, puis valider visuellement les silhouettes, raccords et éclairage dans le moteur. Utiliser des primitives temporaires seulement pour les preuves techniques. Aucune image de référence n'est un modèle 3D exploitable. Les assets externes éventuels exigent une licence vérifiée et une décision explicite.
+
 ### 5.5 Multilingue dès le socle
 
 - Catalogues UTF-8 : assets/i18n/en.json (référence), fr.json ; locale BCP 47, choix système → langue de base → anglais.
@@ -355,6 +363,8 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 - [ ] P0.09 — Définir appareils/navigateurs de référence, budgets de performance et profils qualité → scène benchmark et protocole reproductible.
 - [ ] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement.
 
+- [ ] P0.11 — Prouver la génération originale d'un rail, d'une locomotive et d'un arbre par script Blender headless ou générateur géométrique → GLB chargés dans la scène, scripts reproductibles et rendus de contrôle disponibles.
+
 **Recette P0 :** la même scène 3D s'exécute effectivement sur les quatre plateformes, avec entrée et ressource chargée. En cas d'échec, résoudre ou modifier le choix technique avant d'engager le développement métier.
 
 ### Phase 1 — Socle multiplateforme et multilingue
@@ -372,6 +382,8 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 - [ ] P1.11 — Ajouter pseudo-locale et vérificateur de catalogues dans le build local → échec contrôlé pour une clé manquante ou paramètre incorrect.
 - [ ] P1.12 — Implémenter caméra orthographique, pan, zoom, orbit, recentrage et picking du sol → démonstration navigable sans pose involontaire.
 - [ ] P1.13 — Documenter commandes de compilation, lancement et dépannage par cible → un clone neuf peut être compilé.
+
+- [ ] P1.14 — Définir la frontière de rendu IRenderer et son implémentation RaylibRenderer → aucune dépendance Raylib dans le métier, un seul backend initial, test de compilation du core indépendant.
 
 **Recette P1 :** fenêtre/canvas, caméra interactive, menu en français/anglais et build des quatre cibles ; tests du core et de localisation verts.
 
@@ -439,6 +451,8 @@ Peut avancer partiellement en parallèle de P3/P4 sur les assets, mais l'intégr
 - [ ] P5.09 — Composer ambiance sonore et mixage train/effets/météo/musique, volumes séparés → pas de saturation, pause/reprise correcte.
 - [ ] P5.10 — Ajouter mode zen sans UI et capture d'écran, commandes d'heure/météo accessibles → contemplation sans gêne et sortie évidente.
 - [ ] P5.11 — Recette artistique sur jour, crépuscule, nuit, pluie et neige avec profils bas/haut → lisibilité et cohérence visuelle.
+
+- [ ] P5.12 — Automatiser localement la production et la validation du catalogue 3D original (scripts, GLB, pivots, raccords, triangles, aperçus) → reconstruction documentée et assets testés dans le jeu.
 
 ### Phase 6 — V1 ferroviaire et construction enrichie
 
