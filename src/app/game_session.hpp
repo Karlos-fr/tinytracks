@@ -8,9 +8,11 @@
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
 #include "railway/catalog_showcase.hpp"
+#include "railway/rail_editor.hpp"
 #include "rendering/renderer.hpp"
 #include "world/flat_board.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -56,8 +58,8 @@ public:
                     return false;
                 }
                 try {
-                    auto showcase =
-                        railway::makeCatalogShowcase(railway::parseRailCatalog(*source));
+                    railCatalog_ = railway::parseRailCatalog(*source);
+                    auto showcase = railway::makeCatalogShowcase(railCatalog_);
                     if (!showcase) {
                         shutdown();
                         return false;
@@ -74,6 +76,9 @@ public:
         selected_.reset();
         ticks_ = 0;
         suppressInput_ = false;
+        activePiece_.reset();
+        selectedRail_.reset();
+        preview_.reset();
         return true;
     }
 
@@ -130,26 +135,87 @@ public:
         if (controls.zoom) {
             camera_.setZoomFraction(*controls.zoom);
         }
+        if (controls.piece) {
+            activePiece_ = controls.piece;
+            selectedRail_.reset();
+        }
+        if (controls.rotatePiece || actions.rotate) {
+            placementHeading_ = (placementHeading_ + 4) % railway::kHeadingCount;
+        }
+        if ((controls.deletePiece || actions.remove) && selectedRail_) {
+            if (rails_.remove(*selectedRail_)) {
+                selectedRail_.reset();
+            }
+        }
+        preview_.reset();
+        previewAllowed_ = false;
+        std::optional<railway::PlacementCandidate> candidate;
+        if (activePiece_ && *activePiece_ < kPieceTypes.size() && !controls.consumed) {
+            const auto ground = camera_.pickGround(actions.pointer, viewport);
+            if (ground && world::FlatBoard::contains(*ground)) {
+                const auto desired =
+                    railway::makeRailPose({ground->x, ground->z}, 0, placementHeading_);
+                if (desired) {
+                    preview_ = railway::PlacedRail{
+                        {}, core::TypeId{std::string(kPieceTypes[*activePiece_])}, *desired};
+                    const auto prepared = railway::preparePlacement(railCatalog_, rails_,
+                                                                    preview_->type, preview_->pose);
+                    if (prepared) {
+                        preview_->pose = prepared->pose;
+                        previewAllowed_ = true;
+                        candidate = *prepared;
+                    }
+                }
+            }
+        }
         if (!controls.consumed) {
             camera_.pan(actions.pan, viewport);
             camera_.orbit(actions.orbit);
             camera_.zoom(actions.zoom);
             if (actions.tap) {
                 selected_ = camera_.pickGround(actions.pointer, viewport);
-                if (scene_ == rendering::SceneKind::Board && selected_ &&
-                    !world::FlatBoard::contains(*selected_)) {
-                    selected_.reset();
+                if (activePiece_) {
+                    if (previewAllowed_ && preview_ && candidate) {
+                        const auto added = rails_.add(preview_->type, candidate->pose);
+                        if (added) {
+                            selectedRail_ = *added;
+                        }
+                    }
+                } else if (selected_) {
+                    selectedRail_ =
+                        railway::findRailAt(railCatalog_, rails_, {selected_->x, selected_->z});
                 }
             }
         }
         if (actions.cancel) {
             selected_.reset();
+            selectedRail_.reset();
+            activePiece_.reset();
+            preview_.reset();
         }
         camera_.update(seconds);
-        renderer_.draw({scene_, world::FlatBoard::kHalfExtent, rails_.rails(), camera_.view(),
-                        layout, catalogs_.text("ui.menu.title"), catalogs_.text("ui.menu.language"),
-                        catalogs_.text("ui.menu.recenter"), catalogs_.text("ui.menu.orbit"),
-                        catalogs_.text("ui.menu.zoom"), camera_.zoomFraction(), selected_, ticks_,
+        renderer_.draw({scene_,
+                        world::FlatBoard::kHalfExtent,
+                        rails_.rails(),
+                        preview_,
+                        previewAllowed_,
+                        selectedRail_,
+                        camera_.view(),
+                        layout,
+                        catalogs_.text("ui.menu.title"),
+                        catalogs_.text("ui.menu.language"),
+                        catalogs_.text("ui.menu.recenter"),
+                        catalogs_.text("ui.menu.orbit"),
+                        catalogs_.text("ui.menu.zoom"),
+                        catalogs_.text("ui.editor.palette"),
+                        {catalogs_.text(kPieceTypes[0]), catalogs_.text(kPieceTypes[1]),
+                         catalogs_.text(kPieceTypes[2]), catalogs_.text(kPieceTypes[3])},
+                        catalogs_.text("ui.editor.rotate"),
+                        catalogs_.text("ui.editor.delete"),
+                        activePiece_,
+                        camera_.zoomFraction(),
+                        selected_,
+                        ticks_,
                         batch->interpolation});
         return true;
     }
@@ -172,11 +238,16 @@ public:
         loop_.shutdown();
         services_ = {};
         rails_ = {};
+        railCatalog_ = {};
         input_.reset();
         menu_.reset();
     }
 
 private:
+    /** @brief Ordre stable des quatre références proposées dans la palette. */
+    static constexpr std::array<std::string_view, 4> kPieceTypes{
+        "rail.straight_2", "rail.curve_r72_45", "rail.turnout_r40_right",
+        "rail.turnout_r104_right"};
     /** @brief Renderer non propriétaire. */
     rendering::IRenderer &renderer_;
     /** @brief Plateau jouable normal ou diorama graphique demandé au lancement. */
@@ -185,6 +256,8 @@ private:
     platform::HostServices services_;
     /** @brief Rails raccordés de présentation avant l'arrivée de l'éditeur P2.C. */
     railway::PlacedRailList rails_;
+    /** @brief Catalogue partagé possédé par la session pour valider l'édition. */
+    railway::RailCatalog railCatalog_;
     /** @brief Horloge et état de vie. */
     FrameLoop loop_;
     /** @brief Normalisation des gestes. */
@@ -198,6 +271,16 @@ private:
         {.english = i18n::kEnglish, .french = i18n::kFrench, .pseudo = i18n::kPseudo}};
     /** @brief Sélection de contrôle au sol. */
     std::optional<core::Vec3> selected_;
+    /** @brief Type actif dans la palette, ou absence en mode sélection. */
+    std::optional<std::size_t> activePiece_;
+    /** @brief Rail sélectionné pour suppression. */
+    std::optional<core::InstanceId> selectedRail_;
+    /** @brief Aperçu courant coloré par le renderer. */
+    std::optional<railway::PlacedRail> preview_;
+    /** @brief Validité métier de l'aperçu courant. */
+    bool previewAllowed_{};
+    /** @brief Rotation horaire courante de la palette en pas de 11,25 degrés. */
+    unsigned placementHeading_{};
     /** @brief Nombre de pas exécutés, avant introduction de la simulation ferroviaire. */
     std::uint64_t ticks_{};
     /** @brief Attend la fin des gestes maintenus pendant la suspension. */

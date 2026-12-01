@@ -34,6 +34,10 @@ struct RawInput {
     bool recenter{};
     /** @brief Demande ponctuelle d'annulation au clavier. */
     bool cancel{};
+    /** @brief Rotation ponctuelle de la pièce à poser. */
+    bool rotate{};
+    /** @brief Suppression ponctuelle de la pièce sélectionnée. */
+    bool remove{};
 };
 
 /** @brief Actions indépendantes du type de périphérique. */
@@ -58,6 +62,10 @@ struct InputActions {
     bool recenter{};
     /** @brief Annulation demandée. */
     bool cancel{};
+    /** @brief Rotation de la pièce à poser demandée. */
+    bool rotate{};
+    /** @brief Suppression de la pièce sélectionnée demandée. */
+    bool remove{};
 };
 
 /** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
@@ -84,6 +92,8 @@ public:
         result.released = !down && wasDown_;
         result.recenter = raw.recenter;
         result.cancel = raw.cancel;
+        result.rotate = raw.rotate;
+        result.remove = raw.remove;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
                                raw.pointer.y - previous_.pointer.y};
         if (result.pressed) {

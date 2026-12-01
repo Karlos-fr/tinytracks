@@ -198,6 +198,12 @@ Le binaire `build/phase1-linux/tinytracks` se lance depuis n'importe quel réper
 
 Recette Linux du 1er décembre 2026 : génération effective sans VTK, build Release GCC 14.2 avec clang-format/clang-tidy LLVM 20.1.2, **21/21 CTest** sous Xvfb/Mesa. La capture de la vraie fenêtre montre les quatre modèles, les angles et les trois raccords ; elle a été inspectée visuellement. Le cœur Debug passe **15/15 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites.
 
+### Recette de l'éditeur de rails (P2.C)
+
+La palette n'apparaît que lorsque la hauteur de fenêtre permet de conserver les contrôles caméra lisibles. Un clic choisit un type, `E` ou le bouton dédié tourne l'aperçu par pas de 45°, et Échap revient au mode sélection. Suppr/Retour arrière ou le bouton de suppression retire l'instance sélectionnée. L'aperçu vert indique une pose autorisée ; le rouge signale un port incompatible ou une superposition manifeste. L'aimantation recherche linéairement les ports libres dans un rayon de 0,45 unité et conserve la rotation explicitement choisie.
+
+Recette Linux du 1er décembre 2026 : **22/22 CTest** avec build qualité GCC 14.2/LLVM 20.1.2. La recette X11 injecte de vrais événements souris pour choisir un droit, afficher son aperçu, le poser, tourner l'aperçu suivant, sélectionner la pièce et la supprimer. Les captures verte et posée ont été inspectées visuellement. Les tests sans GPU couvrent aussi l'aimantation compatible, le refus d'une orientation incompatible, la collision polygonale et la sélection. Le cœur Debug passe **16/16 CTest** sous ASan, UBSan et détection de fuites.
+
 **Recette disponible au 1er décembre 2026 :** configuration CMake et compilation dans un dossier de build neuf, 15/15 CTest sous GCC 14.2/Raylib 6.0 précompilé, rendu et cache GPU sous Xvfb/Mesa, et validation négative des GLB. Cette exécution a été réalisée sur une **copie locale de sources partielle** où le générateur était remplacé par une fixture de copie des modèles précédemment validés ; elle valide le branchement CMake, la distribution et les tests, pas la régénération réelle depuis le HEAD GitHub. Les tâches P1.01, P1.03, P1.08 et P1.13 conservent leurs cases ouvertes jusqu'aux recettes restantes.
 
 ### Isolation des tests GPU Linux

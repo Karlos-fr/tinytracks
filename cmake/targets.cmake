@@ -51,6 +51,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/catalog_showcase.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/world.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
@@ -124,6 +125,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_catalog_showcase_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_catalog_showcase_tests)
     add_test(NAME tinytracks_catalog_showcase_tests COMMAND tinytracks_catalog_showcase_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    add_executable(tinytracks_rail_editor_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/rail_editor_test.cpp")
+    target_link_libraries(tinytracks_rail_editor_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_rail_editor_tests)
+    add_test(NAME tinytracks_rail_editor_tests COMMAND tinytracks_rail_editor_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)

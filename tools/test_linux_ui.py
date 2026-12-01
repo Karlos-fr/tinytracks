@@ -136,6 +136,24 @@ def run(executable, output, working_directory=None, reference=None, demo=False):
             button(1, False)
             zoom = capture('04-zoom')
             require(ImageChops.difference(orbit, zoom).getbbox(), 'Curseur de zoom inactif')
+            click(100, 325)
+            move(450, 500)
+            preview = capture('04a-preview')
+            require(ImageChops.difference(zoom, preview).crop((320, 0, 960, 600)).getbbox(),
+                    'Aperçu de rail absent')
+            click(450, 500)
+            placed = capture('04b-placed')
+            require(ImageChops.difference(preview, placed).getbbox(), 'Pose de rail inactive')
+            click(100, 490)
+            move(520, 500)
+            rotated = capture('04c-rotated-preview')
+            require(ImageChops.difference(placed, rotated).getbbox(), 'Rotation de rail inactive')
+            key('Escape')
+            click(450, 500)
+            click(100, 530)
+            deleted = capture('04d-deleted')
+            require(ImageChops.difference(placed, deleted).getbbox(),
+                    'Sélection ou suppression de rail inactive')
             click(700, 300)
             selected = capture('05-selection')
             require(ImageChops.difference(zoom, selected).getbbox(), 'Sélection inactive')
@@ -170,7 +188,7 @@ def run(executable, output, working_directory=None, reference=None, demo=False):
                                                            data=(32, [wm_delete, 0, 0, 0, 0])))
             connection.sync()
             require(process.wait(timeout=5) == 0, 'Fermeture du jeu en erreur')
-            print('PASS : FR/EN, capture UI, orbite, zoom, sélection, Échap, R, pan, molette, resize, fermeture')
+            print('PASS : FR/EN, caméra, palette, aperçu, rotation, pose, sélection, suppression, resize, fermeture')
         finally:
             if process.poll() is None:
                 process.terminate()

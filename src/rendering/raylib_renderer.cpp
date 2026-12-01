@@ -62,26 +62,28 @@ void drawLabel(std::string_view text, tinytracks::ui::Rect bounds, double nomina
  * @param bounds Rectangle interactif du bouton.
  * @param text Texte traduit.
  * @param size Taille nominale du texte.
+ * @param background Couleur de fond reflétant l'état du bouton.
  * @return Aucun (void).
  */
-void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size) {
-    DrawRectangleRounded(toRaylib(bounds), 0.22F, 8, Color{235, 231, 217, 255});
+void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size,
+                Color background = Color{235, 231, 217, 255}) {
+    DrawRectangleRounded(toRaylib(bounds), 0.22F, 8, background);
     drawLabel(text, bounds, size, Color{51, 65, 66, 255});
 }
 
 /**
  * @brief Dessine les instances ferroviaires avec leurs poses quantifiées.
- * @param rails Instances métier à présenter dans leur ordre d'ajout.
+ * @param frame Image contenant instances, sélection et aperçu.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
  * @return Aucun (void).
  */
-void drawRails(std::span<const tinytracks::railway::PlacedRail> rails,
+void drawRails(const tinytracks::rendering::RenderFrame &frame,
                const tinytracks::rendering::ResourceCache &models) {
-    for (const auto &rail : rails) {
+    const auto drawRail = [&models](const tinytracks::railway::PlacedRail &rail, Color tint) {
         const auto *resource =
             dynamic_cast<const tinytracks::rendering::RaylibModel *>(models.get(rail.type.value));
         if (resource == nullptr) {
-            continue;
+            return;
         }
         const Vector3 position{
             static_cast<float>(rail.pose.x) / static_cast<float>(tinytracks::railway::kPoseScale),
@@ -90,7 +92,14 @@ void drawRails(std::span<const tinytracks::railway::PlacedRail> rails,
         const float angle = -static_cast<float>(rail.pose.heading) * 360.0F /
                             static_cast<float>(tinytracks::railway::kHeadingCount);
         DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angle, {1.0F, 1.0F, 1.0F},
-                    WHITE);
+                    tint);
+    };
+    for (const auto &rail : frame.rails) {
+        drawRail(rail, frame.selectedRail == rail.id ? Color{255, 210, 80, 255} : WHITE);
+    }
+    if (frame.preview) {
+        drawRail(*frame.preview,
+                 frame.previewAllowed ? Color{120, 255, 150, 180} : Color{255, 90, 90, 180});
     }
 }
 
@@ -113,7 +122,7 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
         const float side = static_cast<float>(frame.boardHalfExtent * 2.0);
         DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, Color{184, 202, 158, 255});
         DrawGrid(static_cast<int>(frame.boardHalfExtent), 2.0F);
-        drawRails(frame.rails, models);
+        drawRails(frame, models);
     } else {
         DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
         if (prototype != nullptr) {
@@ -171,6 +180,18 @@ void drawMenu(const tinytracks::rendering::RenderFrame &frame) {
     DrawCircleV({track.x + track.width * static_cast<float>(frame.zoomFraction),
                  track.y + track.height * 0.5F},
                 track.height * 0.32F, Color{242, 206, 132, 255});
+    if (menu.editorVisible) {
+        drawLabel(frame.paletteLabel, menu.paletteTitle, menu.textSize * 0.85, RAYWHITE);
+        for (std::size_t index = 0; index < menu.pieces.size(); ++index) {
+            const Color background =
+                frame.activePiece == index ? Color{242, 206, 132, 255} : Color{235, 231, 217, 255};
+            drawButton(menu.pieces[index], frame.pieceLabels[index], menu.textSize * 0.78,
+                       background);
+        }
+        drawButton(menu.rotatePiece, frame.rotatePieceLabel, menu.textSize * 0.82);
+        drawButton(menu.deletePiece, frame.deletePieceLabel, menu.textSize * 0.82,
+                   frame.selectedRail ? Color{242, 206, 132, 255} : Color{190, 190, 180, 255});
+    }
 }
 
 } // namespace
@@ -351,6 +372,8 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     raw.wheel = GetMouseWheelMove();
     raw.recenter = IsKeyPressed(KEY_R);
     raw.cancel = IsKeyPressed(KEY_ESCAPE);
+    raw.rotate = IsKeyPressed(KEY_E);
+    raw.remove = IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE);
     return raw;
 }
 

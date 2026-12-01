@@ -7,6 +7,7 @@
 #include "platform/common/input.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -55,6 +56,16 @@ struct MenuLayout {
     Rect zoomLabel{};
     /** @brief Piste interactive du curseur de zoom. */
     Rect zoomTrack{};
+    /** @brief Visibilité des commandes de l'éditeur sur une surface assez haute. */
+    bool editorVisible{};
+    /** @brief Libellé de la palette de rails. */
+    Rect paletteTitle{};
+    /** @brief Boutons des quatre références du catalogue. */
+    std::array<Rect, 4> pieces{};
+    /** @brief Bouton de rotation de l'aperçu. */
+    Rect rotatePiece{};
+    /** @brief Bouton de suppression de la sélection. */
+    Rect deletePiece{};
 };
 
 /**
@@ -72,15 +83,21 @@ inline MenuLayout makeMenuLayout(core::Viewport viewport) noexcept {
     const auto row = [scale, width](double y, double height) {
         return Rect{18.0 * scale, y * scale, width, height * scale};
     };
+    const bool editorVisible = viewport.height >= 570.0;
     return {true,
             18.0 * scale,
-            {8.0 * scale, 8.0 * scale, 244.0 * scale, 228.0 * scale},
+            {8.0 * scale, 8.0 * scale, 244.0 * scale, (editorVisible ? 448.0 : 228.0) * scale},
             row(18.0, 25.0),
             row(47.0, 36.0),
             row(88.0, 36.0),
             row(129.0, 36.0),
             row(172.0, 20.0),
-            row(195.0, 28.0)};
+            row(195.0, 28.0),
+            editorVisible,
+            row(228.0, 18.0),
+            {row(248.0, 28.0), row(280.0, 28.0), row(312.0, 28.0), row(344.0, 28.0)},
+            row(378.0, 28.0),
+            row(412.0, 28.0)};
 }
 
 /** @brief Commandes produites par les widgets et indication de capture. */
@@ -95,6 +112,12 @@ struct MenuActions {
     bool orbit{};
     /** @brief Nouvelle valeur normalisée du curseur, si modifiée. */
     std::optional<double> zoom;
+    /** @brief Index du type choisi dans la palette, si activé. */
+    std::optional<std::size_t> piece;
+    /** @brief Rotation de l'aperçu demandée. */
+    bool rotatePiece{};
+    /** @brief Suppression de la sélection demandée. */
+    bool deletePiece{};
 };
 
 /** @brief Capture un geste UI jusqu'à sa fin pour éviter toute interaction avec le monde. */
@@ -124,6 +147,18 @@ public:
                 capture_ = Capture::Orbit;
             } else if (layout.zoomTrack.contains(input.pointer)) {
                 capture_ = Capture::Zoom;
+            } else if (layout.editorVisible) {
+                for (std::size_t index = 0; index < layout.pieces.size(); ++index) {
+                    if (layout.pieces[index].contains(input.pointer)) {
+                        capture_ =
+                            static_cast<Capture>(static_cast<unsigned>(Capture::Piece0) + index);
+                    }
+                }
+                if (layout.rotatePiece.contains(input.pointer)) {
+                    capture_ = Capture::RotatePiece;
+                } else if (layout.deletePiece.contains(input.pointer)) {
+                    capture_ = Capture::DeletePiece;
+                }
             }
         }
         result.consumed = capture_ != Capture::None || layout.panel.contains(input.pointer);
@@ -139,6 +174,18 @@ public:
                 result.recenter =
                     capture_ == Capture::Recenter && layout.recenter.contains(input.pointer);
                 result.orbit = capture_ == Capture::Orbit && layout.orbit.contains(input.pointer);
+                const auto captureValue = static_cast<unsigned>(capture_);
+                const auto firstPiece = static_cast<unsigned>(Capture::Piece0);
+                if (captureValue >= firstPiece && captureValue < firstPiece + 4) {
+                    const auto index = captureValue - firstPiece;
+                    if (layout.pieces[index].contains(input.pointer)) {
+                        result.piece = index;
+                    }
+                }
+                result.rotatePiece =
+                    capture_ == Capture::RotatePiece && layout.rotatePiece.contains(input.pointer);
+                result.deletePiece =
+                    capture_ == Capture::DeletePiece && layout.deletePiece.contains(input.pointer);
             }
             reset();
         }
@@ -169,6 +216,18 @@ private:
         Orbit,
         /** @brief Curseur de zoom. */
         Zoom,
+        /** @brief Première des quatre références de la palette. */
+        Piece0,
+        /** @brief Deuxième référence de la palette. */
+        Piece1,
+        /** @brief Troisième référence de la palette. */
+        Piece2,
+        /** @brief Quatrième référence de la palette. */
+        Piece3,
+        /** @brief Rotation de l'aperçu. */
+        RotatePiece,
+        /** @brief Suppression de la sélection. */
+        DeletePiece,
     };
     /** @brief Capture active jusqu'à la fin du geste. */
     Capture capture_{Capture::None};

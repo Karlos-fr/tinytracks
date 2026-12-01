@@ -8,6 +8,7 @@
 #include "rendering/camera.hpp"
 #include "ui/menu.hpp"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -32,6 +33,12 @@ struct RenderFrame {
     double boardHalfExtent{};
     /** @brief Rails à dessiner, dans l'ordre métier de la liste simple. */
     std::span<const railway::PlacedRail> rails;
+    /** @brief Aperçu de pose affiché sous le pointeur. */
+    std::optional<railway::PlacedRail> preview;
+    /** @brief Autorisation de la pose prévisualisée. */
+    bool previewAllowed{};
+    /** @brief Instance actuellement sélectionnée pour suppression. */
+    std::optional<core::InstanceId> selectedRail;
     /** @brief Vue orthographique. */
     CameraView camera;
     /** @brief Layout du menu. */
@@ -46,6 +53,16 @@ struct RenderFrame {
     std::string_view orbit;
     /** @brief Libellé traduit du zoom. */
     std::string_view zoomLabel;
+    /** @brief Titre traduit de la palette. */
+    std::string_view paletteLabel;
+    /** @brief Noms traduits des quatre types de rails. */
+    std::array<std::string_view, 4> pieceLabels;
+    /** @brief Libellé traduit de la rotation de pièce. */
+    std::string_view rotatePieceLabel;
+    /** @brief Libellé traduit de la suppression. */
+    std::string_view deletePieceLabel;
+    /** @brief Type actif dans la palette, ou absence. */
+    std::optional<std::size_t> activePiece;
     /** @brief Valeur du curseur de zoom. */
     double zoomFraction{};
     /** @brief Position sélectionnée au sol, sans modification du monde. */
