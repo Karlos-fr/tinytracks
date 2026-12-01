@@ -430,7 +430,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   La recette Android sur matériel ARM64 et l'exécution sur un système à l'API minimale restent à vérifier. La recette graphique et tactile sur appareil réel relève de P0.05, et la recette navigateur de P0.06.
 
   Le commit de recette `bb7e233` a été vérifié sur `origin/main` avant la clôture de P0.03. La recette a été exécutée localement, sans GitHub Actions.
-- [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
+- [x] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
 
   La [scène minimale](tests/probes/scene_probe.cpp) dessine un plateau, un rail et un cube-locomotive en projection orthographique. Le test ouvre une fenêtre de 640 × 480 et vérifie la présence du cube en relisant le pixel central. Le binaire peut aussi être lancé en mode interactif, sans l'option `--verify`.
 
