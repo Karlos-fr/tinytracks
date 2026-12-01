@@ -417,11 +417,46 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   python tools/probe_cpp.py --compiler em++ --output-suffix .js --runner node
   ```
 
-  Les modes compile et link ne prétendent pas exécuter le programme sur la cible. Pour Android, compléter par une recette d'exécution sur appareil avec un lanceur adapté ; pour le Web, la recette navigateur est prévue en P0.06. Les options de standard peuvent être adaptées à la version testée avec --cxx23 et --cxx26. Ne pas utiliser un mode C++26 en production tant que la matrice commune n'est pas validée. C++23 reste le choix provisoire ; aucun passage à P0.04 avant clôture de P0.03. Contrôle documentaire Tree-sitter : nouvelle tentative d'installation infructueuse (aucun paquet disponible dans l'environnement) ; tests du contrôleur non exécutés. La nouvelle sonde a été réellement exécutée sur Linux, et sa version distante est identique au fichier testé.
+  Les modes compile et link ne prétendent pas exécuter le programme sur la cible. Pour Android, compléter par une recette d'exécution sur appareil avec un lanceur adapté ; pour le Web, la recette navigateur est prévue en P0.06. Les options de standard peuvent être adaptées à la version testée avec --cxx23 et --cxx26. Ne pas utiliser un mode C++26 en production tant que la matrice commune n'est pas validée. C++23 reste le choix provisoire ; P0.03 à P0.06 sont reportées sur décision du propriétaire ; elles restent à réaliser et ne sont pas cochées. P0.07 peut être préparée sans attendre, mais la validation complète de la phase 0 reste bloquée jusqu'à leur recette. Contrôle documentaire Tree-sitter : nouvelle tentative d'installation infructueuse (aucun paquet disponible dans l'environnement) ; tests du contrôleur non exécutés. La nouvelle sonde a été réellement exécutée sur Linux, et sa version distante est identique au fichier testé.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
 - [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
 - [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
 - [ ] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.
+
+  **Avancement partiel (1er décembre 2026) — priorité donnée à P0.07 sur décision du propriétaire**
+
+  - [x] Essais préliminaires directs EGL/OpenGL et OpenGL ES : compilation et liaison de shaders GLSL 330 et ES 300, framebuffer RGBA8 complet, lecture de pixels, mélange alpha et mélange additif, deux créations indépendantes de contexte avec reconstruction de toutes les ressources.
+  - [x] Génération déterministe d'un GLB minimal avec un triangle et matériau émissif via [tools/generate_graphics_fixture.py](tools/generate_graphics_fixture.py) ; lecture indépendante avec trimesh vérifiée : 3 sommets, 1 face, bornes [-1,-1,0] à [1,1,0], facteur émissif [0,0.5,0]. Le blob Git du générateur correspond au fichier exécuté (6a2f8f79c5d01628d65bb927904fd7d53946c2fd).
+  - [x] Préparer [tests/probes/graphics_probe.cpp](tests/probes/graphics_probe.cpp) et une cible CMake/CTest optionnelle desktop pour tester réellement Raylib : géométrie GLB et pixel rendu, shader personnalisé (refus du shader de repli), framebuffer, transparence, addition et deux cycles de création/reconstruction.
+  - [ ] Compiler et exécuter cette sonde avec Raylib sur Windows et Linux.
+  - [ ] Adapter son lancement et son stockage de fixture au cycle de vie Android et Emscripten ; vérifier la même logique sur appareil et navigateur, y compris interruption, perte réelle du contexte et restauration.
+  - [ ] Valider l'import du facteur émissif dans le pipeline de matériaux Raylib et le comportement de la transparence en scène 3D (profondeur/tri).
+  - [ ] Valider les compromis graphiques sur les quatre plateformes avec des résultats mesurés.
+
+  | Cible | Résultat effectif |
+  |---|---|
+  | Linux OpenGL | Mesa 25.0.7, llvmpipe logiciel, contexte Core 4.5 (demandé 3.3), shader GLSL 330 ; 2 cycles réussis |
+  | Linux OpenGL ES | Mesa 25.0.7, llvmpipe logiciel, contexte ES 3.2 (demandé 3), shader GLSL ES 300 ; 2 cycles réussis |
+  | Linux Raylib | Non compilé ni exécuté : bibliothèque et en-têtes absents, accès réseau à GitHub indisponible depuis le conteneur |
+  | Windows Raylib | Non testé |
+  | Android Raylib | Non testé ; EGL logiciel Linux ne valide pas le NDK ni le GPU mobile |
+  | Web Raylib | Non testé ; ES 300 ne valide pas WebGL2 ni la reprise de contexte navigateur |
+
+  Les quatre cycles EGL ont produit les mêmes valeurs RGBA : alpha rouge à 50 % sur fond bleu [128,0,127,191] ; addition verte à 25 % [128,64,127,255]. Le framebuffer était complet, les shaders compilés/liés et aucune erreur GL n'a été détectée. Ces essais exploratoires ont utilisé ctypes et les fonctions EGL/GL disponibles sur l'hôte ; ils ne prouvent ni le chargement GLB par Raylib, ni la gestion d'une perte imprévue de contexte, ni les performances GPU. La sonde Raylib versionnée n'a pas été exécutée.
+
+  **Reproduction prévue sur desktop (non exécutée ici)** : avec Raylib 6.0 installé et son package CMake disponible, Python et dépendances documentaires installés :
+
+  ```sh
+  cmake -S . -B build-graphics -DTINYTRACKS_GRAPHICS_PROBE=ON
+  cmake --build build-graphics
+  ctest --test-dir build-graphics --output-on-failure
+  ```
+
+  Sous Linux sans écran, utiliser xvfb-run -a ctest --test-dir build-graphics --output-on-failure si Xvfb et le pilote GL sont disponibles. La cible dépend obligatoirement du contrôle documentaire ; pas de désactivation. L'option est désactivée par défaut jusqu'à disponibilité de Raylib. La sonde desktop actuelle ne constitue pas un lanceur Android/Web.
+
+  **Compromis provisoires :** GLSL 330/ES 300, framebuffer RGBA8, émissifs LDR et mélange additif pour les halos, transparences triées, ressources GPU reconstructibles depuis les assets. Bloom facultatif en résolution réduite ; pas de HDR ou d'ombres avancées imposés avant mesure. Prévoir un état CPU conservé indépendamment du contexte GPU. Les shaders pourront partager leur logique avec préambules propres à chaque profil. Aucun backend moderne supplémentaire requis par ces résultats préliminaires.
+
+  **Blocages :** Raylib 6.0 et SDK cibles non disponibles dans l'environnement ; connexion réseau du conteneur indisponible. Tree-sitter Python et sa grammaire C++ restent absents, donc le contrôleur et ses auto-tests n'ont pas été exécutés. P0.07 reste ouverte. Ne pas assimiler une sonde écrite à un test réussi. Aucune GitHub Actions utilisée.
 - [ ] P0.08 — Faire deux prototypes artistiques low poly toy-like (variantes de matériaux/éclairage) avec un rail, un train, un sapin et une guirlande → direction visuelle sélectionnée.
 - [ ] P0.09 — Définir appareils/navigateurs de référence, budgets de performance et profils qualité → scène benchmark et protocole reproductible.
 - [ ] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement.
