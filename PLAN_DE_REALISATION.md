@@ -454,7 +454,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
   Sous Linux sans écran, la commande de recette est `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ctest --test-dir build-scene -C Release --output-on-failure`. Le rendu Linux a été validé avec un pilote logiciel. Aucun test de performance ou de pilote matériel Linux n'est déduit de cette recette.
 
-- [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
+- [x] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
 
   Le projet de recette [Android](platforms/android/build.gradle) empaquette le même fichier C++ que la version desktop. L'APK de débogage utilise `NativeActivity`, le NDK `30.0.16248370`, CMake 4.1.2, l'ABI `arm64-v8a` et une API minimale de 24. Gradle 9.8.2, AGP 9.4.1 et le SDK Android 37.0 ont servi à la compilation. Raylib provient du commit vérifié en P0.04.
 
@@ -464,7 +464,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   adb shell am start -W -n org.tinytracks.probe/android.app.NativeActivity
   ```
 
-  Sur l'AYN Odin 2 Portal (Android API 33, Adreno 740), l'APK a démarré devant l'utilisateur. Deux contacts injectés via `adb shell input touchscreen swipe 960 540 960 540 140` sont passés par le chemin tactile Android de Raylib. Le journal a signalé un seul changement par contact et les trois captures `adb exec-out screencap -p` ont confirmé le passage du cube de bleu à orange puis à bleu. Les contrôles documentaires et les trois tests CTest passent également sur Windows et Linux.
+  Sur l'AYN Odin 2 Portal (Android API 33, Adreno 740), l'APK a affiché la scène. Deux contacts injectés via `adb shell input touchscreen swipe 960 540 960 540 140` sont passés par le chemin tactile Android de Raylib. Le journal a signalé un seul changement par contact et les trois captures `adb exec-out screencap -p` ont confirmé le passage du cube de bleu à orange puis à bleu. Les contrôles documentaires et les trois tests CTest passent également sur Windows et Linux.
 
   Le build Android standard de Raylib 6.0 active son chemin OpenGL ES 2. Le pilote de l'Odin expose OpenGL ES 3.2, ce qui ne valide pas à lui seul les shaders ES 3 dans Raylib. Cette preuve fait partie de P0.07. L'exécution sur un système Android API 24 n'a pas été testée.
 
