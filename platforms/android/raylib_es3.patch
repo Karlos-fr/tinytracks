@@ -1,0 +1,45 @@
+diff --git a/cmake/LibraryConfigurations.cmake b/cmake/LibraryConfigurations.cmake
+--- a/cmake/LibraryConfigurations.cmake
++++ b/cmake/LibraryConfigurations.cmake
+@@ -77,5 +77,7 @@
+ elseif (${PLATFORM} STREQUAL "Android")
+     set(PLATFORM_CPP "PLATFORM_ANDROID")
+-    set(GRAPHICS "GRAPHICS_API_OPENGL_ES2")
++    if(NOT GRAPHICS)
++        set(GRAPHICS "GRAPHICS_API_OPENGL_ES2")
++    endif()
+     set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+     list(APPEND raylib_sources ${ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c)
+diff --git a/src/platforms/rcore_android.c b/src/platforms/rcore_android.c
+--- a/src/platforms/rcore_android.c
++++ b/src/platforms/rcore_android.c
+@@ -948,4 +948,4 @@
+     const EGLint contextAttribs[] = {
+-        EGL_CONTEXT_CLIENT_VERSION, 2,
++        EGL_CONTEXT_CLIENT_VERSION, (rlGetVersion() == RL_OPENGL_ES_30)? 3 : 2,
+         EGL_NONE
+     };
+@@ -1169,1 +1169,23 @@
++#if defined(TINYTRACKS_ANDROID_CONTEXT_PROBE)
++/**
++ * @brief Détruit réellement le contexte EGL et reconstruit Raylib dans la même activité.
++ * @param none Aucun paramètre.
++ * @return Vrai si un contexte EGL est de nouveau courant.
++ */
++bool tinytracksRecreateAndroidContext(void)
++{
++    if (platform.app->window == NULL || platform.app->destroyRequested ||
++        eglGetCurrentContext() == EGL_NO_CONTEXT) return false;
++
++#if SUPPORT_MODULE_RTEXT
++    UnloadFontDefault();
++#endif
++    rlglClose();
++    ClosePlatform();
++    platform.contextRebindRequired = false;
++    AndroidCommandCallback(platform.app, APP_CMD_INIT_WINDOW);
++    return eglGetCurrentContext() != EGL_NO_CONTEXT;
++}
++#endif
++
+ // ANDROID: Map Android gamepad button to raylib gamepad button

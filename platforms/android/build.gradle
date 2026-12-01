@@ -6,6 +6,9 @@ plugins {
 }
 
 def raylibDir = providers.gradleProperty('raylibDir').get()
+def graphicsProbe = providers.gradleProperty('graphicsProbe').map { it.toBoolean() }.getOrElse(false)
+def probeTarget = graphicsProbe ? 'graphics_probe' : 'scene_probe'
+def graphicsAssets = layout.buildDirectory.dir('generated/graphics-assets')
 
 android {
     namespace = 'org.tinytracks.probe'
@@ -13,20 +16,23 @@ android {
     ndkVersion = '30.0.16248370'
 
     defaultConfig {
-        applicationId 'org.tinytracks.probe'
+        applicationId = graphicsProbe ? 'org.tinytracks.probe.graphics' : 'org.tinytracks.probe'
         minSdk 24
         targetSdk 33
         versionCode 1
         versionName 'p0.05'
+        manifestPlaceholders = [tinytracks_library: probeTarget]
 
         ndk {
             abiFilters 'arm64-v8a'
         }
         externalNativeBuild {
             cmake {
-                arguments '-DTINYTRACKS_SCENE_PROBE=ON', '-DANDROID_STL=c++_static',
+                arguments "-DTINYTRACKS_SCENE_PROBE=${graphicsProbe ? 'OFF' : 'ON'}",
+                          "-DTINYTRACKS_GRAPHICS_PROBE=${graphicsProbe ? 'ON' : 'OFF'}",
+                          '-DANDROID_STL=c++_static',
                           "-DTINYTRACKS_RAYLIB_SOURCE_DIR=${raylibDir}"
-                targets 'scene_probe'
+                targets probeTarget
             }
         }
     }
@@ -36,5 +42,22 @@ android {
             path '../../CMakeLists.txt'
             version = '4.1.2'
         }
+    }
+
+    if (graphicsProbe) {
+        sourceSets.main.assets.srcDir(graphicsAssets.get().asFile)
+    }
+}
+
+if (graphicsProbe) {
+    def generator = file('../../tools/generate_graphics_fixture.py')
+    def fixture = graphicsAssets.map { it.file('p007.glb') }
+    def generateGraphicsFixture = tasks.register('generateGraphicsFixture', Exec) {
+        inputs.file(generator)
+        outputs.file(fixture)
+        commandLine 'python', generator, fixture.get().asFile, '--emissive-texture'
+    }
+    tasks.named('preBuild') {
+        dependsOn(generateGraphicsFixture)
     }
 }

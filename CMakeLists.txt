@@ -36,7 +36,8 @@ add_test(NAME coding_rules_sources COMMAND "${Python3_EXECUTABLE}" "${TINYTRACKS
 
 # Scène minimale P0.04, indépendante du jeu.
 option(TINYTRACKS_SCENE_PROBE "Compiler et tester la scène minimale Raylib" OFF)
-if(TINYTRACKS_SCENE_PROBE)
+option(TINYTRACKS_GRAPHICS_PROBE "Compiler et tester les fonctions graphiques Raylib" OFF)
+if(TINYTRACKS_SCENE_PROBE OR TINYTRACKS_GRAPHICS_PROBE)
     enable_language(CXX)
     if(ANDROID OR EMSCRIPTEN)
         enable_language(C)
@@ -46,6 +47,9 @@ if(TINYTRACKS_SCENE_PROBE)
         endif()
         if(ANDROID)
             set(PLATFORM Android)
+            if(TINYTRACKS_GRAPHICS_PROBE)
+                set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
+            endif()
         else()
             set(PLATFORM Web)
             set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
@@ -53,60 +57,68 @@ if(TINYTRACKS_SCENE_PROBE)
         set(BUILD_EXAMPLES OFF)
         set(BUILD_SHARED_LIBS OFF)
         add_subdirectory("${TINYTRACKS_RAYLIB_SOURCE_DIR}" raylib EXCLUDE_FROM_ALL)
-        if(ANDROID)
-            add_library(scene_probe SHARED tests/probes/scene_probe.cpp)
-            # NativeActivity charge ce symbole par son nom. Forcer son extraction de l'archive.
-            target_link_options(scene_probe PRIVATE -u ANativeActivity_onCreate)
-        else()
-            add_executable(scene_probe tests/probes/scene_probe.cpp)
-            set_target_properties(scene_probe PROPERTIES SUFFIX ".html")
-            set(SCENE_WEB_SHELL "${CMAKE_CURRENT_SOURCE_DIR}/platforms/web/scene_shell.html")
-            set_property(TARGET scene_probe APPEND PROPERTY LINK_DEPENDS "${SCENE_WEB_SHELL}")
-            target_link_options(scene_probe PRIVATE "SHELL:--shell-file \"${SCENE_WEB_SHELL}\"")
+        if(ANDROID AND TINYTRACKS_GRAPHICS_PROBE)
+            target_compile_definitions(raylib PRIVATE TINYTRACKS_ANDROID_CONTEXT_PROBE)
         endif()
     else()
         find_package(raylib 6.0 EXACT CONFIG REQUIRED)
-        add_executable(scene_probe tests/probes/scene_probe.cpp)
     endif()
-    set_target_properties(scene_probe PROPERTIES
+endif()
+
+# Les deux sondes partagent l'empaquetage natif et la liaison propre à chaque cible.
+function(tinytracks_add_probe target)
+    if(ANDROID)
+        add_library(${target} SHARED "tests/probes/${target}.cpp")
+        # NativeActivity charge le point d'entrée par son nom.
+        target_link_options(${target} PRIVATE -u ANativeActivity_onCreate)
+    else()
+        add_executable(${target} "tests/probes/${target}.cpp")
+    endif()
+    if(EMSCRIPTEN)
+        set_target_properties(${target} PROPERTIES SUFFIX ".html")
+        set(webShell "${CMAKE_CURRENT_SOURCE_DIR}/platforms/web/scene_shell.html")
+        set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${webShell}")
+        target_link_options(${target} PRIVATE "SHELL:--shell-file \"${webShell}\"")
+    endif()
+    set_target_properties(${target} PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED YES
         CXX_EXTENSIONS NO
     )
-    target_link_libraries(scene_probe PRIVATE raylib)
+    target_link_libraries(${target} PRIVATE raylib)
     if(WIN32)
         # Le paquet statique Raylib 6.0 n'exporte pas sa dépendance WinMM.
-        target_link_libraries(scene_probe PRIVATE winmm)
+        target_link_libraries(${target} PRIVATE winmm)
     endif()
-    add_dependencies(scene_probe check_coding_rules)
+    add_dependencies(${target} check_coding_rules)
+endfunction()
+
+if(TINYTRACKS_SCENE_PROBE)
+    tinytracks_add_probe(scene_probe)
     if(NOT ANDROID AND NOT EMSCRIPTEN)
         add_test(NAME scene_probe COMMAND scene_probe --verify)
         set_tests_properties(scene_probe PROPERTIES TIMEOUT 20)
     endif()
 endif()
 
-# Sonde expérimentale desktop P0.07, indépendante du jeu.
-# N'est activée qu'après installation locale de Raylib 6.0.
-option(TINYTRACKS_GRAPHICS_PROBE "Compiler et tester la sonde graphique desktop" OFF)
 if(TINYTRACKS_GRAPHICS_PROBE)
-    enable_language(CXX)
-    find_package(raylib 6.0 CONFIG REQUIRED)
-    add_executable(graphics_probe tests/probes/graphics_probe.cpp)
-    set_target_properties(graphics_probe PROPERTIES
-        CXX_STANDARD 23
-        CXX_STANDARD_REQUIRED YES
-        CXX_EXTENSIONS NO
-    )
-    target_link_libraries(graphics_probe PRIVATE raylib)
-    add_dependencies(graphics_probe check_coding_rules)
+    tinytracks_add_probe(graphics_probe)
     set(TINYTRACKS_GRAPHICS_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p007.glb")
     add_custom_command(
         OUTPUT "${TINYTRACKS_GRAPHICS_FIXTURE}"
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_graphics_fixture.py" "${TINYTRACKS_GRAPHICS_FIXTURE}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_graphics_fixture.py" "${TINYTRACKS_GRAPHICS_FIXTURE}" --emissive-texture
         DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_graphics_fixture.py"
         VERBATIM
     )
     add_custom_target(graphics_fixture DEPENDS "${TINYTRACKS_GRAPHICS_FIXTURE}")
     add_dependencies(graphics_probe graphics_fixture)
-    add_test(NAME graphics_probe COMMAND graphics_probe "${TINYTRACKS_GRAPHICS_FIXTURE}")
+    if(EMSCRIPTEN)
+        set_property(TARGET graphics_probe APPEND PROPERTY LINK_DEPENDS "${TINYTRACKS_GRAPHICS_FIXTURE}")
+        target_link_options(graphics_probe PRIVATE "SHELL:--embed-file \"${TINYTRACKS_GRAPHICS_FIXTURE}@/p007.glb\"")
+    elseif(ANDROID)
+        target_link_libraries(graphics_probe PRIVATE GLESv3)
+    else()
+        add_test(NAME graphics_probe COMMAND graphics_probe "${TINYTRACKS_GRAPHICS_FIXTURE}")
+        set_tests_properties(graphics_probe PROPERTIES TIMEOUT 20)
+    endif()
 endif()

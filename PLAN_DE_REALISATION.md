@@ -484,40 +484,28 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
 - [ ] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.
 
-  **Avancement partiel (1er décembre 2026) — priorité donnée à P0.07 sur décision du propriétaire**
+  La [sonde Raylib](tests/probes/graphics_probe.cpp) charge le [GLB généré localement](tools/generate_graphics_fixture.py), vérifie ses trois sommets et son matériau émissif, compile un shader personnalisé et relit un framebuffer RGBA8. Les références RGB sont (128, 0, 127) pour le mélange alpha, (128, 64, 127) après addition, et (128, 63, 64) ou (64, 63, 128) pour les deux ordres de transparence 3D. Le triangle masqué par un objet opaque reste invisible.
 
-  - [x] Essais préliminaires directs EGL/OpenGL et OpenGL ES : compilation et liaison de shaders GLSL 330 et ES 300, framebuffer RGBA8 complet, lecture de pixels, mélange alpha et mélange additif, deux créations indépendantes de contexte avec reconstruction de toutes les ressources.
-  - [x] Génération déterministe d'un GLB minimal avec un triangle et matériau émissif via [tools/generate_graphics_fixture.py](tools/generate_graphics_fixture.py) ; lecture indépendante avec trimesh vérifiée : 3 sommets, 1 face, bornes [-1,-1,0] à [1,1,0], facteur émissif [0,0.5,0]. Le blob Git du générateur correspond au fichier exécuté (6a2f8f79c5d01628d65bb927904fd7d53946c2fd).
-  - [x] Préparer [tests/probes/graphics_probe.cpp](tests/probes/graphics_probe.cpp) et une cible CMake/CTest optionnelle desktop pour tester réellement Raylib : géométrie GLB et pixel rendu, shader personnalisé (refus du shader de repli), framebuffer, transparence, addition et deux cycles de création/reconstruction.
-  - [ ] Compiler et exécuter cette sonde avec Raylib sur Windows et Linux.
-  - [ ] Adapter son lancement et son stockage de fixture au cycle de vie Android et Emscripten ; vérifier la même logique sur appareil et navigateur, y compris interruption, perte réelle du contexte et restauration.
-  - [ ] Valider l'import du facteur émissif dans le pipeline de matériaux Raylib et le comportement de la transparence en scène 3D (profondeur/tri).
-  - [ ] Valider les compromis graphiques sur les quatre plateformes avec des résultats mesurés.
-
-  | Cible | Résultat effectif |
+  | Cible | Recette locale |
   |---|---|
-  | Linux OpenGL | Mesa 25.0.7, llvmpipe logiciel, contexte Core 4.5 (demandé 3.3), shader GLSL 330 ; 2 cycles réussis |
-  | Linux OpenGL ES | Mesa 25.0.7, llvmpipe logiciel, contexte ES 3.2 (demandé 3), shader GLSL ES 300 ; 2 cycles réussis |
-  | Linux Raylib | Non compilé ni exécuté : bibliothèque et en-têtes absents, accès réseau à GitHub indisponible depuis le conteneur |
-  | Windows Raylib | Non testé |
-  | Android Raylib | Non testé ; EGL logiciel Linux ne valide pas le NDK ni le GPU mobile |
-  | Web Raylib | Non testé ; ES 300 ne valide pas WebGL2 ni la reprise de contexte navigateur |
+  | Windows x64 | Intel HD Graphics 630, OpenGL 3.3 et GLSL 330. Deux créations de contexte et reconstructions des ressources. CTest 4/4. |
+  | Linux x86_64 | Xvfb et Mesa llvmpipe 25.2.8, OpenGL Core 4.5 et GLSL 330. Deux créations de contexte et reconstructions des ressources. CTest 4/4. |
+  | Android ARM64 | AYN Odin 2 Portal, API 33, Adreno 740, OpenGL ES 3.2 et GLSL ES 300. Trois cycles réussis dans le même processus : démarrage, retour au premier plan, destruction et remplacement EGL provoqués. |
+  | Web wasm32 | Chrome 158.0.8127.37, WebGL2 et GLSL ES 300. Perte réelle provoquée par `WEBGL_lose_context`, restauration et seconde recette réussie dans la même page, témoin vert RGB (0, 128, 0) avant et après. |
 
-  Les quatre cycles EGL ont produit les mêmes valeurs RGBA : alpha rouge à 50 % sur fond bleu [128,0,127,191] ; addition verte à 25 % [128,64,127,255]. Le framebuffer était complet, les shaders compilés/liés et aucune erreur GL n'a été détectée. Ces essais exploratoires ont utilisé ctypes et les fonctions EGL/GL disponibles sur l'hôte ; ils ne prouvent ni le chargement GLB par Raylib, ni la gestion d'une perte imprévue de contexte, ni les performances GPU. La sonde Raylib versionnée n'a pas été exécutée.
-
-  **Reproduction prévue sur desktop (non exécutée ici)** : avec Raylib 6.0 installé et son package CMake disponible, Python et dépendances documentaires installés :
+  Reproduction desktop avec le paquet Raylib de P0.04 et les deux sondes activées :
 
   ```sh
-  cmake -S . -B build-graphics -DTINYTRACKS_GRAPHICS_PROBE=ON
-  cmake --build build-graphics
-  ctest --test-dir build-graphics --output-on-failure
+  cmake -S . -B build-graphics -DTINYTRACKS_SCENE_PROBE=ON -DTINYTRACKS_GRAPHICS_PROBE=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/chemin/prefixe-raylib
+  cmake --build build-graphics --config Release
+  ctest --test-dir build-graphics -C Release --output-on-failure
   ```
 
-  Sous Linux sans écran, utiliser xvfb-run -a ctest --test-dir build-graphics --output-on-failure si Xvfb et le pilote GL sont disponibles. La cible dépend obligatoirement du contrôle documentaire ; pas de désactivation. L'option est désactivée par défaut jusqu'à disponibilité de Raylib. La sonde desktop actuelle ne constitue pas un lanceur Android/Web.
+  Sous Linux sans écran, préfixer CTest par `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a`. Pour le Web, reprendre la commande de configuration de P0.06 avec `-DTINYTRACKS_GRAPHICS_PROBE=ON`, compiler puis lancer `python tools/test_web_scene.py build-web --graphics`.
 
-  **Compromis provisoires :** GLSL 330/ES 300, framebuffer RGBA8, émissifs LDR et mélange additif pour les halos, transparences triées, ressources GPU reconstructibles depuis les assets. Bloom facultatif en résolution réduite ; pas de HDR ou d'ombres avancées imposés avant mesure. Prévoir un état CPU conservé indépendamment du contexte GPU. Les shaders pourront partager leur logique avec préambules propres à chaque profil. Aucun backend moderne supplémentaire requis par ces résultats préliminaires.
+  Pour Android, préparer un worktree Raylib dédié sur `dbc56a87da87d973a9c5baa4e7438a9d20121d28` et y appliquer le [correctif de recette](platforms/android/raylib_es3.patch) avec `git apply --ignore-space-change`. Construire avec `gradle -p platforms/android "-PraylibDir=/chemin/raylib-corrige" -PgraphicsProbe=true assembleDebug`. Après installation, lancer `org.tinytracks.probe.graphics/android.app.NativeActivity`. Revenir à l'accueil et rouvrir l'application. Un premier contact relance le test, le second détruit puis remplace volontairement le contexte EGL dans la même activité. Le journal `adb logcat -s raylib` indique le résultat de chaque cycle.
 
-  **Blocages :** Raylib 6.0 et SDK cibles non disponibles dans l'environnement ; connexion réseau du conteneur indisponible. Tree-sitter Python et sa grammaire C++ restent absents, donc le contrôleur et ses auto-tests n'ont pas été exécutés. P0.07 reste ouverte. Ne pas assimiler une sonde écrite à un test réussi. Aucune GitHub Actions utilisée.
+  **Compromis graphiques :** retenir GLSL 330 / ES 300, framebuffer RGBA8, transparences triées de loin en près avec test de profondeur et écritures désactivées, émissifs LDR et halos additifs. L'importeur GLB de Raylib 6.0 ne récupère le facteur émissif que si le matériau déclare une texture émissive. Une texture blanche intégrée permet de conserver le facteur d'un matériau uniforme. Conserver les données CPU pour reconstruire les ressources GPU. La recette couvre les pertes provoquées et la reprise Android de la sonde. Elle ne mesure ni les performances ni les pertes spontanées liées au pilote. La décision sur le backend définitif reste en P0.10.
 - [x] P0.08 — Faire deux prototypes artistiques low poly toy-like (variantes de matériaux/éclairage) avec un rail, un train, un sapin et une guirlande → direction visuelle sélectionnée (1er décembre 2026).
 
   **Recette P0.08 :** deux scènes originales produites par [art/prototypes/p008/prototype.py](art/prototypes/p008/prototype.py), sans assets externes ni génération d'image. Même géométrie low poly, caméra orthographique et deux variantes de palette, matériau et éclairage :

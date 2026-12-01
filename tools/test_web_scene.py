@@ -108,6 +108,52 @@ def verify(browser, url, touch):
         print(f"{'Tactile' if touch else 'Souris'} : WebGL2, {before} puis {after}, crête audio {peak:.3f}.")
 
 
+def verify_graphics(browser, url):
+    """Provoque une perte WebGL puis vérifie la reconstruction dans la même page.
+    @param browser Navigateur Chromium démarré par Playwright.
+    @param url Adresse HTTP locale de la sonde graphique.
+    @return Aucun (void). Lève RuntimeError en cas de non-conformité.
+    """
+    with browser.new_context() as context:
+        page = context.new_page()
+        errors = []
+        messages = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("console", lambda entry: messages.append(entry.text))
+        canvas = page.locator("#canvas")
+        try:
+            with page.expect_console_message(
+                predicate=lambda entry: "P0.07 WEB cycle=1 succes=1" in entry.text,
+                timeout=10000,
+            ):
+                page.goto(url)
+            green = lambda rgb: rgb[0] < 10 and 120 <= rgb[1] <= 136 and rgb[2] < 10
+            before = wait_for_pixel(canvas, green)
+            lost = canvas.evaluate("""async canvas => {
+                const gl = canvas.getContext("webgl2");
+                const extension = gl.getExtension("WEBGL_lose_context");
+                const event = new Promise(resolve =>
+                    canvas.addEventListener("webglcontextlost", resolve, {once: true}));
+                window.tinytracksRestore = () => extension.restoreContext();
+                extension.loseContext();
+                await event;
+                return gl.isContextLost();
+            }""")
+            if not lost:
+                raise RuntimeError("Le navigateur n'a pas perdu son contexte WebGL.")
+            with page.expect_console_message(
+                predicate=lambda entry: "P0.07 WEB cycle=2 succes=1" in entry.text,
+                timeout=10000,
+            ):
+                page.evaluate("window.tinytracksRestore()")
+            after = wait_for_pixel(canvas, green)
+            if errors:
+                raise RuntimeError(f"Erreurs JavaScript : {errors}.")
+            print(f"WebGL2 : contexte perdu puis restauré dans la même page. RGB {before} puis {after}.")
+        except Exception as error:
+            raise RuntimeError(f"Recette graphique : {messages}. Erreurs JavaScript : {errors}.") from error
+
+
 def main():
     """Lance les deux recettes dans des contextes de navigation isolés.
     @param none Aucun paramètre.
@@ -116,17 +162,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build_directory", type=Path)
     parser.add_argument("--channel", default="chrome", help="Canal Chromium installé.")
+    parser.add_argument("--graphics", action="store_true", help="Vérifie la perte de contexte WebGL.")
     args = parser.parse_args()
     handler = partial(SimpleHTTPRequestHandler, directory=args.build_directory)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server, sync_playwright() as playwright:
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
-            url = f"http://127.0.0.1:{server.server_port}/scene_probe.html"
+            root = f"http://127.0.0.1:{server.server_port}"
             browser = playwright.chromium.launch(channel=args.channel, args=["--enable-unsafe-swiftshader"])
             print(f"Chromium {browser.version}")
-            verify(browser, url, touch=False)
-            verify(browser, url, touch=True)
+            if args.graphics:
+                verify_graphics(browser, f"{root}/graphics_probe.html")
+            else:
+                verify(browser, f"{root}/scene_probe.html", touch=False)
+                verify(browser, f"{root}/scene_probe.html", touch=True)
         finally:
             server.shutdown()
             thread.join()
