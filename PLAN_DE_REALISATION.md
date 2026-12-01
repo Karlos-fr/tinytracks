@@ -4,6 +4,10 @@
 > Dépôt : https://github.com/Karlos-fr/tinytracks
 > Description : A cozy cross-platform 3D railway sandbox. Build your own miniature tracks, control toy trains, decorate your world and enjoy dynamic weather, day-night cycles and warm lighting. Built with modern C++.
 
+**Décision de développement du 1er décembre 2026 — priorité Linux :** les prochaines implémentations, compilations, tests graphiques et recettes d'intégration sont réalisées d'abord sur Linux natif. Windows, Android et WebAssembly restent des cibles de portage futures, sans exigence de recette simultanée pour les tâches en cours. Les validations multi-plateformes de la phase 0 restent des résultats historiques, mais ne sont pas à reproduire à chaque incrément. Les critères de tâches qui exigent « quatre cibles », « souris/tactile sur toutes les plateformes » ou une recette équivalente sont **reportés pour les autres plateformes**, pas déclarés accomplis. Une tâche ne peut être cochée pour son périmètre Linux que si sa recette Linux et ses critères fonctionnels correspondants sont vérifiés ; les écarts de portage restent à tracer. Le projet conserve une architecture portable, sans introduire volontairement de dépendance Linux dans le cœur métier.
+
+**Décision sur les assets :** les modèles GLB utilisés par le jeu doivent être installés sous `assets/models/` et intégrés à la distribution/build Linux, avec génération reproductible depuis les scripts versionnés. Les archives ZIP sont uniquement des artefacts temporaires de recette, pas le mécanisme de livraison du jeu. La validation de format seule ne remplace ni le chargement GPU ni l'affichage effectif dans la scène.
+
 Ce document est le référentiel fonctionnel, technique et le backlog initial du projet. Les tâches sont identifiées, ordonnées par dépendances et associées à des critères de validation. Les cases ne sont cochées qu'après réalisation et recette ; aucune fonctionnalité n'est considérée comme développée à ce stade.
 
 ## 1. Vision et principes
