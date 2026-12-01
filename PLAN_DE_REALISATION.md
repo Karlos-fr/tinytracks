@@ -53,7 +53,7 @@ Le socle existe ; pas de réécriture.
 - [x] P2.A — Liste simple des rails posés (ajout, retrait, recherche, limites), pose unique et identifiant stable. Recette sans GPU : doublons, limites, positions obliques et retrait.
 
   **Recette Linux du 1er décembre 2026** — `PlacedRailList` conserve une unique liste linéaire limitée à 512 instances, avec type catalogue, pose quantifiée et identifiant monotone non réutilisé. Les entrées invalides, pivots hors du plateau et poses strictement dupliquées sont refusés par erreurs typées. Le build qualité GCC 14.2/LLVM 20.1.2 passe **19/19 CTest** ; le cœur Debug passe **14/14 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites. La recette dédiée couvre ajout, recherche, retrait, ordre relatif, limites du plateau, capacité, doublons et position oblique.
-- [ ] P2.B — Intégrer le petit catalogue GLB existant au build et au renderer ; commencer avec droit, courbe et aiguillage V4. Recette : vrais modèles affichés dans le jeu, angles et raccords visibles.
+- [x] P2.B — Intégrer le petit catalogue GLB existant au build et au renderer ; commencer avec droit, courbe et aiguillage V4. Recette : vrais modèles affichés dans le jeu, angles et raccords visibles.
 
   **Recette Linux du 1er décembre 2026** — Le build régénère sans VTK les huit GLB V4 depuis le catalogue partagé, contrôle leur format et distribue des copies binaires identiques auprès du jeu. La scène assemble droit, courbe, R40 et R104 par trois raccords calculés depuis leurs ports ; le renderer charge les quatre poses statiques par identifiant et applique leurs orientations quantifiées. Le build qualité GCC 14.2/LLVM 20.1.2 passe **21/21 CTest** et le cœur Debug **15/15 CTest** sous ASan/UBSan avec détection de fuites. La capture X11 réelle sous Xvfb/Mesa montre les quatre vrais modèles, leurs angles, les branches et les raccords ; elle a été vérifiée visuellement.
 - [ ] P2.C — Palette FR/EN, aperçu, rotation, clic pour poser, sélectionner et supprimer ; aimantation sur port libre et refus des poses incompatibles ou manifestement superposées. Pas de transaction générique.
@@ -95,4 +95,4 @@ Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métie
 
 Correspondance historique : P2.01/P2.02/P2.05/P2.06 → P2.A/C/D ; P2.03/P2.07 → P2.B/E ; P2.08/P2.11/P2.12 → P2.C/D et P5.B ; P2.04 et ancienne phase 3 → nouvelle phase 3 ; P2.09/P2.10 et ancienne phase 4 → nouvelle phase 4 ; anciennes phases 5 à 8 → nouvelles phases 5 et 6. Les éléments reportés ne sont ni cochés ni perdus.
 
-La prochaine étape est l'intégration du petit catalogue GLB de P2.B. La recette des portages reste prévue en P6.B.
+La prochaine étape est la palette de pose interactive de P2.C. La recette des portages reste prévue en P6.B.
