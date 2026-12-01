@@ -468,7 +468,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
   Le build Android standard de Raylib 6.0 active son chemin OpenGL ES 2. Le pilote de l'Odin expose OpenGL ES 3.2, ce qui ne valide pas à lui seul les shaders ES 3 dans Raylib. Cette preuve fait partie de P0.07. L'exécution sur un système Android API 24 n'a pas été testée.
 
-- [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
+- [x] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
 
   La scène C++ commune est compilée avec Emscripten 7.0.0 et le backend Web GLFW de Raylib 6.0. La boucle Web est cadencée par le navigateur et le développement local utilise le [canevas HTML](platforms/web/scene_shell.html). La souris et le relâchement du doigt changent la couleur du cube. La note de 660 Hz, générée par le code commun, est chargée lors de la première pression. Les événements Web sont traités directement pour capter les pressions courtes et respecter la politique audio du navigateur.
 
