@@ -56,7 +56,7 @@ Le socle existe ; pas de réécriture.
 - [x] P2.B — Intégrer le petit catalogue GLB existant au build et au renderer ; commencer avec droit, courbe et aiguillage V4. Recette : vrais modèles affichés dans le jeu, angles et raccords visibles.
 
   **Recette Linux du 1er décembre 2026** — Le build régénère sans VTK les huit GLB V4 depuis le catalogue partagé, contrôle leur format et distribue des copies binaires identiques auprès du jeu. La scène assemble droit, courbe, R40 et R104 par trois raccords calculés depuis leurs ports ; le renderer charge les quatre poses statiques par identifiant et applique leurs orientations quantifiées. Le build qualité GCC 14.2/LLVM 20.1.2 passe **21/21 CTest** et le cœur Debug **15/15 CTest** sous ASan/UBSan avec détection de fuites. La capture X11 réelle sous Xvfb/Mesa montre les quatre vrais modèles, leurs angles, les branches et les raccords ; elle a été vérifiée visuellement.
-- [ ] P2.C — Palette FR/EN, aperçu, rotation, clic pour poser, sélectionner et supprimer ; aimantation sur port libre et refus des poses incompatibles ou manifestement superposées. Pas de transaction générique.
+- [x] P2.C — Palette FR/EN, aperçu, rotation, clic pour poser, sélectionner et supprimer ; aimantation sur port libre et refus des poses incompatibles ou manifestement superposées. Pas de transaction générique.
 
   **Recette Linux du 1er décembre 2026** — La palette bilingue pilote les quatre types V4, un aperçu vert/rouge, la rotation par pas de 45°, la pose, la sélection et la suppression. L'aimantation recherche les ports libres compatibles dans la liste simple ; une orientation proche incompatible et les intersections polygonales non raccordées sont refusées. Le build qualité GCC 14.2/LLVM 20.1.2 passe **22/22 CTest**, dont une recette X11 réelle de toute la séquence souris. Les captures de l'aperçu valide et de la pièce posée ont été vérifiées visuellement. Le cœur Debug passe **16/16 CTest** sous ASan/UBSan avec détection de fuites.
 - [ ] P2.D — Connexions simples entre ports et routes internes. Recette : construire à la souris un ovale et une dérivation, sans rail manquant ni chevauchement manifeste.
@@ -97,4 +97,4 @@ Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métie
 
 Correspondance historique : P2.01/P2.02/P2.05/P2.06 → P2.A/C/D ; P2.03/P2.07 → P2.B/E ; P2.08/P2.11/P2.12 → P2.C/D et P5.B ; P2.04 et ancienne phase 3 → nouvelle phase 3 ; P2.09/P2.10 et ancienne phase 4 → nouvelle phase 4 ; anciennes phases 5 à 8 → nouvelles phases 5 et 6. Les éléments reportés ne sont ni cochés ni perdus.
 
-La prochaine étape est la palette de pose interactive de P2.C. La recette des portages reste prévue en P6.B.
+La prochaine étape est la construction des connexions simples de P2.D. La recette des portages reste prévue en P6.B.
