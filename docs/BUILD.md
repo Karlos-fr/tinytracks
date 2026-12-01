@@ -84,3 +84,25 @@ TINYTRACKS_LOCALE=fr-FR ./build/native-release/tinytracks
 ```
 
 Les deux overrides JSON et Catch2 ne sont nécessaires qu'en mode hors ligne. Conserver l'arborescence et les liens symboliques du paquet Raylib décompressé. Le contrôle Tree-sitter reste obligatoire. La compilation des sources de Raylib n'est pas couverte par ce mode. Le 1er décembre 2026 : build et CTest 7/7 réussis ; fenêtre et interactions souris vérifiées sous Xvfb/Mesa llvmpipe. Les tests Windows, Android et Web ainsi que le chargement des GLB artistiques restent ouverts.
+
+
+## Recette graphique des ressources originales (P1.08)
+
+Générer les deux prototypes avec le script existant et ses dépendances Python de production (hors runtime du jeu) :
+
+```sh
+python -m pip install -r art/prototypes/p008/requirements.txt
+python art/prototypes/p008/prototype.py build/prototypes-p008
+```
+
+Si les deux GLB Pastel et Twilight ont déjà été générés, utiliser leur répertoire existant. Configurer le build natif avec l'application et les tests, en conservant les éventuels overrides locaux des dépendances documentés plus haut :
+
+```sh
+cmake --preset native-release -DTINYTRACKS_BUILD_APP=ON -DTINYTRACKS_BUILD_TESTS=ON -DTINYTRACKS_PROTOTYPE_DIR=build/prototypes-p008
+cmake --build --preset native-release
+ctest --preset native-release
+```
+
+Utiliser un chemin absolu pour TINYTRACKS_PROTOTYPE_DIR si la configuration est lancée depuis un autre répertoire. Sous Linux sans écran, exécuter `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ctest --preset native-release`. La recette ouvre une fenêtre, charge les deux scènes, vérifie leurs maillages, matériaux et pixels, détruit puis recrée le contexte et contrôle la restauration. Les quatre captures sont écrites dans `build/native-release/fixtures/p008-render/`. Sans TINYTRACKS_PROTOTYPE_DIR, le test graphique est compilé mais n'est pas enregistré dans CTest.
+
+Le chargeur est limité aux GLB statiques originaux sans textures ni animations. Le rendu utilise le shader par défaut ; seuls les facteurs émissifs sont restaurés, pas encore les effets d'éclairage. Recette Linux réussie (8/8 CTest) ; l'intégration dans la scène interactive et les autres plateformes reste à valider.

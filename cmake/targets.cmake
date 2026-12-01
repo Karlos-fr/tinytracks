@@ -142,9 +142,10 @@ if(TINYTRACKS_BUILD_APP)
 
     add_library(tinytracks_render STATIC
         "${PROJECT_SOURCE_DIR}/src/rendering/backend_info.cpp"
-        "${PROJECT_SOURCE_DIR}/src/rendering/raylib_renderer.cpp")
+        "${PROJECT_SOURCE_DIR}/src/rendering/raylib_renderer.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/raylib_model.cpp")
     target_include_directories(tinytracks_render PUBLIC "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(tinytracks_render PRIVATE raylib)
+    target_link_libraries(tinytracks_render PRIVATE raylib nlohmann_json::nlohmann_json)
     if(WIN32)
         target_link_libraries(tinytracks_render PRIVATE winmm)
     endif()
@@ -174,5 +175,24 @@ if(TINYTRACKS_BUILD_APP)
     if(NOT ANDROID AND NOT EMSCRIPTEN)
         add_test(NAME tinytracks_link_probe COMMAND tinytracks --verify)
         set_tests_properties(tinytracks_link_probe PROPERTIES TIMEOUT 10)
+        if(TINYTRACKS_BUILD_TESTS)
+            add_executable(tinytracks_model_cache_test
+                "${PROJECT_SOURCE_DIR}/tests/integration/model_cache_test.cpp")
+            target_link_libraries(tinytracks_model_cache_test PRIVATE tinytracks_render raylib)
+            tinytracks_configure_target(tinytracks_model_cache_test)
+            set(TINYTRACKS_PROTOTYPE_DIR "" CACHE PATH "Dossier des GLB Pastel et Twilight de P0.08")
+            if(TINYTRACKS_PROTOTYPE_DIR)
+                foreach(model IN ITEMS pastel twilight)
+                    if(NOT EXISTS "${TINYTRACKS_PROTOTYPE_DIR}/${model}.glb")
+                        message(FATAL_ERROR "Prototype GLB absent : ${model}.glb")
+                    endif()
+                endforeach()
+                add_test(NAME tinytracks_model_cache_test COMMAND tinytracks_model_cache_test
+                    "${TINYTRACKS_PROTOTYPE_DIR}/pastel.glb"
+                    "${TINYTRACKS_PROTOTYPE_DIR}/twilight.glb"
+                    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
+                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60)
+            endif()
+        endif()
     endif()
 endif()
