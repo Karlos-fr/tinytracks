@@ -13,6 +13,7 @@ import trimesh as tm
 from shapely import LineString, Point, Polygon, box as rectangle, constrained_delaunay_triangles
 
 from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, port, straight, sweep
+from catalog_source import load_catalog, verify_export_ports
 
 RADIUS = 6.5
 ANGLE = math.pi / 8
@@ -30,24 +31,33 @@ FROG_HALF = .32
 MOBILE = ('blade_direct', 'blade_diverging', 'throwbar', 'lever')
 
 
-def configure(radius_class):
-    """Sélectionne les dimensions du prototype avant de construire ses deux poses."""
-    global RADIUS, ANGLE, LEAD, TAIL, END, LENGTH, CROSS_ANGLE, CROSS, FROG_Z, TOE, HEEL, FROG_HALF
-    if radius_class == 40:
-        RADIUS, ANGLE, LEAD, TAIL = 2.5, math.pi/4, .20, .12
-        TOE, HEEL, FROG_HALF = .23, .95, .20
-    elif radius_class == 104:
-        RADIUS, ANGLE, LEAD, TAIL = 6.5, math.pi/8, .45, 1.35
-        TOE, HEEL, FROG_HALF = .48, 1.98, .32
-    else:
-        raise ValueError('Rayon de référence non supporté')
-    END = LEAD + RADIUS*ANGLE + TAIL
-    LENGTH = 2.65 if radius_class == 40 else -BRANCH(END)[1]
-    CROSS_ANGLE = math.acos((RADIUS-G)/(RADIUS+G))
-    CROSS = LEAD+RADIUS*CROSS_ANGLE
-    FROG_Z = LEAD+(RADIUS+G)*math.sin(CROSS_ANGLE)
+def configure(piece, defaults):
+    """Configure l'aiguillage exclusivement depuis sa définition de catalogue."""
+    global RADIUS, ANGLE, LEAD, TAIL, END, LENGTH, CROSS_ANGLE, CROSS, FROG_Z, TOE, HEEL, FROG_HALF, G
+    global GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING
+    assert piece['family']=='turnout' and piece['id'].endswith('_right')
+    params=piece['geometry']
+    GAUGE=defaults['gauge']/1000
+    WIDTH=defaults['sleeper_width']
+    TOP=defaults['rail_top']
+    TIE_THICKNESS=defaults['sleeper_thickness']
+    TIE_SPACING=defaults['sleeper_spacing']
+    G=GAUGE/2
+    RADIUS=params['radius']
+    ANGLE=params['angle_steps']*math.pi/16
+    LEAD=params['lead']
+    TAIL=params['tail']
+    TOE=params['toe']
+    HEEL=params['heel']
+    FROG_HALF=params['frog_half']
+    END=LEAD+RADIUS*ANGLE+TAIL
+    LENGTH=params['main_length']
+    CROSS_ANGLE=math.acos((RADIUS-G)/(RADIUS+G))
+    CROSS=LEAD+RADIUS*CROSS_ANGLE
+    FROG_Z=LEAD+(RADIUS+G)*math.sin(CROSS_ANGLE)
     assert TOE < HEEL < min(CROSS,FROG_Z)-FROG_HALF
-
+    assert abs(LENGTH+BRANCH(END)[1])<1e-8 or piece['id']=='rail.turnout_r40_right'
+    assert abs(TOP-.1)<1e-10
 
 
 def strip(path, start, end, offset, width):
@@ -274,14 +284,24 @@ def animate(base, target, path):
 
 def main():
     """Exporte les poses, le GLB animé et les métadonnées de contrôle."""
-    parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('output',type=Path); parser.add_argument('--radius',type=int,choices=(40,104),default=104); args=parser.parse_args(); out=args.output; out.mkdir(parents=True,exist_ok=True)
-    configure(args.radius); stem=f'r{args.radius}'
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--radius',type=int,choices=(40,104),default=104)
+    parser.add_argument('--catalog',type=Path,default=Path(__file__).resolve().parents[3]/'assets/rail_catalog.json')
+    args=parser.parse_args()
+    out=args.output
+    out.mkdir(parents=True,exist_ok=True)
+    catalogue=load_catalog(args.catalog)
+    piece=next(p for p in catalogue['pieces'] if p['id']==f'rail.turnout_r{args.radius}_right')
+    configure(piece,catalogue['defaults'])
+    stem=f'r{args.radius}'
     a,b=build(0),build(1)
     for scene in (a,b): assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
     for name in a.geometry:
         assert np.array_equal(a.geometry[name].faces,b.geometry[name].faces)
         assert (np.max(np.abs(a.geometry[name].vertices-b.geometry[name].vertices))>1e-8)==(name in MOBILE)
     a.export(out/f'{stem}-direct.glb',include_normals=True); b.export(out/f'{stem}-devie.glb',include_normals=True); animate(a,b,out/f'{stem}-anime.glb')
+    verify_export_ports(piece,[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)])
     desc={'gauge':GAUGE,'sleeper_width':WIDTH,'sleeper_thickness':TIE_THICKNESS,'sleeper_spacing':TIE_SPACING,'radius':RADIUS,'angle_deg':math.degrees(ANGLE),'duration_s':.25,'mobile_nodes':list(MOBILE),'ports':[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)],'triangles':sum(len(m.faces) for m in a.geometry.values())}
     (out/f'{stem}.json').write_text(json.dumps(desc,indent=2)+'\n'); print(desc)
 

@@ -15,13 +15,17 @@ def main():
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     assert validate(data) == 4
+    for locale in ('fr', 'en'):
+        messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
+        assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
     cases = [
         lambda d: d["pieces"][1].update(id=d["pieces"][0]["id"]),
         lambda d: d["pieces"][1]["ports"][1]["point"].__setitem__(0, 0.0),
         lambda d: d["pieces"][2]["ports"][2].update(heading=3),
-        lambda d: d["pieces"][3]["geometry"].update(main_length=4.5),
+        lambda d: d["pieces"][3]["geometry"].update(main_length=0.1),
         lambda d: d["pieces"][2]["routes"][1].update(to="missing"),
         lambda d: d["pieces"][2]["mobile_nodes"].pop(),
+        lambda d: d["pieces"][2]["geometry"].update(heel=10),
         lambda d: d["pieces"][0].update(model="../evil.glb"),
         lambda d: d["pieces"][0]["ports"][1].update(heading=32),
         lambda d: d["pieces"][0]["footprint"].append([float("nan"), 0]),

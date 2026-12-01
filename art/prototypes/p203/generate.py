@@ -7,6 +7,8 @@ import json
 import math
 from pathlib import Path
 
+from catalog_source import load_catalog, verify_export_ports
+
 import numpy as np
 import trimesh as tm
 from shapely import Polygon, constrained_delaunay_triangles
@@ -194,18 +196,54 @@ def render(scene,path,top=False):
 
 
 def main():
-    """Exporte les deux références, leurs paramètres et les captures de contrôle."""
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('output',type=Path);args=parser.parse_args()
+    """Exporte les références fixes à partir du catalogue partagé."""
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--catalog',type=Path,default=Path(__file__).resolve().parents[3]/'assets/rail_catalog.json')
+    parser.add_argument('--no-render',action='store_true',help='Ne pas générer les PNG VTK')
+    args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
-    models=[plain('rail.straight_2',straight,2.),plain('rail.curve_r72_45',lambda s:curve(s,4.5,math.pi/4),4.5*math.pi/4,4.5,45)]
+    catalogue=load_catalog(args.catalog)
+    global GAUGE, WIDTH, TIE_SPACING, TIE_THICKNESS, TOP
+    defaults=catalogue['defaults']
+    GAUGE=defaults['gauge']/1000
+    WIDTH=defaults['sleeper_width']
+    TIE_SPACING=defaults['sleeper_spacing']
+    TIE_THICKNESS=defaults['sleeper_thickness']
+    TOP=defaults['rail_top']
+    # Le profil utilise les cotes de référence du rail et reste fixe pour la V4.
+    assert abs(TOP-.1)<1e-10
     manifest={'gauge':GAUGE,'width':WIDTH,'rail_top':TOP,'pieces':[]}
-    for model,desc in models:
-        scene=model.scene();name=desc['id'].removeprefix('rail.')
+    for piece in catalogue['pieces']:
+        family=piece['family']
+        if family not in ('straight','curve'):
+            continue
+        geometry=piece['geometry']
+        if family=='straight':
+            length=geometry['length']
+            path=straight
+            radius=angle=None
+        else:
+            radius=geometry['radius']
+            angle=geometry['angle_steps']*11.25
+            radians=math.radians(angle)
+            length=radius*radians
+            path=lambda station, r=radius, a=radians: curve(station,r,a)
+        model,desc=plain(piece['id'],path,length,radius,angle)
+        verify_export_ports(piece,desc['ports'])
+        scene=model.scene()
+        name=piece['id'].removeprefix('rail.')
         assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
-        desc['triangles']=sum(len(m.faces) for m in scene.geometry.values());desc['bounds']=scene.bounds.tolist()
-        scene.export(args.output/f'{name}.glb',include_normals=True);render(scene,args.output/f'{name}.png');render(scene,args.output/f'{name}_top.png',True)
-        manifest['pieces'].append(desc);print(name,desc['triangles'],flush=True)
+        desc['triangles']=sum(len(m.faces) for m in scene.geometry.values())
+        desc['bounds']=scene.bounds.tolist()
+        scene.export(args.output/Path(piece['model']).name,include_normals=True)
+        if not args.no_render:
+            render(scene,args.output/f'{name}.png')
+            render(scene,args.output/f'{name}_top.png',True)
+        manifest['pieces'].append(desc)
+        print(name,desc['triangles'],flush=True)
     (args.output/'catalogue-prototype.json').write_text(json.dumps(manifest,indent=2)+'\n')
+
 
 
 if __name__=='__main__': main()

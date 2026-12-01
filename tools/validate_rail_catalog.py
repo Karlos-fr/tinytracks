@@ -103,7 +103,17 @@ def validate(data):
                         f"{name} : paramètres d'aiguillage")
                 x += tail * math.sin(angle)
                 z -= lead + tail * math.cos(angle)
-                require(abs(length + z) < 1e-8, f"{name} : longueur directe incohérente")
+                require(length > 0 and length + 1e-8 >= -z, f"{name} : longueur directe trop courte")
+                toe, heel, frog_half = (g.get(k) for k in ("toe", "heel", "frog_half"))
+                require(all(type(v) in (float, int) and math.isfinite(v) and v > 0
+                            for v in (toe, heel, frog_half)) and toe < heel,
+                        f"{name} : paramètres des lames ou du cœur invalides")
+                gauge = defaults["gauge"] / 2000
+                cross_angle = math.acos((r - gauge) / (r + gauge))
+                crossing = lead + r * cross_angle
+                frog_z = lead + (r + gauge) * math.sin(cross_angle)
+                require(heel + frog_half < min(crossing, frog_z),
+                        f"{name} : lames trop longues pour le cœur")
                 direct = ids.get("straight")
                 require(direct and direct["heading"] == 0 and
                         math.dist(direct["point"], [0, -length]) < 1e-8,
