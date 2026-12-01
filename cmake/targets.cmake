@@ -287,7 +287,7 @@ if(TINYTRACKS_BUILD_APP)
                 COMMAND "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a "${Python3_EXECUTABLE}"
                     "${PROJECT_SOURCE_DIR}/tools/test_linux_ui.py" "$<TARGET_FILE:tinytracks>"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui")
-            set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 60)
+            set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
         endif()
         if(TINYTRACKS_BUILD_TESTS AND TINYTRACKS_P008_ASSETS)
             add_test(NAME tinytracks_p008_models
@@ -320,14 +320,14 @@ if(TINYTRACKS_BUILD_APP)
                     "${TINYTRACKS_PROTOTYPE_DIR}/pastel.glb"
                     "${TINYTRACKS_PROTOTYPE_DIR}/twilight.glb"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
-                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60)
+                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
             elseif(TINYTRACKS_P008_ASSETS)
                 add_test(NAME tinytracks_model_cache_test COMMAND ${tinytracksGpuTestRunner}
                     "$<TARGET_FILE:tinytracks_model_cache_test>"
                     "${tinytracksP008Output}/pastel.glb"
                     "${tinytracksP008Output}/twilight.glb"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
-                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60)
+                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
             endif()
             set(TINYTRACKS_TURNOUT_REFERENCE_DIR "" CACHE PATH "Dossier des deux poses R104 de P2.03b")
             if(TINYTRACKS_TURNOUT_REFERENCE_DIR)
@@ -347,7 +347,7 @@ if(TINYTRACKS_BUILD_APP)
                     "${TINYTRACKS_TURNOUT_REFERENCE_DIR}/r104-direct.glb"
                     "${TINYTRACKS_TURNOUT_REFERENCE_DIR}/r104-devie.glb"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/r104-animation")
-                set_tests_properties(tinytracks_turnout_probe PROPERTIES TIMEOUT 60)
+                set_tests_properties(tinytracks_turnout_probe PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
             endif()
         endif()
     endif()
