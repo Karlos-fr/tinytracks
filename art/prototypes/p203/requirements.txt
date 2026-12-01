@@ -1,0 +1,8 @@
+# @file requirements.txt
+# @brief Dépendances de génération des modèles de référence.
+numpy==2.3.5
+trimesh==4.11.1
+scipy==1.17.0
+shapely==2.1.2
+vtk==9.6.2
+Pillow==12.3.0
