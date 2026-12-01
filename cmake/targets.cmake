@@ -62,6 +62,12 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_tests PRIVATE tinytracks_core Catch2::Catch2)
     tinytracks_configure_target(tinytracks_tests)
     add_test(NAME tinytracks_core_tests COMMAND tinytracks_tests)
+
+    add_executable(tinytracks_headless_tests "${PROJECT_SOURCE_DIR}/tests/unit/phase1_headless.cpp")
+    target_link_libraries(tinytracks_headless_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_headless_tests)
+    add_test(NAME tinytracks_headless_tests COMMAND tinytracks_headless_tests
+        "${CMAKE_CURRENT_BINARY_DIR}/fixtures/phase1-headless")
 endif()
 
 if(TINYTRACKS_BUILD_APP)

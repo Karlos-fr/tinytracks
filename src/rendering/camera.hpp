@@ -1,0 +1,155 @@
+/**
+ * @file camera.hpp
+ * @brief Caméra orthographique et picking au sol sans dépendance à Raylib.
+ */
+#pragma once
+
+#include "core/geometry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <optional>
+
+/** @brief Données et traitements du rendu indépendant des API graphiques. */
+namespace tinytracks::rendering {
+
+/** @brief Paramètres lisibles par le backend graphique. */
+struct CameraView {
+    /** @brief Position de l'observateur. */
+    core::Vec3 position{};
+    /** @brief Cible au sol. */
+    core::Vec3 target{};
+    /** @brief Hauteur visible du viewport en unités du monde. */
+    double verticalSize{};
+};
+
+/** @brief Caméra orbitale orthographique lissée et bornée en inclinaison et zoom. */
+class CameraController {
+public:
+    /**
+     * @brief Déplace la cible pour suivre un glissement en pixels.
+     * @param delta Déplacement du pointeur dans le viewport.
+     * @param viewport Dimensions du viewport en pixels logiques.
+     * @return Aucun (void).
+     */
+    void pan(core::Vec2 delta, core::Viewport viewport) noexcept {
+        if (!(viewport.height >= 1.0) || !std::isfinite(viewport.height) ||
+            !std::isfinite(delta.x) || !std::isfinite(delta.y)) {
+            return;
+        }
+        delta.x = std::clamp(delta.x, -10000.0, 10000.0);
+        delta.y = std::clamp(delta.y, -10000.0, 10000.0);
+        const double scale = desiredSize_ / viewport.height;
+        const double vertical = delta.y / std::sin(desiredPitch_);
+        desiredTarget_.x -= (std::cos(desiredYaw_) * delta.x + std::sin(desiredYaw_) * vertical) * scale;
+        desiredTarget_.z -= (-std::sin(desiredYaw_) * delta.x + std::cos(desiredYaw_) * vertical) * scale;
+    }
+
+    /**
+     * @brief Fait tourner la caméra autour de sa cible.
+     * @param delta Déplacement de rotation en pixels.
+     * @return Aucun (void).
+     */
+    void orbit(core::Vec2 delta) noexcept {
+        if (!std::isfinite(delta.x) || !std::isfinite(delta.y)) {
+            return;
+        }
+        desiredYaw_ = std::remainder(desiredYaw_ - delta.x * 0.008, 2.0 * std::numbers::pi);
+        desiredPitch_ = std::clamp(desiredPitch_ + delta.y * 0.008, 0.45, 1.48);
+    }
+
+    /**
+     * @brief Rapproche ou éloigne la caméra sans changer sa projection.
+     * @param amount Variation logarithmique, positive pour rapprocher.
+     * @return Aucun (void).
+     */
+    void zoom(double amount) noexcept {
+        if (std::isfinite(amount)) {
+            desiredSize_ = std::clamp(desiredSize_ * std::exp(-std::clamp(amount, -5.0, 5.0)),
+                                      2.0, 80.0);
+        }
+    }
+
+    /**
+     * @brief Revient à la pose de référence de la scène.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void recenter() noexcept {
+        desiredTarget_ = {};
+        desiredYaw_ = std::numbers::pi / 4.0;
+        desiredPitch_ = 0.96;
+        desiredSize_ = 12.0;
+    }
+
+    /**
+     * @brief Fait converger la pose affichée vers la pose souhaitée.
+     * @param seconds Temps écoulé en secondes.
+     * @return Aucun (void).
+     */
+    void update(double seconds) noexcept {
+        if (!std::isfinite(seconds) || seconds <= 0.0) {
+            return;
+        }
+        const double weight = 1.0 - std::exp(-12.0 * std::min(seconds, 0.25));
+        target_.x += (desiredTarget_.x - target_.x) * weight;
+        target_.z += (desiredTarget_.z - target_.z) * weight;
+        yaw_ = std::remainder(yaw_ + std::remainder(desiredYaw_ - yaw_, 2.0 * std::numbers::pi) * weight,
+                              2.0 * std::numbers::pi);
+        pitch_ += (desiredPitch_ - pitch_) * weight;
+        size_ += (desiredSize_ - size_) * weight;
+    }
+
+    /**
+     * @brief Calcule la vue orthographique correspondant à la pose affichée.
+     * @param none Aucun paramètre.
+     * @return Position, cible et hauteur de projection.
+     */
+    [[nodiscard]] CameraView view() const noexcept {
+        const double horizontal = 64.0 * std::cos(pitch_);
+        return {{target_.x + horizontal * std::sin(yaw_), 64.0 * std::sin(pitch_),
+                 target_.z + horizontal * std::cos(yaw_)}, target_, size_};
+    }
+
+    /**
+     * @brief Intersecte le rayon orthographique du pixel avec le plan Y=0.
+     * @param pixel Position dans le viewport.
+     * @param viewport Dimensions du viewport en pixels logiques.
+     * @return Position au sol ou aucune valeur hors viewport ou en cas d'entrée invalide.
+     */
+    [[nodiscard]] std::optional<core::Vec3> pickGround(core::Vec2 pixel,
+                                                       core::Viewport viewport) const noexcept {
+        if (!(viewport.width > 0.0 && viewport.height > 0.0) ||
+            !std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
+            !std::isfinite(pixel.x) || !std::isfinite(pixel.y) || pixel.x < 0.0 ||
+            pixel.y < 0.0 || pixel.x >= viewport.width || pixel.y >= viewport.height) {
+            return std::nullopt;
+        }
+        const double scale = size_ / viewport.height;
+        const double horizontal = (pixel.x - viewport.width * 0.5) * scale;
+        const double vertical = (pixel.y - viewport.height * 0.5) * scale / std::sin(pitch_);
+        return core::Vec3{target_.x + std::cos(yaw_) * horizontal + std::sin(yaw_) * vertical,
+                          0.0, target_.z - std::sin(yaw_) * horizontal + std::cos(yaw_) * vertical};
+    }
+
+private:
+    /** @brief Cible actuellement affichée. */
+    core::Vec3 target_{};
+    /** @brief Cible souhaitée. */
+    core::Vec3 desiredTarget_{};
+    /** @brief Azimut affiché, en radians. */
+    double yaw_{std::numbers::pi / 4.0};
+    /** @brief Azimut souhaité, en radians. */
+    double desiredYaw_{std::numbers::pi / 4.0};
+    /** @brief Inclinaison affichée, en radians. */
+    double pitch_{0.96};
+    /** @brief Inclinaison souhaitée, en radians. */
+    double desiredPitch_{0.96};
+    /** @brief Hauteur de projection affichée. */
+    double size_{12.0};
+    /** @brief Hauteur de projection souhaitée. */
+    double desiredSize_{12.0};
+};
+
+} // namespace tinytracks::rendering

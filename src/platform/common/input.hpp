@@ -1,0 +1,151 @@
+/**
+ * @file input.hpp
+ * @brief Normalise souris et contacts tactiles en actions communes.
+ */
+#pragma once
+
+#include "core/geometry.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+/**
+ * @brief Contrats et traitements communs aux plateformes.
+ */
+namespace tinytracks::platform {
+
+/** @brief Entrées brutes échantillonnées par le lanceur. */
+struct RawInput {
+    /** @brief Position de la souris ou du premier contact. */
+    core::Vec2 pointer{};
+    /** @brief Position du second contact. */
+    core::Vec2 secondTouch{};
+    /** @brief Nombre de contacts actifs. */
+    int touchCount{};
+    /** @brief Bouton principal de la souris. */
+    bool primaryDown{};
+    /** @brief Bouton de déplacement de la caméra. */
+    bool panDown{};
+    /** @brief Bouton d'orbite de la caméra. */
+    bool orbitDown{};
+    /** @brief Molette positive pour rapprocher la caméra. */
+    double wheel{};
+    /** @brief Demande ponctuelle de recentrage au clavier. */
+    bool recenter{};
+    /** @brief Demande ponctuelle d'annulation au clavier. */
+    bool cancel{};
+};
+
+/** @brief Actions indépendantes du type de périphérique. */
+struct InputActions {
+    /** @brief Position de l'interaction principale. */
+    core::Vec2 pointer{};
+    /** @brief Début de l'interaction principale. */
+    bool pressed{};
+    /** @brief Interaction principale maintenue. */
+    bool down{};
+    /** @brief Fin de l'interaction principale. */
+    bool released{};
+    /** @brief Clic ou tap sans déplacement significatif. */
+    bool tap{};
+    /** @brief Déplacement écran demandé à la caméra. */
+    core::Vec2 pan{};
+    /** @brief Rotation écran demandée à la caméra. */
+    core::Vec2 orbit{};
+    /** @brief Variation logarithmique du zoom, positive pour rapprocher. */
+    double zoom{};
+    /** @brief Recentrage demandé. */
+    bool recenter{};
+    /** @brief Annulation demandée. */
+    bool cancel{};
+};
+
+/** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
+class InputMapper {
+public:
+    /**
+     * @brief Transforme un échantillon brut en actions d'une image.
+     * @param raw État des entrées en pixels logiques.
+     * @return Actions de cette image.
+     */
+    [[nodiscard]] InputActions map(const RawInput& raw) noexcept {
+        InputActions result{};
+        const bool touch = raw.touchCount > 0;
+        const bool wasTouch = previous_.touchCount > 0;
+        if (touch) {
+            suppressMouse_ = true;
+        } else if (!wasTouch && !raw.primaryDown) {
+            suppressMouse_ = false;
+        }
+        const bool down = touch || (!suppressMouse_ && raw.primaryDown);
+        result.pointer = wasTouch && !touch ? previous_.pointer : raw.pointer;
+        result.pressed = down && !wasDown_;
+        result.down = down;
+        result.released = !down && wasDown_;
+        result.recenter = raw.recenter;
+        result.cancel = raw.cancel;
+        const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
+                              raw.pointer.y - previous_.pointer.y};
+        if (result.pressed) {
+            origin_ = result.pointer;
+            tapCandidate_ = true;
+        }
+        if (raw.touchCount > 1 || previous_.touchCount > 1 ||
+            (down && std::hypot(result.pointer.x - origin_.x, result.pointer.y - origin_.y) > 6.0)) {
+            tapCandidate_ = false;
+        }
+        if (touch && wasTouch && raw.touchCount == 1 && previous_.touchCount == 1 && !tapCandidate_) {
+            result.pan = delta;
+        }
+        if (raw.touchCount == 2 && previous_.touchCount == 2) {
+            result.pan = {(delta.x + raw.secondTouch.x - previous_.secondTouch.x) * 0.5,
+                          (delta.y + raw.secondTouch.y - previous_.secondTouch.y) * 0.5};
+            const double before = std::hypot(previous_.pointer.x - previous_.secondTouch.x,
+                                             previous_.pointer.y - previous_.secondTouch.y);
+            const double after = std::hypot(raw.pointer.x - raw.secondTouch.x,
+                                            raw.pointer.y - raw.secondTouch.y);
+            if (before > 1.0 && after > 1.0) {
+                result.zoom = std::clamp(std::log(after / before), -0.5, 0.5);
+            }
+        } else if (!touch && !wasTouch && !suppressMouse_) {
+            if (raw.panDown && previous_.panDown) {
+                result.pan = delta;
+            }
+            if (raw.orbitDown && previous_.orbitDown) {
+                result.orbit = delta;
+            }
+            result.zoom = std::clamp(raw.wheel * 0.12, -0.5, 0.5);
+        }
+        if (result.released) {
+            result.tap = tapCandidate_ &&
+                         std::hypot(result.pointer.x - origin_.x, result.pointer.y - origin_.y) <= 6.0;
+            tapCandidate_ = false;
+        }
+        previous_ = raw;
+        wasDown_ = down;
+        return result;
+    }
+
+    /**
+     * @brief Oublie les gestes en cours après une perte de focus.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void reset() noexcept {
+        *this = InputMapper{};
+    }
+
+private:
+    /** @brief Dernier échantillon brut. */
+    RawInput previous_{};
+    /** @brief Position initiale du geste principal. */
+    core::Vec2 origin_{};
+    /** @brief État précédent du geste principal. */
+    bool wasDown_{};
+    /** @brief Geste pouvant encore être interprété comme un tap. */
+    bool tapCandidate_{};
+    /** @brief Ignore les boutons souris émulés par le tactile. */
+    bool suppressMouse_{};
+};
+
+} // namespace tinytracks::platform
