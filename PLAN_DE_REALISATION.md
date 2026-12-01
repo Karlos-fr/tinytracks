@@ -469,6 +469,19 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   Le build Android standard de Raylib 6.0 active son chemin OpenGL ES 2. Le pilote de l'Odin expose OpenGL ES 3.2, ce qui ne valide pas à lui seul les shaders ES 3 dans Raylib. Cette preuve fait partie de P0.07. L'exécution sur un système Android API 24 n'a pas été testée.
 
 - [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
+
+  La scène C++ commune est compilée avec Emscripten 7.0.0 et le backend Web GLFW de Raylib 6.0. La boucle Web est cadencée par le navigateur et le développement local utilise le [canevas HTML](platforms/web/scene_shell.html). La souris et le relâchement du doigt changent la couleur du cube. La note de 660 Hz, générée par le code commun, est chargée lors de la première pression. Les événements Web sont traités directement pour capter les pressions courtes et respecter la politique audio du navigateur.
+
+  ```sh
+  # Dans un terminal où emsdk 7.0.0 est activé
+  emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release -DTINYTRACKS_SCENE_PROBE=ON -DTINYTRACKS_RAYLIB_SOURCE_DIR=/chemin/raylib-6.0
+  cmake --build build-web
+  python -m pip install -r tools/requirements-web.txt
+  python tools/test_web_scene.py build-web
+  ```
+
+  Le [test navigateur](tools/test_web_scene.py) sert les trois livrables localement en HTTP et ouvre deux contextes Chrome indépendants, l'un à la souris et l'autre avec émulation tactile. Sur Chrome 158.0.8127.37, les deux contextes ont créé un WebGL2, affiché le passage de RGB (0, 121, 241) à (255, 161, 0) et fourni des échantillons audio non nuls après le premier geste (crête mesurée 0,188). La politique audio n'a pas été modifiée. La recette couvre Chrome de bureau avec tactile émulé. Firefox et les navigateurs mobiles restent à vérifier.
+
 - [ ] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.
 
   **Avancement partiel (1er décembre 2026) — priorité donnée à P0.07 sur décision du propriétaire**

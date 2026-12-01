@@ -1,0 +1,4 @@
+# @file requirements-web.txt
+# @brief Dépendances locales de la recette du navigateur.
+playwright==1.65.2
+Pillow==12.1.0
