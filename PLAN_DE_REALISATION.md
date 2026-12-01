@@ -1,6 +1,6 @@
 # TinyTracks — Besoin, architecture et plan de réalisation
 
-> Statut : cadrage fonctionnel validé (P0.01) — 1er décembre 2026 ; preuves techniques à réaliser.
+> Statut : phase 0 clôturée (P0.11 transférée en P1.08), phase 1 démarrée — 1er décembre 2026.
 > Dépôt : https://github.com/Karlos-fr/tinytracks
 > Description : A cozy cross-platform 3D railway sandbox. Build your own miniature tracks, control toy trains, decorate your world and enjoy dynamic weather, day-night cycles and warm lighting. Built with modern C++.
 
@@ -600,15 +600,41 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   5. Comparer aux budgets ; aucune régression de logique ferroviaire, texte lisible et commandes utilisables. Test de stabilité supplémentaire de 20 min sur Android et Web, relever mémoire et éventuel throttling. Documenter les anomalies et les écarts avant optimisation.
 
   **Statut :** les appareils de référence, budgets, profils et fixture de charge sont définis et le générateur a été exécuté avec succès. P0.09 est donc validée sur son périmètre de cadrage ; les performances en jeu, l'adaptateur d'import de la fixture vers le moteur, l'instrumentation et le parcours de caméra restent à réaliser dans les phases prévues. Aucun benchmark de FPS Raylib n'a été exécuté. Contrôleur C++ Tree-sitter toujours absent de l'environnement ; aucun C++ nouveau dans P0.09, contrôle documentaire Python effectué par AST. Aucun GitHub Actions utilisé.
-- [ ] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement.
+- [x] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement (1er décembre 2026).
 
-- [ ] P0.11 — Prouver la génération originale d'un rail, d'une locomotive et d'un arbre par script Blender headless ou générateur géométrique → GLB chargés dans la scène, scripts reproductibles et rendus de contrôle disponibles.
+  **Décision technique :** retenir Raylib 6.0, commit exact `dbc56a87da87d973a9c5baa4e7438a9d20121d28`, et C++23 pour le socle. Cette décision s'appuie sur les recettes déjà effectuées et documentées en P0.03 à P0.07 ; aucune nouvelle compilation n'est nécessaire pour cette tâche de décision.
 
-**Recette P0 :** la même scène 3D s'exécute effectivement sur les quatre plateformes, avec entrée et ressource chargée. En cas d'échec, résoudre ou modifier le choix technique avant d'engager le développement métier.
+  | Cible | Backend retenu | Disposition à conserver |
+  |---|---|---|
+  | Windows | GLFW, OpenGL 3.3, GLSL 330 | Liaison statique ; WinMM ajouté explicitement. |
+  | Linux | GLFW/X11, OpenGL 3.3 minimum, GLSL 330 | Recette effectuée sur Mesa Core 4.5 en rendu logiciel ; GPU matériel à mesurer en P7. |
+  | Android ARM64 | NativeActivity, OpenGL ES 3, GLSL ES 300 | Appliquer le correctif versionné [raylib_es3.patch](platforms/android/raylib_es3.patch) au commit épinglé ; ne pas activer la macro de destruction forcée du contexte TINYTRACKS_ANDROID_CONTEXT_PROBE dans le jeu. |
+  | Web wasm32 | Emscripten, backend Web GLFW, WebGL2, GLSL ES 300 | Boucle non bloquante, audio après geste utilisateur et reconstruction des ressources à la restauration du contexte. |
+
+  La gestion de cycle de vie et le stockage restent à implémenter dans P1.05/P1.06/P1.08. Le correctif Android est une dépendance de construction à tracer et reproduire en P1.02/P1.04 ; une future version amont pourra le remplacer uniquement après recette. L'API minimale Android 24, Firefox et les autres GPU ne sont pas déclarés validés en l'absence de mesure ; les essais Android ont porté sur l'Odin (API 33), ceux du Web sur Chrome. Les performances restent à mesurer en P7.02. Aucun backend Vulkan, DirectX ou WebGPU supplémentaire n'est requis. Le choix technique n'implique pas que le jeu complet soit déjà portable.
+
+
+- [x] P0.11 — Clôture par regroupement avec P0.08 et transfert du contrôle restant vers P1.08 (décision du propriétaire, 1er décembre 2026).
+
+  La génération originale, les exports GLB et les rendus de contrôle existent déjà en P0.08 ; l'import GLB générique a été testé en P0.07. Le chargement effectif des modèles artistiques de P0.08 dans Raylib et leur reconstruction GPU restent à vérifier en P1.08 (sous-tâche explicite ci-dessous). Cette case signifie clôture administrative par transfert, pas une recette de ces modèles dans le moteur ni une validation des futurs rails modulaires. Les exigences de création originale, pivots, raccords et validation des assets restent applicables dans les tâches dédiées.
+
+**Recette P0 :** les sondes communes de scène, entrée et chargement de ressource ont été exécutées sur les quatre plateformes selon P0.04–P0.07 ; choix technique acté en P0.10. Phase 0 clôturée sur décision du propriétaire, avec transfert explicite du chargement des prototypes artistiques en P1.08. Les risques résiduels et performances ne sont pas réputés résolus.
 
 ### Phase 1 — Socle multiplateforme et multilingue
 
 - [ ] P1.01 — Créer arborescence, README, gitignore, fichiers CMake et presets → build propre reproductible.
+
+  **Socle intégré à main après clôture de la phase 0.** Reprise du commit 71742e0 de la branche phase1/p101-socle ; les modifications de Codex sur les sondes et la documentation de phase 0 sont conservées.
+
+  - [x] Arborescence prévue au § 5.7 réservée dans Git : src, assets, cmake et tests (fichiers .gitkeep uniquement dans les répertoires vides ; pas de modules métier factices).
+  - [x] README.md : description, prérequis, commandes natives, organisation, licence et état réel du développement.
+  - [x] .gitignore : sorties de compilation, caches et paramètres locaux ignorés ; modèles GLB, sources Blender et code non ignorés. Vérification réelle avec git check-ignore.
+  - [x] CMakePresets.json : profils native-debug/native-release, presets configure/build/test, Ninja et répertoires de sortie distincts. CMakeLists.txt de la phase 0 conservé intégralement pour éviter les conflits avec Codex et préserver le contrôle obligatoire.
+  - [x] CMake 3.31.6 : cmake --list-presets=all et ctest --list-presets reconnaissent les deux profils. Les trois nouveaux fichiers correspondent aux versions contrôlées localement.
+  - [ ] Build propre et CTest depuis un clone complet : configuration réellement tentée pour les deux presets sur Linux, arrêt au contrôle obligatoire Tree-sitter (modules Python absents ; installation pip impossible dans cet environnement). Aucun build ni test C++ déclaré réussi. À vérifier sur la machine équipée de Codex. Vérification de l'environnement au moment de la fusion : CMake 3.31.6, Ninja 1.12.1 disponibles, modules tree_sitter et tree_sitter_cpp absents, accès GitHub depuis le terminal bloqué par DNS ; aucune nouvelle recette du build complet effectuée.
+
+  Aucun workflow GitHub Actions créé. Les cibles applicatives et dépendances seront isolées en P1.02, les recettes Android/Web en P1.04. Aucun changement de code de phase 0. P1.01 reste ouverte jusqu'au build reproductible et aux tests obligatoires réussis.
+
 - [ ] P1.02 — Isoler les cibles core/app/render/tests, épingler Raylib, JSON et Catch2 → core compilable sans GPU.
 - [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests locaux CMake/CTest → contrôle automatique reproductible.
 - [ ] P1.04 — Créer scripts de recette locaux Windows/Linux/Android/Web et produire les artefacts de build → quatre compilations vérifiées sans GitHub Actions.
@@ -616,6 +642,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 - [ ] P1.06 — Introduire services stockage/ressources/cycle de vie et adaptateurs minimaux → tests avec faux services.
 - [ ] P1.07 — Normaliser souris, clavier et tactile en actions communes → mêmes commandes métier sur les quatre cibles.
 - [ ] P1.08 — Créer gestionnaire de ressources RAII, chargement/caches/erreurs, rechargement GPU → libération et reprise testées.
+  - [ ] Reprendre le contrôle transféré depuis P0.11 : générer les GLB Pastel Toy/Twilight Toy avec le script P0.08, charger dans Raylib au moins un rail, une locomotive et un arbre (ou les scènes complètes), contrôler le rendu, la géométrie, les matériaux et la reconstruction après reprise de contexte ; documenter les résultats par cible et conserver les commandes et rendus de contrôle. Corriger l'export émissif si nécessaire selon P0.07.
 - [ ] P1.09 — Créer catalogues de traductions en/fr, fallback, formatage et choix de locale → tests de clés, accents et paramètres.
 - [ ] P1.10 — Créer UI minimale responsive : bouton, panneau, label, slider, layout, capture des entrées → menu bilingue utilisable souris/tactile.
 - [ ] P1.11 — Ajouter pseudo-locale et vérificateur de catalogues dans le build local → échec contrôlé pour une clé manquante ou paramètre incorrect.
