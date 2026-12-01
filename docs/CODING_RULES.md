@@ -58,4 +58,4 @@ Pour chaque tâche, consigner le périmètre, les commandes réellement exécut�
 
 ## 6. Licence
 
-Voir [ADR-0001](decisions/0001-licence.md). Aucune licence générale n'est appliquée sans décision explicite du propriétaire. Ne pas confondre visibilité publique du dépôt et permission de redistribution.
+Voir [ADR-0001](decisions/0001-licence.md) et [LICENSE](../LICENSE). TinyTracks est propriétaire, tous droits réservés ; aucune licence générale de réutilisation ou de commercialisation n'est accordée. Ne pas confondre visibilité publique du dépôt et permission de redistribution. Respecter les licences propres aux composants tiers. Aucun changement de régime sans accord explicite du propriétaire.
