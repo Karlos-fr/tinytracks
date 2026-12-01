@@ -482,7 +482,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
   Le [test navigateur](tools/test_web_scene.py) sert les trois livrables localement en HTTP et ouvre deux contextes Chrome indépendants, l'un à la souris et l'autre avec émulation tactile. Sur Chrome 158.0.8127.37, les deux contextes ont créé un WebGL2, affiché le passage de RGB (0, 121, 241) à (255, 161, 0) et fourni des échantillons audio non nuls après le premier geste (crête mesurée 0,188). La politique audio n'a pas été modifiée. La recette couvre Chrome de bureau avec tactile émulé. Firefox et les navigateurs mobiles restent à vérifier.
 
-- [ ] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.
+- [x] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.
 
   La [sonde Raylib](tests/probes/graphics_probe.cpp) charge le [GLB généré localement](tools/generate_graphics_fixture.py), vérifie ses trois sommets et son matériau émissif, compile un shader personnalisé et relit un framebuffer RGBA8. Les références RGB sont (128, 0, 127) pour le mélange alpha, (128, 64, 127) après addition, et (128, 63, 64) ou (64, 63, 128) pour les deux ordres de transparence 3D. Le triangle masqué par un objet opaque reste invisible.
 
