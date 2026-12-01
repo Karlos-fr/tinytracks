@@ -380,10 +380,44 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 - [x] P0.01 — Valider ce document, le périmètre MVP et les exclusions → vision et arbitrages approuvés (voir § 1.1, 1er décembre 2026).
 - [x] P0.02 — Définir les conventions de code, de données, de commits et la licence du dépôt (décision propriétaire) → AGENTS.md et décision de licence (1er décembre 2026).
   - [x] Conventions complémentaires de code, de données, de ressources et de commits : [AGENTS.md](AGENTS.md).
-  - [x] Proposition de licence et conséquences documentées : [ADR-0001](docs/decisions/0001-licence.md).
-  - [x] Décision du propriétaire : code accessible et modifiable sans exploitation commerciale ; [PolyForm Noncommercial 1.0.0 et périmètre](LICENSE), [ADR-0001](docs/decisions/0001-licence.md).
+  - [x] Licence et conséquences documentées dans [LICENSE](LICENSE).
+  - [x] Décision du propriétaire : code accessible et modifiable sans exploitation commerciale ; [PolyForm Noncommercial 1.0.0 et périmètre](LICENSE).
   - Recette documentaire : cohérence avec AGENTS.md et le plan vérifiée. Le contrôleur local n'a pas été exécuté : les modules Tree-sitter requis sont absents de l'environnement de travail et leur installation n'a pas abouti. Aucun changement de code applicatif ni de contrôleur pour cette tâche. P0.02 validée sur ses livrables documentaires après vérification des fichiers distants ; P0.03 reste à réaliser séparément.
 - [ ] P0.03 — Tester C++23 et les fonctionnalités C++26 souhaitées sur les quatre compilateurs → matrice des résultats et versions retenues.
+
+  - [x] Sonde reproductible : [tools/probe_cpp.py](tools/probe_cpp.py), Python standard, sans GitHub Actions et sans dépendance au moteur.
+  - [x] Linux x86_64 : compilation, liaison et exécution des sondes avec GCC 14.2.0 et Clang 17.0.0 (bibliothèque standard disponible sur l'hôte).
+  - [ ] Windows x64 : valider MSVC et sa bibliothèque standard sur une installation complète.
+  - [ ] Android ARM64 : valider Clang NDK et libc++ avec le niveau API choisi.
+  - [ ] WebAssembly : valider Emscripten et sa bibliothèque standard ; exécuter les sondes WASM.
+  - [ ] Retenir les versions minimales et épinglées après validation des quatre chaînes.
+
+  **Matrice de recette P0.03 — résultats réellement obtenus le 1er décembre 2026**
+
+  | Cible / outil | C++23 : mode et bibliothèque | Mode C++26 expérimental | static_assert avec expression | Indexation des packs | État |
+  |---|---|---|---|---|---|
+  | Linux GCC 14.2.0 | 2/2, exécutés | OK, exécuté | OK | Échec compilation | C++23 validé sur cette configuration |
+  | Linux Clang 17.0.0 | 2/2, exécutés | OK, exécuté | OK | OK | C++23 validé sur cette configuration |
+  | Windows clang-cl 17 (hôte Linux, sans SDK Windows) | 0/2, compilation seule | Échec : en-têtes standard manquants | Non vérifié | Syntaxe compilée seule | Non validé ; MSVC et SDK absents |
+  | Android NDK | Non testé | Non testé | Non testé | Non testé | SDK/NDK absent |
+  | Web Emscripten | Non testé | Non testé | Non testé | Non testé | em++/SDK absent |
+
+  La sonde de bibliothèque compile et vérifie std::expected, std::span, std::views::zip et std::to_underlying. Sur Linux, la macro __cplusplus vaut 202302 en mode C++23 et 202400 dans le mode expérimental -std=c++2c pour les deux compilateurs. La sonde C++26 est indicative, non exhaustive ; aucun compilateur n'est déclaré conforme à l'intégralité du standard. Résultats globaux : GCC 2/2 en C++23 et 3/4 en mode expérimental ; Clang 2/2 et 4/4. Les deux scripts se terminent avec le code 0 (le retour dépend du socle C++23). Le test clang-cl retourne 1 ; il ne valide pas Windows.
+
+  **Reproduction locale (commandes Linux exécutées ; commandes Windows/Android/Web à vérifier sur leurs SDK respectifs)**
+
+  ```sh
+  python tools/probe_cpp.py --compiler g++
+  python tools/probe_cpp.py --compiler clang++
+  # Windows : depuis un terminal développeur Visual Studio
+  python tools/probe_cpp.py --compiler cl --style msvc
+  # Android : compiler et lier avec le wrapper NDK ARM64, API 24 à titre provisoire
+  python tools/probe_cpp.py --compiler /path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++ --mode link
+  # Web : SDK Emscripten activé, première exécution en Node (pas une recette navigateur)
+  python tools/probe_cpp.py --compiler em++ --output-suffix .js --runner node
+  ```
+
+  Les modes compile et link ne prétendent pas exécuter le programme sur la cible. Pour Android, compléter par une recette d'exécution sur appareil avec un lanceur adapté ; pour le Web, la recette navigateur est prévue en P0.06. Les options de standard peuvent être adaptées à la version testée avec --cxx23 et --cxx26. Ne pas utiliser un mode C++26 en production tant que la matrice commune n'est pas validée. C++23 reste le choix provisoire ; aucun passage à P0.04 avant clôture de P0.03. Contrôle documentaire Tree-sitter : nouvelle tentative d'installation infructueuse (aucun paquet disponible dans l'environnement) ; tests du contrôleur non exécutés. La nouvelle sonde a été réellement exécutée sur Linux, et sa version distante est identique au fichier testé.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
 - [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
 - [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
