@@ -21,7 +21,7 @@ cmake --build --preset native-debug
 ctest --preset native-debug
 ```
 
-Remplacer `native-debug` par `native-release` pour le profil Release. Les sorties sont isolées dans `build/native-debug` et `build/native-release`. Les presets natifs compilent le cœur C++23 et les tests Catch2 sans Raylib ni GPU. Le premier téléchargement FetchContent nécessite un accès à GitHub. Les contrôles documentaires restent obligatoires. Les sondes de la phase 0 restent accessibles selon leur configuration CMake et les commandes consignées dans le plan. La recette Linux du socle est automatisée ; la recette complète du dernier HEAD GitHub et les portages restent ouverts.
+Remplacer `native-debug` par `native-release` pour le profil Release. Les sorties sont isolées dans `build/native-debug` et `build/native-release`. Les presets natifs compilent le cœur C++23 et les tests Catch2 sans Raylib ni GPU. Le premier téléchargement FetchContent nécessite un accès à GitHub. Les contrôles documentaires restent obligatoires. Les sondes de la phase 0 et leurs commandes sont conservées dans le plan historique.
 
 ## Application Linux et modèles 3D
 
@@ -48,7 +48,7 @@ python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 python3 tools/recipe_linux.py
 ```
 
-La compilation génère les deux GLB P0.08 et les distribue avec le binaire, sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Voir les options pour les dépendances hors ligne dans [docs/BUILD.md](docs/BUILD.md). **18/18 CTest réussis sur les 116 fichiers exacts du commit GitHub `4129378`, avec le vrai générateur et les recettes graphiques Linux.** La recette a été exécutée hors ligne depuis l’archive GitHub dont l’arbre Git a été vérifié. Le clone HTTPS direct, clang-format et clang-tidy restent à vérifier ; la phase 1 n’est pas clôturée.
+La compilation génère les deux GLB P0.08 et les distribue avec le binaire, sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Ajouter `--quality` pour activer le contrôle de formatage et l'analyse statique avec LLVM 20. Voir les [prérequis, commandes et résultats de recette](docs/BUILD.md#recette-de-phase-1-linux-depuis-une-source-propre-prioritaire).
 
 ## Organisation
 

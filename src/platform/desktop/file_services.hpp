@@ -16,7 +16,7 @@
 namespace tinytracks::platform {
 
 /** @brief Taille maximale des documents et ressources de ce premier socle, en octets. */
-inline constexpr std::size_t kMaxFileBytes = 32U * 1024U * 1024U;
+inline constexpr std::size_t kMaxFileBytes = std::size_t{32} * 1024 * 1024;
 
 /**
  * @brief Vérifie un identifiant sans séparation de chemin.
@@ -28,8 +28,8 @@ inline bool validStorageKey(std::string_view key) noexcept {
         return false;
     }
     for (const char c : key) {
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-              (c >= '0' && c <= '9') || c == '_' || c == '-')) {
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == '_' || c == '-')) {
             return false;
         }
     }
@@ -68,12 +68,13 @@ inline bool validAssetPath(std::string_view path) noexcept {
  * @param path Chemin déjà validé et résolu par le service.
  * @return Octets lus ou erreur stable.
  */
-inline ReadResult readBoundedFile(const std::filesystem::path& path) {
+inline ReadResult readBoundedFile(const std::filesystem::path &path) {
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
     if (error) {
-        return std::unexpected(error == std::errc::no_such_file_or_directory ?
-                               ServiceError::NotFound : ServiceError::Io);
+        return std::unexpected(error == std::errc::no_such_file_or_directory
+                                   ? ServiceError::NotFound
+                                   : ServiceError::Io);
     }
     if (size > kMaxFileBytes) {
         return std::unexpected(ServiceError::TooLarge);
@@ -97,7 +98,8 @@ public:
      * @param root Répertoire racine des ressources.
      * @return Aucun (constructeur).
      */
-    explicit FileResources(std::filesystem::path root) : root_(std::move(root)) {}
+    explicit FileResources(std::filesystem::path root) : root_(std::move(root)) {
+    }
 
     /**
      * @brief Lit une ressource relative à la racine.
@@ -124,7 +126,8 @@ public:
      * @param root Répertoire racine, non partagé entre processus concurrents.
      * @return Aucun (constructeur).
      */
-    explicit FileStorage(std::filesystem::path root) : root_(std::move(root)) {}
+    explicit FileStorage(std::filesystem::path root) : root_(std::move(root)) {
+    }
 
     /**
      * @brief Lance la lecture synchrone d'un document local.
@@ -144,12 +147,11 @@ public:
 
     /**
      * @brief Écrit un fichier temporaire avant son remplacement, sans supprimer l'ancien en cas d'échec.
-     * @param key Identifiant du document.
-     * @param content Contenu à écrire.
+     * @param request Identifiant et contenu du document.
      * @return Acceptation ou erreur immédiate.
      */
-    std::expected<void, ServiceError> requestWrite(std::string_view key,
-                                                   std::string_view content) override {
+    std::expected<void, ServiceError> requestWrite(StorageWrite request) override {
+        const auto [key, content] = request;
         if (pending_) {
             return std::unexpected(ServiceError::Busy);
         }

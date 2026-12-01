@@ -5,8 +5,8 @@
 #pragma once
 
 #include "platform/common/services.hpp"
-#include "rendering/renderer.hpp"
 #include "rendering/raylib_model.hpp"
+#include "rendering/renderer.hpp"
 
 /** @brief Backend initial de présentation. */
 namespace tinytracks::rendering {
@@ -33,14 +33,14 @@ public:
      * @param other Backend dont la copie est interdite.
      * @return Aucun (constructeur).
      */
-    RaylibRenderer(const RaylibRenderer& other) = delete;
+    RaylibRenderer(const RaylibRenderer &other) = delete;
 
     /**
      * @brief Interdit l'affectation de la propriété de la fenêtre.
      * @param other Backend dont l'affectation est interdite.
      * @return Référence au backend si l'opération était disponible.
      */
-    RaylibRenderer& operator=(const RaylibRenderer& other) = delete;
+    RaylibRenderer &operator=(const RaylibRenderer &other) = delete;
 
     /**
      * @brief Initialise la fenêtre ou le canevas de la plateforme.
@@ -103,7 +103,7 @@ public:
      * @param frame Données de présentation de l'image.
      * @return Aucun (void).
      */
-    void draw(const RenderFrame& frame) override;
+    void draw(const RenderFrame &frame) override;
 
 private:
     /** @brief Vrai si ce backend a ouvert la fenêtre. */

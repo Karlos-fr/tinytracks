@@ -18,4 +18,4 @@ namespace tinytracks::rendering {
  */
 [[nodiscard]] std::string_view graphicsBackend() noexcept;
 
-}
+} // namespace tinytracks::rendering

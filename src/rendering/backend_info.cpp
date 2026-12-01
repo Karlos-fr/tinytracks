@@ -18,15 +18,15 @@ namespace tinytracks::rendering {
  */
 std::string_view graphicsBackend() noexcept {
     switch (rlGetVersion()) {
-        case RL_OPENGL_33:
-            return "OpenGL 3.3";
-        case RL_OPENGL_43:
-            return "OpenGL 4.3";
-        case RL_OPENGL_ES_30:
-            return "OpenGL ES 3 / WebGL 2";
-        default:
-            return "Unsupported graphics profile";
+    case RL_OPENGL_33:
+        return "OpenGL 3.3";
+    case RL_OPENGL_43:
+        return "OpenGL 4.3";
+    case RL_OPENGL_ES_30:
+        return "OpenGL ES 3 / WebGL 2";
+    default:
+        return "Unsupported graphics profile";
     }
 }
 
-}
+} // namespace tinytracks::rendering

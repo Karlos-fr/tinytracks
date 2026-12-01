@@ -8,8 +8,8 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <system_error>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -19,7 +19,8 @@ namespace {
  * @return Vecteur Raylib.
  */
 Vector3 toRaylib(tinytracks::core::Vec3 vector) noexcept {
-    return {static_cast<float>(vector.x), static_cast<float>(vector.y), static_cast<float>(vector.z)};
+    return {static_cast<float>(vector.x), static_cast<float>(vector.y),
+            static_cast<float>(vector.z)};
 }
 
 /**
@@ -28,8 +29,8 @@ Vector3 toRaylib(tinytracks::core::Vec3 vector) noexcept {
  * @return Rectangle Raylib.
  */
 Rectangle toRaylib(tinytracks::ui::Rect rect) noexcept {
-    return {static_cast<float>(rect.x), static_cast<float>(rect.y),
-            static_cast<float>(rect.width), static_cast<float>(rect.height)};
+    return {static_cast<float>(rect.x), static_cast<float>(rect.y), static_cast<float>(rect.width),
+            static_cast<float>(rect.height)};
 }
 
 /**
@@ -40,7 +41,8 @@ Rectangle toRaylib(tinytracks::ui::Rect rect) noexcept {
  * @param color Couleur du texte.
  * @return Aucun (void).
  */
-void drawLabel(std::string_view text, tinytracks::ui::Rect bounds, double nominalSize, Color color) {
+void drawLabel(std::string_view text, tinytracks::ui::Rect bounds, double nominalSize,
+               Color color) {
     const std::string owned(text);
     int size = std::max(8, static_cast<int>(nominalSize));
     while (size > 8 && MeasureText(owned.c_str(), size) > bounds.width - 6.0) {
@@ -69,9 +71,11 @@ void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size)
  * @param prototype Modèle GPU optionnel du décor de référence.
  * @return Aucun (void).
  */
-void drawDemoScene(const tinytracks::rendering::RenderFrame& frame, const Model* prototype) {
-    const Camera3D camera{toRaylib(frame.camera.position), toRaylib(frame.camera.target),
-                          {0.0F, 1.0F, 0.0F}, static_cast<float>(frame.camera.verticalSize),
+void drawDemoScene(const tinytracks::rendering::RenderFrame &frame, const Model *prototype) {
+    const Camera3D camera{toRaylib(frame.camera.position),
+                          toRaylib(frame.camera.target),
+                          {0.0F, 1.0F, 0.0F},
+                          static_cast<float>(frame.camera.verticalSize),
                           CAMERA_ORTHOGRAPHIC};
     BeginMode3D(camera);
     DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
@@ -85,8 +89,8 @@ void drawDemoScene(const tinytracks::rendering::RenderFrame& frame, const Model*
         DrawCube({0.0F, 0.20F, -0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
         DrawCube({0.0F, 0.20F, 0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
         DrawCube({0.0F, 0.50F, 0.0F}, 1.7F, 0.30F, 0.82F, Color{67, 82, 91, 255});
-        DrawCylinderEx({-0.18F, 0.94F, 0.0F}, {0.77F, 0.94F, 0.0F},
-                       0.30F, 0.30F, 16, Color{202, 91, 72, 255});
+        DrawCylinderEx({-0.18F, 0.94F, 0.0F}, {0.77F, 0.94F, 0.0F}, 0.30F, 0.30F, 16,
+                       Color{202, 91, 72, 255});
         DrawCube({-0.55F, 0.93F, 0.0F}, 0.65F, 0.83F, 0.72F, Color{202, 91, 72, 255});
         DrawCube({-0.55F, 1.43F, 0.0F}, 0.80F, 0.16F, 0.88F, Color{67, 82, 91, 255});
         DrawCylinder({0.48F, 1.23F, 0.0F}, 0.12F, 0.10F, 0.43F, 12, DARKGRAY);
@@ -111,8 +115,8 @@ void drawDemoScene(const tinytracks::rendering::RenderFrame& frame, const Model*
  * @param frame Données de menu, textes et valeur du zoom.
  * @return Aucun (void).
  */
-void drawMenu(const tinytracks::rendering::RenderFrame& frame) {
-    const auto& menu = frame.menu;
+void drawMenu(const tinytracks::rendering::RenderFrame &frame) {
+    const auto &menu = frame.menu;
     if (!menu.visible) {
         return;
     }
@@ -123,10 +127,12 @@ void drawMenu(const tinytracks::rendering::RenderFrame& frame) {
     drawButton(menu.orbit, frame.orbit, menu.textSize);
     drawLabel(frame.zoomLabel, menu.zoomLabel, menu.textSize, RAYWHITE);
     const auto track = toRaylib(menu.zoomTrack);
-    DrawRectangleRounded({track.x, track.y + track.height * 0.38F, track.width,
-                          track.height * 0.24F}, 0.9F, 8, Color{166, 188, 167, 255});
+    DrawRectangleRounded(
+        {track.x, track.y + track.height * 0.38F, track.width, track.height * 0.24F}, 0.9F, 8,
+        Color{166, 188, 167, 255});
     DrawCircleV({track.x + track.width * static_cast<float>(frame.zoomFraction),
-                 track.y + track.height * 0.5F}, track.height * 0.32F, Color{242, 206, 132, 255});
+                 track.y + track.height * 0.5F},
+                track.height * 0.32F, Color{242, 206, 132, 255});
 }
 
 } // namespace
@@ -275,13 +281,15 @@ void RaylibRenderer::idle() noexcept {
  * @param frame Données de présentation de l'image.
  * @return Aucun (void).
  */
-void RaylibRenderer::draw(const RenderFrame& frame) {
+void RaylibRenderer::draw(const RenderFrame &frame) {
     if (!open_ || !IsWindowReady()) {
         return;
     }
     BeginDrawing();
     ClearBackground(Color{232, 235, 220, 255});
-    const auto* resource = prototypeReady_ ? dynamic_cast<const RaylibModel*>(models_.get("prototype.pastel")) : nullptr;
+    const auto *resource = prototypeReady_
+                               ? dynamic_cast<const RaylibModel *>(models_.get("prototype.pastel"))
+                               : nullptr;
     drawDemoScene(frame, resource ? &resource->model() : nullptr);
     drawMenu(frame);
     EndDrawing();

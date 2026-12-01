@@ -25,7 +25,8 @@ public:
      * @param renderer Interface de rendu non propriétaire.
      * @return Aucun (constructeur).
      */
-    explicit GameSession(rendering::IRenderer& renderer) noexcept : renderer_(renderer) {}
+    explicit GameSession(rendering::IRenderer &renderer) noexcept : renderer_(renderer) {
+    }
 
     /**
      * @brief Démarre la session avec une locale initiale.
@@ -56,7 +57,7 @@ public:
      * @param lifecycle État de vie et disponibilité graphique fournis par l'hôte.
      * @return Vrai si une image a été dessinée.
      */
-    bool frame(double seconds, const platform::RawInput& raw, core::Viewport viewport,
+    bool frame(double seconds, const platform::RawInput &raw, core::Viewport viewport,
                platform::LifecycleSample lifecycle) {
         if (lifecycle.quitRequested) {
             shutdown();
@@ -89,8 +90,8 @@ public:
         const auto layout = ui::makeMenuLayout(viewport);
         const auto controls = menu_.process(layout, actions);
         if (controls.toggleLanguage) {
-            catalogs_.setLocale(catalogs_.locale() == i18n::Locale::French ?
-                                i18n::Locale::English : i18n::Locale::French);
+            catalogs_.setLocale(catalogs_.locale() == i18n::Locale::French ? i18n::Locale::English
+                                                                           : i18n::Locale::French);
         }
         if (controls.recenter || actions.recenter) {
             camera_.recenter();
@@ -125,7 +126,7 @@ public:
      * @param none Aucun paramètre.
      * @return Référence non propriétaire, valable jusqu'à l'arrêt de la session.
      */
-    [[nodiscard]] platform::HostServices& services() noexcept {
+    [[nodiscard]] platform::HostServices &services() noexcept {
         return services_;
     }
 
@@ -143,7 +144,7 @@ public:
 
 private:
     /** @brief Renderer non propriétaire. */
-    rendering::IRenderer& renderer_;
+    rendering::IRenderer &renderer_;
     /** @brief Services non graphiques détenus par la session. */
     platform::HostServices services_;
     /** @brief Horloge et état de vie. */
@@ -155,7 +156,8 @@ private:
     /** @brief Contrôleur de capture du menu. */
     ui::MenuController menu_;
     /** @brief Catalogues générés et intégrés au programme. */
-    i18n::Catalogs catalogs_{i18n::kEnglish, i18n::kFrench, i18n::kPseudo};
+    i18n::Catalogs catalogs_{
+        {.english = i18n::kEnglish, .french = i18n::kFrench, .pseudo = i18n::kPseudo}};
     /** @brief Sélection de contrôle au sol. */
     std::optional<core::Vec3> selected_;
     /** @brief Nombre de pas exécutés, avant introduction de la simulation ferroviaire. */

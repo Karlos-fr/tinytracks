@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 
 /** @brief Composants d'interface indépendants du moteur graphique. */
@@ -71,9 +72,15 @@ inline MenuLayout makeMenuLayout(core::Viewport viewport) noexcept {
     const auto row = [scale, width](double y, double height) {
         return Rect{18.0 * scale, y * scale, width, height * scale};
     };
-    return {true, 18.0 * scale, {8.0 * scale, 8.0 * scale, 244.0 * scale, 228.0 * scale},
-            row(18.0, 25.0), row(47.0, 36.0), row(88.0, 36.0), row(129.0, 36.0),
-            row(172.0, 20.0), row(195.0, 28.0)};
+    return {true,
+            18.0 * scale,
+            {8.0 * scale, 8.0 * scale, 244.0 * scale, 228.0 * scale},
+            row(18.0, 25.0),
+            row(47.0, 36.0),
+            row(88.0, 36.0),
+            row(129.0, 36.0),
+            row(172.0, 20.0),
+            row(195.0, 28.0)};
 }
 
 /** @brief Commandes produites par les widgets et indication de capture. */
@@ -99,8 +106,8 @@ public:
      * @param input Actions normalisées de cette image.
      * @return Commandes du menu et indication de capture.
      */
-    [[nodiscard]] MenuActions process(const MenuLayout& layout,
-                                      const platform::InputActions& input) noexcept {
+    [[nodiscard]] MenuActions process(const MenuLayout &layout,
+                                      const platform::InputActions &input) noexcept {
         MenuActions result{};
         if (!layout.visible || input.cancel) {
             result.consumed = capture_ != Capture::None;
@@ -122,13 +129,15 @@ public:
         result.consumed = capture_ != Capture::None || layout.panel.contains(input.pointer);
         if (capture_ == Capture::Zoom && (input.down || input.released) &&
             std::isfinite(input.pointer.x)) {
-            result.zoom = std::clamp((input.pointer.x - layout.zoomTrack.x) / layout.zoomTrack.width,
-                                     0.0, 1.0);
+            result.zoom = std::clamp(
+                (input.pointer.x - layout.zoomTrack.x) / layout.zoomTrack.width, 0.0, 1.0);
         }
         if (input.released) {
             if (input.tap) {
-                result.toggleLanguage = capture_ == Capture::Language && layout.language.contains(input.pointer);
-                result.recenter = capture_ == Capture::Recenter && layout.recenter.contains(input.pointer);
+                result.toggleLanguage =
+                    capture_ == Capture::Language && layout.language.contains(input.pointer);
+                result.recenter =
+                    capture_ == Capture::Recenter && layout.recenter.contains(input.pointer);
                 result.orbit = capture_ == Capture::Orbit && layout.orbit.contains(input.pointer);
             }
             reset();
@@ -147,7 +156,7 @@ public:
 
 private:
     /** @brief Widget propriétaire du geste principal. */
-    enum class Capture {
+    enum class Capture : std::uint8_t {
         /** @brief Aucun widget. */
         None,
         /** @brief Fond du menu. */

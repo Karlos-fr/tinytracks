@@ -19,7 +19,7 @@ namespace {
  * @param message Message en cas d'échec.
  * @return Aucun (void).
  */
-void require(bool condition, const char* message) {
+void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
@@ -31,10 +31,10 @@ void require(bool condition, const char* message) {
  * @param message Diagnostic attendu en cas d'acceptation.
  * @return Aucun (void).
  */
-void mustReject(const nlohmann::json& document, const char* message) {
+void mustReject(const nlohmann::json &document, const char *message) {
     try {
         static_cast<void>(tinytracks::railway::parseRailCatalog(document.dump()));
-    } catch (const std::exception&) {
+    } catch (const std::exception &) {
         return;
     }
     throw std::runtime_error(message);
@@ -47,7 +47,7 @@ void mustReject(const nlohmann::json& document, const char* message) {
  * @param argv Chemin du catalogue en premier argument.
  * @return Zéro si les tests réussissent.
  */
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     try {
         require(argc == 2, "catalog path missing");
         std::ifstream stream(argv[1], std::ios::binary);
@@ -56,12 +56,12 @@ int main(int argc, char** argv) {
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         require(catalog.pieces.size() == 4, "expected four reference pieces");
         require(catalog.gauge == 360 && catalog.sleeperWidth == .6, "wrong dimensions");
-        require(catalog.pieces[2].ports.size() == 3 &&
-                catalog.pieces[2].routes.size() == 2 &&
-                catalog.pieces[2].mobileNodes.size() == 4, "turnout contract");
+        require(catalog.pieces[2].ports.size() == 3 && catalog.pieces[2].routes.size() == 2 &&
+                    catalog.pieces[2].mobileNodes.size() == 4,
+                "turnout contract");
         require(catalog.pieces[2].modelPath.ends_with("-direct.glb") &&
-                catalog.pieces[2].animatedModelPath.ends_with("-anime.glb") &&
-                catalog.pieces[2].divergingModelPath.ends_with("-devie.glb"),
+                    catalog.pieces[2].animatedModelPath.ends_with("-anime.glb") &&
+                    catalog.pieces[2].divergingModelPath.ends_with("-devie.glb"),
                 "turnout asset separation");
         auto json = nlohmann::json::parse(source);
         json["pieces"][0]["model"] = "../outside.glb";
@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
         mustReject(json, "inconsistent analytical exit accepted");
         std::cout << "Rail catalog runtime: PASS\n";
         return 0;
-    } catch (const std::exception& error) {
+    } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
     }

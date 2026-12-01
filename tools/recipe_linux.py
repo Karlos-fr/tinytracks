@@ -50,6 +50,8 @@ def run(args):
             if not args.dry_run and not absolute.is_dir():
                 raise ValueError(f'Dépendance absente : {absolute}')
             extra.append(f'-D{key}={absolute}')
+    if args.quality:
+        extra.extend(('-DTINYTRACKS_FORMAT_CHECK=ON', '-DTINYTRACKS_CLANG_TIDY=ON'))
     command(['cmake', '-S', str(checkout), '-B', str(build_dir), '-G', 'Ninja',
              '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
              '-DTINYTRACKS_BUILD_APP=ON',
@@ -78,6 +80,8 @@ def main():
     parser.add_argument('--raylib-prebuilt', type=Path)
     parser.add_argument('--json-source', type=Path)
     parser.add_argument('--catch2-source', type=Path)
+    parser.add_argument('--quality', action='store_true',
+                        help='Active clang-format et clang-tidy avec diagnostics bloquants')
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()

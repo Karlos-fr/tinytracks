@@ -17,7 +17,7 @@ namespace {
  * @param bytes Adresse de quatre octets accessibles.
  * @return Entier décodé.
  */
-std::uint32_t littleEndian(const unsigned char* bytes) noexcept {
+std::uint32_t littleEndian(const unsigned char *bytes) noexcept {
     return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8U) |
            (std::uint32_t(bytes[2]) << 16U) | (std::uint32_t(bytes[3]) << 24U);
 }
@@ -27,7 +27,7 @@ std::uint32_t littleEndian(const unsigned char* bytes) noexcept {
  * @param path Chemin d'un fichier de confiance, jamais issu d'une sauvegarde importée.
  * @return Document JSON validé superficiellement ou absence de valeur.
  */
-std::optional<nlohmann::json> readMetadata(const std::string& path) {
+std::optional<nlohmann::json> readMetadata(const std::string &path) {
     if (!path.ends_with(".glb") || !FileExists(path.c_str())) {
         return std::nullopt;
     }
@@ -40,7 +40,8 @@ std::optional<nlohmann::json> readMetadata(const std::string& path) {
     const std::unique_ptr<unsigned char, decltype(&UnloadFileData)> bytes(
         LoadFileData(path.c_str(), &length), UnloadFileData);
     if (!bytes || length != size || littleEndian(bytes.get()) != 0x46546C67U ||
-        littleEndian(bytes.get() + 4) != 2 || littleEndian(bytes.get() + 8) != std::uint32_t(size) ||
+        littleEndian(bytes.get() + 4) != 2 ||
+        littleEndian(bytes.get() + 8) != std::uint32_t(size) ||
         littleEndian(bytes.get() + 16) != 0x4E4F534AU) {
         return std::nullopt;
     }
@@ -48,15 +49,17 @@ std::optional<nlohmann::json> readMetadata(const std::string& path) {
     if (jsonSize > std::uint32_t(size - 20)) {
         return std::nullopt;
     }
-    auto data = nlohmann::json::parse(bytes.get() + 20, bytes.get() + 20 + jsonSize, nullptr, false);
+    auto data =
+        nlohmann::json::parse(bytes.get() + 20, bytes.get() + 20 + jsonSize, nullptr, false);
     if (!data.is_object() || !data.contains("meshes") || !data["meshes"].is_array() ||
-        data["meshes"].empty() || data["meshes"].size() > 4096 ||
-        !data.contains("buffers") || !data["buffers"].is_array() || data["buffers"].size() != 1 ||
+        data["meshes"].empty() || data["meshes"].size() > 4096 || !data.contains("buffers") ||
+        !data["buffers"].is_array() || data["buffers"].size() != 1 ||
         !data["buffers"][0].is_object() || data["buffers"][0].contains("uri")) {
         return std::nullopt;
     }
     // La libération sans contexte repose sur l'absence de textures et d'animations propres.
-    for (const auto* key : {"textures", "images", "skins", "animations", "extensionsUsed", "extensionsRequired"}) {
+    for (const auto *key :
+         {"textures", "images", "skins", "animations", "extensionsUsed", "extensionsRequired"}) {
         if (data.contains(key) && (!data[key].is_array() || !data[key].empty())) {
             return std::nullopt;
         }
@@ -64,16 +67,16 @@ std::optional<nlohmann::json> readMetadata(const std::string& path) {
     if (data.contains("materials") && !data["materials"].is_array()) {
         return std::nullopt;
     }
-    for (const auto& material : data.value("materials", nlohmann::json::array())) {
+    for (const auto &material : data.value("materials", nlohmann::json::array())) {
         if (!material.is_object()) {
             return std::nullopt;
         }
         if (material.contains("emissiveFactor")) {
-            const auto& factor = material["emissiveFactor"];
+            const auto &factor = material["emissiveFactor"];
             if (!factor.is_array() || factor.size() != 3) {
                 return std::nullopt;
             }
-            for (const auto& value : factor) {
+            for (const auto &value : factor) {
                 if (!value.is_number() || value.get<double>() < 0.0 || value.get<double>() > 1.0) {
                     return std::nullopt;
                 }
@@ -88,10 +91,10 @@ std::optional<nlohmann::json> readMetadata(const std::string& path) {
  * @param model Modèle dont le contexte a déjà été perdu ou détruit.
  * @return Aucun (void).
  */
-void freeCpuModel(Model& model) noexcept {
+void freeCpuModel(Model &model) noexcept {
     // Structure vérifiée dans UnloadMesh/UnloadModel du commit Raylib épinglé.
     for (int i = 0; i < model.meshCount; ++i) {
-        const auto& mesh = model.meshes[i];
+        const auto &mesh = model.meshes[i];
         MemFree(mesh.vboId);
         MemFree(mesh.vertices);
         MemFree(mesh.texcoords);
@@ -141,7 +144,8 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
     if (!IsWindowReady()) {
         return std::unexpected(ResourceError::ContextUnavailable);
     }
-    if (model_.meshes || model_.materials || path.empty() || path.find('\0') != std::string_view::npos) {
+    if (model_.meshes || model_.materials || path.empty() ||
+        path.find('\0') != std::string_view::npos) {
         return std::unexpected(ResourceError::InvalidDescriptor);
     }
     const std::string owned(path);
@@ -165,7 +169,7 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
     }
     for (std::size_t i = 0; i < materials.size(); ++i) {
         if (materials[i].contains("emissiveFactor")) {
-            const auto& factor = materials[i]["emissiveFactor"];
+            const auto &factor = materials[i]["emissiveFactor"];
             model_.materials[i + 1].maps[MATERIAL_MAP_EMISSION].color = {
                 static_cast<unsigned char>(std::lround(factor[0].get<double>() * 255.0)),
                 static_cast<unsigned char>(std::lround(factor[1].get<double>() * 255.0)),
@@ -180,7 +184,7 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
  * @param none Aucun paramètre.
  * @return Référence non propriétaire au modèle Raylib.
  */
-const Model& RaylibModel::model() const noexcept {
+const Model &RaylibModel::model() const noexcept {
     return model_;
 }
 
@@ -198,7 +202,8 @@ void RaylibModel::abandonContext() noexcept {
  * @param path Chemin d'un GLB statique de confiance.
  * @return Ressource valide ou erreur.
  */
-std::expected<std::unique_ptr<IResource>, ResourceError> RaylibModelLoader::load(std::string_view path) {
+std::expected<std::unique_ptr<IResource>, ResourceError>
+RaylibModelLoader::load(std::string_view path) {
     auto result = std::make_unique<RaylibModel>();
     const auto loaded = result->load(path);
     if (!loaded) {

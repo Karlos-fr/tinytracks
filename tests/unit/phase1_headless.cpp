@@ -7,6 +7,7 @@
 #include "platform/desktop/file_services.hpp"
 #include "rendering/camera.hpp"
 #include "rendering/resource_cache.hpp"
+#include "require_value.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -16,13 +17,16 @@
 
 namespace {
 
+/** @brief Extraction vérifiée des résultats facultatifs de recette. */
+using tinytracks::testing::requireValue;
+
 /**
  * @brief Vérifie une condition même en configuration Release.
  * @param condition Condition attendue.
  * @param message Diagnostic technique si elle est fausse.
  * @return Aucun (void).
  */
-void require(bool condition, const char* message) {
+void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
@@ -39,18 +43,25 @@ void checkClock() {
     tinytracks::app::FrameLoop loop;
     require(!loop.frame(1.0), "stopped frame");
     require(loop.init() && !loop.init(), "initialization");
-    require(loop.frame(FrameClock::kStepSeconds / 2.0)->steps == 0, "half step");
-    require(loop.frame(FrameClock::kStepSeconds / 2.0)->steps == 1, "full step");
-    require(loop.frame(-1.0)->discarded, "negative delta");
-    require(loop.frame(std::numeric_limits<double>::quiet_NaN())->discarded, "NaN delta");
-    const auto batch = loop.frame(100.0).value();
+    require(requireValue(loop.frame(FrameClock::kStepSeconds / 2.0), "first frame").steps == 0,
+            "half step");
+    require(requireValue(loop.frame(FrameClock::kStepSeconds / 2.0), "second frame").steps == 1,
+            "full step");
+    require(requireValue(loop.frame(-1.0), "negative frame").discarded, "negative delta");
+    require(
+        requireValue(loop.frame(std::numeric_limits<double>::quiet_NaN()), "NaN frame").discarded,
+        "NaN delta");
+    const auto batch = requireValue(loop.frame(100.0), "catch-up frame");
     require(batch.steps == FrameClock::kMaxSteps && batch.discarded, "bounded catch-up");
-    require(loop.frame(0.0)->steps == 0, "no backlog");
+    require(requireValue(loop.frame(0.0), "zero-delta frame").steps == 0, "no backlog");
     loop.pause();
     require(loop.state() == AppState::Paused && !loop.frame(10.0), "pause");
     loop.resume();
-    require(loop.frame(500.0)->steps == 0, "resume without debt");
-    require(loop.frame(FrameClock::kStepSeconds)->steps == 1, "resume normal frame");
+    require(requireValue(loop.frame(500.0), "first frame after resume").steps == 0,
+            "resume without debt");
+    require(requireValue(loop.frame(FrameClock::kStepSeconds), "second frame after resume").steps ==
+                1,
+            "resume normal frame");
     loop.shutdown();
     require(loop.state() == AppState::Stopped && !loop.frame(1.0), "shutdown");
 }
@@ -108,7 +119,7 @@ void checkCamera() {
     require(ground && ground->x == 0.0 && ground->z == 0.0, "center picking");
     require(!camera.pickGround({-1.0, 0.0}, viewport), "outside picking");
     require(!camera.pickGround({0.0, 0.0}, {0.0, 0.0}), "invalid viewport");
-    const auto right = camera.pickGround({500.0, 300.0}, viewport).value();
+    const auto right = requireValue(camera.pickGround({500.0, 300.0}, viewport), "right picking");
     require(right.x > 0.0 && right.z < 0.0, "right basis");
     camera.pan({100.0, 0.0}, viewport);
     camera.zoom(100.0);
@@ -123,7 +134,8 @@ void checkCamera() {
         camera.update(0.25);
     }
     require(std::abs(camera.view().target.x) < 1e-8 &&
-            std::abs(camera.view().verticalSize - 12.0) < 1e-8, "recenter");
+                std::abs(camera.view().verticalSize - 12.0) < 1e-8,
+            "recenter");
 }
 
 /**
@@ -131,22 +143,27 @@ void checkCamera() {
  * @param root Répertoire neuf dédié au test.
  * @return Aucun (void).
  */
-void checkServices(const std::filesystem::path& root) {
+void checkServices(const std::filesystem::path &root) {
     using tinytracks::platform::ServiceError;
     tinytracks::platform::FileStorage storage(root);
-    require(!storage.requestWrite("../escape", "test"), "unsafe storage key");
-    require(storage.requestWrite("settings", "first").has_value(), "write request");
+    require(!storage.requestWrite({.key = "../escape", .content = "test"}), "unsafe storage key");
+    require(storage.requestWrite({.key = "settings", .content = "first"}).has_value(),
+            "write request");
     require(storage.requestRead("settings").error() == ServiceError::Busy, "busy storage");
-    require(storage.poll()->has_value() && !storage.poll(), "write completion");
-    require(storage.requestWrite("settings", "second").has_value(), "replace request");
-    require(storage.poll()->has_value(), "replace completion");
+    require(requireValue(storage.poll(), "write response").has_value() && !storage.poll(),
+            "write completion");
+    require(storage.requestWrite({.key = "settings", .content = "second"}).has_value(),
+            "replace request");
+    require(requireValue(storage.poll(), "replace response").has_value(), "replace completion");
     require(storage.requestRead("settings").has_value(), "read request");
-    require(storage.poll()->value() == "second", "read content");
+    require(requireValue(storage.poll(), "read response").value() == "second", "read content");
     require(storage.requestRead("absent").has_value(), "missing request");
-    require(storage.poll()->error() == ServiceError::NotFound, "missing response");
+    const auto missing = requireValue(storage.poll(), "missing-file response");
+    require(!missing && missing.error() == ServiceError::NotFound, "missing file");
     tinytracks::platform::FileResources resources(root);
     require(resources.read("settings.json").value() == "second", "asset read");
-    require(resources.read("../settings.json").error() == ServiceError::InvalidKey, "asset traversal");
+    require(resources.read("../settings.json").error() == ServiceError::InvalidKey,
+            "asset traversal");
 }
 
 /** @brief Compteurs partagés par les faux objets graphiques. */
@@ -167,7 +184,8 @@ public:
      * @param counters Compteurs dont la durée de vie dépasse celle de la ressource.
      * @return Aucun (constructeur).
      */
-    explicit FakeResource(Counters& counters) : counters_(counters) {}
+    explicit FakeResource(Counters &counters) : counters_(counters) {
+    }
     /**
      * @brief Enregistre la destruction de l'objet.
      * @param none Aucun paramètre.
@@ -184,9 +202,10 @@ public:
     void abandonContext() noexcept override {
         ++counters_.abandoned;
     }
+
 private:
     /** @brief Compteurs non propriétaires. */
-    Counters& counters_;
+    Counters &counters_;
 };
 
 /** @brief Chargeur fictif capable de simuler une erreur de chargement. */
@@ -201,7 +220,8 @@ public:
      * @param path Chemin de la ressource, ignoré dans cette recette.
      * @return Ressource unique ou erreur simulée.
      */
-    std::expected<std::unique_ptr<tinytracks::rendering::IResource>, tinytracks::rendering::ResourceError>
+    std::expected<std::unique_ptr<tinytracks::rendering::IResource>,
+                  tinytracks::rendering::ResourceError>
     load(std::string_view path) override {
         static_cast<void>(path);
         if (fail) {
@@ -223,10 +243,13 @@ void checkCache() {
     {
         tinytracks::rendering::ResourceCache cache(loader);
         require(cache.acquire("rail", "rail.glb").has_value(), "resource acquisition");
-        require(cache.acquire("rail", "rail.glb").has_value() && loader.counters.loads == 1, "cache hit");
-        require(cache.acquire("rail", "other.glb").error() == ResourceError::Conflict, "descriptor conflict");
+        require(cache.acquire("rail", "rail.glb").has_value() && loader.counters.loads == 1,
+                "cache hit");
+        require(cache.acquire("rail", "other.glb").error() == ResourceError::Conflict,
+                "descriptor conflict");
         cache.loseContext();
-        require(!cache.get("rail") && loader.counters.abandoned == 1 && loader.counters.destructions == 1,
+        require(!cache.get("rail") && loader.counters.abandoned == 1 &&
+                    loader.counters.destructions == 1,
                 "context invalidation");
         require(cache.acquire("rail", "rail.glb").error() == ResourceError::ContextUnavailable,
                 "no load on lost context");
@@ -249,7 +272,7 @@ void checkCache() {
  * @param argv Arguments, dont un répertoire de test dédié et neuf.
  * @return Zéro si toutes les vérifications passent.
  */
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     if (argc != 2 || std::filesystem::exists(argv[1])) {
         std::cerr << "Usage: phase1_headless <new-test-directory>\n";
         return 2;
@@ -264,7 +287,7 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(root);
         std::cout << "Clock, input, camera, storage, resource cache: PASS\n";
         return 0;
-    } catch (const std::exception& error) {
+    } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         std::error_code cleanup;
         std::filesystem::remove_all(root, cleanup);

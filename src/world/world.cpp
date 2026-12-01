@@ -89,7 +89,7 @@ std::expected<void, WorldError> World::remove(core::InstanceId id) noexcept {
  * @param id Identifiant stable de l'instance.
  * @return Pointeur non propriétaire ou nullptr.
  */
-const WorldObject* World::find(core::InstanceId id) const noexcept {
+const WorldObject *World::find(core::InstanceId id) const noexcept {
     const auto indexed = index_.find(id);
     if (indexed == index_.end()) {
         return nullptr;

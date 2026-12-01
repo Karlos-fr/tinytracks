@@ -4,10 +4,11 @@
  */
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <map>
-#include <optional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -16,7 +17,7 @@
 namespace tinytracks::rendering {
 
 /** @brief Motifs stables des erreurs de chargement graphique. */
-enum class ResourceError {
+enum class ResourceError : std::uint8_t {
     /** @brief Identifiant ou chemin vide. */
     InvalidDescriptor,
     /** @brief Identifiant déjà associé à un autre chemin. */
@@ -60,7 +61,8 @@ public:
      * @param path Chemin stable de la source.
      * @return Ressource non nulle ou erreur.
      */
-    virtual std::expected<std::unique_ptr<IResource>, ResourceError> load(std::string_view path) = 0;
+    virtual std::expected<std::unique_ptr<IResource>, ResourceError>
+    load(std::string_view path) = 0;
 };
 
 /** @brief Possède les ressources et conserve leurs descripteurs pour la restauration. */
@@ -71,7 +73,8 @@ public:
      * @param loader Fabrique de ressources du backend.
      * @return Aucun (constructeur).
      */
-    explicit ResourceCache(IResourceLoader& loader) noexcept : loader_(loader) {}
+    explicit ResourceCache(IResourceLoader &loader) noexcept : loader_(loader) {
+    }
 
     /**
      * @brief Charge ou réutilise une ressource sans exposer de propriété au client.
@@ -110,7 +113,7 @@ public:
      * @param id Identifiant stable de la ressource.
      * @return Pointeur non propriétaire ou nullptr.
      */
-    [[nodiscard]] const IResource* get(std::string_view id) const noexcept {
+    [[nodiscard]] const IResource *get(std::string_view id) const noexcept {
         const auto found = entries_.find(id);
         return found == entries_.end() ? nullptr : found->second.resource.get();
     }
@@ -134,7 +137,7 @@ public:
      */
     void loseContext() noexcept {
         contextReady_ = false;
-        for (auto& [id, entry] : entries_) {
+        for (auto &[id, entry] : entries_) {
             if (entry.resource) {
                 entry.resource->abandonContext();
                 entry.resource.reset();
@@ -150,7 +153,7 @@ public:
     std::expected<void, ResourceError> restoreContext() {
         contextReady_ = true;
         std::optional<ResourceError> firstError;
-        for (auto& [id, entry] : entries_) {
+        for (auto &[id, entry] : entries_) {
             const auto result = acquire(id, entry.path);
             if (!result && !firstError) {
                 firstError = result.error();
@@ -171,7 +174,7 @@ private:
         std::unique_ptr<IResource> resource;
     };
     /** @brief Fabrique non propriétaire. */
-    IResourceLoader& loader_;
+    IResourceLoader &loader_;
     /** @brief Catalogue ordonné pour une restauration reproductible. */
     std::map<std::string, Entry, std::less<>> entries_;
     /** @brief Disponibilité déclarée du contexte graphique. */

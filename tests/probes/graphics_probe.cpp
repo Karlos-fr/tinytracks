@@ -2,10 +2,10 @@
  * @file graphics_probe.cpp
  * @brief Sonde indépendante du jeu pour la recette graphique P0.07.
  */
-#include <raylib.h>
-#include <rlgl.h>
 #include <cstdio>
 #include <cstdlib>
+#include <raylib.h>
+#include <rlgl.h>
 #include <string>
 
 #ifdef __EMSCRIPTEN__
@@ -50,9 +50,9 @@ bool checkPixel(RenderTexture2D target, Color expected) {
     }
     const Color actual = GetImageColor(image, image.width / 2, image.height / 2);
     UnloadImage(image);
-    std::printf("RGB %u %u %u (attendu %u %u %u)\n",
-                unsigned(actual.r), unsigned(actual.g), unsigned(actual.b),
-                unsigned(expected.r), unsigned(expected.g), unsigned(expected.b));
+    std::printf("RGB %u %u %u (attendu %u %u %u)\n", unsigned(actual.r), unsigned(actual.g),
+                unsigned(actual.b), unsigned(expected.r), unsigned(expected.g),
+                unsigned(expected.b));
     return nearColor(actual, expected);
 }
 
@@ -62,7 +62,7 @@ bool checkPixel(RenderTexture2D target, Color expected) {
  * @param target Cible hors écran.
  * @return Vrai si la géométrie et le pixel rendu sont conformes.
  */
-bool checkModel(const char* path, RenderTexture2D target) {
+bool checkModel(const char *path, RenderTexture2D target) {
     Model model = LoadModel(path);
     if (!IsModelValid(model)) {
         UnloadModel(model);
@@ -85,7 +85,7 @@ bool checkModel(const char* path, RenderTexture2D target) {
     const bool visible = checkPixel(target, Color{0, 255, 0, 255});
     bool emissive = false;
     if (geometry && model.meshMaterial[0] >= 0 && model.meshMaterial[0] < model.materialCount) {
-        const MaterialMap& map = model.materials[model.meshMaterial[0]].maps[MATERIAL_MAP_EMISSION];
+        const MaterialMap &map = model.materials[model.meshMaterial[0]].maps[MATERIAL_MAP_EMISSION];
         emissive = IsTextureValid(map.texture) && nearColor(map.color, Color{0, 127, 0, 255});
     }
     UnloadModel(model);
@@ -145,11 +145,11 @@ bool checkEffects(RenderTexture2D target) {
         std::puts("Backend hors périmètre : GL 3.3/4.3 ou ES 3.0 requis.");
         return false;
     }
-    const std::string prefix = backend == RL_OPENGL_ES_30 ?
-        "#version 300 es\nprecision highp float;\n" : "#version 330\n";
+    const std::string prefix =
+        backend == RL_OPENGL_ES_30 ? "#version 300 es\nprecision highp float;\n" : "#version 330\n";
     const std::string fragment = prefix +
-        "in vec4 fragColor; out vec4 finalColor; uniform vec4 probeColor;"
-        "void main(){finalColor=probeColor*fragColor;}";
+                                 "in vec4 fragColor; out vec4 finalColor; uniform vec4 probeColor;"
+                                 "void main(){finalColor=probeColor*fragColor;}";
     Shader shader = LoadShaderFromMemory(nullptr, fragment.c_str());
     const int location = GetShaderLocation(shader, "probeColor");
     if (!IsShaderValid(shader) || shader.id == rlGetShaderIdDefault() || location < 0) {
@@ -191,7 +191,7 @@ bool checkEffects(RenderTexture2D target) {
  * @param path Chemin du GLB de recette.
  * @return Vrai si tous les contrôles du cycle réussissent.
  */
-bool checkContext(const char* path) {
+bool checkContext(const char *path) {
     RenderTexture2D target = LoadRenderTexture(64, 64);
     const bool valid = IsRenderTextureValid(target);
     bool model = false;
@@ -204,8 +204,8 @@ bool checkContext(const char* path) {
         effects = shaderAndBlending && sorted && reversed;
         UnloadRenderTexture(target);
     }
-    TraceLog(LOG_INFO, "P0.07 framebuffer=%d modele_emissif=%d effets=%d",
-             int(valid), int(model), int(effects));
+    TraceLog(LOG_INFO, "P0.07 framebuffer=%d modele_emissif=%d effets=%d", int(valid), int(model),
+             int(effects));
     return valid && model && effects;
 }
 
@@ -244,9 +244,9 @@ struct WebProbe {
  * @param data État CPU non nul détenu par le module Web.
  * @return Vrai pour indiquer au navigateur que la perte peut être restaurée.
  */
-EM_BOOL webContextEvent(int eventType, const void* event, void* data) {
+EM_BOOL webContextEvent(int eventType, const void *event, void *data) {
     static_cast<void>(event);
-    auto& probe = *static_cast<WebProbe*>(data);
+    auto &probe = *static_cast<WebProbe *>(data);
     probe.lost = eventType == EMSCRIPTEN_EVENT_WEBGLCONTEXTLOST;
     probe.restore = !probe.lost;
     return EM_TRUE;
@@ -257,8 +257,8 @@ EM_BOOL webContextEvent(int eventType, const void* event, void* data) {
  * @param data État CPU non nul détenu par le module Web.
  * @return Aucun (void).
  */
-void frameGraphicsWeb(void* data) {
-    auto& probe = *static_cast<WebProbe*>(data);
+void frameGraphicsWeb(void *data) {
+    auto &probe = *static_cast<WebProbe *>(data);
     if (probe.lost) {
         return;
     }
@@ -283,7 +283,7 @@ void frameGraphicsWeb(void* data) {
  * @param argv Arguments, dont le chemin du fichier GLB.
  * @return Zéro en cas de succès, un en cas d'échec.
  */
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
     static_cast<void>(argc);
     static_cast<void>(argv);

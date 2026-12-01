@@ -68,7 +68,7 @@ public:
      * @param raw État des entrées en pixels logiques.
      * @return Actions de cette image.
      */
-    [[nodiscard]] InputActions map(const RawInput& raw) noexcept {
+    [[nodiscard]] InputActions map(const RawInput &raw) noexcept {
         InputActions result{};
         const bool touch = raw.touchCount > 0;
         const bool wasTouch = previous_.touchCount > 0;
@@ -85,16 +85,18 @@ public:
         result.recenter = raw.recenter;
         result.cancel = raw.cancel;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
-                              raw.pointer.y - previous_.pointer.y};
+                               raw.pointer.y - previous_.pointer.y};
         if (result.pressed) {
             origin_ = result.pointer;
             tapCandidate_ = true;
         }
         if (raw.touchCount > 1 || previous_.touchCount > 1 ||
-            (down && std::hypot(result.pointer.x - origin_.x, result.pointer.y - origin_.y) > 6.0)) {
+            (down &&
+             std::hypot(result.pointer.x - origin_.x, result.pointer.y - origin_.y) > 6.0)) {
             tapCandidate_ = false;
         }
-        if (touch && wasTouch && raw.touchCount == 1 && previous_.touchCount == 1 && !tapCandidate_) {
+        if (touch && wasTouch && raw.touchCount == 1 && previous_.touchCount == 1 &&
+            !tapCandidate_) {
             result.pan = delta;
         }
         if (raw.touchCount == 2 && previous_.touchCount == 2) {
@@ -102,8 +104,8 @@ public:
                           (delta.y + raw.secondTouch.y - previous_.secondTouch.y) * 0.5};
             const double before = std::hypot(previous_.pointer.x - previous_.secondTouch.x,
                                              previous_.pointer.y - previous_.secondTouch.y);
-            const double after = std::hypot(raw.pointer.x - raw.secondTouch.x,
-                                            raw.pointer.y - raw.secondTouch.y);
+            const double after =
+                std::hypot(raw.pointer.x - raw.secondTouch.x, raw.pointer.y - raw.secondTouch.y);
             if (before > 1.0 && after > 1.0) {
                 result.zoom = std::clamp(std::log(after / before), -0.5, 0.5);
             }
@@ -117,8 +119,8 @@ public:
             result.zoom = std::clamp(raw.wheel * 0.12, -0.5, 0.5);
         }
         if (result.released) {
-            result.tap = tapCandidate_ &&
-                         std::hypot(result.pointer.x - origin_.x, result.pointer.y - origin_.y) <= 6.0;
+            result.tap = tapCandidate_ && std::hypot(result.pointer.x - origin_.x,
+                                                     result.pointer.y - origin_.y) <= 6.0;
             tapCandidate_ = false;
         }
         previous_ = raw;

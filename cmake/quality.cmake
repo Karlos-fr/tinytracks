@@ -6,16 +6,16 @@ option(TINYTRACKS_CLANG_TIDY "Analyser les cibles propres avec clang-tidy" OFF)
 option(TINYTRACKS_SANITIZERS "Instrumenter les cibles natives avec ASan et UBSan" OFF)
 
 if(TINYTRACKS_FORMAT_CHECK)
-    find_program(TINYTRACKS_CLANG_FORMAT_EXECUTABLE NAMES clang-format REQUIRED)
+    find_program(TINYTRACKS_CLANG_FORMAT_EXECUTABLE NAMES clang-format-20 clang-format REQUIRED)
     file(GLOB_RECURSE tinytracksFormatSources CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/src/*.cpp" "${PROJECT_SOURCE_DIR}/src/*.hpp"
-        "${PROJECT_SOURCE_DIR}/tests/unit/*.cpp" "${PROJECT_SOURCE_DIR}/tests/unit/*.hpp")
+        "${PROJECT_SOURCE_DIR}/tests/*.cpp" "${PROJECT_SOURCE_DIR}/tests/*.hpp")
     add_custom_target(check_format ALL
         COMMAND "${TINYTRACKS_CLANG_FORMAT_EXECUTABLE}" --dry-run --Werror ${tinytracksFormatSources}
         VERBATIM)
 endif()
 if(TINYTRACKS_CLANG_TIDY)
-    find_program(TINYTRACKS_CLANG_TIDY_EXECUTABLE NAMES clang-tidy REQUIRED)
+    find_program(TINYTRACKS_CLANG_TIDY_EXECUTABLE NAMES clang-tidy-20 clang-tidy REQUIRED)
 endif()
 
 # @brief Configure les diagnostics et l'instrumentation d'une cible C++ propre.

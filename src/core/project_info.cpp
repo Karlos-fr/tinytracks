@@ -18,4 +18,4 @@ std::string_view projectName() noexcept {
     return "TinyTracks";
 }
 
-}
+} // namespace tinytracks::core

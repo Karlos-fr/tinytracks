@@ -16,7 +16,7 @@
 namespace tinytracks::world {
 
 /** @brief Catégorie d'une instance, indépendante de son type de catalogue. */
-enum class ObjectKind {
+enum class ObjectKind : std::uint8_t {
     /** @brief Pièce de voie. */
     Rail,
     /** @brief Objet décoratif. */
@@ -48,7 +48,7 @@ struct WorldLimits {
 };
 
 /** @brief Causes de refus d'une mutation logique. */
-enum class WorldError {
+enum class WorldError : std::uint8_t {
     /** @brief Identifiant d'instance réservé ou invalide. */
     InvalidId,
     /** @brief Identifiant de type non conforme. */
@@ -81,7 +81,8 @@ public:
      * @param limits Budgets et coordonnées maximales propres à cette session.
      * @return Aucun (constructeur).
      */
-    explicit World(WorldLimits limits = WorldLimits{}) noexcept : limits_(limits) {}
+    explicit World(WorldLimits limits = WorldLimits{}) noexcept : limits_(limits) {
+    }
 
     /**
      * @brief Vérifie qu'une cellule est autorisée par les limites de cette session.
@@ -110,14 +111,14 @@ public:
      * @param id Identifiant stable de l'instance.
      * @return Pointeur non propriétaire ou nullptr ; invalide après retrait de l'instance ou destruction du monde.
      */
-    [[nodiscard]] const WorldObject* find(core::InstanceId id) const noexcept;
+    [[nodiscard]] const WorldObject *find(core::InstanceId id) const noexcept;
 
     /**
      * @brief Expose les zones et instances en lecture seule, dans un ordre déterministe.
      * @param none Aucun paramètre.
      * @return Référence non propriétaire aux zones du monde.
      */
-    [[nodiscard]] const ZoneMap& zones() const noexcept {
+    [[nodiscard]] const ZoneMap &zones() const noexcept {
         return zones_;
     }
 

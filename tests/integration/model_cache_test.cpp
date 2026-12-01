@@ -17,7 +17,7 @@ namespace {
  * @param message Diagnostic technique.
  * @return Aucun (void).
  */
-void require(bool condition, const char* message) {
+void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
@@ -39,11 +39,11 @@ void openWindow() {
  * @param screenshot Chemin de la capture PNG.
  * @return Empreinte déterministe des pixels RGBA de la scène.
  */
-std::uint64_t checkModel(const tinytracks::rendering::IResource* resource,
-                         const std::filesystem::path& screenshot) {
-    const auto* modelResource = dynamic_cast<const tinytracks::rendering::RaylibModel*>(resource);
+std::uint64_t checkModel(const tinytracks::rendering::IResource *resource,
+                         const std::filesystem::path &screenshot) {
+    const auto *modelResource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(resource);
     require(modelResource != nullptr, "model resource type");
-    const auto& model = modelResource->model();
+    const auto &model = modelResource->model();
     require(IsModelValid(model), "GPU model validation");
     require(model.meshCount == 200 && model.materialCount == 17, "mesh/material count");
     int triangles = 0;
@@ -60,10 +60,11 @@ std::uint64_t checkModel(const tinytracks::rendering::IResource* resource,
     require(triangles == 12264 && emissiveMeshes == 54, "triangles/emissive metadata");
     const auto bounds = GetModelBoundingBox(model);
     require(bounds.min.x < -5.7F && bounds.max.x > 5.7F && bounds.min.y < -0.6F &&
-            bounds.max.y > 1.0F, "model bounding box");
+                bounds.max.y > 1.0F,
+            "model bounding box");
     const Color background{232, 235, 220, 255};
-    const Camera3D camera{{10.0F, 13.0F, 14.0F}, {0.0F, 0.1F, 0.0F},
-                          {0.0F, 1.0F, 0.0F}, 11.5F, CAMERA_ORTHOGRAPHIC};
+    const Camera3D camera{
+        {10.0F, 13.0F, 14.0F}, {0.0F, 0.1F, 0.0F}, {0.0F, 1.0F, 0.0F}, 11.5F, CAMERA_ORTHOGRAPHIC};
     BeginDrawing();
     ClearBackground(background);
     BeginMode3D(camera);
@@ -77,7 +78,8 @@ std::uint64_t checkModel(const tinytracks::rendering::IResource* resource,
     for (int y = 0; y < image.height; ++y) {
         for (int x = 0; x < image.width; ++x) {
             const auto color = GetImageColor(image, x, y);
-            changed += color.r != background.r || color.g != background.g || color.b != background.b;
+            changed +=
+                color.r != background.r || color.g != background.g || color.b != background.b;
             for (const auto channel : {color.r, color.g, color.b, color.a}) {
                 hash = (hash ^ channel) * 1099511628211ULL;
             }
@@ -87,7 +89,8 @@ std::uint64_t checkModel(const tinytracks::rendering::IResource* resource,
     UnloadImage(image);
     require(changed > 50000 && exported, "visible model and PNG export");
     std::cout << "meshes=" << model.meshCount << " triangles=" << triangles
-              << " emissive=" << emissiveMeshes << " pixels=" << changed << " hash=" << hash << '\n';
+              << " emissive=" << emissiveMeshes << " pixels=" << changed << " hash=" << hash
+              << '\n';
     return hash;
 }
 
@@ -99,7 +102,7 @@ std::uint64_t checkModel(const tinytracks::rendering::IResource* resource,
  * @param argv Chemins des GLB Pastel et Twilight, puis dossier de captures.
  * @return Zéro si toutes les vérifications passent.
  */
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     if (argc != 4) {
         std::cerr << "Usage: model_cache_test pastel.glb twilight.glb output-directory\n";
         return 2;
@@ -110,10 +113,11 @@ int main(int argc, char** argv) {
     tinytracks::rendering::ResourceCache cache(loader);
     try {
         openWindow();
-        require(!cache.acquire("missing", (output / "absent.glb").string()), "missing file rejected");
+        require(!cache.acquire("missing", (output / "absent.glb").string()),
+                "missing file rejected");
         require(cache.acquire("pastel", argv[1]).has_value(), "pastel load");
         require(cache.acquire("twilight", argv[2]).has_value(), "twilight load");
-        const auto* original = cache.get("pastel");
+        const auto *original = cache.get("pastel");
         require(cache.acquire("pastel", argv[1]).has_value() && cache.get("pastel") == original,
                 "cache reuse");
         require(!cache.acquire("pastel", argv[2]), "descriptor conflict");
@@ -135,7 +139,7 @@ int main(int argc, char** argv) {
         require(!cache.get("pastel") && !cache.get("twilight"), "normal release");
         CloseWindow();
         return 0;
-    } catch (const std::exception& error) {
+    } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         if (IsWindowReady()) {
             cache.release("pastel");

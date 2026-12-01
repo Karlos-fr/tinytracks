@@ -66,8 +66,8 @@ struct RailPort {
  * @return Vrai si les coordonnées sont admissibles.
  */
 [[nodiscard]] inline bool bounded(RailPoint point, double limit) noexcept {
-    return std::isfinite(point.x) && std::isfinite(point.z) &&
-           std::abs(point.x) <= limit && std::abs(point.z) <= limit;
+    return std::isfinite(point.x) && std::isfinite(point.z) && std::abs(point.x) <= limit &&
+           std::abs(point.z) <= limit;
 }
 
 /**
@@ -88,12 +88,13 @@ struct RailPort {
  * @param heading Rotation horaire de 0 à 31.
  * @return Pose valide ou absence de valeur, sans saturation silencieuse.
  */
-[[nodiscard]] inline std::optional<RailPose> makeRailPose(
-    RailPoint point, std::int32_t level, unsigned heading) noexcept {
+[[nodiscard]] inline std::optional<RailPose> makeRailPose(RailPoint point, std::int32_t level,
+                                                          unsigned heading) noexcept {
     if (!bounded(point, kPoseLimit) || heading >= kHeadingCount) {
         return std::nullopt;
     }
-    return RailPose{std::llround(point.x * kPoseScale), std::llround(point.z * kPoseScale), level, heading};
+    return RailPose{std::llround(point.x * kPoseScale), std::llround(point.z * kPoseScale), level,
+                    heading};
 }
 
 /**
@@ -104,11 +105,16 @@ struct RailPort {
  */
 [[nodiscard]] inline RailPoint rotateRailPoint(RailPoint point, unsigned heading) noexcept {
     switch (heading) {
-        case 0: return point;
-        case 8: return {-point.z, point.x};
-        case 16: return {-point.x, -point.z};
-        case 24: return {point.z, -point.x};
-        default: break;
+    case 0:
+        return point;
+    case 8:
+        return {-point.z, point.x};
+    case 16:
+        return {-point.x, -point.z};
+    case 24:
+        return {point.z, -point.x};
+    default:
+        break;
     }
     const double angle = heading * (2.0 * std::numbers::pi / kHeadingCount);
     const double c = std::cos(angle);
@@ -123,18 +129,20 @@ struct RailPort {
  * @return Port absolu valide ou absence de valeur.
  */
 [[nodiscard]] inline std::optional<RailPort> positionPort(RailPort local, RailPose pose) noexcept {
-    if (!validPose(pose) || !bounded(local.point, kLocalLimit) ||
-        local.heading >= kHeadingCount || local.gauge == 0) {
+    if (!validPose(pose) || !bounded(local.point, kLocalLimit) || local.heading >= kHeadingCount ||
+        local.gauge == 0) {
         return std::nullopt;
     }
     const auto level = std::int64_t(pose.level) + local.level;
-    if (level < std::numeric_limits<std::int32_t>::min() || level > std::numeric_limits<std::int32_t>::max()) {
+    if (level < std::numeric_limits<std::int32_t>::min() ||
+        level > std::numeric_limits<std::int32_t>::max()) {
         return std::nullopt;
     }
     auto point = rotateRailPoint(local.point, pose.heading);
     point.x += static_cast<double>(pose.x) / kPoseScale;
     point.z += static_cast<double>(pose.z) / kPoseScale;
-    return RailPort{point, static_cast<std::int32_t>(level), (local.heading + pose.heading) % kHeadingCount, local.gauge};
+    return RailPort{point, static_cast<std::int32_t>(level),
+                    (local.heading + pose.heading) % kHeadingCount, local.gauge};
 }
 
 /**
@@ -147,9 +155,10 @@ struct RailPort {
     constexpr double limit = kPoseLimit + 2 * kLocalLimit;
     return bounded(first.point, limit) && bounded(second.point, limit) &&
            first.heading < kHeadingCount && second.heading < kHeadingCount &&
-           (first.heading + 16) % kHeadingCount == second.heading &&
-           first.level == second.level && first.gauge != 0 && first.gauge == second.gauge &&
-           std::hypot(first.point.x - second.point.x, first.point.z - second.point.z) <= kJoinTolerance;
+           (first.heading + 16) % kHeadingCount == second.heading && first.level == second.level &&
+           first.gauge != 0 && first.gauge == second.gauge &&
+           std::hypot(first.point.x - second.point.x, first.point.z - second.point.z) <=
+               kJoinTolerance;
 }
 
 /**
@@ -158,14 +167,16 @@ struct RailPort {
  * @param target Port absolu de la pièce existante.
  * @return Pose calculée par transformation inverse, ou absence si impossible.
  */
-[[nodiscard]] inline std::optional<RailPose> snapRailPose(RailPort local, RailPort target) noexcept {
-    if (!bounded(local.point, kLocalLimit) || !bounded(target.point, kPoseLimit + 2 * kLocalLimit) ||
-        local.heading >= kHeadingCount || target.heading >= kHeadingCount ||
-        local.gauge == 0 || local.gauge != target.gauge) {
+[[nodiscard]] inline std::optional<RailPose> snapRailPose(RailPort local,
+                                                          RailPort target) noexcept {
+    if (!bounded(local.point, kLocalLimit) ||
+        !bounded(target.point, kPoseLimit + 2 * kLocalLimit) || local.heading >= kHeadingCount ||
+        target.heading >= kHeadingCount || local.gauge == 0 || local.gauge != target.gauge) {
         return std::nullopt;
     }
     const auto level = std::int64_t(target.level) - local.level;
-    if (level < std::numeric_limits<std::int32_t>::min() || level > std::numeric_limits<std::int32_t>::max()) {
+    if (level < std::numeric_limits<std::int32_t>::min() ||
+        level > std::numeric_limits<std::int32_t>::max()) {
         return std::nullopt;
     }
     const auto heading = (target.heading + 16 + kHeadingCount - local.heading) % kHeadingCount;
@@ -186,13 +197,16 @@ struct RailPort {
  * @return Port local de sortie ou absence de valeur si les paramètres sont invalides.
  */
 [[nodiscard]] inline std::optional<RailPort> arcExit(double radius, int steps) noexcept {
-    if (!std::isfinite(radius) || radius <= 0 || radius > kLocalLimit / 2 || steps == 0 || steps < -16 || steps > 16) {
+    if (!std::isfinite(radius) || radius <= 0 || radius > kLocalLimit / 2 || steps == 0 ||
+        steps < -16 || steps > 16) {
         return std::nullopt;
     }
     const double angle = std::abs(steps) * (2.0 * std::numbers::pi / kHeadingCount);
     const double x = radius * (1 - std::cos(angle));
-    return RailPort{{steps > 0 ? x : -x, -radius * std::sin(angle)}, 0,
-                    static_cast<unsigned>((steps + static_cast<int>(kHeadingCount)) % static_cast<int>(kHeadingCount))};
+    return RailPort{{steps > 0 ? x : -x, -radius * std::sin(angle)},
+                    0,
+                    static_cast<unsigned>((steps + static_cast<int>(kHeadingCount)) %
+                                          static_cast<int>(kHeadingCount))};
 }
 
 /**
@@ -201,8 +215,8 @@ struct RailPort {
  * @param pose Pose du pivot.
  * @return Zones candidates ordonnées ou absence pour des coordonnées invalides.
  */
-[[nodiscard]] inline std::optional<std::vector<world::ZoneCoord>> footprintZones(
-    std::span<const RailPoint> outline, RailPose pose) {
+[[nodiscard]] inline std::optional<std::vector<world::ZoneCoord>>
+footprintZones(std::span<const RailPoint> outline, RailPose pose) {
     if (!validPose(pose) || outline.empty() || outline.size() > 4096) {
         return std::nullopt;
     }
@@ -229,7 +243,8 @@ struct RailPort {
     const double z = static_cast<double>(pose.z) / kPoseScale;
     std::vector<world::ZoneCoord> result;
     for (auto ix = zone(x + minX - kJoinTolerance); ix <= zone(x + maxX + kJoinTolerance); ++ix) {
-        for (auto iz = zone(z + minZ - kJoinTolerance); iz <= zone(z + maxZ + kJoinTolerance); ++iz) {
+        for (auto iz = zone(z + minZ - kJoinTolerance); iz <= zone(z + maxZ + kJoinTolerance);
+             ++iz) {
             result.push_back({ix, iz});
         }
     }

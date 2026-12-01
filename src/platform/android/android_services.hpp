@@ -18,7 +18,7 @@ extern "C" {
  * @param none Aucun paramètre.
  * @return Pointeur non propriétaire vers android_app.
  */
-struct android_app* GetAndroidApp(void);
+struct android_app *GetAndroidApp(void);
 }
 
 /** @brief Services propres à Android. */
@@ -32,7 +32,8 @@ public:
      * @param manager Gestionnaire non propriétaire, valide durant la session.
      * @return Aucun (constructeur).
      */
-    explicit AndroidResources(AAssetManager& manager) : manager_(manager) {}
+    explicit AndroidResources(AAssetManager &manager) : manager_(manager) {
+    }
 
     /**
      * @brief Lit un asset APK avec une limite de taille commune.
@@ -56,7 +57,8 @@ public:
         std::string bytes(static_cast<std::size_t>(size), '\0');
         std::size_t offset = 0;
         while (offset < bytes.size()) {
-            const int count = AAsset_read(asset.get(), bytes.data() + offset, bytes.size() - offset);
+            const int count =
+                AAsset_read(asset.get(), bytes.data() + offset, bytes.size() - offset);
             if (count <= 0) {
                 return std::unexpected(ServiceError::Io);
             }
@@ -67,7 +69,7 @@ public:
 
 private:
     /** @brief Gestionnaire appartenant à NativeActivity. */
-    AAssetManager& manager_;
+    AAssetManager &manager_;
 };
 
 /**
@@ -76,8 +78,9 @@ private:
  * @return Services, ou erreur si l'activité ou ses ressources sont indisponibles.
  */
 inline std::expected<HostServices, ServiceError> makeAndroidServices() {
-    const auto* app = GetAndroidApp();
-    if (!app || !app->activity || !app->activity->assetManager || !app->activity->internalDataPath) {
+    const auto *app = GetAndroidApp();
+    if (!app || !app->activity || !app->activity->assetManager ||
+        !app->activity->internalDataPath) {
         return std::unexpected(ServiceError::Unsupported);
     }
     const std::filesystem::path root(app->activity->internalDataPath);

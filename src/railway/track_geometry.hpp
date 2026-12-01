@@ -111,13 +111,17 @@ struct Layout {
  * @param orientation Rotation horaire désirée.
  * @return Coordonnées élargies ou absence de valeur pour une rotation invalide.
  */
-[[nodiscard]] constexpr std::optional<Offset> rotateOffset(
-    std::int32_t x, std::int32_t z, Orientation orientation) noexcept {
+[[nodiscard]] constexpr std::optional<Offset> rotateOffset(std::int32_t x, std::int32_t z,
+                                                           Orientation orientation) noexcept {
     switch (orientation) {
-        case Orientation::Zero: return Offset{x, z};
-        case Orientation::Clockwise90: return Offset{-std::int64_t(z), x};
-        case Orientation::Clockwise180: return Offset{-std::int64_t(x), -std::int64_t(z)};
-        case Orientation::Clockwise270: return Offset{z, -std::int64_t(x)};
+    case Orientation::Zero:
+        return Offset{x, z};
+    case Orientation::Clockwise90:
+        return Offset{-std::int64_t(z), x};
+    case Orientation::Clockwise180:
+        return Offset{-std::int64_t(x), -std::int64_t(z)};
+    case Orientation::Clockwise270:
+        return Offset{z, -std::int64_t(x)};
     }
     return std::nullopt;
 }
@@ -128,8 +132,8 @@ struct Layout {
  * @param placement Ancrage et orientation.
  * @return Cellule absolue ou absence de valeur si rotation ou coordonnées invalides.
  */
-[[nodiscard]] constexpr std::optional<world::GridCell> transformCell(
-    world::GridCell local, Placement placement) noexcept {
+[[nodiscard]] constexpr std::optional<world::GridCell> transformCell(world::GridCell local,
+                                                                     Placement placement) noexcept {
     const auto offset = rotateOffset(local.x, local.z, placement.orientation);
     if (!offset) {
         return std::nullopt;
@@ -154,8 +158,8 @@ struct Layout {
  * @param placement Ancrage et orientation de l'instance.
  * @return Port absolu ou absence de valeur pour un descripteur invalide.
  */
-[[nodiscard]] constexpr std::optional<WorldPort> transformPort(
-    LocalPort port, Placement placement) noexcept {
+[[nodiscard]] constexpr std::optional<WorldPort> transformPort(LocalPort port,
+                                                               Placement placement) noexcept {
     const auto offset = rotateOffset(port.x2, port.z2, placement.orientation);
     if (!offset || static_cast<unsigned>(port.facing) > 3 || port.gauge == 0) {
         return std::nullopt;
@@ -164,7 +168,8 @@ struct Layout {
                      offset->z + 2 * std::int64_t(placement.anchor.z),
                      std::int64_t(port.level) + placement.anchor.level,
                      static_cast<Direction>((static_cast<unsigned>(port.facing) +
-                                             static_cast<unsigned>(placement.orientation)) % 4),
+                                             static_cast<unsigned>(placement.orientation)) %
+                                            4),
                      port.gauge};
 }
 
@@ -177,9 +182,8 @@ struct Layout {
 [[nodiscard]] constexpr bool compatible(WorldPort first, WorldPort second) noexcept {
     const auto a = static_cast<unsigned>(first.facing);
     const auto b = static_cast<unsigned>(second.facing);
-    return a < 4 && b < 4 && (a + 2) % 4 == b && first.x2 == second.x2 &&
-           first.z2 == second.z2 && first.level == second.level && first.gauge != 0 &&
-           first.gauge == second.gauge;
+    return a < 4 && b < 4 && (a + 2) % 4 == b && first.x2 == second.x2 && first.z2 == second.z2 &&
+           first.level == second.level && first.gauge != 0 && first.gauge == second.gauge;
 }
 
 /**

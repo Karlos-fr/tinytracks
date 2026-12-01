@@ -27,7 +27,7 @@ void testProjectIdentity() {
  * @param argv Arguments transmis à Catch2.
  * @return Code de sortie de la session de tests.
  */
-int main(int argc, char* argv[]) {
+int main(int argc, char *argv[]) {
     REGISTER_TEST_CASE(testProjectIdentity, "Project identity can be serialized", "[core]");
     return Catch::Session().run(argc, argv);
 }

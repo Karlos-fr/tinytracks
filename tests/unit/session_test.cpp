@@ -3,6 +3,7 @@
  * @brief Recette sans GPU de la localisation, du menu et de la composition applicative.
  */
 #include "app/game_session.hpp"
+#include "require_value.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -15,7 +16,7 @@ namespace {
  * @param message Diagnostic technique.
  * @return Aucun (void).
  */
-void require(bool condition, const char* message) {
+void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
@@ -34,7 +35,7 @@ public:
      * @param frame Données dont les chaînes intégrées restent valides.
      * @return Aucun (void).
      */
-    void draw(const tinytracks::rendering::RenderFrame& frame) override {
+    void draw(const tinytracks::rendering::RenderFrame &frame) override {
         last = frame;
         ++draws;
     }
@@ -47,24 +48,26 @@ public:
  */
 void checkCatalogs() {
     using namespace tinytracks::i18n;
-    Catalogs catalogs(kEnglish, kFrench, kPseudo);
+    Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
     catalogs.setLocale(resolveLocale("FR-ca"));
     require(catalogs.text("ui.menu.language") == "Langue : français", "French UTF-8");
     require(catalogs.plural("ui.status.trains", 0).value() == "0 train", "French zero");
     require(catalogs.plural("ui.status.trains", 2).value() == "2 trains", "French plural");
     require(catalogs.format("ui.status.trains.one", {}).error() == FormatError::MissingArgument,
             "missing named argument");
-    require(catalogs.format("ui.menu.title", {{"extra", "1"}}).error() == FormatError::ExtraArgument,
+    require(catalogs.format("ui.menu.title", {{"extra", "1"}}).error() ==
+                FormatError::ExtraArgument,
             "extra named argument");
     require(catalogs.text("ui.missing") == "ui.missing", "visible missing key");
-    Catalogs fallback(kEnglish, {}, kPseudo);
+    Catalogs fallback({.english = kEnglish, .french = {}, .pseudo = kPseudo});
     fallback.setLocale(Locale::French);
     require(fallback.text("ui.menu.language") == "Language: English", "English fallback");
     catalogs.setLocale(resolveLocale("de-DE"));
     require(catalogs.plural("ui.status.trains", 0).value() == "0 trains", "English zero");
     catalogs.setLocale(resolveLocale("qps-ploc"));
     require(catalogs.text("ui.menu.title").starts_with("[!!"), "pseudo locale");
-    require(catalogs.plural("ui.status.trains", 2)->find('2') != std::string::npos, "pseudo parameters");
+    require(catalogs.plural("ui.status.trains", 2)->find('2') != std::string::npos,
+            "pseudo parameters");
 }
 
 /**
@@ -103,8 +106,8 @@ void checkSession() {
     static_cast<void>(session.frame(0.0, raw, viewport, {}));
     raw.primaryDown = false;
     static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    require(renderer.last.selectedGround.has_value(), "world tap selects without placement");
-    const auto selectedBeforePause = renderer.last.selectedGround.value();
+    const auto selectedBeforePause = tinytracks::testing::requireValue(
+        renderer.last.selectedGround, "world tap selects without placement");
     const int draws = renderer.draws;
     require(!session.frame(5.0, raw, viewport, {false, false, false}) && renderer.draws == draws,
             "paused graphics");
@@ -114,12 +117,15 @@ void checkSession() {
             "resume without catch-up");
     raw.primaryDown = false;
     static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    require(renderer.last.selectedGround && renderer.last.selectedGround->x == selectedBeforePause.x &&
-            renderer.last.selectedGround->z == selectedBeforePause.z, "no phantom tap after resume");
+    require(renderer.last.selectedGround &&
+                renderer.last.selectedGround->x == selectedBeforePause.x &&
+                renderer.last.selectedGround->z == selectedBeforePause.z,
+            "no phantom tap after resume");
     require(!session.frame(0.0, raw, viewport, {true, true, true}), "quit request");
     const auto small = tinytracks::ui::makeMenuLayout({240.0, 160.0});
     require(small.visible && small.panel.x + small.panel.width < 240.0 &&
-            small.panel.y + small.panel.height < 160.0, "responsive small viewport");
+                small.panel.y + small.panel.height < 160.0,
+            "responsive small viewport");
 }
 
 } // namespace
@@ -135,7 +141,7 @@ int main() {
         checkSession();
         std::cout << "Catalogs, UI capture, application session: PASS\n";
         return 0;
-    } catch (const std::exception& error) {
+    } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
     }

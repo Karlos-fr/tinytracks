@@ -18,4 +18,4 @@ namespace tinytracks::core {
  */
 [[nodiscard]] std::string_view projectName() noexcept;
 
-}
+} // namespace tinytracks::core

@@ -4,6 +4,7 @@
  */
 #include "platform/desktop/desktop_services.hpp"
 #include "platform/web/web_storage.hpp"
+#include "require_value.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -29,7 +30,7 @@ Bridge bridge;
  * @param message Diagnostic technique.
  * @return Aucun (void).
  */
-void require(bool condition, const char* message) {
+void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
@@ -46,13 +47,15 @@ extern "C" {
  * @param write Indication d'écriture.
  * @return 1 si acceptée, 0 si occupé.
  */
-int tinytracks_web_begin(const char* key, const void* data, int size, int write) {
+int tinytracks_web_begin(const char *key, const void *data, int size, int write) {
     require(std::string_view(key) == "world", "bridge key");
     if (bridge.status != 0) {
         return 0;
     }
     bridge.status = 1;
-    bridge.bytes = write ? std::string(static_cast<const char*>(data), static_cast<std::size_t>(size)) : std::string{};
+    bridge.bytes =
+        write ? std::string(static_cast<const char *>(data), static_cast<std::size_t>(size))
+              : std::string{};
     return 1;
 }
 /**
@@ -77,7 +80,7 @@ int tinytracks_web_size() {
  * @param size Taille du tampon.
  * @return 1 si la copie réussit, 0 sinon.
  */
-int tinytracks_web_copy(char* data, int size) {
+int tinytracks_web_copy(char *data, int size) {
     if (size != tinytracks_web_size()) {
         return 0;
     }
@@ -102,36 +105,46 @@ void tinytracks_web_clear() {
  */
 int main() {
     using namespace tinytracks::platform;
+    using tinytracks::testing::requireValue;
     try {
 #ifdef _WIN32
         const std::filesystem::path home("C:/Users/Test");
 #else
         const std::filesystem::path home("/home/test");
 #endif
-        require(desktopDataRoot(home / "data", home).value() == home / "data" / "TinyTracks", "data root");
-        require(desktopDataRoot("relative", home).value() == home / ".local" / "share" / "TinyTracks", "fallback");
+        require(desktopDataRoot(home / "data", home).value() == home / "data" / "TinyTracks",
+                "data root");
+        require(desktopDataRoot("relative", home).value() ==
+                    home / ".local" / "share" / "TinyTracks",
+                "fallback");
         require(!desktopDataRoot("relative", {}), "no current-directory fallback");
         WebStorage storage;
         require(!storage.requestRead("../world"), "invalid key");
-        require(storage.requestWrite("world", "abc").has_value(), "write accepted");
+        require(storage.requestWrite({.key = "world", .content = "abc"}).has_value(),
+                "write accepted");
         require(bridge.bytes == "abc" && !storage.poll(), "copied before async completion");
         require(storage.requestRead("world").error() == ServiceError::Busy, "busy");
         bridge.status = 5;
-        require(storage.poll()->error() == ServiceError::Io && !storage.poll(), "sync failure consumed");
+        const auto failure = requireValue(storage.poll(), "sync error response");
+        require(!failure && failure.error() == ServiceError::Io && !storage.poll(),
+                "sync failure consumed");
         require(storage.requestRead("world").has_value(), "read accepted");
         bridge.bytes = std::string("a\0b", 3);
         bridge.status = 2;
-        require(storage.poll()->value() == std::string("a\0b", 3), "binary round-trip");
+        require(requireValue(storage.poll(), "read response").value() == std::string("a\0b", 3),
+                "binary round-trip");
         require(storage.requestRead("world").has_value(), "missing accepted");
         bridge.status = 3;
-        require(storage.poll()->error() == ServiceError::NotFound, "missing response");
+        const auto missing = requireValue(storage.poll(), "missing response");
+        require(!missing && missing.error() == ServiceError::NotFound, "missing file");
         require(storage.requestRead("world").has_value(), "unsupported accepted");
         bridge.status = 6;
-        require(storage.poll()->error() == ServiceError::Unsupported, "unsupported response");
+        const auto unsupported = requireValue(storage.poll(), "unsupported response");
+        require(!unsupported && unsupported.error() == ServiceError::Unsupported, "unsupported");
         require(bridge.clears == 4, "each response consumed once");
         std::cout << "Platform services: PASS\n";
         return 0;
-    } catch (const std::exception& error) {
+    } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;
     }

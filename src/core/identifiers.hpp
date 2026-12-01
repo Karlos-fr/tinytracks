@@ -22,7 +22,7 @@ struct InstanceId {
      * @param other Identifiant comparé.
      * @return Ordre total des valeurs numériques.
      */
-    auto operator<=>(const InstanceId& other) const noexcept = default;
+    auto operator<=>(const InstanceId &other) const noexcept = default;
 
     /**
      * @brief Vérifie que l'identifiant ne correspond pas à la valeur réservée.

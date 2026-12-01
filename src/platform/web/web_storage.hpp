@@ -15,7 +15,7 @@ extern "C" {
  * @param write Vrai (1) pour écrire, faux (0) pour lire.
  * @return 1 si acceptée, 0 si le pont est occupé.
  */
-int tinytracks_web_begin(const char* key, const void* data, int size, int write);
+int tinytracks_web_begin(const char *key, const void *data, int size, int write);
 /**
  * @brief Consulte le résultat du pont IDBFS sans le consommer.
  * @param none Aucun paramètre.
@@ -34,7 +34,7 @@ int tinytracks_web_size();
  * @param size Taille du tampon en octets.
  * @return 1 si la copie réussit, 0 sinon.
  */
-int tinytracks_web_copy(char* data, int size);
+int tinytracks_web_copy(char *data, int size);
 /**
  * @brief Libère le résultat ou demande son abandon à la fin de la requête.
  * @param none Aucun paramètre.
@@ -72,14 +72,14 @@ public:
      * @param other Client dont la copie est interdite.
      * @return Aucun (constructeur).
      */
-    WebStorage(const WebStorage& other) = delete;
+    WebStorage(const WebStorage &other) = delete;
 
     /**
      * @brief Interdit l'affectation de la propriété de la requête.
      * @param other Client dont l'affectation est interdite.
      * @return Référence au client si l'opération était disponible.
      */
-    WebStorage& operator=(const WebStorage& other) = delete;
+    WebStorage &operator=(const WebStorage &other) = delete;
 
     /**
      * @brief Lance une lecture après synchronisation initiale du stockage.
@@ -87,18 +87,16 @@ public:
      * @return Acceptation ou erreur immédiate.
      */
     std::expected<void, ServiceError> requestRead(std::string_view key) override {
-        return begin(key, {}, false);
+        return begin({.key = key, .content = {}}, false);
     }
 
     /**
      * @brief Lance une écriture dont le succès attend la synchronisation IDBFS.
-     * @param key Identifiant du document utilisateur.
-     * @param content Octets à copier dans le pont.
+     * @param request Identifiant et octets à copier dans le pont.
      * @return Acceptation ou erreur immédiate.
      */
-    std::expected<void, ServiceError> requestWrite(std::string_view key,
-                                                   std::string_view content) override {
-        return begin(key, content, true);
+    std::expected<void, ServiceError> requestWrite(StorageWrite request) override {
+        return begin(request, true);
     }
 
     /**
@@ -140,12 +138,12 @@ public:
 private:
     /**
      * @brief Valide le contrat commun puis transfère une copie des données au pont.
-     * @param key Identifiant du document.
-     * @param content Octets transmis.
+     * @param request Identifiant et contenu, vide en lecture.
      * @param write Vrai pour une écriture.
      * @return Acceptation ou erreur immédiate.
      */
-    std::expected<void, ServiceError> begin(std::string_view key, std::string_view content, bool write) {
+    std::expected<void, ServiceError> begin(StorageWrite request, bool write) {
+        const auto [key, content] = request;
         if (pending_) {
             return std::unexpected(ServiceError::Busy);
         }
@@ -156,7 +154,8 @@ private:
             return std::unexpected(ServiceError::TooLarge);
         }
         const std::string owned(key);
-        if (!tinytracks_web_begin(owned.c_str(), content.data(), static_cast<int>(content.size()), write)) {
+        if (!tinytracks_web_begin(owned.c_str(), content.data(), static_cast<int>(content.size()),
+                                  write)) {
             return std::unexpected(ServiceError::Busy);
         }
         pending_ = true;

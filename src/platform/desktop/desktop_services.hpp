@@ -18,8 +18,8 @@ namespace tinytracks::platform {
  * @param home Répertoire personnel, utilisé seulement comme repli Linux.
  * @return Répertoire privé de TinyTracks ou erreur si aucun chemin absolu n'est disponible.
  */
-inline std::expected<std::filesystem::path, ServiceError> desktopDataRoot(
-    const std::filesystem::path& dataRoot, const std::filesystem::path& home) {
+inline std::expected<std::filesystem::path, ServiceError>
+desktopDataRoot(const std::filesystem::path &dataRoot, const std::filesystem::path &home) {
     if (dataRoot.is_absolute()) {
         return dataRoot / "TinyTracks";
     }
@@ -34,13 +34,14 @@ inline std::expected<std::filesystem::path, ServiceError> desktopDataRoot(
  * @param assetRoot Racine des assets distribués avec l'exécutable.
  * @return Services ; le stockage est nul si aucun dossier utilisateur n'est disponible.
  */
-inline HostServices makeDesktopServices(const std::filesystem::path& assetRoot) {
+inline HostServices makeDesktopServices(const std::filesystem::path &assetRoot) {
 #ifdef _WIN32
-    const wchar_t* data = _wgetenv(L"LOCALAPPDATA");
-    const auto root = desktopDataRoot(data ? std::filesystem::path(data) : std::filesystem::path{}, {});
+    const wchar_t *data = _wgetenv(L"LOCALAPPDATA");
+    const auto root =
+        desktopDataRoot(data ? std::filesystem::path(data) : std::filesystem::path{}, {});
 #else
-    const char* data = std::getenv("XDG_DATA_HOME");
-    const char* home = std::getenv("HOME");
+    const char *data = std::getenv("XDG_DATA_HOME");
+    const char *home = std::getenv("HOME");
     const auto root = desktopDataRoot(data ? std::filesystem::path(data) : std::filesystem::path{},
                                       home ? std::filesystem::path(home) : std::filesystem::path{});
 #endif

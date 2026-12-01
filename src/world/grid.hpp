@@ -27,7 +27,7 @@ struct GridCell {
      * @param other Cellule comparée.
      * @return Ordre lexicographique X, Z, niveau.
      */
-    auto operator<=>(const GridCell& other) const noexcept = default;
+    auto operator<=>(const GridCell &other) const noexcept = default;
 };
 
 /** @brief Coordonnées d'une zone horizontale couvrant tous ses niveaux. */
@@ -42,7 +42,7 @@ struct ZoneCoord {
      * @param other Zone comparée.
      * @return Ordre lexicographique X, Z.
      */
-    auto operator<=>(const ZoneCoord& other) const noexcept = default;
+    auto operator<=>(const ZoneCoord &other) const noexcept = default;
 };
 
 /**

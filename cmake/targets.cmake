@@ -65,6 +65,10 @@ if(TINYTRACKS_BUILD_TESTS)
         UPDATE_DISCONNECTED TRUE
     )
     FetchContent_MakeAvailable(tinytracks_catch2)
+    # Les en-têtes de Catch2 sont tiers, y compris quand son checkout se trouve sous src/.
+    get_target_property(catch2Includes Catch2 INTERFACE_INCLUDE_DIRECTORIES)
+    set_property(TARGET Catch2 APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
+        "${catch2Includes}")
     add_executable(tinytracks_tests "${PROJECT_SOURCE_DIR}/tests/unit/project_info_test.cpp")
     target_link_libraries(tinytracks_tests PRIVATE tinytracks_core Catch2::Catch2)
     tinytracks_configure_target(tinytracks_tests)

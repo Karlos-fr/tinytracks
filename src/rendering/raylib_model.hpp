@@ -33,14 +33,14 @@ public:
      * @param other Modèle dont la copie est interdite.
      * @return Aucun (constructeur).
      */
-    RaylibModel(const RaylibModel& other) = delete;
+    RaylibModel(const RaylibModel &other) = delete;
 
     /**
      * @brief Interdit l'affectation de la propriété du modèle.
      * @param other Modèle dont l'affectation est interdite.
      * @return Référence au modèle si l'opération était disponible.
      */
-    RaylibModel& operator=(const RaylibModel& other) = delete;
+    RaylibModel &operator=(const RaylibModel &other) = delete;
 
     /**
      * @brief Charge un GLB statique de confiance, sans textures ni animations.
@@ -54,7 +54,7 @@ public:
      * @param none Aucun paramètre.
      * @return Référence non propriétaire au modèle Raylib.
      */
-    [[nodiscard]] const Model& model() const noexcept;
+    [[nodiscard]] const Model &model() const noexcept;
 
     /**
      * @brief Libère uniquement les allocations CPU après destruction du contexte GPU.

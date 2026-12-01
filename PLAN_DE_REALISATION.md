@@ -41,7 +41,8 @@ Les patchs non poussés d'index multi-zones ne sont plus prioritaires. La correc
 Le socle existe ; pas de réécriture.
 
 - [ ] P1.A — Build Linux depuis un checkout complet et tests existants ; terminer les contrôles P1.01/P1.03/P1.13. Documenter les blocages réels.
-**Recette P1.A du 1er décembre 2026 :** archive GitHub complète du commit [`4129378`](https://github.com/Karlos-fr/tinytracks/commit/41293781872827cb7d3add4c7e34ff987a9ce379), 116 fichiers ; `git write-tree` reproduit exactement l'arbre `fe74e2fd851e801c6c3d970e6b7a50e7da718169`. Build Release Linux GCC 14.2 avec Raylib 6.0 officiel précompilé, JSON 3.12.0, Catch2 3.8.1 et génération effective des deux GLB P0.08. Contrôle documentaire : 47 sources, 0 violation, 10/10 auto-tests. CTest : **18/18**, y compris UI Xvfb depuis deux répertoires et cache GPU. Les deux GLB correspondent aux SHA-256 historiques. Le clone direct par HTTPS reste impossible dans le conteneur (DNS), mais l'intégralité des sources GitHub a été vérifiée et compilée hors ligne. Les configurations `TINYTRACKS_FORMAT_CHECK=ON` et `TINYTRACKS_CLANG_TIDY=ON` échouent faute des exécutables correspondants ; P1.A reste ouverte, aucune vérification n'est contournée.
+
+  **Recette Linux du 1er décembre 2026** — Clone HTTPS complet de GitHub sous Linux, à partir de `e404146`. Release avec GCC 14.2 et Raylib 6.0 officiel précompilé, formatage et analyse statique bloquants avec LLVM 20.1.2, génération des deux GLB et **18/18 CTest**, dont l'interface depuis deux répertoires et le cache GPU sous Xvfb. Le cœur Debug passe **13/13 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites. Le [guide de build](docs/BUILD.md#recette-de-phase-1-linux-depuis-une-source-propre-prioritaire) consigne les commandes et les particularités du chroot. Les critères P1.01, P1.03 et P1.13 sont couverts sur Linux.
 
 - [ ] P1.B — Plateau plat borné avec caméra existante ; garder le diorama en démonstration distincte. Recette : pan, zoom, orbite, picking du sol et capture du menu.
 
@@ -88,4 +89,4 @@ Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métie
 
 Correspondance historique : P2.01/P2.02/P2.05/P2.06 → P2.A/C/D ; P2.03/P2.07 → P2.B/E ; P2.08/P2.11/P2.12 → P2.C/D et P5.B ; P2.04 et ancienne phase 3 → nouvelle phase 3 ; P2.09/P2.10 et ancienne phase 4 → nouvelle phase 4 ; anciennes phases 5 à 8 → nouvelles phases 5 et 6. Les éléments reportés ne sont ni cochés ni perdus.
 
-La validation intégrale du HEAD GitHub, le contrôle documentaire et les outils manquants demeurent des blocages de recette à résoudre. Priorité à la liste plate et à l'affichage du premier circuit ; aucune nouvelle fonctionnalité n'est déclarée validée par ce recadrage.
+La prochaine étape du socle est le plateau plat de P1.B. La recette des portages reste prévue en P6.B.

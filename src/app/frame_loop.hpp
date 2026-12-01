@@ -6,6 +6,7 @@
 
 #include "core/frame_clock.hpp"
 
+#include <cstdint>
 #include <optional>
 
 /**
@@ -16,7 +17,7 @@ namespace tinytracks::app {
 /**
  * @brief État observable de la boucle applicative.
  */
-enum class AppState {
+enum class AppState : std::uint8_t {
     /** @brief Application non initialisée ou arrêtée. */
     Stopped,
     /** @brief Simulation et rendu autorisés. */

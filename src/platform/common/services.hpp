@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
@@ -13,7 +14,7 @@
 namespace tinytracks::platform {
 
 /** @brief Motifs stables des échecs de service. */
-enum class ServiceError {
+enum class ServiceError : std::uint8_t {
     /** @brief Chemin ou identifiant non autorisé. */
     InvalidKey,
     /** @brief Ressource inexistante. */
@@ -30,6 +31,14 @@ enum class ServiceError {
 
 /** @brief Contenu binaire ou erreur de lecture. */
 using ReadResult = std::expected<std::string, ServiceError>;
+
+/** @brief Identifiant et données d'une écriture de stockage. */
+struct StorageWrite {
+    /** @brief Identifiant ASCII simple, sans chemin. */
+    std::string_view key;
+    /** @brief Octets empruntés jusqu'au retour de requestWrite. */
+    std::string_view content;
+};
 
 /** @brief Accès en lecture aux ressources distribuées avec le jeu. */
 class IResources {
@@ -68,12 +77,10 @@ public:
 
     /**
      * @brief Lance l'écriture d'un document utilisateur.
-     * @param key Identifiant ASCII simple, sans chemin.
-     * @param content Contenu à écrire, copié si nécessaire par le service.
+     * @param request Identifiant et contenu, copiés si nécessaire par le service.
      * @return Acceptation de la requête ou erreur immédiate.
      */
-    virtual std::expected<void, ServiceError> requestWrite(std::string_view key,
-                                                           std::string_view content) = 0;
+    virtual std::expected<void, ServiceError> requestWrite(StorageWrite request) = 0;
 
     /**
      * @brief Récupère une réponse terminée une seule fois.

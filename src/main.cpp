@@ -12,7 +12,7 @@
  * @param argv Arguments, dont l'option facultative --verify.
  * @return Code de sortie du processus.
  */
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--verify") {
         return tinytracks::app::runLinkProbe();
     }

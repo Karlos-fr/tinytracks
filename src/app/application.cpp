@@ -28,17 +28,17 @@ namespace {
  * @return Identifiant de locale ou anglais de repli.
  */
 std::string preferredLocale() {
-    if (const char* overrideLocale = std::getenv("TINYTRACKS_LOCALE");
+    if (const char *overrideLocale = std::getenv("TINYTRACKS_LOCALE");
         overrideLocale && *overrideLocale) {
         return overrideLocale;
     }
 #ifdef __EMSCRIPTEN__
-    const char* locale = emscripten_run_script_string("navigator.language || 'en'");
+    const char *locale = emscripten_run_script_string("navigator.language || 'en'");
     return locale ? locale : "en";
 #else
     try {
         return std::locale("").name();
-    } catch (const std::runtime_error&) {
+    } catch (const std::runtime_error &) {
         return "en";
     }
 #endif
@@ -64,9 +64,9 @@ struct WebSession {
  * @param data Pointeur non nul vers la session Web.
  * @return Vrai pour autoriser la restauration du contexte.
  */
-EM_BOOL webContextEvent(int eventType, const void* event, void* data) {
+EM_BOOL webContextEvent(int eventType, const void *event, void *data) {
     static_cast<void>(event);
-    auto& session = *static_cast<WebSession*>(data);
+    auto &session = *static_cast<WebSession *>(data);
     session.lost = eventType == EMSCRIPTEN_EVENT_WEBGLCONTEXTLOST;
     session.restore = !session.lost;
     return EM_TRUE;
@@ -77,11 +77,12 @@ EM_BOOL webContextEvent(int eventType, const void* event, void* data) {
  * @param data Pointeur non nul vers la session Web conservée par le module.
  * @return Aucun (void).
  */
-void frameWeb(void* data) {
-    auto& session = *static_cast<WebSession*>(data);
+void frameWeb(void *data) {
+    auto &session = *static_cast<WebSession *>(data);
     EmscriptenVisibilityChangeEvent visibility{};
-    const bool hidden = emscripten_get_visibility_status(&visibility) == EMSCRIPTEN_RESULT_SUCCESS &&
-                        visibility.hidden;
+    const bool hidden =
+        emscripten_get_visibility_status(&visibility) == EMSCRIPTEN_RESULT_SUCCESS &&
+        visibility.hidden;
     if (session.lost || hidden) {
         static_cast<void>(session.game.frame(0.0, {}, {}, {false, !session.lost, false}));
         return;
@@ -97,7 +98,8 @@ void frameWeb(void* data) {
             return;
         }
     }
-    static_cast<void>(session.game.frame(session.renderer.frameSeconds(), session.renderer.sampleInput(),
+    static_cast<void>(session.game.frame(session.renderer.frameSeconds(),
+                                         session.renderer.sampleInput(),
                                          session.renderer.viewport(), {true, true, false}));
 }
 #endif
@@ -126,11 +128,13 @@ int runLinkProbe() {
 int runApplication() {
 #ifdef __EMSCRIPTEN__
     auto session = std::make_unique<WebSession>();
-    if (!session->renderer.open() || !session->game.init(preferredLocale(), platform::makeHostServices())) {
+    if (!session->renderer.open() ||
+        !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }
     emscripten_set_webglcontextlost_callback("#canvas", session.get(), EM_FALSE, webContextEvent);
-    emscripten_set_webglcontextrestored_callback("#canvas", session.get(), EM_FALSE, webContextEvent);
+    emscripten_set_webglcontextrestored_callback("#canvas", session.get(), EM_FALSE,
+                                                 webContextEvent);
     emscripten_set_main_loop_arg(frameWeb, session.release(), 0, false);
 #else
     rendering::RaylibRenderer renderer;
@@ -143,7 +147,8 @@ int runApplication() {
     }
     while (!renderer.shouldClose()) {
         const auto lifecycle = renderer.lifecycle();
-        if (!game.frame(renderer.frameSeconds(), renderer.sampleInput(), renderer.viewport(), lifecycle)) {
+        if (!game.frame(renderer.frameSeconds(), renderer.sampleInput(), renderer.viewport(),
+                        lifecycle)) {
             renderer.idle();
         }
     }

@@ -163,7 +163,7 @@ Recette du 1er décembre 2026 : GCC C++23, Raylib 6.0 précompilé, Xvfb/Mesa, 1
 
 ## Recette de phase 1 Linux depuis une source propre (prioritaire)
 
-Les autres plateformes sont différées. Sous Linux, installer GCC 14+ ou Clang compatible C++23, CMake 3.20+, Ninja, Git, Python 3.11+ et les bibliothèques nécessaires au build de Raylib/X11/OpenGL, ainsi que Xvfb et xauth pour isoler les tests GPU. Les paquets système sont propres à la distribution. Préparer l'environnement Python du projet (de préférence un venv) :
+Les autres plateformes sont différées. Sous Linux, installer GCC 14+ ou Clang compatible C++23, CMake 3.25+ pour compiler Raylib depuis ses sources, Ninja, Git, Python 3.11+ et les bibliothèques nécessaires au build de Raylib/X11/OpenGL. Installer Xvfb et xauth pour les tests GPU, ainsi que Node.js pour le test du protocole Web simulé. Pour la recette de qualité, installer `clang-format-20` et `clang-tidy-20`. Préparer l'environnement Python du projet (de préférence un venv) :
 
 ```sh
 python3 -m pip install -r tools/requirements-dev.txt
@@ -185,10 +185,12 @@ python3 tools/recipe_linux.py \
 Ce script exige un dossier `build/phase1-linux` **inexistant**. Il configure un build Release Linux neuf, compile toutes les cibles, exécute CTest (règles documentaires, traductions, modèles, cache GPU, UI Xvfb) et vérifie que les deux GLB sont présents auprès de l'exécutable. Pour effectuer réellement le critère P1.01 **depuis GitHub** avec un clone neuf, exécuter depuis un autre checkout :
 
 ```sh
-python3 tools/recipe_linux.py --clone-dir /tmp/tinytracks-phase1-clean
+python3 tools/recipe_linux.py --clone-dir /tmp/tinytracks-phase1-clean --quality
 ```
 
-Les paquets Python doivent déjà être installés dans l'interpréteur qui exécutera CMake. Le script ne modifie pas les fichiers du dépôt, ne désactive aucun test et refuse de réutiliser un dossier de build existant. `--dry-run` permet d'inspecter les commandes sans créer de clone ni compiler. Les options `--raylib-prebuilt`, `--json-source` et `--catch2-source` sont cumulables avec `--clone-dir`. Aucune action GitHub CI n'est créée.
+Les paquets Python doivent déjà être installés dans l'interpréteur qui exécutera CMake. Le script ne modifie pas les fichiers du dépôt et refuse de réutiliser un dossier de build existant. `--dry-run` permet d'inspecter les commandes sans créer de clone ni compiler. Les options `--raylib-prebuilt`, `--json-source` et `--catch2-source` sont cumulables avec `--clone-dir`. `--quality` active `TINYTRACKS_FORMAT_CHECK` et `TINYTRACKS_CLANG_TIDY` et rend leurs diagnostics bloquants. CMake préfère les exécutables suffixés `-20` et accepte un chemin explicite via `TINYTRACKS_CLANG_FORMAT_EXECUTABLE` ou `TINYTRACKS_CLANG_TIDY_EXECUTABLE`. LLVM 18 a échoué à analyser les usages de `std::expected` avec libstdc++ 14.
+
+Le binaire `build/phase1-linux/tinytracks` se lance depuis n'importe quel répertoire. Si la recette est exécutée dans un chroot Linux, monter `/proc` dans le chroot avant de lancer les tests. Raylib utilise `/proc/self/exe` pour localiser les assets. Si une ressource semble manquer, vérifier la présence de `assets/models/pastel.glb` à côté du binaire et le journal dans `build/phase1-linux/fixtures/linux-ui-from-root/game.log`.
 
 **Recette disponible au 1er décembre 2026 :** configuration CMake et compilation dans un dossier de build neuf, 15/15 CTest sous GCC 14.2/Raylib 6.0 précompilé, rendu et cache GPU sous Xvfb/Mesa, et validation négative des GLB. Cette exécution a été réalisée sur une **copie locale de sources partielle** où le générateur était remplacé par une fixture de copie des modèles précédemment validés ; elle valide le branchement CMake, la distribution et les tests, pas la régénération réelle depuis le HEAD GitHub. Les tâches P1.01, P1.03, P1.08 et P1.13 conservent leurs cases ouvertes jusqu'aux recettes restantes.
 
@@ -202,6 +204,15 @@ Le test de restauration du cache, le test des aiguillages et le test interactif 
 
 ### Recette instrumentée du cœur
 
+Pour la recette actuelle, installer également les bibliothèques d'exécution des sanitizers du compilateur (par exemple `libclang-rt-20-dev` sous Ubuntu 24.04 pour Clang 20). Dans un dossier de build distinct :
+
+```sh
+CXX=clang++-20 cmake --preset native-debug -B build/native-sanitizers -DTINYTRACKS_SANITIZERS=ON
+cmake --build build/native-sanitizers
+UBSAN_OPTIONS=halt_on_error=1 ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+    ctest --test-dir build/native-sanitizers --output-on-failure
+```
+
 Sous Clang 17, une configuration Debug `TINYTRACKS_SANITIZERS=ON` du cœur et des tests sans GPU a été compilée avec `-Werror` et exécutée avec AddressSanitizer/UndefinedBehaviorSanitizer : 11/11 CTest réussis dans la copie locale. Aucun fichier du dernier catalogue ferroviaire non synchronisé dans cette copie n'a été couvert. Les outils `clang-format` et `clang-tidy` sont absents de l'environnement de recette, leurs contrôles restent obligatoires avant clôture P1.03.
 
 ## Clôture du chargeur GLB Linux (P1.08, 1er décembre 2026)
@@ -212,7 +223,13 @@ La régénération P0.08 a été exécutée à partir du véritable fichier vers
 
 Limite de portée : le conteneur ne peut pas résoudre `github.com` ; il n'a donc pas été possible de compiler le clone complet du dernier HEAD GitHub. Les tâches P1.01 et P1.13 restent ouvertes. Les outils exécutables `clang-format` et `clang-tidy` ne sont pas installés : seule une analyse complémentaire `clangd --clang-tidy` a été utilisée pour détecter puis corriger une conversion implicite du renderer. P1.03 reste ouverte, les contrôles ne sont pas considérés comme équivalents.
 
-## Recette P1.A sur l'intégralité du dépôt GitHub (1er décembre 2026)
+## Recette P1.A depuis un clone GitHub complet (1er décembre 2026)
+
+Le clone HTTPS direct a réussi sous Ubuntu 24.04 x86_64 sous WSL2. Son HEAD correspondait à `e404146cae284a4526bf5e083a8f8763d9b8ec15` sur `origin/main`. La recette Release des corrections a activé `--quality` avec GCC 14.2, LLVM 20.1.2, Raylib 6.0 officiel précompilé, JSON 3.12.0 et Catch2 3.8.1. Le formatage et clang-tidy passent avec diagnostics bloquants. Contrôle documentaire : 48 sources, zéro violation, 10 auto-tests réussis.
+
+Les **18 tests CTest** passent, dont les deux lancements UI avec des répertoires de travail distincts et le cache GPU sous Xvfb/Mesa. Le build Debug distinct du cœur sous Clang 20.1.2 passe **13 tests CTest** avec ASan, UBSan et détection de fuites. Le montage de `/proc` dans le chroot a résolu le premier échec de localisation des assets via `/proc/self/exe` et permis à LeakSanitizer d'inspecter les processus. Aucun test ni diagnostic du projet n'a été désactivé.
+
+### Preuve historique sur l'archive GitHub
 
 **Recette P1.A du 1er décembre 2026 :** archive GitHub complète du commit [`4129378`](https://github.com/Karlos-fr/tinytracks/commit/41293781872827cb7d3add4c7e34ff987a9ce379), 116 fichiers ; `git write-tree` reproduit exactement l'arbre `fe74e2fd851e801c6c3d970e6b7a50e7da718169`. Build Release Linux GCC 14.2 avec Raylib 6.0 officiel précompilé, JSON 3.12.0, Catch2 3.8.1 et génération effective des deux GLB P0.08. Contrôle documentaire : 47 sources, 0 violation, 10/10 auto-tests. CTest : **18/18**, y compris UI Xvfb depuis deux répertoires et cache GPU. Les deux GLB correspondent aux SHA-256 historiques. Le clone direct par HTTPS reste impossible dans le conteneur (DNS), mais l'intégralité des sources GitHub a été vérifiée et compilée hors ligne. Les configurations `TINYTRACKS_FORMAT_CHECK=ON` et `TINYTRACKS_CLANG_TIDY=ON` échouent faute des exécutables correspondants ; P1.A reste ouverte, aucune vérification n'est contournée.
 

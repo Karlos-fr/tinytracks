@@ -25,7 +25,7 @@ struct TranslationEntry {
 };
 
 /** @brief Langues disponibles dans ce premier socle. */
-enum class Locale {
+enum class Locale : std::uint8_t {
     /** @brief Anglais et langue de repli. */
     English,
     /** @brief Français. */
@@ -35,7 +35,7 @@ enum class Locale {
 };
 
 /** @brief Erreurs stables de formatage. */
-enum class FormatError {
+enum class FormatError : std::uint8_t {
     /** @brief Clé absente de tous les catalogues. */
     UnknownKey,
     /** @brief Accolades invalides dans la traduction. */
@@ -56,7 +56,7 @@ using Arguments = std::map<std::string, std::string, std::less<>>;
  */
 inline Locale resolveLocale(std::string_view name) {
     std::string normalized(name);
-    for (char& c : normalized) {
+    for (char &c : normalized) {
         if (c >= 'A' && c <= 'Z') {
             c = static_cast<char>(c - 'A' + 'a');
         }
@@ -69,19 +69,27 @@ inline Locale resolveLocale(std::string_view name) {
     return base == "fr" || base == "french" ? Locale::French : Locale::English;
 }
 
+/** @brief Vues des catalogues, regroupées par langue pour expliciter leur rôle. */
+struct CatalogViews {
+    /** @brief Catalogue de repli anglais. */
+    std::span<const TranslationEntry> english;
+    /** @brief Catalogue français, éventuellement vide. */
+    std::span<const TranslationEntry> french;
+    /** @brief Catalogue de contrôle des dimensions. */
+    std::span<const TranslationEntry> pseudo;
+};
+
 /** @brief Traducteur à catalogues immuables et sélection de langue à chaud. */
 class Catalogs {
 public:
     /**
      * @brief Associe des catalogues dont les données restent valides durant l'utilisation.
-     * @param english Catalogue de repli.
-     * @param french Catalogue français.
-     * @param pseudo Catalogue de contrôle.
+     * @param views Catalogues empruntés par langue.
      * @return Aucun (constructeur).
      */
-    Catalogs(std::span<const TranslationEntry> english, std::span<const TranslationEntry> french,
-             std::span<const TranslationEntry> pseudo) noexcept
-        : english_(english), french_(french), pseudo_(pseudo) {}
+    explicit Catalogs(CatalogViews views) noexcept
+        : english_(views.english), french_(views.french), pseudo_(views.pseudo) {
+    }
 
     /**
      * @brief Change la locale utilisée pour les consultations suivantes.
@@ -118,7 +126,7 @@ public:
      * @return Texte formaté ou erreur stable.
      */
     [[nodiscard]] std::expected<std::string, FormatError> format(std::string_view key,
-                                                               const Arguments& args) const {
+                                                                 const Arguments &args) const {
         const auto found = lookup(key);
         if (!found) {
             return std::unexpected(FormatError::UnknownKey);
@@ -167,7 +175,7 @@ public:
      * @return Texte formaté avec count ou erreur.
      */
     [[nodiscard]] std::expected<std::string, FormatError> plural(std::string_view key,
-                                                               std::uint64_t count) const {
+                                                                 std::uint64_t count) const {
         const bool singular = count == 1 || (locale_ == Locale::French && count == 0);
         return format(std::string(key) + (singular ? ".one" : ".other"),
                       {{"count", std::to_string(count)}});
@@ -180,14 +188,14 @@ private:
      * @return Vue du texte ou absence de valeur.
      */
     [[nodiscard]] std::optional<std::string_view> lookup(std::string_view key) const noexcept {
-        const auto selected = locale_ == Locale::French ? french_ :
-                              (locale_ == Locale::Pseudo ? pseudo_ : english_);
-        for (const auto& entry : selected) {
+        const auto selected =
+            locale_ == Locale::French ? french_ : (locale_ == Locale::Pseudo ? pseudo_ : english_);
+        for (const auto &entry : selected) {
             if (entry.key == key) {
                 return entry.value;
             }
         }
-        for (const auto& entry : english_) {
+        for (const auto &entry : english_) {
             if (entry.key == key) {
                 return entry.value;
             }

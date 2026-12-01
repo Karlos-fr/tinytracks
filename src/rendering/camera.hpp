@@ -42,8 +42,10 @@ public:
         delta.y = std::clamp(delta.y, -10000.0, 10000.0);
         const double scale = desiredSize_ / viewport.height;
         const double vertical = delta.y / std::sin(desiredPitch_);
-        desiredTarget_.x -= (std::cos(desiredYaw_) * delta.x + std::sin(desiredYaw_) * vertical) * scale;
-        desiredTarget_.z -= (-std::sin(desiredYaw_) * delta.x + std::cos(desiredYaw_) * vertical) * scale;
+        desiredTarget_.x -=
+            (std::cos(desiredYaw_) * delta.x + std::sin(desiredYaw_) * vertical) * scale;
+        desiredTarget_.z -=
+            (-std::sin(desiredYaw_) * delta.x + std::cos(desiredYaw_) * vertical) * scale;
     }
 
     /**
@@ -66,8 +68,8 @@ public:
      */
     void zoom(double amount) noexcept {
         if (std::isfinite(amount)) {
-            desiredSize_ = std::clamp(desiredSize_ * std::exp(-std::clamp(amount, -5.0, 5.0)),
-                                      2.0, 80.0);
+            desiredSize_ =
+                std::clamp(desiredSize_ * std::exp(-std::clamp(amount, -5.0, 5.0)), 2.0, 80.0);
         }
     }
 
@@ -78,8 +80,8 @@ public:
      */
     void setZoomFraction(double fraction) noexcept {
         if (std::isfinite(fraction)) {
-            desiredSize_ = std::clamp(80.0 * std::exp(-std::clamp(fraction, 0.0, 1.0) * std::log(40.0)),
-                                      2.0, 80.0);
+            desiredSize_ = std::clamp(
+                80.0 * std::exp(-std::clamp(fraction, 0.0, 1.0) * std::log(40.0)), 2.0, 80.0);
         }
     }
 
@@ -116,7 +118,8 @@ public:
         const double weight = 1.0 - std::exp(-12.0 * std::min(seconds, 0.25));
         target_.x += (desiredTarget_.x - target_.x) * weight;
         target_.z += (desiredTarget_.z - target_.z) * weight;
-        yaw_ = std::remainder(yaw_ + std::remainder(desiredYaw_ - yaw_, 2.0 * std::numbers::pi) * weight,
+        yaw_ = std::remainder(yaw_ + std::remainder(desiredYaw_ - yaw_, 2.0 * std::numbers::pi) *
+                                         weight,
                               2.0 * std::numbers::pi);
         pitch_ += (desiredPitch_ - pitch_) * weight;
         size_ += (desiredSize_ - size_) * weight;
@@ -130,7 +133,9 @@ public:
     [[nodiscard]] CameraView view() const noexcept {
         const double horizontal = 64.0 * std::cos(pitch_);
         return {{target_.x + horizontal * std::sin(yaw_), 64.0 * std::sin(pitch_),
-                 target_.z + horizontal * std::cos(yaw_)}, target_, size_};
+                 target_.z + horizontal * std::cos(yaw_)},
+                target_,
+                size_};
     }
 
     /**
@@ -141,17 +146,17 @@ public:
      */
     [[nodiscard]] std::optional<core::Vec3> pickGround(core::Vec2 pixel,
                                                        core::Viewport viewport) const noexcept {
-        if (!(viewport.width > 0.0 && viewport.height > 0.0) ||
-            !std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
-            !std::isfinite(pixel.x) || !std::isfinite(pixel.y) || pixel.x < 0.0 ||
-            pixel.y < 0.0 || pixel.x >= viewport.width || pixel.y >= viewport.height) {
+        if (!(viewport.width > 0.0 && viewport.height > 0.0) || !std::isfinite(viewport.width) ||
+            !std::isfinite(viewport.height) || !std::isfinite(pixel.x) || !std::isfinite(pixel.y) ||
+            pixel.x < 0.0 || pixel.y < 0.0 || pixel.x >= viewport.width ||
+            pixel.y >= viewport.height) {
             return std::nullopt;
         }
         const double scale = size_ / viewport.height;
         const double horizontal = (pixel.x - viewport.width * 0.5) * scale;
         const double vertical = (pixel.y - viewport.height * 0.5) * scale / std::sin(pitch_);
-        return core::Vec3{target_.x + std::cos(yaw_) * horizontal + std::sin(yaw_) * vertical,
-                          0.0, target_.z - std::sin(yaw_) * horizontal + std::cos(yaw_) * vertical};
+        return core::Vec3{target_.x + std::cos(yaw_) * horizontal + std::sin(yaw_) * vertical, 0.0,
+                          target_.z - std::sin(yaw_) * horizontal + std::cos(yaw_) * vertical};
     }
 
 private:

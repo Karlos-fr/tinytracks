@@ -55,7 +55,7 @@ public:
      * @param frame Données valides pendant l'appel.
      * @return Aucun (void).
      */
-    virtual void draw(const RenderFrame& frame) = 0;
+    virtual void draw(const RenderFrame &frame) = 0;
 };
 
 } // namespace tinytracks::rendering

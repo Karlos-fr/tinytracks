@@ -24,8 +24,8 @@ namespace {
 /**
  * @brief Caméra orthographique fixe de la scène de recette.
  */
-constexpr Camera3D kSceneCamera{{3.0F, 3.0F, 4.0F}, {0.0F, 0.65F, 0.0F}, {0.0F, 1.0F, 0.0F},
-                                4.5F, CAMERA_ORTHOGRAPHIC};
+constexpr Camera3D kSceneCamera{
+    {3.0F, 3.0F, 4.0F}, {0.0F, 0.65F, 0.0F}, {0.0F, 1.0F, 0.0F}, 4.5F, CAMERA_ORTHOGRAPHIC};
 
 /**
  * @brief Dessine la scène commune avec X/Z au sol et Y vers le haut.
@@ -33,7 +33,7 @@ constexpr Camera3D kSceneCamera{{3.0F, 3.0F, 4.0F}, {0.0F, 0.65F, 0.0F}, {0.0F, 
  * @param locomotiveColor Couleur courante du cube-locomotive.
  * @return Aucun (void).
  */
-void drawScene(const Camera3D& camera, Color locomotiveColor) {
+void drawScene(const Camera3D &camera, Color locomotiveColor) {
     ClearBackground(RAYWHITE);
     BeginMode3D(camera);
     DrawCube({0.0F, -0.15F, 0.0F}, 5.0F, 0.3F, 3.0F, BEIGE);
@@ -57,9 +57,8 @@ bool verifyFrame() {
     }
     const Color pixel = GetImageColor(image, image.width / 2, image.height / 2);
     UnloadImage(image);
-    std::printf("Centre du framebuffer : RGB %u %u %u.\n",
-                static_cast<unsigned>(pixel.r), static_cast<unsigned>(pixel.g),
-                static_cast<unsigned>(pixel.b));
+    std::printf("Centre du framebuffer : RGB %u %u %u.\n", static_cast<unsigned>(pixel.r),
+                static_cast<unsigned>(pixel.g), static_cast<unsigned>(pixel.b));
     return pixel.r < 15 && pixel.g > 100 && pixel.g < 140 && pixel.b > 220;
 }
 
@@ -99,14 +98,14 @@ public:
      * @param other Scène dont la copie est interdite.
      * @return Aucun (constructeur).
      */
-    Scene(const Scene& other) = delete;
+    Scene(const Scene &other) = delete;
 
     /**
      * @brief Interdit le transfert des ressources par affectation de copie.
      * @param other Scène dont l'affectation est interdite.
      * @return Référence à la scène, si l'opération était disponible.
      */
-    Scene& operator=(const Scene& other) = delete;
+    Scene &operator=(const Scene &other) = delete;
 
     /**
      * @brief Traite une pression et affiche une image de la scène.
@@ -133,8 +132,8 @@ public:
      */
     void press(bool touch) {
         orangeLocomotive_ = !orangeLocomotive_;
-        TraceLog(LOG_INFO, "TinyTracks : %s, cube %s.",
-                 touch ? "contact tactile" : "clic souris", orangeLocomotive_ ? "orange" : "bleu");
+        TraceLog(LOG_INFO, "TinyTracks : %s, cube %s.", touch ? "contact tactile" : "clic souris",
+                 orangeLocomotive_ ? "orange" : "bleu");
         playSignal();
     }
 
@@ -147,8 +146,8 @@ private:
     void updateInput() {
         const bool touchIsDown = GetTouchPointCount() > 0;
         const bool touchPressed = touchIsDown && !touchWasDown_;
-        const bool mousePressed = !touchIsDown && !touchWasDown_ &&
-                                  IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        const bool mousePressed =
+            !touchIsDown && !touchWasDown_ && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         touchWasDown_ = touchIsDown;
         if (touchPressed || mousePressed) {
             press(touchPressed);
@@ -204,9 +203,9 @@ private:
  * @param data Pointeur non nul vers la scène du module Web.
  * @return Faux pour laisser le navigateur traiter le clic normalement.
  */
-EM_BOOL clickWeb(int eventType, const EmscriptenMouseEvent* event, void* data) {
+EM_BOOL clickWeb(int eventType, const EmscriptenMouseEvent *event, void *data) {
     if (eventType == EMSCRIPTEN_EVENT_MOUSEDOWN && event->button == 0) {
-        static_cast<Scene*>(data)->press(false);
+        static_cast<Scene *>(data)->press(false);
     }
     return EM_FALSE;
 }
@@ -218,9 +217,9 @@ EM_BOOL clickWeb(int eventType, const EmscriptenMouseEvent* event, void* data) {
  * @param data Pointeur non nul vers la scène du module Web.
  * @return Vrai pour empêcher le clic synthétique associé au contact.
  */
-EM_BOOL touchWeb(int eventType, const EmscriptenTouchEvent* event, void* data) {
+EM_BOOL touchWeb(int eventType, const EmscriptenTouchEvent *event, void *data) {
     if (eventType == EMSCRIPTEN_EVENT_TOUCHEND && event->numTouches > 0) {
-        static_cast<Scene*>(data)->press(true);
+        static_cast<Scene *>(data)->press(true);
     }
     return EM_TRUE;
 }
@@ -230,9 +229,9 @@ EM_BOOL touchWeb(int eventType, const EmscriptenTouchEvent* event, void* data) {
  * @param data Pointeur non nul vers la scène dont la durée de vie suit celle du module Web.
  * @return Aucun (void).
  */
-void frameWeb(void* data) {
+void frameWeb(void *data) {
     // Sur Web, WindowShouldClose() appelle emscripten_sleep et exigerait Asyncify.
-    static_cast<Scene*>(data)->frame(false);
+    static_cast<Scene *>(data)->frame(false);
 }
 #endif
 
@@ -244,7 +243,7 @@ void frameWeb(void* data) {
  * @param argv Arguments, dont l'option facultative --verify.
  * @return Zéro si le lancement ou la vérification réussit, un en cas d'échec.
  */
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
 #ifdef __EMSCRIPTEN__
     static_cast<void>(argc);
     static_cast<void>(argv);
