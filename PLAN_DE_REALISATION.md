@@ -342,7 +342,6 @@ tinytracks/
   docs/
     decisions/
     TESTS.md
-    CODING_RULES.md
     BUILD.md
   AGENTS.md              # règles impératives et vérification locale
 ```
@@ -379,10 +378,10 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 ### Phase 0 — Cadrage et preuves techniques (bloquante)
 
 - [x] P0.01 — Valider ce document, le périmètre MVP et les exclusions → vision et arbitrages approuvés (voir § 1.1, 1er décembre 2026).
-- [x] P0.02 — Définir les conventions de code, de données, de commits et la licence du dépôt (décision propriétaire) → CODING_RULES et décision de licence (1er décembre 2026).
-  - [x] Conventions complémentaires de code, de données, de ressources et de commits : [docs/CODING_RULES.md](docs/CODING_RULES.md).
+- [x] P0.02 — Définir les conventions de code, de données, de commits et la licence du dépôt (décision propriétaire) → AGENTS.md et décision de licence (1er décembre 2026).
+  - [x] Conventions complémentaires de code, de données, de ressources et de commits : [AGENTS.md](AGENTS.md).
   - [x] Proposition de licence et conséquences documentées : [ADR-0001](docs/decisions/0001-licence.md).
-  - [x] Décision du propriétaire : code accessible et modifiable sans exploitation commerciale ; [PolyForm Noncommercial 1.0.0](LICENSE), [périmètre](LICENSE_SCOPE.md), [ADR-0001](docs/decisions/0001-licence.md).
+  - [x] Décision du propriétaire : code accessible et modifiable sans exploitation commerciale ; [PolyForm Noncommercial 1.0.0 et périmètre](LICENSE), [ADR-0001](docs/decisions/0001-licence.md).
   - Recette documentaire : cohérence avec AGENTS.md et le plan vérifiée. Le contrôleur local n'a pas été exécuté : les modules Tree-sitter requis sont absents de l'environnement de travail et leur installation n'a pas abouti. Aucun changement de code applicatif ni de contrôleur pour cette tâche. P0.02 validée sur ses livrables documentaires après vérification des fichiers distants ; P0.03 reste à réaliser séparément.
 - [ ] P0.03 — Tester C++23 et les fonctionnalités C++26 souhaitées sur les quatre compilateurs → matrice des résultats et versions retenues.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
