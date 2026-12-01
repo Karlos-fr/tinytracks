@@ -86,6 +86,11 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_world_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_world_tests)
     add_test(NAME tinytracks_world_tests COMMAND tinytracks_world_tests)
+
+    add_executable(tinytracks_geometry_tests "${PROJECT_SOURCE_DIR}/tests/unit/track_geometry_test.cpp")
+    target_link_libraries(tinytracks_geometry_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_geometry_tests)
+    add_test(NAME tinytracks_geometry_tests COMMAND tinytracks_geometry_tests)
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
