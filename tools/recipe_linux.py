@@ -35,7 +35,7 @@ def run(args):
         clone = args.clone_dir.resolve()
         if clone.exists():
             raise ValueError(f'Le dossier de clone doit être inexistant : {clone}')
-        command(['git', 'clone', '--branch', 'main', '--single-branch', REPOSITORY,
+        command(['git', 'clone', '--branch', 'main', '--single-branch', args.repository,
                  str(clone)], Path.cwd(), args.dry_run)
         checkout = clone
     build_dir = checkout / 'build' / 'phase1-linux'
@@ -72,7 +72,8 @@ def main():
     @return Code de sortie du processus.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--clone-dir', type=Path, help='Nouveau dossier où cloner main depuis GitHub')
+    parser.add_argument('--clone-dir', type=Path, help='Nouveau dossier où cloner la branche main')
+    parser.add_argument('--repository', default=REPOSITORY, help='Dépôt à cloner (GitHub par défaut)')
     parser.add_argument('--raylib-prebuilt', type=Path)
     parser.add_argument('--json-source', type=Path)
     parser.add_argument('--catch2-source', type=Path)

@@ -195,3 +195,11 @@ Les paquets Python doivent déjà être installés dans l'interpréteur qui exé
 ### Isolation des tests GPU Linux
 
 Le test de restauration du cache, le test des aiguillages et le test interactif UI utilisent tous Xvfb. Avec `ctest --parallel`, les instances `xvfb-run -a` peuvent entrer en course et tenter d'ouvrir le même écran X11 ; CTest applique désormais la ressource exclusive `tinytracks_gpu_display` à ces tests. Cette correction a été vérifiée sur une copie locale du socle avec GCC 14.2 puis Clang 17 (`-Werror`), 15/15 CTest réussis en parallèle. Les ressources et GLB étaient une fixture préalablement validée, pas encore l'export réel du HEAD GitHub.
+
+### Recette d'un clone Git local indépendant du réseau
+
+`tools/recipe_linux.py --repository file:///chemin/vers/repo --clone-dir /tmp/tinytracks-test` permet de tester exactement le parcours d'un clone Git neuf à partir d'un miroir local. Le paramètre `--repository` conserve par défaut l'URL GitHub publique ; il ne remplace jamais silencieusement le dépôt. **Contrôle du 1er décembre 2026 :** un clone de 66 fichiers depuis un snapshot Git local du socle a été compilé, les deux GLB de référence distribués et 15/15 CTest passés. Le snapshot local utilisait une fixture de modèles précédemment validés ; cette recette ne démontre ni l'export réel du nouveau générateur ni la compilation de HEAD. P1.01/P1.13 restent ouvertes pour la recette GitHub complète.
+
+### Recette instrumentée du cœur
+
+Sous Clang 17, une configuration Debug `TINYTRACKS_SANITIZERS=ON` du cœur et des tests sans GPU a été compilée avec `-Werror` et exécutée avec AddressSanitizer/UndefinedBehaviorSanitizer : 11/11 CTest réussis dans la copie locale. Aucun fichier du dernier catalogue ferroviaire non synchronisé dans cette copie n'a été couvert. Les outils `clang-format` et `clang-tidy` sont absents de l'environnement de recette, leurs contrôles restent obligatoires avant clôture P1.03.
