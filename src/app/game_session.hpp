@@ -7,11 +7,13 @@
 #include "app/frame_loop.hpp"
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
+#include "railway/catalog_showcase.hpp"
 #include "rendering/renderer.hpp"
 #include "world/flat_board.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 
@@ -47,6 +49,25 @@ public:
         camera_ = {};
         if (scene_ == rendering::SceneKind::Board) {
             camera_.setTargetBounds(world::FlatBoard::kHalfExtent);
+            if (services_.resources) {
+                const auto source = services_.resources->read("rail_catalog.json");
+                if (!source) {
+                    shutdown();
+                    return false;
+                }
+                try {
+                    auto showcase =
+                        railway::makeCatalogShowcase(railway::parseRailCatalog(*source));
+                    if (!showcase) {
+                        shutdown();
+                        return false;
+                    }
+                    rails_ = std::move(*showcase);
+                } catch (const std::exception &) {
+                    shutdown();
+                    return false;
+                }
+            }
         }
         input_.reset();
         menu_.reset();
@@ -125,8 +146,8 @@ public:
             selected_.reset();
         }
         camera_.update(seconds);
-        renderer_.draw({scene_, world::FlatBoard::kHalfExtent, camera_.view(), layout,
-                        catalogs_.text("ui.menu.title"), catalogs_.text("ui.menu.language"),
+        renderer_.draw({scene_, world::FlatBoard::kHalfExtent, rails_.rails(), camera_.view(),
+                        layout, catalogs_.text("ui.menu.title"), catalogs_.text("ui.menu.language"),
                         catalogs_.text("ui.menu.recenter"), catalogs_.text("ui.menu.orbit"),
                         catalogs_.text("ui.menu.zoom"), camera_.zoomFraction(), selected_, ticks_,
                         batch->interpolation});
@@ -150,6 +171,7 @@ public:
     void shutdown() noexcept {
         loop_.shutdown();
         services_ = {};
+        rails_ = {};
         input_.reset();
         menu_.reset();
     }
@@ -161,6 +183,8 @@ private:
     rendering::SceneKind scene_{rendering::SceneKind::Board};
     /** @brief Services non graphiques détenus par la session. */
     platform::HostServices services_;
+    /** @brief Rails raccordés de présentation avant l'arrivée de l'éditeur P2.C. */
+    railway::PlacedRailList rails_;
     /** @brief Horloge et état de vie. */
     FrameLoop loop_;
     /** @brief Normalisation des gestes. */

@@ -4,11 +4,13 @@
  */
 #pragma once
 
+#include "railway/placed_rail_list.hpp"
 #include "rendering/camera.hpp"
 #include "ui/menu.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 
 /** @brief Contrat de présentation commun aux plateformes. */
@@ -28,6 +30,8 @@ struct RenderFrame {
     SceneKind scene{SceneKind::Board};
     /** @brief Demi-côté du plateau carré en unités du monde. */
     double boardHalfExtent{};
+    /** @brief Rails à dessiner, dans l'ordre métier de la liste simple. */
+    std::span<const railway::PlacedRail> rails;
     /** @brief Vue orthographique. */
     CameraView camera;
     /** @brief Layout du menu. */

@@ -66,7 +66,12 @@ def run(args):
             model = build_dir / 'assets' / 'models' / f'{variant}.glb'
             if not model.is_file() or model.stat().st_size < 1000:
                 raise RuntimeError(f'Ressource GLB non distribuée : {model}')
-        print(f'PASS : build, CTest et deux modèles GLB Linux sous {build_dir}')
+        for model_name in ('straight_2', 'curve_r72_45', 'r40-direct', 'r40-devie',
+                           'r40-anime', 'r104-direct', 'r104-devie', 'r104-anime'):
+            model = build_dir / 'assets' / 'models' / f'{model_name}.glb'
+            if not model.is_file() or model.stat().st_size < 1000:
+                raise RuntimeError(f'Ressource ferroviaire non distribuée : {model}')
+        print(f'PASS : build, CTest et dix modèles GLB Linux sous {build_dir}')
 
 
 def main():

@@ -4,10 +4,14 @@
  */
 #include "raylib_renderer.hpp"
 
+#include "railway/rail_catalog.hpp"
+
 #include <raylib.h>
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -66,12 +70,39 @@ void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size)
 }
 
 /**
+ * @brief Dessine les instances ferroviaires avec leurs poses quantifiées.
+ * @param rails Instances métier à présenter dans leur ordre d'ajout.
+ * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @return Aucun (void).
+ */
+void drawRails(std::span<const tinytracks::railway::PlacedRail> rails,
+               const tinytracks::rendering::ResourceCache &models) {
+    for (const auto &rail : rails) {
+        const auto *resource =
+            dynamic_cast<const tinytracks::rendering::RaylibModel *>(models.get(rail.type.value));
+        if (resource == nullptr) {
+            continue;
+        }
+        const Vector3 position{
+            static_cast<float>(rail.pose.x) / static_cast<float>(tinytracks::railway::kPoseScale),
+            0.0F,
+            static_cast<float>(rail.pose.z) / static_cast<float>(tinytracks::railway::kPoseScale)};
+        const float angle = -static_cast<float>(rail.pose.heading) * 360.0F /
+                            static_cast<float>(tinytracks::railway::kHeadingCount);
+        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angle, {1.0F, 1.0F, 1.0F},
+                    WHITE);
+    }
+}
+
+/**
  * @brief Dessine le plateau jouable ou le diorama graphique demandé.
  * @param frame Données de caméra et sélection de contrôle.
  * @param prototype Modèle GPU optionnel du décor de référence.
+ * @param models Cache des modèles ferroviaires indexés par leur type.
  * @return Aucun (void).
  */
-void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model *prototype) {
+void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model *prototype,
+                    const tinytracks::rendering::ResourceCache &models) {
     const Camera3D camera{toRaylib(frame.camera.position),
                           toRaylib(frame.camera.target),
                           {0.0F, 1.0F, 0.0F},
@@ -82,6 +113,7 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
         const float side = static_cast<float>(frame.boardHalfExtent * 2.0);
         DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, Color{184, 202, 158, 255});
         DrawGrid(static_cast<int>(frame.boardHalfExtent), 2.0F);
+        drawRails(frame.rails, models);
     } else {
         DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
         if (prototype != nullptr) {
@@ -156,6 +188,52 @@ RaylibRenderer::~RaylibRenderer() {
 }
 
 /**
+ * @brief Charge les modèles statiques indiqués par le catalogue distribué.
+ * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+ * @return Vrai si chaque définition du petit catalogue possède un modèle utilisable.
+ */
+bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
+    const std::filesystem::path root(applicationDirectory);
+    std::ifstream stream(root / "assets/rail_catalog.json", std::ios::binary);
+    if (!stream.good()) {
+        return false;
+    }
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    try {
+        const auto catalog = railway::parseRailCatalog(source);
+        if (catalog.pieces.size() != 4) {
+            return false;
+        }
+        for (const auto &piece : catalog.pieces) {
+            const auto path = root / piece.modelPath;
+            std::error_code fileError;
+            if (!std::filesystem::is_regular_file(path, fileError) ||
+                !models_.acquire(piece.id, path.string())) {
+                releaseRailModels();
+                return false;
+            }
+            railModelIds_.push_back(piece.id);
+        }
+    } catch (const std::exception &) {
+        releaseRailModels();
+        return false;
+    }
+    return true;
+}
+
+/**
+ * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::releaseRailModels() noexcept {
+    for (const auto &id : railModelIds_) {
+        models_.release(id);
+    }
+    railModelIds_.clear();
+}
+
+/**
  * @brief Initialise la fenêtre ou le canevas de la plateforme.
  * @param none Aucun paramètre.
  * @return Vrai si Raylib est prêt.
@@ -181,6 +259,11 @@ bool RaylibRenderer::open() {
                 TraceLog(LOG_WARNING, "TinyTracks: impossible de charger le prototype GLB");
             }
         }
+        if (!loadRailModels(GetApplicationDirectory())) {
+            TraceLog(LOG_ERROR, "TinyTracks: catalogue GLB ferroviaire indisponible");
+            close();
+            return false;
+        }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
@@ -199,6 +282,7 @@ bool RaylibRenderer::open() {
 void RaylibRenderer::close() noexcept {
     if (open_) {
         // Détruire les ressources GPU AVANT le contexte Raylib.
+        releaseRailModels();
         models_.release("prototype.pastel");
         prototypeReady_ = false;
         CloseWindow();
@@ -296,7 +380,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
     const auto *resource = prototypeReady_
                                ? dynamic_cast<const RaylibModel *>(models_.get("prototype.pastel"))
                                : nullptr;
-    drawWorldScene(frame, resource ? &resource->model() : nullptr);
+    drawWorldScene(frame, resource ? &resource->model() : nullptr, models_);
     drawMenu(frame);
     EndDrawing();
 }

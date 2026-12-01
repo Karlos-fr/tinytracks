@@ -33,7 +33,7 @@ cmake --build build/app-debug
 ctest --test-dir build/app-debug --output-on-failure
 ```
 
-Le point d'entrée normal lance le plateau plat jouable de 128 × 128 unités avec caméra bornée, picking au sol et menu FR/EN. `tinytracks --demo` ouvre séparément le diorama 3D de référence, avec son GLB lorsqu'il est disponible et sa scène de secours sinon. `tinytracks --verify` exécute seulement la sonde de liaison sans fenêtre. Le socle graphique a été compilé et recetté sous Linux avec Raylib 6.0 et Xvfb/Mesa. Voir [le guide de compilation](docs/BUILD.md). Pour une recette de phase 1 Linux avec génération automatique des GLB et tests, voir la commande complète ci-dessous. Les options de la phase 0 restent désactivées dans ce dossier. Les builds de sondes et du jeu doivent utiliser des dossiers distincts (notamment pour éviter la macro Android de destruction forcée du contexte).
+Le point d'entrée normal lance le plateau plat jouable de 128 × 128 unités avec caméra bornée, picking au sol, menu FR/EN et une chaîne de présentation des quatre références V4 du catalogue. `tinytracks --demo` ouvre séparément le diorama 3D de référence, avec son GLB lorsqu'il est disponible et sa scène de secours sinon. `tinytracks --verify` exécute seulement la sonde de liaison sans fenêtre. Le socle graphique a été compilé et recetté sous Linux avec Raylib 6.0 et Xvfb/Mesa. Voir [le guide de compilation](docs/BUILD.md). Pour une recette Linux avec génération automatique des GLB et tests, voir la commande complète ci-dessous. Les options de la phase 0 restent désactivées dans ce dossier. Les builds de sondes et du jeu doivent utiliser des dossiers distincts (notamment pour éviter la macro Android de destruction forcée du contexte).
 
 Dépendances FetchContent épinglées : Raylib 6.0 (zlib/libpng), nlohmann/json 3.12.0 (MIT), Catch2 3.8.1 (Boost Software License 1.0, tests uniquement). Les sources et notices originales de chaque dépendance restent soumises à leurs licences respectives ; conserver les notices lors d'une distribution. Le correctif ES3 de P0.07 est appliqué automatiquement au checkout Raylib Android téléchargé. En cas d'override local, le checkout doit correspondre au commit épinglé et être déjà corrigé pour Android.
 
@@ -48,7 +48,7 @@ python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 python3 tools/recipe_linux.py
 ```
 
-La compilation génère les deux GLB P0.08 et les distribue avec le binaire, sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Ajouter `--quality` pour activer le contrôle de formatage et l'analyse statique avec LLVM 20. Voir les [prérequis, commandes et résultats de recette](docs/BUILD.md#recette-de-phase-1-linux-depuis-une-source-propre-prioritaire).
+La compilation génère les deux GLB P0.08 et les huit GLB ferroviaires V4, puis les distribue avec le binaire sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Ajouter `--quality` pour activer le contrôle de formatage et l'analyse statique avec LLVM 20. Voir les [prérequis, commandes et résultats de recette](docs/BUILD.md#recette-de-phase-1-linux-depuis-une-source-propre-prioritaire).
 
 ## Organisation
 

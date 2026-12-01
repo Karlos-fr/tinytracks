@@ -171,7 +171,7 @@ python3 -m pip install -r tools/requirements-linux-assets.txt
 python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 ```
 
-La phase 1 n'a pas besoin de VTK pour compiler les deux dioramas GLB : le générateur P0.08 possède un mode `--glb-only` qui utilise seulement numpy, scipy et trimesh. Le mode artistique avec rendus PNG conserve VTK/Pillow. Pendant le build Linux standard, CMake crée `build/.../generated/p008/pastel.glb` et `twilight.glb`, puis les copie automatiquement vers `build/.../assets/models/`. **Aucune archive ni copie manuelle n'est requise.** Le renderer affiche le GLB Pastel et conserve son repli en primitives si l'asset est volontairement absent.
+Le build Linux n'a pas besoin de VTK pour compiler les modèles GLB. Le générateur P0.08 possède un mode `--glb-only` utilisant numpy, scipy et trimesh ; les références ferroviaires V4 ajoutent Shapely pour les traverses coudées. Le mode artistique avec rendus PNG conserve VTK/Pillow. CMake génère deux dioramas et huit fichiers ferroviaires, puis les copie automatiquement vers `build/.../assets/models/`. **Aucune archive ni copie manuelle n'est requise.** Le renderer charge les quatre poses statiques indiquées par `assets/rail_catalog.json` ; les deux poses déviées et les deux GLB animés sont déjà distribués pour les tâches suivantes.
 
 Pour utiliser l'archive officielle Raylib précompilée à la place du build source (utile sur une machine sans en-têtes de développement X11), indiquer le dossier avec `--raylib-prebuilt`. Les deux autres options servent uniquement au travail hors ligne :
 
@@ -182,7 +182,7 @@ python3 tools/recipe_linux.py \
 # --json-source /chemin/json-3.12.0 --catch2-source /chemin/Catch2-3.8.1
 ```
 
-Ce script exige un dossier `build/phase1-linux` **inexistant**. Il configure un build Release Linux neuf, compile toutes les cibles, exécute CTest (règles documentaires, traductions, modèles, cache GPU, UI Xvfb) et vérifie que les deux GLB sont présents auprès de l'exécutable. Pour effectuer réellement le critère P1.01 **depuis GitHub** avec un clone neuf, exécuter depuis un autre checkout :
+Ce script exige un dossier `build/phase1-linux` **inexistant**. Il configure un build Release Linux neuf, compile toutes les cibles, exécute CTest (règles documentaires, traductions, modèles, cache GPU, UI Xvfb) et vérifie que les dix GLB sont présents auprès de l'exécutable. Pour effectuer réellement le critère P1.01 **depuis GitHub** avec un clone neuf, exécuter depuis un autre checkout :
 
 ```sh
 python3 tools/recipe_linux.py --clone-dir /tmp/tinytracks-phase1-clean --quality
@@ -190,7 +190,13 @@ python3 tools/recipe_linux.py --clone-dir /tmp/tinytracks-phase1-clean --quality
 
 Les paquets Python doivent déjà être installés dans l'interpréteur qui exécutera CMake. Le script ne modifie pas les fichiers du dépôt et refuse de réutiliser un dossier de build existant. `--dry-run` permet d'inspecter les commandes sans créer de clone ni compiler. Les options `--raylib-prebuilt`, `--json-source` et `--catch2-source` sont cumulables avec `--clone-dir`. `--quality` active `TINYTRACKS_FORMAT_CHECK` et `TINYTRACKS_CLANG_TIDY` et rend leurs diagnostics bloquants. CMake préfère les exécutables suffixés `-20` et accepte un chemin explicite via `TINYTRACKS_CLANG_FORMAT_EXECUTABLE` ou `TINYTRACKS_CLANG_TIDY_EXECUTABLE`. LLVM 18 a échoué à analyser les usages de `std::expected` avec libstdc++ 14.
 
-Le binaire `build/phase1-linux/tinytracks` se lance depuis n'importe quel répertoire. Si la recette est exécutée dans un chroot Linux, monter `/proc` dans le chroot avant de lancer les tests. Raylib utilise `/proc/self/exe` pour localiser les assets. Si une ressource semble manquer, vérifier la présence de `assets/models/pastel.glb` à côté du binaire et le journal dans `build/phase1-linux/fixtures/linux-ui-from-root/game.log`.
+Le binaire `build/phase1-linux/tinytracks` se lance depuis n'importe quel répertoire. Si la recette est exécutée dans un chroot Linux, monter `/proc` dans le chroot avant de lancer les tests. Raylib utilise `/proc/self/exe` pour localiser les assets. Si une ressource semble manquer, vérifier `assets/models/` et le journal dans `build/phase1-linux/fixtures/linux-ui-from-root/game.log`.
+
+### Intégration du catalogue ferroviaire V4 (P2.B)
+
+`tinytracks_rail_assets` exécute les générateurs versionnés de `art/prototypes/p203/` à partir du catalogue JSON partagé. `tinytracks_rail_models` valide les huit conteneurs GLB, l'absence de ressources externes, les clips attendus et l'identité binaire des copies distribuées. La scène normale assemble droit, courbe, R40 et R104 par leurs ports réels ; le renderer résout chaque modèle par son identifiant de type et applique la pose quantifiée.
+
+Recette Linux du 1er décembre 2026 : génération effective sans VTK, build Release GCC 14.2 avec clang-format/clang-tidy LLVM 20.1.2, **21/21 CTest** sous Xvfb/Mesa. La capture de la vraie fenêtre montre les quatre modèles, les angles et les trois raccords ; elle a été inspectée visuellement. Le cœur Debug passe **15/15 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites.
 
 **Recette disponible au 1er décembre 2026 :** configuration CMake et compilation dans un dossier de build neuf, 15/15 CTest sous GCC 14.2/Raylib 6.0 précompilé, rendu et cache GPU sous Xvfb/Mesa, et validation négative des GLB. Cette exécution a été réalisée sur une **copie locale de sources partielle** où le générateur était remplacé par une fixture de copie des modèles précédemment validés ; elle valide le branchement CMake, la distribution et les tests, pas la régénération réelle depuis le HEAD GitHub. Les tâches P1.01, P1.03, P1.08 et P1.13 conservent leurs cases ouvertes jusqu'aux recettes restantes.
 

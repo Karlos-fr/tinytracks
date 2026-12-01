@@ -49,6 +49,7 @@ endfunction()
 
 add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/catalog_showcase.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/world.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -117,6 +118,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_placed_rail_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_placed_rail_tests)
     add_test(NAME tinytracks_placed_rail_tests COMMAND tinytracks_placed_rail_tests)
+
+    add_executable(tinytracks_catalog_showcase_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/catalog_showcase_test.cpp")
+    target_link_libraries(tinytracks_catalog_showcase_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_catalog_showcase_tests)
+    add_test(NAME tinytracks_catalog_showcase_tests COMMAND tinytracks_catalog_showcase_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
@@ -253,6 +261,49 @@ if(TINYTRACKS_BUILD_APP)
             DEPENDS "${tinytracksP008Output}/pastel.glb" "${tinytracksP008Output}/twilight.glb")
         add_dependencies(tinytracks tinytracks_p008_assets)
     endif()
+    # Petit catalogue P2.B : le build Linux régénère les GLB V4 depuis leurs sources.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+        option(TINYTRACKS_RAIL_ASSETS "Générer et distribuer les modèles ferroviaires V4" ON)
+    else()
+        option(TINYTRACKS_RAIL_ASSETS "Générer et distribuer les modèles ferroviaires V4" OFF)
+    endif()
+    if(TINYTRACKS_RAIL_ASSETS)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" -c "import numpy; import scipy; import shapely; import trimesh"
+            RESULT_VARIABLE tinytracksRailDependencies
+        )
+        if(NOT tinytracksRailDependencies EQUAL 0)
+            message(FATAL_ERROR
+                "Modèles ferroviaires : installer les versions épinglées de tools/requirements-linux-assets.txt.")
+        endif()
+        set(tinytracksRailOutput "${CMAKE_CURRENT_BINARY_DIR}/generated/rails")
+        set(tinytracksRailFiles
+            straight_2.glb curve_r72_45.glb
+            r40-direct.glb r40-devie.glb r40-anime.glb
+            r104-direct.glb r104-devie.glb r104-anime.glb)
+        set(tinytracksRailOutputs "")
+        foreach(model IN LISTS tinytracksRailFiles)
+            list(APPEND tinytracksRailOutputs "${tinytracksRailOutput}/${model}")
+        endforeach()
+        add_custom_command(
+            OUTPUT ${tinytracksRailOutputs}
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${tinytracksRailOutput}"
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/generate.py"
+                "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}" --no-render
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
+                "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}" --radius 40
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
+                "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}" --radius 104
+            DEPENDS "${TINYTRACKS_RAIL_CATALOG}"
+                "${PROJECT_SOURCE_DIR}/art/prototypes/p203/generate.py"
+                "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
+                "${PROJECT_SOURCE_DIR}/art/prototypes/p203/catalog_source.py"
+                "${TINYTRACKS_RAIL_VALIDATOR}"
+            COMMENT "Génération reproductible des huit GLB ferroviaires V4"
+            VERBATIM)
+        add_custom_target(tinytracks_rail_assets DEPENDS ${tinytracksRailOutputs})
+        add_dependencies(tinytracks tinytracks_rail_assets)
+    endif()
     file(GLOB_RECURSE tinytracksAssets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
     if(EMSCRIPTEN)
         set(storageJs "${PROJECT_SOURCE_DIR}/platforms/web/storage.js")
@@ -276,6 +327,15 @@ if(TINYTRACKS_BUILD_APP)
                     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
                         "${tinytracksP008Output}/${model}.glb"
                         "$<TARGET_FILE_DIR:tinytracks>/assets/models/${model}.glb"
+                    VERBATIM)
+            endforeach()
+        endif()
+        if(TINYTRACKS_RAIL_ASSETS)
+            foreach(model IN LISTS tinytracksRailFiles)
+                add_custom_command(TARGET tinytracks POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "${tinytracksRailOutput}/${model}"
+                        "$<TARGET_FILE_DIR:tinytracks>/assets/models/${model}"
                     VERBATIM)
             endforeach()
         endif()
@@ -313,6 +373,13 @@ if(TINYTRACKS_BUILD_APP)
                 COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/test_p008_models.py"
                     "${tinytracksP008Output}" "$<TARGET_FILE_DIR:tinytracks>/assets/models")
             set_tests_properties(tinytracks_p008_models PROPERTIES TIMEOUT 20)
+        endif()
+        if(TINYTRACKS_BUILD_TESTS AND TINYTRACKS_RAIL_ASSETS)
+            add_test(NAME tinytracks_rail_models
+                COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/test_rail_models.py"
+                    "${TINYTRACKS_RAIL_CATALOG}" "${tinytracksRailOutput}"
+                    "$<TARGET_FILE_DIR:tinytracks>/assets/models")
+            set_tests_properties(tinytracks_rail_models PROPERTIES TIMEOUT 30)
         endif()
         if(TINYTRACKS_BUILD_TESTS)
             add_executable(tinytracks_model_cache_test

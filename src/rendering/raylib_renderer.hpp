@@ -8,6 +8,10 @@
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
 
+#include <string>
+#include <string_view>
+#include <vector>
+
 /** @brief Backend initial de présentation. */
 namespace tinytracks::rendering {
 
@@ -106,6 +110,20 @@ public:
     void draw(const RenderFrame &frame) override;
 
 private:
+    /**
+     * @brief Charge les modèles statiques indiqués par le catalogue distribué.
+     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+     * @return Vrai si chaque définition du petit catalogue possède un modèle utilisable.
+     */
+    bool loadRailModels(std::string_view applicationDirectory);
+
+    /**
+     * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void releaseRailModels() noexcept;
+
     /** @brief Vrai si ce backend a ouvert la fenêtre. */
     bool open_{};
     /** @brief Fabrique concrète des modèles GLB du prototype graphique. */
@@ -114,6 +132,8 @@ private:
     ResourceCache models_{modelLoader_};
     /** @brief Vrai si le modèle du prototype est disponible dans le contexte courant. */
     bool prototypeReady_{};
+    /** @brief Identifiants catalogue des modèles ferroviaires détenus par le cache. */
+    std::vector<std::string> railModelIds_;
 };
 
 } // namespace tinytracks::rendering
