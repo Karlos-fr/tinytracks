@@ -33,3 +33,29 @@ add_custom_target(check_coding_rules ALL
 enable_testing()
 add_test(NAME coding_rules_selftest COMMAND "${Python3_EXECUTABLE}" "${TINYTRACKS_RULES_TESTS}")
 add_test(NAME coding_rules_sources COMMAND "${Python3_EXECUTABLE}" "${TINYTRACKS_RULES}" --root "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# Sonde expérimentale desktop P0.07, indépendante du jeu.
+# N'est activée qu'après installation locale de Raylib 6.0.
+option(TINYTRACKS_GRAPHICS_PROBE "Compiler et tester la sonde graphique desktop" OFF)
+if(TINYTRACKS_GRAPHICS_PROBE)
+    enable_language(CXX)
+    find_package(raylib 6.0 CONFIG REQUIRED)
+    add_executable(graphics_probe tests/probes/graphics_probe.cpp)
+    set_target_properties(graphics_probe PROPERTIES
+        CXX_STANDARD 23
+        CXX_STANDARD_REQUIRED YES
+        CXX_EXTENSIONS NO
+    )
+    target_link_libraries(graphics_probe PRIVATE raylib)
+    add_dependencies(graphics_probe check_coding_rules)
+    set(TINYTRACKS_GRAPHICS_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p007.glb")
+    add_custom_command(
+        OUTPUT "${TINYTRACKS_GRAPHICS_FIXTURE}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_graphics_fixture.py" "${TINYTRACKS_GRAPHICS_FIXTURE}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_graphics_fixture.py"
+        VERBATIM
+    )
+    add_custom_target(graphics_fixture DEPENDS "${TINYTRACKS_GRAPHICS_FIXTURE}")
+    add_dependencies(graphics_probe graphics_fixture)
+    add_test(NAME graphics_probe COMMAND graphics_probe "${TINYTRACKS_GRAPHICS_FIXTURE}")
+endif()
