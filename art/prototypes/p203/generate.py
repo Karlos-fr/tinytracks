@@ -116,10 +116,10 @@ class Model:
         if end>start:
             self.add(role,sweep(path,start,end,offset,taper),node)
 
-    def tie(self,path,s,width=WIDTH,shift=0.,chairs=True):
+    def tie(self,path,s,width=None,shift=0.,chairs=True):
         """Ajoute une traverse chanfreinée et ses attaches stylisées."""
         p,t=frame(path,s,shift); p[1]=.021
-        self.add('tie',box(p,(width,.042,TIE_THICKNESS),t))
+        self.add('tie',box(p,(WIDTH if width is None else width,.042,TIE_THICKNESS),t))
         if chairs:
             for offset in (-GAUGE/2, GAUGE/2):
                 self.chair(path,s,offset)

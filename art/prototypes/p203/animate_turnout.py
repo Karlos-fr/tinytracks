@@ -14,6 +14,7 @@ from shapely import LineString, Point, Polygon, box as rectangle, constrained_de
 
 from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, port, straight, sweep
 from catalog_source import load_catalog, verify_export_ports
+import generate as rail_generator
 
 RADIUS = 6.5
 ANGLE = math.pi / 8
@@ -43,6 +44,11 @@ def configure(piece, defaults):
     TIE_THICKNESS=defaults['sleeper_thickness']
     TIE_SPACING=defaults['sleeper_spacing']
     G=GAUGE/2
+    rail_generator.GAUGE=GAUGE
+    rail_generator.WIDTH=WIDTH
+    rail_generator.TIE_THICKNESS=TIE_THICKNESS
+    rail_generator.TIE_SPACING=TIE_SPACING
+    rail_generator.TOP=TOP
     RADIUS=params['radius']
     ANGLE=params['angle_steps']*math.pi/16
     LEAD=params['lead']
