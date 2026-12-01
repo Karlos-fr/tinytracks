@@ -4,6 +4,10 @@ A cozy cross-platform 3D railway sandbox. Build your own miniature tracks, contr
 
 TinyTracks est en cours de développement. Les fonctionnalités décrites constituent des objectifs, pas une liste de fonctionnalités déjà disponibles. **Linux est désormais la cible de développement et de recette** ; Windows, Android et WebAssembly seront portés ensuite. Un exécutable interactif Linux existe déjà (caméra orthographique, menu FR/EN, diorama 3D de référence, cache GPU). L'éditeur de voies et la simulation des trains ne sont pas encore réalisés.
 
+## Priorité du développement
+
+Le prochain jalon est un jeu réellement jouable sous Linux : construire un circuit à la souris, poser une locomotive, la faire circuler et actionner un aiguillage. Plateau et catalogue de départ volontairement limités ; monde par zones, catalogue exhaustif et portages ne sont plus des prérequis. Voir le [plan simplifié](PLAN_DE_REALISATION.md) et les [preuves historiques](https://github.com/Karlos-fr/tinytracks/blob/35a414e2d7793a13e627855d305451f96ec03d52/PLAN_DE_REALISATION.md).
+
 ## Démarrage local Linux (prioritaire)
 
 Prérequis : Git, CMake 3.20 ou ultérieur, Ninja, Python 3.10 ou ultérieur et un compilateur C++23 compatible (MSVC depuis un terminal développeur Visual Studio sous Windows, GCC ou Clang sous Linux). Les sondes Raylib nécessitent en plus la bibliothèque 6.0 installée selon les instructions du plan.
