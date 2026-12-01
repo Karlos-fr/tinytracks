@@ -1,0 +1,523 @@
+# TinyTracks — Besoin, architecture et plan de réalisation
+
+> Statut : proposition de référence initiale — 1er décembre 2026.
+> Dépôt : https://github.com/Karlos-fr/tinytracks
+> Description : A cozy cross-platform 3D railway sandbox. Build your own miniature tracks, control toy trains, decorate your world and enjoy dynamic weather, day-night cycles and warm lighting. Built with modern C++.
+
+Ce document est le référentiel fonctionnel, technique et le backlog initial du projet. Les tâches sont identifiées, ordonnées par dépendances et associées à des critères de validation. Les cases ne sont cochées qu'après réalisation et recette ; aucune fonctionnalité n'est considérée comme développée à ce stade.
+
+## 1. Vision et principes
+
+TinyTracks est un bac à sable ferroviaire en véritable 3D low poly, vu principalement du dessus, dans lequel le joueur construit, anime et contemple son propre circuit de trains miniatures. L'univers évoque des jouets en plastique, des pièces emboîtables, un petit village miniature et une ambiance chaleureuse. Il n'imite pas une marque de jouets particulière.
+
+La boucle fondamentale est : choisir une pièce → la poser → raccorder le circuit → ajouter un train → le piloter → modifier les aiguillages → décorer → changer l'ambiance → contempler et agrandir.
+
+Principes non négociables :
+- Simplicité d'utilisation, prise en main immédiate, plaisir sans objectif imposé.
+- Aucun budget virtuel, économie, progression obligatoire, gestion de population ou compte utilisateur.
+- Construction libre et réversible, sans chronomètre ni pénalité.
+- Un seul code source C++ pour le jeu, la simulation, l'éditeur, le rendu et l'UI ; adaptations techniques minimales pour les plateformes.
+- Windows, Linux, Android et navigateur WebAssembly traités comme des cibles dès le premier prototype.
+- Multilingue dès le premier écran ; français et anglais livrés initialement.
+- Fonctionnement local sans serveur de jeu ni télémétrie obligatoire.
+- Priorité à la qualité visuelle, au ressenti des interactions et à la fluidité plutôt qu'au nombre de fonctionnalités.
+
+## 2. Périmètre fonctionnel
+
+Priorités : M = MVP jouable ; V1 = première version complète ; E = évolution facultative. Toutes les fonctions proposées sont recensées, mais certaines sont reportées pour éviter de surcharger le socle.
+
+### 2.1 Construction et édition
+
+| ID | Besoin | Priorité |
+|---|---|---|
+| F-001 | Créer un monde vide, ouvrir un monde existant ou partir d'un exemple. | M |
+| F-002 | Grille magnétique discrète et masquable ; pièces emboîtables avec prévisualisation translucide, orientation et indicateur de validité. | M |
+| F-003 | Rails droits, courbes, aiguillages gauche/droite, croisements à niveau et butoirs. | M |
+| F-004 | Rotation, pose, sélection, déplacement et suppression des pièces ; annuler/rétablir ; confirmation pour les opérations destructives globales. | M |
+| F-005 | Construire un circuit fermé, une voie ouverte, des bifurcations et des boucles alternatives. Les extrémités ouvertes sont visibles, sans obligation de fermer un circuit. | M |
+| F-006 | Placement rapide d'une série de pièces compatibles ; duplication et sélection multiple. | V1 |
+| F-007 | Variantes : droites de plusieurs longueurs, courbes de différents rayons, double aiguillage, voies parallèles. | V1 |
+| F-008 | Ponts, rampes, tunnels et croisements dénivelés, avec connexions compatibles en hauteur. | V1 |
+| F-009 | Terrain extensible par zones, herbe, sable, neige, chemins, routes, eau ; pinceau simple. | V1 |
+| F-010 | Relief et édition avancée du terrain. | E |
+
+Le catalogue doit être visuel : miniature 3D ou pictogramme, catégories Rails / Trains / Décors / Lumières. Les pièces ne coûtent rien. Une pose invalide est refusée avec un retour visuel et, si nécessaire, un message localisé. La construction ne requiert pas de connaître la signalisation ferroviaire réelle.
+
+### 2.2 Trains et circulation
+
+| ID | Besoin | Priorité |
+|---|---|---|
+| F-020 | Poser une locomotive sur une voie, la retirer et choisir sa couleur. | M |
+| F-021 | Démarrer, arrêter, régler la vitesse, reculer, allumer/éteindre les phares et actionner un sifflet. | M |
+| F-022 | Déplacement continu avec accélération/freinage doux et orientation suivant les courbes. | M |
+| F-023 | Cliquer directement sur un aiguillage pour basculer sa direction ; état actif visible, petit son et animation du levier. | M |
+| F-024 | Arrêt sûr devant un butoir, une extrémité non raccordée ou une voie bloquée ; pas de déraillement punitif. | M |
+| F-025 | Composer une rame : locomotives, wagons voyageurs, marchandises et cadeaux ; attelage visuel cohérent. | V1 |
+| F-026 | Plusieurs trains indépendants, choix du train actif, commandes individuelles ou pause globale. | V1 |
+| F-027 | Prévenir les collisions et réserver les portions conflictuelles ; signalisation rouge/verte facultative. | V1 |
+| F-028 | Gares avec arrêt automatique et durée réglable ; passages à niveau animés ; cloches. | V1 |
+| F-029 | Automatisation simple : itinéraires enregistrés, changement d'aiguillage et arrêt en gare. | E |
+| F-030 | Variantes de locomotives (vapeur, diesel, électrique, express de Noël) avec sons et effets associés. | V1 |
+
+En mode construction, la simulation peut être mise en pause. Un rail occupé ou réservé ne peut pas être déplacé ni supprimé sans retrait explicite de la rame concernée. Un aiguillage occupé ou réservé ne peut pas être basculé ; le joueur reçoit un retour clair. Le mode normal ne nécessite ni horaires ni gestion de trafic complexe.
+
+### 2.3 Caméra et commandes
+
+| ID | Besoin | Priorité |
+|---|---|---|
+| F-040 | Caméra 3D orthographique par défaut, vue dominante du dessus légèrement inclinée, nord réinitialisable. | M |
+| F-041 | Déplacement libre horizontal sur le plateau à la souris ; zoom progressif centré sur le pointeur ; déplacement au clavier. | M |
+| F-042 | Rotation orbitale autour d'un point focal, inclinaison limitée, retour à la vue verticale et recentrage. | M |
+| F-043 | Contrôles tactiles équivalents : glisser, pincement, rotation à deux doigts ; boutons explicites pour les actions d'édition. | M |
+| F-044 | Mode contemplation sans interface ; suivi fluide d'un train sélectionné. | V1 |
+| F-045 | Caméra cinématique, promenade à hauteur de jouet ou embarquée à bord d'un train. | E |
+
+Commandes initiales proposées, modifiables ultérieurement : clic gauche = sélectionner/poser ; bouton milieu maintenu = déplacer la caméra ; bouton droit maintenu = orbiter ; molette = zoom ; R = tourner la pièce ; Suppr = supprimer ; Ctrl+Z/Ctrl+Y = annuler/rétablir ; Espace = pause/reprise ; Échap = annuler/quitter l'outil ; WASD/ZQSD et flèches = déplacer la caméra selon disposition. Aucun raccourci n'est indispensable sur Android. L'UI capture les événements avant le monde 3D. Sur mobile, en mode édition, le toucher pose/sélectionne et le glissement à deux doigts navigue ; en mode navigation, un doigt déplace la caméra. Un geste ne déclenche jamais une pose involontaire.
+
+### 2.4 Décors et direction artistique
+
+| ID | Besoin | Priorité |
+|---|---|---|
+| F-050 | Rendu 3D low poly toy-like : formes arrondies, couleurs douces, matériaux plastiques mats/satinés, ombres de contact. | M |
+| F-051 | Décors plaçables et orientables : arbres, sapins, maisons, petite gare, rochers, clôtures, bancs, lampadaires. | M |
+| F-052 | Guirlandes lumineuses, cadeaux, bonhommes de neige, couronnes, étoiles, toits enneigés et train de Noël. | V1 |
+| F-053 | Guirlandes sur bâtiments, sapins et éléments dédiés ; couleurs, intensité, mode fixe ou scintillement lent. | V1 |
+| F-054 | Villages, routes, ponts décoratifs, plans d'eau et variantes saisonnières. | V1 |
+| F-055 | Catalogue extensible sans modification du code pour les nouveaux modèles statiques. | V1 |
+| F-056 | Effets juicy : emboîtement avec petit rebond, surbrillance, son doux ; roues, fumée, leviers et animations décoratives. | M/V1 |
+
+Le monde doit ressembler à un diorama et non à une carte technique. Pas de contours agressifs, d'effets stroboscopiques ou d'interface encombrante. Les animations d'édition n'affectent pas les positions logiques. La caméra peut tourner : les modèles doivent être cohérents sous tous les angles autorisés. Les visuels, sons, polices et modèles doivent avoir une licence compatible avec leur redistribution ; pas de reproduction de logos ou pièces de marque.
+
+### 2.5 Ambiance et son
+
+| ID | Besoin | Priorité |
+|---|---|---|
+| F-060 | Choix manuel de l'heure et cycle jour/nuit progressif avec vitesse réglable, pause et crépuscule. | M |
+| F-061 | Éclairage solaire directionnel, lumière ambiante colorée, fenêtres, lampadaires, phares et guirlandes nocturnes. | M/V1 |
+| F-062 | Halos doux, bloom modéré, ombres, réglage de la luminosité et mode zen. | V1 |
+| F-063 | Météo sélectionnable : clair, pluie, neige, brouillard ; transitions douces, intensité réglable. | M/V1 |
+| F-064 | Flaques/reflets simplifiés, neige visuelle sur le terrain et certains objets, arbres animés par un vent léger. | V1 |
+| F-065 | Sons du train, roues, aiguillages, pose de pièces, pluie, vent, musique douce facultative ; volumes séparés. | M/V1 |
+| F-066 | Réglage permettant de réduire les animations, particules, scintillements et effets lumineux. | M/V1 |
+
+La météo est essentiellement cosmétique et ne perturbe pas la conduite. Les réglages de temps, météo et éclairage sont indépendants de la vitesse des trains. En mode zen, l'interface peut se masquer, les trains continuent à rouler et la caméra reste contrôlable.
+
+### 2.6 Interface, sauvegarde et langues
+
+| ID | Besoin | Priorité |
+|---|---|---|
+| F-070 | Menu principal, barre d'outils, palette de pièces, panneau de train, commandes ambiance, paramètres et aide contextuelle. | M |
+| F-071 | UI responsive, redimensionnable, lisible sur écran haute densité et tactile ; pas de dépendance à un clavier. | M |
+| F-072 | Sauvegarde manuelle et automatique locale ; plusieurs mondes nommés, réouverture, sauvegarde de la caméra et de l'ambiance. | M |
+| F-073 | Export/import de mondes en fichier portable entre les quatre plateformes ; validation et protection contre les fichiers invalides. | V1 |
+| F-074 | Français et anglais, choix initial selon langue du système si disponible, changement à chaud et mémorisation. | M |
+| F-075 | Architecture extensible à d'autres langues : texte Unicode, chaînes externalisées, noms/descriptions de pièces localisés. | M |
+| F-076 | Capture d'écran sans UI, partage de créations par fichier ; exemples de circuits et tutoriel court. | V1 |
+| F-077 | Thèmes de décor et défis purement facultatifs (boucle, deux trains, village de Noël). | E |
+
+## 3. Exigences non fonctionnelles
+
+- Objectif de code commun : 95 % ou plus du code applicatif C++ (hors dépendances, scripts de build, lanceurs et manifestes). Toute exception doit être justifiée dans une décision d'architecture. Aucun fork du gameplay par plateforme.
+- Simulation testable sans fenêtre et sans GPU ; pas de dépendance de la logique métier à Raylib, au système de fichiers ou à la fréquence de rendu.
+- Cible initiale de 60 images/s sur PC et mobiles compatibles ; profil réduit permettant 30 images/s stables sur appareil modeste. Ces objectifs sont à mesurer, pas des performances garanties.
+- Pas de temps fixe pour la simulation (60 Hz initial) ; interpolation visuelle, delta borné et nombre maximal de rattrapages ; pas de simulation de plusieurs heures après suspension.
+- Réactivité : apparition du retour de pose au prochain frame dans des conditions normales. Zoom et caméra continus, sans saut.
+- Monde alloué à la demande par zones ; pas de dimension fixe inscrite dans le format. Des limites de sécurité et budgets de ressources restent indispensables.
+- Sauvegarde résistante aux interruptions, version de format, validation stricte, messages d'erreur localisés, récupération de la dernière sauvegarde valide.
+- Aucun accès réseau requis pour jouer nativement. Sur Web, premier chargement servi en HTTP(S), jeu local ensuite ; cache hors ligne persistant (PWA) prévu en V1.
+- Accessibilité : UI adaptable, contrastes suffisants, pas d'information uniquement codée par couleur, réduction des effets et sons réglables.
+- Mesure des performances avec scènes reproductibles et appareils/navigateurs de référence définis en phase 0. Objectif de référence initial : 1 000 pièces de rail, 2 000 décors, 10 trains de 5 véhicules ; ajustable après mesure, sans imposer cette taille au joueur.
+- Sécurité : aucune exécution de script issu d'une sauvegarde, limites de taille et de nombre d'objets à l'import, dépendances épinglées, aucun secret de signature dans le dépôt.
+
+## 4. Stack technique préconisée
+
+| Domaine | Choix |
+|---|---|
+| Langage | C++23 portable au départ ; C++26 comme cible, activation de ses fonctionnalités uniquement si disponibles sur les quatre toolchains. Pas de dépendance aux extensions d'un compilateur. |
+| Bibliothèque multimédia et 3D | Raylib 6.0 (C API), enveloppée dans des classes C++ RAII là où la gestion de ressources le nécessite. |
+| Rendu | OpenGL 3.3 desktop ; OpenGL ES 3.0 Android ; WebGL 2 via Emscripten. |
+| Shaders | GLSL 330 et GLSL ES 300, sources communes et préambules spécifiques. |
+| UI | UI légère maison au-dessus des primitives Raylib, widgets partagés, layout responsive, capture des entrées, atlas de glyphes. |
+| Mathématiques | Types métier indépendants, raymath côté rendu si nécessaire ; pas de moteur physique généraliste. |
+| Audio | Raylib/miniaudio, OGG et WAV, mixage par catégories. |
+| Modèles 3D | Blender ; export glTF 2.0 / GLB ; textures PNG, atlas et palettes ; unités, pivot et orientation normalisés. |
+| Données | JSON UTF-8, nlohmann/json ; schémas documentés pour sauvegardes, catalogue et traductions. |
+| Traductions | Catalogues JSON par locale, IDs stables ; formatage nommé, règles de pluriel et fallback. Police libre de type Noto Sans. |
+| Build | CMake, CMakePresets.json, Ninja ; dépendances et toolchains versionnées ; FetchContent ou équivalent épinglé. |
+| Tests | Catch2 v3 + CTest, tests sans rendu, tests d'intégration et smoke tests graphiques. |
+| Qualité | clang-format, clang-tidy, warnings, ASan/UBSan sur plateformes compatibles. |
+| CI | GitHub Actions : Windows, Linux, Android, Web ; artefacts de compilation et rapports de tests. |
+| Web | Emscripten SDK épinglé, HTML minimal, JavaScript limité au démarrage, persistance, téléchargement/import et intégration navigateur. |
+| Android | NDK Clang, SDK, Gradle/AGP, Activity compatible Raylib et petit pont JNI uniquement si requis. APK ARM64 ; AAB pour une éventuelle distribution Play Store. |
+
+Raylib est préférable ici à la création d'un backend graphique complet au-dessus de SDL3 : son API couvre les primitives 3D, caméras, modèles, shaders, entrées et audio. Le projet reste néanmoins propriétaire de sa logique ferroviaire et de son rendu de haut niveau. Raylib ne fournit pas un moteur complet d'ombres, de bloom, de scène ou d'UI avancée : ces fonctions devront être conçues et testées.
+
+Les variantes C++26 et les backends ES3/WebGL2 doivent être validés en phase 0. Le nouveau backend Web de Raylib 6.0 est un risque de compatibilité ; une version stable alternative ou un backend de repli Raylib peut être retenu après le spike. Ne pas développer deux moteurs parallèles. Si une fonctionnalité graphique n'est pas portable, définir une dégradation visuelle plutôt que dupliquer le jeu.
+
+Références techniques (consultées pour le cadrage) :
+- https://github.com/raysan5/raylib/releases
+- https://github.com/raysan5/raylib/wiki/raylib-platforms-and-graphics
+- https://github.com/raysan5/raylib/blob/master/examples/Makefile
+- https://en.cppreference.com/w/cpp/compiler_support
+- https://emscripten.org/docs/
+- https://developer.android.com/ndk
+- https://cmake.org/cmake/help/latest/
+- https://www.khronos.org/gltf/
+
+## 5. Architecture logicielle
+
+### 5.1 Modules et dépendances
+
+```mermaid
+flowchart TD
+    Entry[Entrées et cycle de vie des plateformes] --> App[Application et commandes]
+    App --> Editor[Éditeur et UI]
+    App --> Sim[Simulation ferroviaire]
+    App --> World[Monde et ambiance]
+    App --> Save[Persistance]
+    Editor --> Sim
+    Editor --> World
+    Sim --> Core[Core C++ indépendant]
+    World --> Core
+    Save --> Core
+    App --> Render[Rendu 3D et audio]
+    Render --> Raylib[Raylib]
+    Entry --> Platform[Services plateforme]
+    Save --> Platform
+    Editor --> I18N[Localisation]
+```
+
+- Core : identifiants stables, types, mathématiques de base, temps, résultats/erreurs, journalisation, événements simples.
+- Railway : catalogue de voies, connexions, géométrie, graphe, validation, occupation et aiguillages.
+- Simulation : locomotives, véhicules, commandes, vitesse, trajectoires, attelage, réservations, horloge fixe.
+- World : grille et zones, objets décoratifs, terrain, heure, météo, état du monde.
+- Editor : outils, sélection, placement, commandes réversibles, aperçu et historique.
+- Rendering : modèles, matériaux, caméra, picking, éclairage, effets, culling, rendu UI.
+- Audio : ressources, volumes, événements sonores, boucles et ambiance.
+- I18n : catalogues, formatage, langue courante et atlas de caractères.
+- Persistence : DTO, sérialisation, validation, migrations et récupération.
+- Platform : entrée, cycle de vie, répertoires, stockage asynchrone, import/export ; interfaces minimales avec implémentations natives et Web.
+- App : composition des modules, écrans, boucle de frame, traduction des entrées en commandes. Seul point d'orchestration.
+
+Pas d'ECS généraliste, de scripting, de moteur physique ni de réseau dans le MVP. Utiliser des structures simples, collections contiguës, identifiants typés et composition. Le rendu lit un état logique ; il ne le modifie jamais directement.
+
+### 5.2 Modèle ferroviaire
+
+Repère initial : X/Z au sol, Y en hauteur, unités communes à tous les modèles. Grille sur X/Z, altitude discrète pour les voies surélevées. Les dimensions exactes des pièces sont fixées en phase 2 par prototype de raccordement ; une pièce peut occuper plusieurs cellules. Les positions des connexions logiques sont quantifiées, indépendantes des imprécisions flottantes des transformations graphiques.
+
+Une définition de pièce comporte : identifiant de type stable, modèle, empreinte, ports (position locale, direction, altitude), trajectoires internes, compatibilités et états d'aiguillage. Une instance comporte un ID, une position, une orientation et un état. Un port se raccorde à au plus un autre port compatible ; orientation opposée et altitude identique requises.
+
+Le graphe est constitué de ports et de trajectoires internes, complété par les raccords entre pièces. Un croisement contient deux trajectoires sans connexion entre elles, mais partage une zone de conflit à niveau. Un aiguillage possède trois ports et sélectionne une route autorisée ; les transitions interdites sont explicitement rejetées. Les voies surélevées ne partagent pas les zones de conflit au sol.
+
+Trajectoires : droites et arcs circulaires lorsque possible, courbes paramétriques pour les aiguillages et rampes. Table de longueur d'arc précalculée pour avancer en distance physique et non en paramètre brut ; tangentes utilisées pour la rotation des véhicules. Les ports doivent assurer au minimum une continuité de position et de tangente.
+
+État du train : ID, trajet courant, distance parcourue, sens, vitesse, consigne, accélération/freinage, véhicules et historique de trajet. L'historique permet aux wagons de suivre réellement la route empruntée par la locomotive, même aux bifurcations. La marche arrière tient compte de l'extrémité active de la rame. Pas de téléportation de wagons au changement de voie.
+
+En V1, réservation de zones occupées et de zones d'arrêt anticipées ; distance de freinage et priorité déterministe. Une réservation couvre la rame entière jusqu'au dégagement. Les changements d'aiguillage sont interdits sous occupation/réservation. En cas d'interblocage, arrêt sûr et indication au joueur ; pas de promesse de résolution automatique universelle.
+
+### 5.3 Boucle de jeu
+
+```text
+init() -> charger les paramètres, traductions, ressources et monde
+frame(dt):
+    collecter les entrées normalisées et gérer la priorité UI
+    construire et appliquer les commandes de jeu/éditeur
+    accumuler un dt borné
+    exécuter les pas fixes de simulation dans une limite de rattrapage
+    mettre à jour caméra, ambiance et animations visuelles
+    dessiner la scène 3D interpolée puis l'UI
+    traiter les événements audio et opérations de stockage
+shutdown() -> sauvegarder selon les capacités de la plateforme et libérer
+```
+
+Le navigateur appelle frame via la boucle Emscripten/Raylib non bloquante ; Android gère pause/reprise, perte/recréation éventuelle du contexte et back. Les sauvegardes ne dépendent pas exclusivement de shutdown. Les ressources GPU sont recréables depuis les données d'origine.
+
+### 5.4 Rendu 3D et ambiance
+
+Caméra orthographique avec projection configurable, cible sur le plateau, yaw/pitch et zoom lissés. Picking par rayon caméra vers plan du sol puis objets/voies ; pour les ponts, sélectionner une surface/altitude explicite. La logique de caméra et les gestes sont communs ; seuls les événements bruts sont adaptés.
+
+Pipeline initial : terrain opaque → rails et décors opaques → trains → ombres/lumière → transparences et particules → post-traitement facultatif → UI. L'ordre exact peut évoluer avec les besoins de profondeur ; transparences triées et sans écritures de profondeur inappropriées.
+
+Lumière directionnelle + ambiante ; matériaux simples et palette cohérente. Ombres de contact projetées ou précalculées dans le profil bas ; shadow map directionnelle dans le profil haut après validation. Fenêtres et guirlandes émissives, halos locaux, phares simples ; pas d'ombre dynamique pour chaque ampoule. Bloom optionnel en résolution réduite. Pluie/neige/fumée via particules bornées et recyclées, brouillard via shader, neige par variation de matériau. Aucun calcul météo physique.
+
+Optimisations après mesure : modèles/maillages partagés, instancing si validé sur les quatre cibles, regroupement par matériau, culling par zone, distance d'affichage, niveaux de détail si nécessaires, atlas de textures. Budgets de particules, ombres, résolution interne et post-traitement configurables. Ne pas introduire prématurément de multithreading GPU ou de renderer Vulkan spécifique.
+
+### 5.5 Multilingue dès le socle
+
+- Catalogues UTF-8 : assets/i18n/en.json (référence), fr.json ; locale BCP 47, choix système → langue de base → anglais.
+- Chaque texte visible passe par une clé stable, par exemple ui.train.speed, rail.switch_left.name ou error.save.invalid. Pas de phrases affichées directement dans le C++.
+- Formatage via arguments nommés, jamais de concaténation de morceaux de phrases. Pluriels par locale ; première implémentation en/fr testée et extensible. Les traductions contiennent la même liste de paramètres que la référence.
+- Résolution de langue à chaud, réévaluation des layouts, dimensions calculées d'après le texte ; police et atlas de glyphes Unicode adaptés.
+- Noms de types internes, IDs, chemins et schémas de sauvegarde indépendants de la langue. Les noms personnalisés par le joueur ne sont pas traduits.
+- Vérification CI des clés manquantes, doublons, paramètres incompatibles et JSON invalide ; pseudo-locale pour détecter les textes coupés et non traduits.
+- Tester accents, apostrophes, texte plus long et changement de langue en jeu. Préparer l'interface pour d'autres langues ; le support RTL et les écritures nécessitant shaping ne sont pas promis pour le MVP, une intégration HarfBuzz/équivalent sera étudiée avant leur ajout.
+- Les erreurs techniques ont un code stable et un détail de diagnostic séparé ; les messages utilisateur sont localisés.
+
+### 5.6 Persistance et données
+
+Format JSON commun : format_version, metadata, world (seed, zones, terrain, instances de voies et décors), trains (état, composition et historique de circulation nécessaire), ambiance (heure/météo), caméra. Paramètres globaux (langue, audio, qualité, commandes) séparés du monde. Aucun handle GPU ni pointeur sérialisé. Catalogue d'assets avec IDs stables, chemins, empreintes et données spécifiques. Reconstituer le graphe depuis les pièces, et vérifier les références à la lecture.
+
+Native : stockage dans le dossier utilisateur de la plateforme ; écriture temporaire, validation, remplacement atomique si disponible et sauvegarde précédente. Web : système de fichiers Emscripten/IDBFS synchronisé avec IndexedDB ; chargement initial asynchrone et confirmation de sauvegarde seulement après réussite de la synchronisation. Gérer quota, indisponibilité, navigation privée et export de secours. Android : stockage privé de l'application et document picker pour import/export ; pas d'accès global obligatoire.
+
+Sauvegardes automatiques temporisées et aux étapes importantes, sérialisation hors mutation de l'état. Import transactionnel : vérifier version, taille, IDs, coordonnées, géométrie, références et valeurs numériques avant de remplacer le monde courant. Tests de round-trip, corruption, interruption et migrations. Pendant le développement, documenter les incompatibilités ; à partir de la première version publique, préserver la lecture des sauvegardes précédentes ou fournir une migration explicite.
+
+### 5.7 Arborescence proposée
+
+```text
+tinytracks/
+  README.md
+  PLAN_DE_REALISATION.md
+  CMakeLists.txt
+  CMakePresets.json
+  cmake/
+  src/
+    core/
+    app/
+    railway/
+    simulation/
+    world/
+    editor/
+    rendering/
+    audio/
+    ui/
+    i18n/
+    persistence/
+    platform/
+      common/
+      desktop/
+      android/
+      web/
+  assets/
+    models/
+    textures/
+    shaders/
+    audio/
+    fonts/
+    i18n/
+    catalogs/
+    examples/
+  art/                   # sources Blender et conventions
+  platforms/
+    android/
+    web/
+  tests/
+    unit/
+    integration/
+    fixtures/
+  tools/
+  docs/
+    decisions/
+    TESTS.md
+    CODING_RULES.md
+    BUILD.md
+  .github/workflows/
+```
+
+Cibles CMake proposées : tinytracks_core (métier), tinytracks_app (orchestration et interface), tinytracks_render (Raylib), tinytracks (exécutable/entrée) et tinytracks_tests. Les dépendances sont orientées vers le core ; les tests peuvent compiler le core sans Raylib.
+
+### 5.8 Plateformes et compilation
+
+| Cible | Chaîne | Livrable | Particularités |
+|---|---|---|---|
+| Windows x64 | MSVC récent, Ninja | EXE + ressources / archive ZIP | DPI, redimensionnement, stockage utilisateur |
+| Linux x64 | GCC ou Clang récent, Ninja | archive native, AppImage en V1 | X11/Wayland selon backend validé |
+| Android ARM64 | Clang NDK, CMake, Gradle | APK, AAB en V1 | tactile, orientation paysage initiale, reprise, stockage privé |
+| Web wasm32 | Emscripten/Clang, CMake | HTML + JS + WASM + ressources | WebGL2, boucle navigateur, audio au geste, IndexedDB |
+
+Tous les outils et dépendances sont épinglés après les tests de phase 0. Les scripts spécifiques ne contiennent pas de gameplay. Compiler toutes les cibles à chaque PR ou push, tests métier natifs systématiques ; tests de navigateur avec Playwright si faisable, appareils Android réels pour les validations graphiques et tactiles. Les profils de build debug/release et les commandes de lancement sont documentés.
+
+## 6. Règles de réalisation
+
+- Langage des documents, commentaires et en-têtes : français ; identifiants de code en anglais cohérents avec les API. UTF-8 et fins de lignes normalisées.
+- Chaque fichier de code possède un en-tête : rôle, responsabilité et informations utiles. Chaque classe, structure, énumération, fonction et méthode déclarée est documentée : objectif, paramètres, retour (y compris absence de retour si pertinent), erreurs et invariants utiles. Ne pas inventer d'auteur/date ni répéter du commentaire sans valeur.
+- RAII, ownership explicite, pas de new/delete manuels dans le code applicatif ; const-correctness, std::span, types forts lorsque pertinents. Pas de singleton global mutable, de macro métier ou de duplication de logique.
+- Les fonctions métier pures sont privilégiées ; tests avant correction d'un bug ; comportement des erreurs explicite. Une décision technique significative est documentée dans docs/decisions.
+- Backlog en Markdown, pas d'obligation de créer des issues. Une tâche = un changement cohérent, revue, tests, documentation et mise à jour des cases. Commits de portée limitée, pas de mélange entre fonctionnalité et refactorisation massive.
+- Definition of Done (DoD) : critères de tâche satisfaits, build des quatre cibles vert, tests concernés verts, aucun warning nouveau dans notre code, régression vérifiée, textes localisés, ressources/licences référencées, état de recette documenté. Une compilation seule ne prouve pas une recette graphique ou tactile.
+- Jalons : P0 socle prouvé ; P1 fenêtre portable ; P2 circuit éditable ; P3 premier train ; P4 MVP localisé et sauvegardable ; P5 univers toy-like complet ; P6 V1 jouable ; P7 V1 distribuable. Les tâches E restent optionnelles.
+
+## 7. Plan de réalisation détaillé
+
+Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâches sont atomiques à l'échelle d'un commit ou petit lot. La colonne implicite « validation » après la flèche décrit le résultat attendu ; aucun chiffrage de durée n'est fixé avant les prototypes.
+
+### Phase 0 — Cadrage et preuves techniques (bloquante)
+
+- [ ] P0.01 — Valider ce document, le périmètre MVP et les exclusions → vision et arbitrages approuvés.
+- [ ] P0.02 — Définir les conventions de code, de données, de commits et la licence du dépôt (décision propriétaire) → CODING_RULES et décision de licence.
+- [ ] P0.03 — Tester C++23 et les fonctionnalités C++26 souhaitées sur les quatre compilateurs → matrice des résultats et versions retenues.
+- [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
+- [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
+- [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
+- [ ] P0.07 — Tester chargement GLB, shaders, rendu hors écran, transparence, émissifs et reprise de contexte → résultats documentés par cible, compromis graphiques fixés.
+- [ ] P0.08 — Faire deux prototypes artistiques low poly toy-like (variantes de matériaux/éclairage) avec un rail, un train, un sapin et une guirlande → direction visuelle sélectionnée.
+- [ ] P0.09 — Définir appareils/navigateurs de référence, budgets de performance et profils qualité → scène benchmark et protocole reproductible.
+- [ ] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement.
+
+**Recette P0 :** la même scène 3D s'exécute effectivement sur les quatre plateformes, avec entrée et ressource chargée. En cas d'échec, résoudre ou modifier le choix technique avant d'engager le développement métier.
+
+### Phase 1 — Socle multiplateforme et multilingue
+
+- [ ] P1.01 — Créer arborescence, README, gitignore, fichiers CMake et presets → build propre reproductible.
+- [ ] P1.02 — Isoler les cibles core/app/render/tests, épingler Raylib, JSON et Catch2 → core compilable sans GPU.
+- [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests CI → contrôle automatique reproductible.
+- [ ] P1.04 — Créer pipeline GitHub Actions Windows/Linux/Android/Web et publier les artefacts de build → quatre jobs verts.
+- [ ] P1.05 — Implémenter App init/frame/shutdown, horloge fixe et gestion pause/reprise → test de delta anormal et suspension.
+- [ ] P1.06 — Introduire services stockage/ressources/cycle de vie et adaptateurs minimaux → tests avec faux services.
+- [ ] P1.07 — Normaliser souris, clavier et tactile en actions communes → mêmes commandes métier sur les quatre cibles.
+- [ ] P1.08 — Créer gestionnaire de ressources RAII, chargement/caches/erreurs, rechargement GPU → libération et reprise testées.
+- [ ] P1.09 — Créer catalogues de traductions en/fr, fallback, formatage et choix de locale → tests de clés, accents et paramètres.
+- [ ] P1.10 — Créer UI minimale responsive : bouton, panneau, label, slider, layout, capture des entrées → menu bilingue utilisable souris/tactile.
+- [ ] P1.11 — Ajouter pseudo-locale et vérificateur de catalogues en CI → échec contrôlé pour une clé manquante ou paramètre incorrect.
+- [ ] P1.12 — Implémenter caméra orthographique, pan, zoom, orbit, recentrage et picking du sol → démonstration navigable sans pose involontaire.
+- [ ] P1.13 — Documenter commandes de compilation, lancement et dépannage par cible → un clone neuf peut être compilé.
+
+**Recette P1 :** fenêtre/canvas, caméra interactive, menu en français/anglais et build des quatre cibles ; tests du core et de localisation verts.
+
+### Phase 2 — Monde, rails et éditeur de circuit
+
+- [ ] P2.01 — Créer types d'identifiants, coordonnées de grille et monde par zones → ajout/retrait et limites testés.
+- [ ] P2.02 — Définir dimensions, ports, orientations, empreintes et règles de compatibilité des pièces → tests de transformations et raccords.
+- [ ] P2.03 — Créer catalogue data-driven et prototypes GLB de rails droits, courbes, aiguillages, croisements, butoirs → chaque modèle concorde avec ses ports.
+- [ ] P2.04 — Implémenter trajectoires droites/courbes, longueur d'arc et tangentes → tests de continuité et vitesse constante.
+- [ ] P2.05 — Construire graphe de voies, connexions/déconnexions et invalidation locale → tests de boucle, voie ouverte, croisement et bifurcation.
+- [ ] P2.06 — Implémenter validation d'empreinte, collision de placement, alignement, aimantation → rejeter pièces incompatibles sans modifier l'état.
+- [ ] P2.07 — Réaliser terrain de base, grille et rendu des rails → circuit affiché sous tous angles caméra.
+- [ ] P2.08 — Créer palette de pièces localisée, aperçu translucide, pose/rotation/suppression → circuit construit à la souris et au tactile.
+- [ ] P2.09 — Créer sélection et déplacement d'une pièce par commande transactionnelle → pas de graphe incohérent après échec.
+- [ ] P2.10 — Implémenter undo/redo et invalidation de la pile après nouvelle commande → tests de séquences et répétitions.
+- [ ] P2.11 — Créer scène de recette : ovale, bifurcation, huit avec croisement, voie de garage → géométries et graphe vérifiés.
+- [ ] P2.12 — Ajouter retours de placement valides/invalides, petit pop et son initial → pose lisible et satisfaisante, désactivable.
+
+**Recette P2 :** construire librement un ovale puis une bifurcation sur chacune des quatre cibles ; modifier et annuler sans casser la topologie.
+
+### Phase 3 — Train et aiguillages
+
+- [ ] P3.01 — Créer modèle de locomotive, catalogue et état logique du train → instanciation valide uniquement sur voie.
+- [ ] P3.02 — Implémenter progression en distance et franchissement de port → tests à vitesse fixe et passage de plusieurs pièces dans un tick.
+- [ ] P3.03 — Gérer accélération, freinage, arrêt, marche arrière et extrémités libres/butoirs → aucun franchissement illégal ni valeur non finie.
+- [ ] P3.04 — Calculer pose 3D suivant la tangente, interpolation visuelle et animation des roues → virages fluides sans saut.
+- [ ] P3.05 — Créer panneau de contrôle : sélection, vitesse, stop/start, sens, couleur, phares, sifflet → commandes localisées sur souris/tactile.
+- [ ] P3.06 — Implémenter routes actives des aiguillages et état visuel, levier et son → train emprunte la branche choisie.
+- [ ] P3.07 — Empêcher modification/suppression d'un rail occupé et basculement sous train → invariants vérifiés par tests.
+- [ ] P3.08 — Ajouter pause globale, retrait du train et remise en place → état cohérent après reprise.
+- [ ] P3.09 — Ajouter sons de roulement et moteur, fumée basique et phares → comportement lié à la vitesse et paramètres audio.
+- [ ] P3.10 — Tester circuits longs, plusieurs tours, marche arrière et aiguillages successifs → simulation stable et déterministe à entrées identiques sur une même configuration.
+
+**Recette P3 :** un train roule sur une boucle, passe une bifurcation manuelle, s'arrête puis recule ; même gameplay sur les quatre cibles.
+
+### Phase 4 — MVP sauvegardable, décoration et ambiance de base
+
+- [ ] P4.01 — Définir format JSON versionné et DTO de monde/paramètres → schéma et exemples documentés.
+- [ ] P4.02 — Sérialiser et reconstruire terrain, rails, aiguillages, train, décor, caméra et ambiance → test round-trip métier.
+- [ ] P4.03 — Implémenter stockage natif sécurisé, fichiers temporaires et récupération → test interruption/corruption.
+- [ ] P4.04 — Implémenter stockage Web IDBFS, initialisation et synchronisation asynchrones → sauvegarde persistant après rechargement réel.
+- [ ] P4.05 — Ajouter écran créer/ouvrir/renommer/sauvegarder/supprimer et autosave → messages localisés, confirmation de suppression et sauvegarde précédente.
+- [ ] P4.06 — Ajouter catalogue et placement des premiers décors (sapin, arbre, maison, gare, lampadaire, clôture, rocher, banc) → sélection et rotation utilisables.
+- [ ] P4.07 — Implémenter horloge d'ambiance, heure manuelle et cycle jour/nuit réglable → transition continue, indépendante des trains.
+- [ ] P4.08 — Créer éclairage directionnel/ambiant, fenêtre et lampadaire émissifs, phare → scène nocturne lisible sur toutes cibles.
+- [ ] P4.09 — Ajouter pluie et neige de base avec intensité et pause → effets bornés, pas d'impact gameplay.
+- [ ] P4.10 — Ajouter paramètres volume, langue, qualité, réduction d'effets, aide commandes → persistance et changement de langue en direct.
+- [ ] P4.11 — Créer monde exemple et tutoriel de premier circuit → nouvel utilisateur peut lancer un train sans aide externe.
+- [ ] P4.12 — Recette complète MVP (création, conduite, nuit, pluie/neige, sauvegarde, réouverture) sur quatre cibles → anomalies bloquantes corrigées.
+
+**Jalon MVP :** un vrai jeu autonome utilisable, avec circuit éditable, un train, aiguillages, décors, ambiance et sauvegarde. Aucun besoin d'attendre les fonctionnalités V1 pour jouer.
+
+### Phase 5 — Identité visuelle toy-like, Noël et finition zen
+
+Peut avancer partiellement en parallèle de P3/P4 sur les assets, mais l'intégration dépend du MVP.
+
+- [ ] P5.01 — Finaliser charte artistique et conventions Blender/GLB : unités, pivots, palette, budgets polygonaux et matériaux → kit cohérent.
+- [ ] P5.02 — Remplacer modèles provisoires par rails et locomotives toy-like arrondis, variantes de couleur → contrôle géométrie/ports inchangé.
+- [ ] P5.03 — Finaliser maisons, arbres, mobilier, mini-gare, routes et eau → catalogue visuel cohérent.
+- [ ] P5.04 — Modéliser décor de Noël : sapins, cadeaux, bonhommes, couronnes, étoiles, toits enneigés, locomotive festive → assets licenciés et catalogués.
+- [ ] P5.05 — Créer système de points lumineux et guirlandes attachables aux supports, couleurs/intensité/modes → état sauvegardable et effet doux.
+- [ ] P5.06 — Ajouter halos, ombres de contact et bloom facultatif ; shadow map si budget validé → comparatifs visuels et profil bas fonctionnel.
+- [ ] P5.07 — Ajouter brouillard, transitions météo, neige de surface simplifiée, flaques et vent décoratif → effets cohérents, désactivables.
+- [ ] P5.08 — Affiner animations juicy : rebond de pose, surbrillance, levier, fumée, roues, fenêtres et retour sonore → pas d'effet sur la géométrie logique.
+- [ ] P5.09 — Composer ambiance sonore et mixage train/effets/météo/musique, volumes séparés → pas de saturation, pause/reprise correcte.
+- [ ] P5.10 — Ajouter mode zen sans UI et capture d'écran, commandes d'heure/météo accessibles → contemplation sans gêne et sortie évidente.
+- [ ] P5.11 — Recette artistique sur jour, crépuscule, nuit, pluie et neige avec profils bas/haut → lisibilité et cohérence visuelle.
+
+### Phase 6 — V1 ferroviaire et construction enrichie
+
+- [ ] P6.01 — Implémenter composition de rame et distance d'attelage → wagons suivent courbes et branches via historique.
+- [ ] P6.02 — Gérer marche arrière avec rame et occupation de tous véhicules → tests de transitions et retrait sûr.
+- [ ] P6.03 — Autoriser plusieurs trains et commandes individuelles → deux trains circulent sur voies séparées.
+- [ ] P6.04 — Implémenter zones de conflit, réservations, distance de freinage et arbitrage déterministe → trains s'arrêtent avant conflit, y compris au croisement.
+- [ ] P6.05 — Verrouiller aiguillages et éditions pendant réservation → tests de libération après dernier wagon.
+- [ ] P6.06 — Ajouter signaux, affichage de blocage et gestion sûre des interblocages → rouge/vert doublé d'un indicateur non colorimétrique.
+- [ ] P6.07 — Ajouter gares, arrêt réglable, passages à niveau et cloches → animations et événements synchronisés.
+- [ ] P6.08 — Ajouter variantes de pièces, double aiguillage, rails parallèles → tests de ports et routes valides.
+- [ ] P6.09 — Ajouter altitude, ponts, rampes et tunnels → raccords continus, pentes autorisées, picking correct et absence de conflit entre niveaux distincts.
+- [ ] P6.10 — Ajouter pinceaux de terrain et chemins, extension par zones → pas de suppression implicite de voies.
+- [ ] P6.11 — Ajouter pose en série, duplication et sélection multiple avec undo/redo → opérations transactionnelles testées.
+- [ ] P6.12 — Ajouter variantes de locomotives/wagons dont express de Noël et wagons cadeaux → modèles, couleurs, sons et catalogue localisés.
+- [ ] P6.13 — Ajouter caméra de suivi d'un train et transition retour caméra libre → aucun conflit avec édition.
+- [ ] P6.14 — Ajouter export/import portable des circuits (dialogues natifs, Android document picker, Web téléchargement/upload) → même fichier utilisable sur les quatre cibles.
+- [ ] P6.15 — Mettre à jour schéma, migrations et fixtures complexes → réouverture correcte des sauvegardes MVP compatibles.
+
+**Recette P6 :** un circuit avec pont, deux trains, aiguillages, gare et passage à niveau fonctionne sans collision non gérée ; une sauvegarde créée sur PC est ouverte dans le navigateur et sur Android.
+
+### Phase 7 — Optimisation, recette et distribution V1
+
+- [ ] P7.01 — Créer instrumentation frame time CPU/GPU, nombre de draw calls, mémoire, particules et temps de simulation → mesures exploitables.
+- [ ] P7.02 — Mesurer scène de référence sur les appareils/navigateurs retenus → rapport FPS, percentiles de temps de frame, mémoire et taille de build.
+- [ ] P7.03 — Optimiser par zones, culling, regroupement et instancing si pertinent → gains mesurés sans régression de rendu.
+- [ ] P7.04 — Finaliser profils graphique bas/normal/haut et réduction automatique facultative → niveau bas reste lisible et contrôlable.
+- [ ] P7.05 — Tester stress des trains, graphes et historiques, éditions et sauvegardes longues → limites explicites, pas de fuite anormale.
+- [ ] P7.06 — Tester DPI, redimensionnement, clavier AZERTY/QWERTY, gestes, reprise Android et Web, perte de contexte → rapports de recette.
+- [ ] P7.07 — Tester localisation en/fr et pseudo-locale sur toutes les tailles d'écran → pas de texte coupé, clé visible ou caractère manquant.
+- [ ] P7.08 — Ajouter cache PWA et versionnement des ressources Web → jeu utilisable hors ligne après chargement/cache réussi, gestion des mises à jour.
+- [ ] P7.09 — Préparer packaging Windows ZIP, Linux archive/AppImage, Android APK/AAB, Web statique → installation/lancement testés ; signature de publication si applicable.
+- [ ] P7.10 — Auditer licences, dépendances, manifestes, sauvegardes, import malformé et permissions → aucune ressource sans origine ni secret commité.
+- [ ] P7.11 — Finaliser README, captures, manuel court, aide locale, changelog et procédure de release → documentation exploitable.
+- [ ] P7.12 — Recette finale, correction des bugs bloquants, tag et release V1 → résultats vérifiés et limitations restantes documentées.
+
+### Phase 8 — Évolutions facultatives
+
+- [ ] P8.01 — Automatisation légère d'itinéraires, aiguillages et arrêts → comportement prévisible et désactivable.
+- [ ] P8.02 — Caméra au ras du sol/embarquée et mode cinématique → même monde 3D, aucune logique parallèle.
+- [ ] P8.03 — Relief, davantage de thèmes saisonniers et packs de décor → catalogue extensible.
+- [ ] P8.04 — Défis créatifs non obligatoires et exemples supplémentaires → bac à sable intégralement accessible sans défi.
+- [ ] P8.05 — Langues supplémentaires et, si nécessaire, shaping et RTL → tests de rendu, formats et interactions.
+- [ ] P8.06 — Évaluer partage communautaire de circuits ou mode bureau Windows animé comme produits/extensions distincts → décision séparée, aucun impact obligatoire sur le sandbox multiplateforme.
+
+## 8. Recette transverse minimale
+
+| Cas | Attendu |
+|---|---|
+| Circuit ovale | Fermeture exacte des ports ; 100 tours sans sortie de voie ni saut. |
+| Aiguillage et croisement | Branche conforme à l'état actif, croisement non connecté transversalement. |
+| Marche arrière | Vitesse et direction cohérentes, arrêt aux extrémités. |
+| Édition/undo | Graphe, occupation et positions restaurés ; refus si rail occupé. |
+| Rames multiples (V1) | Aucun chevauchement en zone de conflit ; arrêt sûr et réservation libérée après dernier wagon. |
+| Pont (V1) | Deux trains à niveaux séparés sans faux conflit. |
+| Caméra | Pan/zoom/orbite, sélection et recentrage fiables aux inclinaisons autorisées. |
+| Toucher | Navigation et construction sans déclenchement accidentel. |
+| Ambiance | Jour/nuit continu, météo modulable, lumières nocturnes, mode zen sans effet gênant. |
+| Sauvegarde | Round-trip, rechargement Web, import portable, fichier corrompu rejeté sans perte du monde courant. |
+| Langue | Changement en direct, accents, paramètres et pluriels corrects ; aucun texte brut oublié. |
+| Cycle de vie | Pause/reprise sans rattrapage excessif, ressources restaurées si nécessaire. |
+| Performance | Mesures par cible et profil, comparaison avec budgets définis P0 ; résultats publiés, écarts explicités. |
+
+## 9. Risques et décisions encore ouvertes
+
+| Risque ou choix | Traitement |
+|---|---|
+| Compatibilité Raylib 6 WebGL2/Android | P0 bloquante ; prouver scène réelle, épingler backend et version ; éviter les fonctionnalités non portables. |
+| C++26 incomplet sur NDK/Emscripten | C++23 commun, utilisation progressive des nouveautés détectées par les compilateurs ; pas de fork. |
+| Qualité du rendu toy-like | Prototype artistique avant production massive ; charte, modèles et matériaux cohérents. |
+| Coût GPU des ombres/guirlandes | Lumières émissives et ombres simples, profil bas, bloom réduit, mesure précoce. |
+| Géométrie des aiguillages et rames | Données logiques distinctes des modèles, tests de ports, tangentes et historique de route. |
+| Perte de sauvegarde Web | Confirmation après sync, export de secours, gestion quota, tests de rechargement. |
+| UI tactile/localisation | Widgets communs dès P1, pseudo-locale, gestes explicites, essais sur matériel réel. |
+| Explosion du périmètre | MVP un train et terrain plat ; ponts, rames multiples et automatisation après validation du socle. |
+| Licence et distribution | Licence à choisir par le propriétaire ; assets libres ou originaux ; signature Android et politique de distribution à décider avant release. |
+
+Choix proposés mais non définitifs : orthographique par défaut, commandes souris, orientation Android paysage initiale, C++23 comme base de compatibilité, version exacte des toolchains, objectifs de taille de scène et profils graphiques. Les arbitrages issus des prototypes seront inscrits dans les décisions d'architecture.
+
+## 10. Première étape concrète
+
+Démarrer P0.01 à P0.07 : une scène 3D minimaliste commune contenant un plateau, un rail et un cube-locomotive, une caméra manipulable, une chaîne localisée en français et anglais, un son et une opération de sauvegarde simple. Compiler et exécuter la même application sur les quatre cibles. Ne commencer le graphe ferroviaire qu'après validation de ce socle.
+
+Le but du projet n'est pas de fabriquer un moteur généraliste : c'est de livrer TinyTracks, un petit monde de trains que l'on a envie de construire, de piloter et de regarder vivre.
