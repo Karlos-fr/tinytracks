@@ -288,6 +288,14 @@ if(TINYTRACKS_BUILD_APP)
                     "${PROJECT_SOURCE_DIR}/tools/test_linux_ui.py" "$<TARGET_FILE:tinytracks>"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui")
             set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
+            add_test(NAME tinytracks_linux_ui_from_root
+                COMMAND "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a "${Python3_EXECUTABLE}"
+                    "${PROJECT_SOURCE_DIR}/tools/test_linux_ui.py" "$<TARGET_FILE:tinytracks>"
+                    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui-from-root"
+                    --cwd "${PROJECT_SOURCE_DIR}"
+                    --reference "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui/01-en.png")
+            set_tests_properties(tinytracks_linux_ui_from_root PROPERTIES
+                TIMEOUT 60 DEPENDS tinytracks_linux_ui RESOURCE_LOCK tinytracks_gpu_display)
         endif()
         if(TINYTRACKS_BUILD_TESTS AND TINYTRACKS_P008_ASSETS)
             add_test(NAME tinytracks_p008_models

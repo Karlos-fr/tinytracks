@@ -2,9 +2,9 @@
 
 A cozy cross-platform 3D railway sandbox. Build your own miniature tracks, control toy trains, decorate your world and enjoy dynamic weather, day-night cycles and warm lighting. Built with modern C++.
 
-TinyTracks est en cours de développement. Les fonctionnalités décrites constituent des objectifs du projet, pas une liste de fonctionnalités déjà disponibles. Le socle cible Windows, Linux, Android et WebAssembly, avec une logique C++23 commune et un rendu Raylib. La phase 0 contient des sondes indépendantes du jeu ; le jeu lui-même n'est pas encore implémenté.
+TinyTracks est en cours de développement. Les fonctionnalités décrites constituent des objectifs, pas une liste de fonctionnalités déjà disponibles. **Linux est désormais la cible de développement et de recette** ; Windows, Android et WebAssembly seront portés ensuite. Un exécutable interactif Linux existe déjà (caméra orthographique, menu FR/EN, diorama 3D de référence, cache GPU). L'éditeur de voies et la simulation des trains ne sont pas encore réalisés.
 
-## Démarrage local (Windows / Linux)
+## Démarrage local Linux (prioritaire)
 
 Prérequis : Git, CMake 3.20 ou ultérieur, Ninja, Python 3.10 ou ultérieur et un compilateur C++23 compatible (MSVC depuis un terminal développeur Visual Studio sous Windows, GCC ou Clang sous Linux). Les sondes Raylib nécessitent en plus la bibliothèque 6.0 installée selon les instructions du plan.
 
@@ -17,9 +17,9 @@ cmake --build --preset native-debug
 ctest --preset native-debug
 ```
 
-Remplacer `native-debug` par `native-release` pour le profil Release. Les sorties sont isolées dans `build/native-debug` et `build/native-release`. Les presets natifs compilent le cœur C++23 et les tests Catch2 sans Raylib ni GPU. Le premier téléchargement FetchContent nécessite un accès à GitHub. Les contrôles documentaires restent obligatoires. Les sondes de la phase 0 restent accessibles selon leur configuration CMake et les commandes consignées dans le plan. Le lanceur de compilation local est disponible pour les quatre cibles ; leur recette intégrale reste ouverte.
+Remplacer `native-debug` par `native-release` pour le profil Release. Les sorties sont isolées dans `build/native-debug` et `build/native-release`. Les presets natifs compilent le cœur C++23 et les tests Catch2 sans Raylib ni GPU. Le premier téléchargement FetchContent nécessite un accès à GitHub. Les contrôles documentaires restent obligatoires. Les sondes de la phase 0 restent accessibles selon leur configuration CMake et les commandes consignées dans le plan. La recette Linux du socle est automatisée ; la recette complète du dernier HEAD GitHub et les portages restent ouverts.
 
-## Socle applicatif (P1.02, recette complète en attente)
+## Application Linux et modèles 3D
 
 Le build applicatif est distinct des sondes P0. Raylib n'est téléchargé que si le socle graphique est explicitement activé.
 
@@ -29,9 +29,22 @@ cmake --build build/app-debug
 ctest --test-dir build/app-debug --output-on-failure
 ```
 
-Le point d'entrée normal lance une scène interactive provisoire (primitives 3D, caméra et menu bilingue). `tinytracks --verify` exécute seulement la sonde de liaison sans fenêtre. La compilation et le rendu réels du socle applicatif restent à recetter. Voir [le guide de compilation](docs/BUILD.md). Les options de la phase 0 restent désactivées dans ce dossier. Les builds de sondes et du jeu doivent utiliser des dossiers distincts (notamment pour éviter la macro Android de destruction forcée du contexte).
+Le point d'entrée normal lance le diorama 3D de référence si le GLB est disponible, sinon une scène de secours en primitives 3D ; la caméra et le menu FR/EN sont interactifs. `tinytracks --verify` exécute seulement la sonde de liaison sans fenêtre. Le socle graphique a été compilé et recetté sous Linux avec Raylib 6.0 et Xvfb/Mesa. Voir [le guide de compilation](docs/BUILD.md). Pour une recette de phase 1 Linux avec génération automatique des GLB et tests, voir la commande complète ci-dessous. Les options de la phase 0 restent désactivées dans ce dossier. Les builds de sondes et du jeu doivent utiliser des dossiers distincts (notamment pour éviter la macro Android de destruction forcée du contexte).
 
 Dépendances FetchContent épinglées : Raylib 6.0 (zlib/libpng), nlohmann/json 3.12.0 (MIT), Catch2 3.8.1 (Boost Software License 1.0, tests uniquement). Les sources et notices originales de chaque dépendance restent soumises à leurs licences respectives ; conserver les notices lors d'une distribution. Le correctif ES3 de P0.07 est appliqué automatiquement au checkout Raylib Android téléchargé. En cas d'override local, le checkout doit correspondre au commit épinglé et être déjà corrigé pour Android.
+
+### Recette Linux complète (socle)
+
+Installer les dépendances Python puis exécuter la recette locale (GCC/Clang, CMake, Ninja, Raylib 6.0, Xvfb nécessaires) :
+
+```sh
+python3 -m pip install -r tools/requirements-dev.txt
+python3 -m pip install -r tools/requirements-linux-assets.txt
+python3 -m pip install Pillow==12.3.0 python-xlib==0.33
+python3 tools/recipe_linux.py
+```
+
+La compilation génère les deux GLB P0.08 et les distribue avec le binaire, sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Voir les options pour les dépendances hors ligne dans [docs/BUILD.md](docs/BUILD.md). **16/16 CTest réussis sur un clone Git local partiel du socle Linux avec le vrai générateur ; la compilation du HEAD GitHub intégral reste à vérifier.** Les vérifications de formatage et de clang-tidy restent également ouvertes : ne pas considérer la phase 1 comme terminée.
 
 ## Organisation
 

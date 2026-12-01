@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <system_error>
 #include <string>
 
 namespace {
@@ -78,7 +79,7 @@ void drawDemoScene(const tinytracks::rendering::RenderFrame& frame, const Model*
         DrawModel(*prototype, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
     } else {
         for (int index = -8; index <= 8; ++index) {
-            DrawCube({index * 0.45F, 0.08F, 0.0F}, 0.23F, 0.16F, 1.02F,
+            DrawCube({static_cast<float>(index) * 0.45F, 0.08F, 0.0F}, 0.23F, 0.16F, 1.02F,
                      Color{154, 111, 79, 255});
         }
         DrawCube({0.0F, 0.20F, -0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
@@ -159,8 +160,10 @@ bool RaylibRenderer::open() {
     if (open_) {
         SetExitKey(KEY_NULL);
         // Le prototype original est facultatif pendant la recette du socle.
-        const std::filesystem::path asset = "assets/models/pastel.glb";
-        if (std::filesystem::is_regular_file(asset)) {
+        const std::filesystem::path asset =
+            std::filesystem::path(GetApplicationDirectory()) / "assets/models/pastel.glb";
+        std::error_code fileError;
+        if (std::filesystem::is_regular_file(asset, fileError)) {
             prototypeReady_ = models_.acquire("prototype.pastel", asset.string()).has_value();
             if (!prototypeReady_) {
                 TraceLog(LOG_WARNING, "TinyTracks: impossible de charger le prototype GLB");

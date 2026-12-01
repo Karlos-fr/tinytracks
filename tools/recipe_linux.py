@@ -51,7 +51,8 @@ def run(args):
                 raise ValueError(f'Dépendance absente : {absolute}')
             extra.append(f'-D{key}={absolute}')
     command(['cmake', '-S', str(checkout), '-B', str(build_dir), '-G', 'Ninja',
-             '-DCMAKE_BUILD_TYPE=Release', '-DTINYTRACKS_BUILD_APP=ON',
+             '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+             '-DTINYTRACKS_BUILD_APP=ON',
              '-DTINYTRACKS_BUILD_TESTS=ON', '-DTINYTRACKS_LINUX_UI_TEST=ON',
              '-DTINYTRACKS_P008_ASSETS=ON', *extra], checkout, args.dry_run)
     command(['cmake', '--build', str(build_dir), '--parallel', str(args.jobs)],

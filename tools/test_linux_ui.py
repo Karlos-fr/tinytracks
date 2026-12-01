@@ -24,16 +24,18 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def run(executable, output):
+def run(executable, output, working_directory=None, reference=None):
     """Pilote la fenêtre réelle par les événements natifs XTest.
     @param executable Chemin absolu du binaire à contrôler.
     @param output Dossier des captures et du journal.
+    @param working_directory Dossier de travail optionnel du jeu.
+    @param reference Capture de référence à comparer au lancement, si fournie.
     @return Aucun (None).
     """
     output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, TINYTRACKS_LOCALE='en-US', LIBGL_ALWAYS_SOFTWARE='1')
     with (output / 'game.log').open('w', encoding='utf-8') as log:
-        process = subprocess.Popen([str(executable)], cwd=executable.parent,
+        process = subprocess.Popen([str(executable)], cwd=working_directory or executable.parent,
                                    env=env, stdout=log, stderr=subprocess.STDOUT)
         connection = None
         try:
@@ -110,6 +112,11 @@ def run(executable, output):
                 time.sleep(.15)
 
             first = capture('01-en')
+            if reference is not None:
+                with Image.open(reference) as expected:
+                    require(first.size == expected.size and
+                            ImageChops.difference(first, expected.convert('RGB')).getbbox() is None,
+                            'Image différente selon le répertoire de lancement : asset introuvable')
             require(first.size == (960, 600), 'Taille initiale inattendue')
             click(100, 80)
             french = capture('02-fr')
@@ -178,8 +185,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('executable', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--cwd', type=Path, help='Répertoire de travail distinct de l’exécutable')
+    parser.add_argument('--reference', type=Path, help='Image à comparer au lancement')
     args = parser.parse_args()
-    run(args.executable.resolve(), args.output.resolve())
+    run(args.executable.resolve(), args.output.resolve(),
+        args.cwd.resolve() if args.cwd else None,
+        args.reference.resolve() if args.reference else None)
 
 
 if __name__ == '__main__':
