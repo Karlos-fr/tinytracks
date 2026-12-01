@@ -52,6 +52,10 @@ struct CatalogPiece {
     std::string nameKey;
     /** @brief Chemin relatif du GLB. */
     std::string modelPath;
+    /** @brief GLB animé réservé au futur contrôleur de mouvement. */
+    std::string animatedModelPath;
+    /** @brief GLB statique de la voie déviée. */
+    std::string divergingModelPath;
     /** @brief Chemin relatif de la vignette. */
     std::string thumbnailPath;
     /** @brief Ports nommés dans leur ordre stable. */
@@ -131,10 +135,22 @@ struct RailCatalog {
         piece.nameKey = source.at("name_key").get<std::string>();
         piece.modelPath = source.at("model").get<std::string>();
         piece.thumbnailPath = source.at("thumbnail").get<std::string>();
+        if (piece.family == "turnout") {
+            piece.animatedModelPath = source.at("animated_model").get<std::string>();
+            piece.divergingModelPath = source.at("diverging_model").get<std::string>();
+        } else if (source.contains("animated_model") || source.contains("diverging_model")) {
+            fail("Unexpected animation assets for fixed rail");
+        }
         if (piece.id.empty() || piece.nameKey != piece.id ||
             (piece.family != "straight" && piece.family != "curve" && piece.family != "turnout") ||
             !validCatalogPath(piece.modelPath, "models", ".glb") ||
-            !validCatalogPath(piece.thumbnailPath, "thumbnails", ".png")) {
+            !validCatalogPath(piece.thumbnailPath, "thumbnails", ".png") ||
+            (piece.family == "turnout" &&
+             (!validCatalogPath(piece.animatedModelPath, "models", ".glb") ||
+              !validCatalogPath(piece.divergingModelPath, "models", ".glb") ||
+              piece.modelPath == piece.animatedModelPath ||
+              piece.modelPath == piece.divergingModelPath ||
+              piece.animatedModelPath == piece.divergingModelPath))) {
             fail("Invalid piece identity or paths");
         }
         for (const auto& other : catalog.pieces) {

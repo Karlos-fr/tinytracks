@@ -65,6 +65,16 @@ def validate(data):
             path = piece.get(field, "")
             require(type(path) is str and PATH.fullmatch(path) and path.endswith(ext),
                     f"{name} : chemin {field} invalide")
+        if family == "turnout":
+            for field in ("animated_model", "diverging_model"):
+                path = piece.get(field, "")
+                require(type(path) is str and PATH.fullmatch(path) and path.endswith(".glb"),
+                        f"{name} : chemin {field} invalide")
+            require(len({piece["model"], piece["animated_model"], piece["diverging_model"]}) == 3,
+                    f"{name} : modèles de poses confondus")
+        else:
+            require("animated_model" not in piece and "diverging_model" not in piece,
+                    f"{name} : modèles mobiles inattendus")
         outline = piece.get("footprint")
         require(type(outline) is list and 3 <= len(outline) <= 64, f"{name} : empreinte invalide")
         for vertex in outline:

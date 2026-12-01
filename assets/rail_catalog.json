@@ -225,14 +225,16 @@
           -2.95
         ]
       ],
-      "model": "assets/models/r40-anime.glb",
+      "model": "assets/models/r40-direct.glb",
       "thumbnail": "assets/thumbnails/r40.png",
       "mobile_nodes": [
         "blade_direct",
         "blade_diverging",
         "throwbar",
         "lever"
-      ]
+      ],
+      "animated_model": "assets/models/r40-anime.glb",
+      "diverging_model": "assets/models/r40-devie.glb"
     },
     {
       "id": "rail.turnout_r104_right",
@@ -319,14 +321,16 @@
           -4.65
         ]
       ],
-      "model": "assets/models/r104-anime.glb",
+      "model": "assets/models/r104-direct.glb",
       "thumbnail": "assets/thumbnails/r104.png",
       "mobile_nodes": [
         "blade_direct",
         "blade_diverging",
         "throwbar",
         "lever"
-      ]
+      ],
+      "animated_model": "assets/models/r104-anime.glb",
+      "diverging_model": "assets/models/r104-devie.glb"
     }
   ]
 }

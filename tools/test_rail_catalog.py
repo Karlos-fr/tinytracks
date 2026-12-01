@@ -25,6 +25,8 @@ def main():
         lambda d: d["pieces"][3]["geometry"].update(main_length=0.1),
         lambda d: d["pieces"][2]["routes"][1].update(to="missing"),
         lambda d: d["pieces"][2]["mobile_nodes"].pop(),
+        lambda d: d["pieces"][2].update(animated_model="../bad.glb"),
+        lambda d: d["pieces"][2].update(model=d["pieces"][2]["animated_model"]),
         lambda d: d["pieces"][2]["geometry"].update(heel=10),
         lambda d: d["pieces"][0].update(model="../evil.glb"),
         lambda d: d["pieces"][0]["ports"][1].update(heading=32),

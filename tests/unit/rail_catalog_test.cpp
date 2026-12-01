@@ -59,6 +59,10 @@ int main(int argc, char** argv) {
         require(catalog.pieces[2].ports.size() == 3 &&
                 catalog.pieces[2].routes.size() == 2 &&
                 catalog.pieces[2].mobileNodes.size() == 4, "turnout contract");
+        require(catalog.pieces[2].modelPath.ends_with("-direct.glb") &&
+                catalog.pieces[2].animatedModelPath.ends_with("-anime.glb") &&
+                catalog.pieces[2].divergingModelPath.ends_with("-devie.glb"),
+                "turnout asset separation");
         auto json = nlohmann::json::parse(source);
         json["pieces"][0]["model"] = "../outside.glb";
         mustReject(json, "path traversal accepted");
@@ -74,6 +78,9 @@ int main(int argc, char** argv) {
         json = nlohmann::json::parse(source);
         json["pieces"][1]["id"] = json["pieces"][0]["id"];
         mustReject(json, "duplicate piece accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][2]["model"] = json["pieces"][2]["animated_model"];
+        mustReject(json, "animated GLB accepted as static model");
         json = nlohmann::json::parse(source);
         json["pieces"][0]["footprint"][0][0] = 1000000000;
         mustReject(json, "out-of-range footprint accepted");
