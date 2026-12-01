@@ -77,65 +77,68 @@ if(TINYTRACKS_BUILD_TESTS)
 endif()
 
 if(TINYTRACKS_BUILD_APP)
-    enable_language(C)
-    find_package(Git REQUIRED)
-    set(TINYTRACKS_RAYLIB_COMMIT dbc56a87da87d973a9c5baa4e7438a9d20121d28)
-    set(BUILD_EXAMPLES OFF CACHE BOOL "Exemples Raylib" FORCE)
-    set(BUILD_SHARED_LIBS OFF CACHE BOOL "Bibliothèques statiques" FORCE)
-    if(ANDROID)
-        set(PLATFORM Android)
-        set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
-        set(raylibPatchCommand
-            "${CMAKE_COMMAND}"
-            "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
-            "-DPATCH_FILE=${PROJECT_SOURCE_DIR}/platforms/android/raylib_es3.patch"
-            "-DSOURCE_DIR=<SOURCE_DIR>"
-            -P "${PROJECT_SOURCE_DIR}/cmake/apply_raylib_patch.cmake"
-        )
-    elseif(EMSCRIPTEN)
-        set(PLATFORM Web)
-        set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
-        set(raylibPatchCommand "")
-    else()
-        set(PLATFORM Desktop)
-        set(GRAPHICS GRAPHICS_API_OPENGL_33)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            set(GLFW_BUILD_X11 ON CACHE BOOL "Backend X11 validé en P0" FORCE)
-            set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Backend non recetté en P0" FORCE)
-        endif()
-        set(raylibPatchCommand "")
-    endif()
-    FetchContent_Declare(tinytracks_raylib
-        GIT_REPOSITORY https://github.com/raysan5/raylib.git
-        GIT_TAG ${TINYTRACKS_RAYLIB_COMMIT}
-        UPDATE_DISCONNECTED TRUE
-        PATCH_COMMAND ${raylibPatchCommand}
-    )
-    # Un override local FetchContent doit être le même commit, corrigé sur Android.
-    if(FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB)
-        execute_process(
-            COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
-            WORKING_DIRECTORY "${FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB}"
-            RESULT_VARIABLE raylibHeadResult
-            OUTPUT_VARIABLE raylibHead
-            OUTPUT_STRIP_TRAILING_WHITESPACE
-        )
-        if(NOT raylibHeadResult EQUAL 0 OR NOT raylibHead STREQUAL TINYTRACKS_RAYLIB_COMMIT)
-            message(FATAL_ERROR "Le checkout local de Raylib doit être au commit ${TINYTRACKS_RAYLIB_COMMIT}.")
-        endif()
+    include("${PROJECT_SOURCE_DIR}/cmake/raylib_prebuilt.cmake")
+    if(NOT TINYTRACKS_RAYLIB_PREBUILT_DIR)
+        enable_language(C)
+        find_package(Git REQUIRED)
+        set(TINYTRACKS_RAYLIB_COMMIT dbc56a87da87d973a9c5baa4e7438a9d20121d28)
+        set(BUILD_EXAMPLES OFF CACHE BOOL "Exemples Raylib" FORCE)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "Bibliothèques statiques" FORCE)
         if(ANDROID)
-            execute_process(
-                COMMAND "${GIT_EXECUTABLE}" apply --ignore-space-change --reverse --check
-                    "${PROJECT_SOURCE_DIR}/platforms/android/raylib_es3.patch"
-                WORKING_DIRECTORY "${FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB}"
-                RESULT_VARIABLE raylibPatchResult
+            set(PLATFORM Android)
+            set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
+            set(raylibPatchCommand
+                "${CMAKE_COMMAND}"
+                "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}"
+                "-DPATCH_FILE=${PROJECT_SOURCE_DIR}/platforms/android/raylib_es3.patch"
+                "-DSOURCE_DIR=<SOURCE_DIR>"
+                -P "${PROJECT_SOURCE_DIR}/cmake/apply_raylib_patch.cmake"
             )
-            if(NOT raylibPatchResult EQUAL 0)
-                message(FATAL_ERROR "Appliquer le correctif ES3 au checkout Android local avant la configuration.")
+        elseif(EMSCRIPTEN)
+            set(PLATFORM Web)
+            set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
+            set(raylibPatchCommand "")
+        else()
+            set(PLATFORM Desktop)
+            set(GRAPHICS GRAPHICS_API_OPENGL_33)
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                set(GLFW_BUILD_X11 ON CACHE BOOL "Backend X11 validé en P0" FORCE)
+                set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Backend non recetté en P0" FORCE)
+            endif()
+            set(raylibPatchCommand "")
+        endif()
+        FetchContent_Declare(tinytracks_raylib
+            GIT_REPOSITORY https://github.com/raysan5/raylib.git
+            GIT_TAG ${TINYTRACKS_RAYLIB_COMMIT}
+            UPDATE_DISCONNECTED TRUE
+            PATCH_COMMAND ${raylibPatchCommand}
+        )
+        # Un override local FetchContent doit être le même commit, corrigé sur Android.
+        if(FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB)
+            execute_process(
+                COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
+                WORKING_DIRECTORY "${FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB}"
+                RESULT_VARIABLE raylibHeadResult
+                OUTPUT_VARIABLE raylibHead
+                OUTPUT_STRIP_TRAILING_WHITESPACE
+            )
+            if(NOT raylibHeadResult EQUAL 0 OR NOT raylibHead STREQUAL TINYTRACKS_RAYLIB_COMMIT)
+                message(FATAL_ERROR "Le checkout local de Raylib doit être au commit ${TINYTRACKS_RAYLIB_COMMIT}.")
+            endif()
+            if(ANDROID)
+                execute_process(
+                    COMMAND "${GIT_EXECUTABLE}" apply --ignore-space-change --reverse --check
+                        "${PROJECT_SOURCE_DIR}/platforms/android/raylib_es3.patch"
+                    WORKING_DIRECTORY "${FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB}"
+                    RESULT_VARIABLE raylibPatchResult
+                )
+                if(NOT raylibPatchResult EQUAL 0)
+                    message(FATAL_ERROR "Appliquer le correctif ES3 au checkout Android local avant la configuration.")
+                endif()
             endif()
         endif()
+        FetchContent_MakeAvailable(tinytracks_raylib)
     endif()
-    FetchContent_MakeAvailable(tinytracks_raylib)
 
     add_library(tinytracks_render STATIC
         "${PROJECT_SOURCE_DIR}/src/rendering/backend_info.cpp"

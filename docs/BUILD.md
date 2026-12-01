@@ -66,4 +66,21 @@ Ouvrir http://localhost:8000/tinytracks.html dans un navigateur WebGL2. Le fichi
 
 ## État de recette
 
-Les tests autonomes C++ et le module de vérification des traductions ont été exécutés. Le build complet et la scène Raylib n'ont pas été exécutés dans l'environnement de développement actuel. Le stockage Android/Web, le chargement des GLB artistiques et la restauration GPU réelle restent à compléter. Le plan de réalisation fait foi pour les tâches ouvertes.
+Les tests autonomes C++ et le module de vérification des traductions ont été exécutés. Le build CMake Release et la scène Raylib ont été exécutés sous Linux avec le paquet officiel précompilé (voir recette ci-dessous). Les autres plateformes restent à recetter. Le stockage Android/Web, le chargement des GLB artistiques et la restauration GPU réelle restent à compléter. Le plan de réalisation fait foi pour les tâches ouvertes.
+
+
+### Recette Linux avec Raylib précompilé (hors ligne)
+
+Le mode de compilation par défaut conserve le commit source Raylib épinglé en P0.10. Pour une machine Linux x64 sans en-têtes de développement X11/OpenGL, une option de recette permet d'utiliser le [paquet officiel Raylib 6.0 Linux amd64](https://github.com/raysan5/raylib/releases/download/6.0/raylib-6.0_linux_amd64.tar.gz). SHA-256 de l'archive : `b64ba618a19e7da9e9c0e09bb398ecfd477a77d2d7231901bafc8739d27c08d2`. Le module CMake contrôle aussi les empreintes des trois fichiers effectivement utilisés. Ne pas utiliser cette option pour Android, Web, Windows ou en cross-compilation.
+
+```sh
+cmake --preset native-release -DTINYTRACKS_BUILD_APP=ON \
+  -DTINYTRACKS_RAYLIB_PREBUILT_DIR=/chemin/raylib-6.0_linux_amd64 \
+  -DFETCHCONTENT_SOURCE_DIR_TINYTRACKS_JSON=/chemin/json-3.12.0 \
+  -DFETCHCONTENT_SOURCE_DIR_TINYTRACKS_CATCH2=/chemin/Catch2-3.8.1
+cmake --build --preset native-release
+ctest --preset native-release
+TINYTRACKS_LOCALE=fr-FR ./build/native-release/tinytracks
+```
+
+Les deux overrides JSON et Catch2 ne sont nécessaires qu'en mode hors ligne. Conserver l'arborescence et les liens symboliques du paquet Raylib décompressé. Le contrôle Tree-sitter reste obligatoire. La compilation des sources de Raylib n'est pas couverte par ce mode. Le 1er décembre 2026 : build et CTest 7/7 réussis ; fenêtre et interactions souris vérifiées sous Xvfb/Mesa llvmpipe. Les tests Windows, Android et Web ainsi que le chargement des GLB artistiques restent ouverts.
