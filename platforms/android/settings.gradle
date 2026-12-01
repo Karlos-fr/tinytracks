@@ -1,0 +1,19 @@
+// @file settings.gradle
+// @brief Déclare les dépôts et le module de recette Android.
+
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'tinytracks-probe'

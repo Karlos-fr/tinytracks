@@ -38,8 +38,23 @@ add_test(NAME coding_rules_sources COMMAND "${Python3_EXECUTABLE}" "${TINYTRACKS
 option(TINYTRACKS_SCENE_PROBE "Compiler et tester la scène minimale Raylib" OFF)
 if(TINYTRACKS_SCENE_PROBE)
     enable_language(CXX)
-    find_package(raylib 6.0 EXACT CONFIG REQUIRED)
-    add_executable(scene_probe tests/probes/scene_probe.cpp)
+    if(ANDROID)
+        enable_language(C)
+        set(TINYTRACKS_RAYLIB_SOURCE_DIR "" CACHE PATH "Sources locales de Raylib 6.0")
+        if(NOT EXISTS "${TINYTRACKS_RAYLIB_SOURCE_DIR}/CMakeLists.txt")
+            message(FATAL_ERROR "Indiquer les sources Raylib 6.0 avec TINYTRACKS_RAYLIB_SOURCE_DIR.")
+        endif()
+        set(PLATFORM Android)
+        set(BUILD_EXAMPLES OFF)
+        set(BUILD_SHARED_LIBS OFF)
+        add_subdirectory("${TINYTRACKS_RAYLIB_SOURCE_DIR}" raylib EXCLUDE_FROM_ALL)
+        add_library(scene_probe SHARED tests/probes/scene_probe.cpp)
+        # NativeActivity charge ce symbole par son nom. Forcer son extraction de l'archive.
+        target_link_options(scene_probe PRIVATE -u ANativeActivity_onCreate)
+    else()
+        find_package(raylib 6.0 EXACT CONFIG REQUIRED)
+        add_executable(scene_probe tests/probes/scene_probe.cpp)
+    endif()
     set_target_properties(scene_probe PROPERTIES
         CXX_STANDARD 23
         CXX_STANDARD_REQUIRED YES
@@ -51,8 +66,10 @@ if(TINYTRACKS_SCENE_PROBE)
         target_link_libraries(scene_probe PRIVATE winmm)
     endif()
     add_dependencies(scene_probe check_coding_rules)
-    add_test(NAME scene_probe COMMAND scene_probe --verify)
-    set_tests_properties(scene_probe PROPERTIES TIMEOUT 20)
+    if(NOT ANDROID)
+        add_test(NAME scene_probe COMMAND scene_probe --verify)
+        set_tests_properties(scene_probe PROPERTIES TIMEOUT 20)
+    endif()
 endif()
 
 # Sonde expérimentale desktop P0.07, indépendante du jeu.

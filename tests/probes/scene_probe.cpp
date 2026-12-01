@@ -14,16 +14,17 @@ namespace {
 /**
  * @brief Dessine la scène commune avec X/Z au sol et Y vers le haut.
  * @param camera Caméra utilisée pour la projection orthographique.
+ * @param locomotiveColor Couleur courante du cube-locomotive.
  * @return Aucun (void).
  */
-void drawScene(const Camera3D& camera) {
+void drawScene(const Camera3D& camera, Color locomotiveColor) {
     ClearBackground(RAYWHITE);
     BeginMode3D(camera);
     DrawCube({0.0F, -0.15F, 0.0F}, 5.0F, 0.3F, 3.0F, BEIGE);
     for (const float side : std::array{-0.33F, 0.33F}) {
         DrawCube({0.0F, 0.15F, side}, 4.0F, 0.12F, 0.10F, DARKGRAY);
     }
-    DrawCube({0.0F, 0.65F, 0.0F}, 0.85F, 0.85F, 0.85F, BLUE);
+    DrawCube({0.0F, 0.65F, 0.0F}, 0.85F, 0.85F, 0.85F, locomotiveColor);
     EndMode3D();
 }
 
@@ -65,9 +66,19 @@ int main(int argc, char** argv) {
                           4.5F, CAMERA_ORTHOGRAPHIC};
     SetTargetFPS(60);
     bool success = !verification;
+    bool touchWasDown = false;
+    bool orangeLocomotive = false;
     while (!WindowShouldClose()) {
+        const bool touchIsDown = GetTouchPointCount() > 0;
+        if (!verification && touchIsDown && !touchWasDown) {
+            orangeLocomotive = !orangeLocomotive;
+            TraceLog(LOG_INFO, "TinyTracks : contact tactile, cube %s.",
+                     orangeLocomotive ? "orange" : "bleu");
+        }
+        touchWasDown = touchIsDown;
+
         BeginDrawing();
-        drawScene(camera);
+        drawScene(camera, orangeLocomotive ? ORANGE : BLUE);
         if (verification) {
             success = verifyFrame();
         }
