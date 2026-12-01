@@ -14,8 +14,20 @@
 /** @brief Contrat de présentation commun aux plateformes. */
 namespace tinytracks::rendering {
 
+/** @brief Scène choisie par l'application sans exposer de détail Raylib. */
+enum class SceneKind : std::uint8_t {
+    /** @brief Plateau plat destiné à l'éditeur et au jeu. */
+    Board,
+    /** @brief Diorama historique conservé comme démonstration graphique. */
+    Diorama,
+};
+
 /** @brief Données en lecture seule nécessaires à une image du socle. */
 struct RenderFrame {
+    /** @brief Scène à présenter pour cette session. */
+    SceneKind scene{SceneKind::Board};
+    /** @brief Demi-côté du plateau carré en unités du monde. */
+    double boardHalfExtent{};
     /** @brief Vue orthographique. */
     CameraView camera;
     /** @brief Layout du menu. */

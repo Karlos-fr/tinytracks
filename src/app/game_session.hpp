@@ -8,6 +8,7 @@
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
 #include "rendering/renderer.hpp"
+#include "world/flat_board.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -23,9 +24,12 @@ public:
     /**
      * @brief Associe un renderer dont la durée de vie dépasse celle de la session.
      * @param renderer Interface de rendu non propriétaire.
+     * @param scene Plateau jouable normal ou diorama graphique de démonstration.
      * @return Aucun (constructeur).
      */
-    explicit GameSession(rendering::IRenderer &renderer) noexcept : renderer_(renderer) {
+    explicit GameSession(rendering::IRenderer &renderer,
+                         rendering::SceneKind scene = rendering::SceneKind::Board) noexcept
+        : renderer_(renderer), scene_(scene) {
     }
 
     /**
@@ -41,6 +45,9 @@ public:
         services_ = std::move(services);
         catalogs_.setLocale(i18n::resolveLocale(locale));
         camera_ = {};
+        if (scene_ == rendering::SceneKind::Board) {
+            camera_.setTargetBounds(world::FlatBoard::kHalfExtent);
+        }
         input_.reset();
         menu_.reset();
         selected_.reset();
@@ -108,16 +115,21 @@ public:
             camera_.zoom(actions.zoom);
             if (actions.tap) {
                 selected_ = camera_.pickGround(actions.pointer, viewport);
+                if (scene_ == rendering::SceneKind::Board && selected_ &&
+                    !world::FlatBoard::contains(*selected_)) {
+                    selected_.reset();
+                }
             }
         }
         if (actions.cancel) {
             selected_.reset();
         }
         camera_.update(seconds);
-        renderer_.draw({camera_.view(), layout, catalogs_.text("ui.menu.title"),
-                        catalogs_.text("ui.menu.language"), catalogs_.text("ui.menu.recenter"),
-                        catalogs_.text("ui.menu.orbit"), catalogs_.text("ui.menu.zoom"),
-                        camera_.zoomFraction(), selected_, ticks_, batch->interpolation});
+        renderer_.draw({scene_, world::FlatBoard::kHalfExtent, camera_.view(), layout,
+                        catalogs_.text("ui.menu.title"), catalogs_.text("ui.menu.language"),
+                        catalogs_.text("ui.menu.recenter"), catalogs_.text("ui.menu.orbit"),
+                        catalogs_.text("ui.menu.zoom"), camera_.zoomFraction(), selected_, ticks_,
+                        batch->interpolation});
         return true;
     }
 
@@ -145,6 +157,8 @@ public:
 private:
     /** @brief Renderer non propriétaire. */
     rendering::IRenderer &renderer_;
+    /** @brief Plateau jouable normal ou diorama graphique demandé au lancement. */
+    rendering::SceneKind scene_{rendering::SceneKind::Board};
     /** @brief Services non graphiques détenus par la session. */
     platform::HostServices services_;
     /** @brief Horloge et état de vie. */

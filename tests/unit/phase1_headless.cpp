@@ -8,6 +8,7 @@
 #include "rendering/camera.hpp"
 #include "rendering/resource_cache.hpp"
 #include "require_value.hpp"
+#include "world/flat_board.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -136,6 +137,16 @@ void checkCamera() {
     require(std::abs(camera.view().target.x) < 1e-8 &&
                 std::abs(camera.view().verticalSize - 12.0) < 1e-8,
             "recenter");
+    camera.setTargetBounds(tinytracks::world::FlatBoard::kHalfExtent);
+    camera.pan({-10000.0, -10000.0}, viewport);
+    for (int i = 0; i < 10; ++i) {
+        camera.update(0.25);
+    }
+    require(std::abs(camera.view().target.x) <= tinytracks::world::FlatBoard::kHalfExtent &&
+                std::abs(camera.view().target.z) <= tinytracks::world::FlatBoard::kHalfExtent,
+            "bounded camera target");
+    require(tinytracks::world::FlatBoard::contains({-64.0, 0.0, 64.0}), "board edges");
+    require(!tinytracks::world::FlatBoard::contains({64.01, 0.0, 0.0}), "outside board");
 }
 
 /**

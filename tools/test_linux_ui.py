@@ -24,18 +24,20 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def run(executable, output, working_directory=None, reference=None):
+def run(executable, output, working_directory=None, reference=None, demo=False):
     """Pilote la fenêtre réelle par les événements natifs XTest.
     @param executable Chemin absolu du binaire à contrôler.
     @param output Dossier des captures et du journal.
     @param working_directory Dossier de travail optionnel du jeu.
     @param reference Capture de référence à comparer au lancement, si fournie.
+    @param demo Vrai pour recetter le diorama distinct au lieu du plateau normal.
     @return Aucun (None).
     """
     output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, TINYTRACKS_LOCALE='en-US', LIBGL_ALWAYS_SOFTWARE='1')
     with (output / 'game.log').open('w', encoding='utf-8') as log:
-        process = subprocess.Popen([str(executable)], cwd=working_directory or executable.parent,
+        command = [str(executable)] + (['--demo'] if demo else [])
+        process = subprocess.Popen(command, cwd=working_directory or executable.parent,
                                    env=env, stdout=log, stderr=subprocess.STDOUT)
         connection = None
         try:
@@ -187,10 +189,12 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--cwd', type=Path, help='Répertoire de travail distinct de l’exécutable')
     parser.add_argument('--reference', type=Path, help='Image à comparer au lancement')
+    parser.add_argument('--demo', action='store_true', help='Recetter le diorama séparé')
     args = parser.parse_args()
     run(args.executable.resolve(), args.output.resolve(),
         args.cwd.resolve() if args.cwd else None,
-        args.reference.resolve() if args.reference else None)
+        args.reference.resolve() if args.reference else None,
+        args.demo)
 
 
 if __name__ == '__main__':

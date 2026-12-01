@@ -84,6 +84,9 @@ void checkSession() {
     require(session.init("en-US"), "session init");
     require(session.frame(1.0 / 60.0, raw, viewport, {}), "first frame");
     require(renderer.last.simulationTicks == 1, "fixed step in session");
+    require(renderer.last.scene == tinytracks::rendering::SceneKind::Board &&
+                renderer.last.boardHalfExtent == tinytracks::world::FlatBoard::kHalfExtent,
+            "bounded board is the default scene");
     const auto menu = renderer.last.menu;
     raw.pointer = {menu.language.x + 5.0, menu.language.y + 5.0};
     raw.primaryDown = true;
@@ -126,6 +129,12 @@ void checkSession() {
     require(small.visible && small.panel.x + small.panel.width < 240.0 &&
                 small.panel.y + small.panel.height < 160.0,
             "responsive small viewport");
+
+    FakeRenderer demoRenderer;
+    tinytracks::app::GameSession demo(demoRenderer, tinytracks::rendering::SceneKind::Diorama);
+    require(demo.init("en") && demo.frame(0.0, {}, viewport, {}) &&
+                demoRenderer.last.scene == tinytracks::rendering::SceneKind::Diorama,
+            "diorama remains a distinct demonstration");
 }
 
 } // namespace

@@ -46,6 +46,8 @@ Le socle existe ; pas de réécriture.
 
 - [ ] P1.B — Plateau plat borné avec caméra existante ; garder le diorama en démonstration distincte. Recette : pan, zoom, orbite, picking du sol et capture du menu.
 
+  **Recette Linux du 1er décembre 2026** — Le lancement normal affiche le plateau 128 × 128 avec grille, cible caméra bornée et picking limité au plateau ; `tinytracks --demo` conserve le diorama séparément. Le build qualité GCC 14.2/LLVM 20.1.2 passe **18/18 CTest**. Les recettes X11 réelles sous Xvfb/Mesa valident pan, zoom, orbite, picking, menu FR/EN, redimensionnement et fermeture sur le plateau puis sur le diorama. Les captures du plateau, de son marqueur de picking et du diorama ont été vérifiées visuellement.
+
 ### Phase 2 — Construire un circuit
 
 - [ ] P2.A — Liste simple des rails posés (ajout, retrait, recherche, limites), pose unique et identifiant stable. Recette sans GPU : doublons, limites, positions obliques et retrait.

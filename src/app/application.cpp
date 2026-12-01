@@ -47,10 +47,18 @@ std::string preferredLocale() {
 #ifdef __EMSCRIPTEN__
 /** @brief État CPU conservé durant toute la vie du module Web. */
 struct WebSession {
+    /**
+     * @brief Prépare la session CPU pour la scène demandée sans ouvrir la fenêtre.
+     * @param scene Plateau jouable normal ou diorama graphique de démonstration.
+     * @return Aucun (constructeur).
+     */
+    explicit WebSession(tinytracks::rendering::SceneKind scene) : game(renderer, scene) {
+    }
+
     /** @brief Backend de la fenêtre. */
     tinytracks::rendering::RaylibRenderer renderer;
     /** @brief Session indépendante du contexte GPU. */
-    tinytracks::app::GameSession game{renderer};
+    tinytracks::app::GameSession game;
     /** @brief Contexte perdu et rendu interdit. */
     bool lost{};
     /** @brief Reconstruction de la fenêtre demandée. */
@@ -122,12 +130,12 @@ int runLinkProbe() {
 
 /**
  * @brief Lance la session native ou enregistre la boucle Web.
- * @param none Aucun paramètre.
+ * @param scene Plateau jouable normal ou diorama graphique de démonstration.
  * @return Code de démarrage ou de fermeture native.
  */
-int runApplication() {
+int runApplication(rendering::SceneKind scene) {
 #ifdef __EMSCRIPTEN__
-    auto session = std::make_unique<WebSession>();
+    auto session = std::make_unique<WebSession>(scene);
     if (!session->renderer.open() ||
         !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
@@ -141,7 +149,7 @@ int runApplication() {
     if (!renderer.open()) {
         return EXIT_FAILURE;
     }
-    GameSession game(renderer);
+    GameSession game(renderer, scene);
     if (!game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }

@@ -28,6 +28,18 @@ struct CameraView {
 class CameraController {
 public:
     /**
+     * @brief Borne la cible de la caméra dans un carré centré sur l'origine.
+     * @param halfExtent Demi-côté strictement positif en unités du monde.
+     * @return Aucun (void).
+     */
+    void setTargetBounds(double halfExtent) noexcept {
+        if (std::isfinite(halfExtent) && halfExtent > 0.0) {
+            targetHalfExtent_ = halfExtent;
+            clampTarget();
+        }
+    }
+
+    /**
      * @brief Déplace la cible pour suivre un glissement en pixels.
      * @param delta Déplacement du pointeur dans le viewport.
      * @param viewport Dimensions du viewport en pixels logiques.
@@ -46,6 +58,7 @@ public:
             (std::cos(desiredYaw_) * delta.x + std::sin(desiredYaw_) * vertical) * scale;
         desiredTarget_.z -=
             (-std::sin(desiredYaw_) * delta.x + std::cos(desiredYaw_) * vertical) * scale;
+        clampTarget();
     }
 
     /**
@@ -160,6 +173,20 @@ public:
     }
 
 private:
+    /**
+     * @brief Ramène la cible souhaitée dans les limites configurées.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void clampTarget() noexcept {
+        if (targetHalfExtent_) {
+            desiredTarget_.x =
+                std::clamp(desiredTarget_.x, -*targetHalfExtent_, *targetHalfExtent_);
+            desiredTarget_.z =
+                std::clamp(desiredTarget_.z, -*targetHalfExtent_, *targetHalfExtent_);
+        }
+    }
+
     /** @brief Cible actuellement affichée. */
     core::Vec3 target_{};
     /** @brief Cible souhaitée. */
@@ -176,6 +203,8 @@ private:
     double size_{12.0};
     /** @brief Hauteur de projection souhaitée. */
     double desiredSize_{12.0};
+    /** @brief Demi-côté optionnel des limites de la cible, en unités du monde. */
+    std::optional<double> targetHalfExtent_;
 };
 
 } // namespace tinytracks::rendering

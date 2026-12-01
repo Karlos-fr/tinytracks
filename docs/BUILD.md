@@ -134,7 +134,7 @@ En mode hors ligne, ajouter les overrides du paragraphe Raylib précompilé. Pou
 xvfb-run -a python tools/test_linux_ui.py build/native-release/tinytracks build/native-release/fixtures/linux-ui
 ```
 
-Le script produit onze PNG de la vraie fenêtre et un journal dans le dossier de recette. Ne pas le lancer sur une session X11 de travail : utiliser Xvfb. La recette vérifie le changement de langue sans fuite vers le monde, le zoom, l'orbite, le picking, Échap, R, le pan, la molette, le redimensionnement, l'utilisation du menu après celui-ci et la fermeture. Elle ne constitue pas un benchmark ni un test tactile. La vérification visuelle des accents est complémentaire.
+Le script produit onze PNG de la vraie fenêtre et un journal dans le dossier de recette. Ne pas le lancer sur une session X11 de travail : utiliser Xvfb. La recette vérifie le changement de langue sans fuite vers le monde, le zoom, l'orbite, le picking, Échap, R, le pan, la molette, le redimensionnement, l'utilisation du menu après celui-ci et la fermeture. Elle ne constitue pas un benchmark ni un test tactile. La vérification visuelle des accents est complémentaire. Ajouter `--demo` pour exécuter la même recette sur le diorama historique distinct du plateau jouable.
 
 Résultat du 1er décembre 2026 : 14/14 CTest sur la copie du socle Linux, dont la nouvelle recette UI (script identique au blob Git). Le build complet depuis le HEAD actuel reste à effectuer ; les dernières modifications du catalogue ferroviaire ne sont pas incluses dans cette preuve.
 
