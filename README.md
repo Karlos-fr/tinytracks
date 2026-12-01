@@ -48,7 +48,7 @@ python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 python3 tools/recipe_linux.py
 ```
 
-La compilation génère les deux GLB P0.08 et les distribue avec le binaire, sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Voir les options pour les dépendances hors ligne dans [docs/BUILD.md](docs/BUILD.md). **16/16 CTest réussis sur un clone Git local partiel du socle Linux avec le vrai générateur ; la compilation du HEAD GitHub intégral reste à vérifier.** Les vérifications de formatage et de clang-tidy restent également ouvertes : ne pas considérer la phase 1 comme terminée.
+La compilation génère les deux GLB P0.08 et les distribue avec le binaire, sans téléchargement d'archive de modèles. Pour un clone Git neuf, utiliser `--clone-dir /tmp/tinytracks-clean`. Voir les options pour les dépendances hors ligne dans [docs/BUILD.md](docs/BUILD.md). **18/18 CTest réussis sur les 116 fichiers exacts du commit GitHub `4129378`, avec le vrai générateur et les recettes graphiques Linux.** La recette a été exécutée hors ligne depuis l’archive GitHub dont l’arbre Git a été vérifié. Le clone HTTPS direct, clang-format et clang-tidy restent à vérifier ; la phase 1 n’est pas clôturée.
 
 ## Organisation
 

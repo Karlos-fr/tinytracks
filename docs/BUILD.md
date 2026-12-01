@@ -211,3 +211,34 @@ Le modèle de référence se résout **relativement au répertoire de l'exécuta
 La régénération P0.08 a été exécutée à partir du véritable fichier versionné `prototype.py` (SHA Git `a8936a09edb97ad13e061b4cd2069c659fd92891`), deux fois, avec résultats binaires identiques à la recette historique P0.08. Le modèle Pastel a SHA-256 `6234741db3a9510f5b3538239fe8c22a056d7dd50831ec28451c3850632f529c` et Twilight `bef8bd4310ea584d9bd399559ae215d716a094f9d6572663c35dc0e99d207edf`. CMake produit et distribue les deux automatiquement, sans ZIP. Sur clone Git local partiel du socle, l'ensemble des tests Linux — y compris deux recettes UI Xvfb, cache GPU et modèles — réussit **16/16**. Le contrôle négatif du nouveau test a été exécuté en renommant temporairement `pastel.glb` : le test a échoué comme prévu, puis le fichier a été restauré.
 
 Limite de portée : le conteneur ne peut pas résoudre `github.com` ; il n'a donc pas été possible de compiler le clone complet du dernier HEAD GitHub. Les tâches P1.01 et P1.13 restent ouvertes. Les outils exécutables `clang-format` et `clang-tidy` ne sont pas installés : seule une analyse complémentaire `clangd --clang-tidy` a été utilisée pour détecter puis corriger une conversion implicite du renderer. P1.03 reste ouverte, les contrôles ne sont pas considérés comme équivalents.
+
+## Recette P1.A sur l'intégralité du dépôt GitHub (1er décembre 2026)
+
+**Recette P1.A du 1er décembre 2026 :** archive GitHub complète du commit [`4129378`](https://github.com/Karlos-fr/tinytracks/commit/41293781872827cb7d3add4c7e34ff987a9ce379), 116 fichiers ; `git write-tree` reproduit exactement l'arbre `fe74e2fd851e801c6c3d970e6b7a50e7da718169`. Build Release Linux GCC 14.2 avec Raylib 6.0 officiel précompilé, JSON 3.12.0, Catch2 3.8.1 et génération effective des deux GLB P0.08. Contrôle documentaire : 47 sources, 0 violation, 10/10 auto-tests. CTest : **18/18**, y compris UI Xvfb depuis deux répertoires et cache GPU. Les deux GLB correspondent aux SHA-256 historiques. Le clone direct par HTTPS reste impossible dans le conteneur (DNS), mais l'intégralité des sources GitHub a été vérifiée et compilée hors ligne. Les configurations `TINYTRACKS_FORMAT_CHECK=ON` et `TINYTRACKS_CLANG_TIDY=ON` échouent faute des exécutables correspondants ; P1.A reste ouverte, aucune vérification n'est contournée.
+
+### Reproduire hors ligne à partir d'une archive GitHub
+
+Extraire l'archive dans un dossier neuf. Vérifier le commentaire ZIP (identifiant du commit), puis, dans le dossier extrait, reconstruire l'arbre Git sans modifier les sources :
+
+```sh
+git init
+git add -f .
+git write-tree
+git ls-files | wc -l
+```
+
+Comparer l'arbre à celui du commit distant via l'API GitHub (pour la recette ci-dessus : `fe74e2fd851e801c6c3d970e6b7a50e7da718169`, 116 fichiers). Cette procédure valide l'intégralité des contenus et modes du commit, pas le transport Git HTTPS.
+
+Installer les dépendances Python épinglées depuis leurs archives locales ; si la distribution source de la grammaire tree-sitter-cpp 0.23.4 est incomplète, récupérer les en-têtes manquants de la version officielle v0.23.4, sans changer le contrôleur du projet. Extraire les dépendances C++ à l'extérieur du dépôt. Exécuter :
+
+```sh
+python3 tools/test_coding_rules.py
+python3 tools/check_coding_rules.py --root .
+python3 tools/recipe_linux.py \
+    --raylib-prebuilt /chemin/raylib-6.0_linux_amd64 \
+    --json-source /chemin/json-3.12.0 \
+    --catch2-source /chemin/Catch2-3.8.1 \
+    --jobs 4
+```
+
+Résultat : 18/18 CTest en 29,22 secondes, build intégral réussi. SHA-256 des modèles générés : Pastel `6234741db3a9510f5b3538239fe8c22a056d7dd50831ec28451c3850632f529c` ; Twilight `bef8bd4310ea584d9bd399559ae215d716a094f9d6572663c35dc0e99d207edf`. Aucun code source modifié pour réussir la recette. Les contrôles clang-format et clang-tidy restent à exécuter, ainsi que la recette du plateau P1.B.
