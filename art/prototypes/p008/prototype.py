@@ -8,9 +8,6 @@ from pathlib import Path
 
 import numpy as np
 import trimesh as tm
-import vtk
-from PIL import Image, ImageFilter
-from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
 
 # Palette commune par rôle ; les variantes conservent la même géométrie.
@@ -193,14 +190,47 @@ def generate():
     return parts
 
 
+
+def export_glb(parts, variant, output):
+    """Exporte un modèle GLB d'origine sans contexte graphique ni VTK.
+    @param parts Géométrie et propriétés de la scène.
+    @param variant Identifiant de palette à exporter.
+    @param output Répertoire de destination.
+    @return Chemin du modèle exporté.
+    """
+    palette = PALETTES[variant]
+    night = variant == 'twilight'
+    scene = tm.Scene()
+    for index, (mesh, role, name, emissive, pos) in enumerate(parts):
+        color = rgb(palette[role])
+        material = tm.visual.material.PBRMaterial(
+            name=f'{variant}_{role}_{int(emissive)}',
+            baseColorFactor=[*color, 1.0],
+            metallicFactor=.15 if role == 3 else 0,
+            roughnessFactor=.32 if night else .73,
+            emissiveFactor=list(color) if emissive else [0, 0, 0],
+        )
+        asset = mesh.copy()
+        asset.visual = tm.visual.TextureVisuals(material=material)
+        asset.apply_transform(tm.transformations.rotation_matrix(-math.pi / 2, [1, 0, 0]))
+        scene.add_geometry(asset, node_name=f'{name}_{index}', geom_name=f'mesh_{index}')
+    destination = output / f'{variant}.glb'
+    scene.export(str(destination))
+    return destination
+
+
 def render(parts, variant, output):
-    """Exporte un GLB et rend la scène sur un framebuffer VTK hors écran.
+    """Rend le contrôle photographique VTK de la scène exportée.
     @param parts Géométrie et propriétés de la scène.
     @param variant Nom de la palette.
     @param output Répertoire de destination.
     @return Aucun (void).
     """
-    palette=PALETTES[variant]; night=variant=='twilight'; scene=tm.Scene()
+    import vtk
+    from PIL import Image, ImageFilter
+    from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
+
+    palette=PALETTES[variant]; night=variant=='twilight'
     ren=vtk.vtkRenderer(); ren.SetBackground(*(rgb('#18253f') if night else rgb('#eee9dc')))
     window=vtk.vtkRenderWindow(); window.SetOffScreenRendering(1); window.SetSize(1400,1000); window.SetMultiSamples(8); window.AddRenderer(ren)
     ren.AutomaticLightCreationOff()
@@ -208,9 +238,7 @@ def render(parts, variant, output):
         light=vtk.vtkLight(); light.SetLightTypeToSceneLight(); light.SetPosition(*pos);light.SetFocalPoint(0,0,0);light.SetColor(*rgb(color));light.SetIntensity(intensity);ren.AddLight(light)
     bulbs=[]
     for i,(mesh,role,name,emissive,pos) in enumerate(parts):
-        color=rgb(palette[role]); alpha=[*color,1.0]
-        mat=tm.visual.material.PBRMaterial(name=f'{variant}_{role}_{int(emissive)}',baseColorFactor=alpha,metallicFactor=.15 if role==3 else 0,roughnessFactor=.32 if night else .73,emissiveFactor=list(color) if emissive else [0,0,0])
-        asset=mesh.copy(); asset.visual=tm.visual.TextureVisuals(material=mat); asset.apply_transform(tm.transformations.rotation_matrix(-math.pi/2,[1,0,0])); scene.add_geometry(asset,node_name=f'{name}_{i}',geom_name=f'mesh_{i}')
+        color=rgb(palette[role])
         pts=vtk.vtkPoints();pts.SetData(numpy_to_vtk(np.asarray(mesh.vertices),deep=True)); cells=vtk.vtkCellArray(); faces=np.c_[np.full(len(mesh.faces),3),mesh.faces].astype(np.int64);cells.SetCells(len(faces),numpy_to_vtkIdTypeArray(faces.ravel(),deep=True))
         data=vtk.vtkPolyData();data.SetPoints(pts);data.SetPolys(cells); normals=vtk.vtkPolyDataNormals();normals.SetInputData(data);normals.ComputePointNormalsOff();normals.ComputeCellNormalsOn();normals.Update()
         mapper=vtk.vtkPolyDataMapper();mapper.SetInputConnection(normals.GetOutputPort());actor=vtk.vtkActor();actor.SetMapper(mapper); prop=actor.GetProperty();prop.SetColor(*color);prop.SetAmbient(.32 if night else .35);prop.SetDiffuse(.7);prop.SetSpecular(.38 if night else .10);prop.SetSpecularPower(34 if night else 12);prop.SetInterpolationToFlat()
@@ -227,7 +255,7 @@ def render(parts, variant, output):
             draw.ellipse((x-8,y-8,x+8,y+8),fill=tuple(int(c*220) for c in color))
         base=np.asarray(Image.open(output/f'{variant}.png').convert('RGB')).astype(float); halo=np.asarray(glow.filter(ImageFilter.GaussianBlur(12))).astype(float)
         Image.fromarray(np.uint8(np.clip(base+halo*1.65,0,255))).save(output/f'{variant}.png')
-    scene.export(str(output/f'{variant}.glb'));window.Finalize()
+    window.Finalize()
     print(variant,len(parts),'objets',sum(len(m.faces) for m,*_ in parts),'triangles')
 
 
@@ -236,9 +264,16 @@ def main():
     @param none Aucun paramètre.
     @return Aucun (void).
     """
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('output',type=Path);args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output',type=Path)
+    parser.add_argument('--glb-only',action='store_true',help='Exporter les modèles sans VTK ni écran')
+    args=parser.parse_args()
+    args.output.mkdir(parents=True,exist_ok=True)
     parts=generate()
-    for variant in PALETTES: render(parts,variant,args.output)
+    for variant in PALETTES:
+        export_glb(parts,variant,args.output)
+        if not args.glb_only:
+            render(parts,variant,args.output)
 
 
 if __name__=='__main__': main()

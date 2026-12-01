@@ -214,6 +214,34 @@ if(TINYTRACKS_BUILD_APP)
             target_link_options(tinytracks PRIVATE "SHELL:--shell-file \"${webShell}\"")
         endif()
     endif()
+    # Prototype P0.08 : le build Linux régénère ses GLB sans VTK ni écran.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+        option(TINYTRACKS_P008_ASSETS "Générer et distribuer les modèles originaux P0.08" ON)
+    else()
+        option(TINYTRACKS_P008_ASSETS "Générer et distribuer les modèles originaux P0.08" OFF)
+    endif()
+    if(TINYTRACKS_P008_ASSETS)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" -c "import numpy; import scipy; import trimesh"
+            RESULT_VARIABLE tinytracksP008Dependencies
+        )
+        if(NOT tinytracksP008Dependencies EQUAL 0)
+            message(FATAL_ERROR
+                "Modèles P0.08 : installer les versions épinglées de tools/requirements-linux-assets.txt.")
+        endif()
+        set(tinytracksP008Output "${CMAKE_CURRENT_BINARY_DIR}/generated/p008")
+        add_custom_command(
+            OUTPUT "${tinytracksP008Output}/pastel.glb" "${tinytracksP008Output}/twilight.glb"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${tinytracksP008Output}"
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p008/prototype.py"
+                "${tinytracksP008Output}" --glb-only
+            DEPENDS "${PROJECT_SOURCE_DIR}/art/prototypes/p008/prototype.py"
+            COMMENT "Génération reproductible des modèles GLB Pastel et Twilight (sans VTK)"
+            VERBATIM)
+        add_custom_target(tinytracks_p008_assets
+            DEPENDS "${tinytracksP008Output}/pastel.glb" "${tinytracksP008Output}/twilight.glb")
+        add_dependencies(tinytracks tinytracks_p008_assets)
+    endif()
     file(GLOB_RECURSE tinytracksAssets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
     if(EMSCRIPTEN)
         set(storageJs "${PROJECT_SOURCE_DIR}/platforms/web/storage.js")
@@ -231,6 +259,15 @@ if(TINYTRACKS_BUILD_APP)
             COMMAND "${CMAKE_COMMAND}" -E copy_directory
                 "${PROJECT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:tinytracks>/assets"
             VERBATIM)
+        if(TINYTRACKS_P008_ASSETS)
+            foreach(model IN ITEMS pastel twilight)
+                add_custom_command(TARGET tinytracks POST_BUILD
+                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                        "${tinytracksP008Output}/${model}.glb"
+                        "$<TARGET_FILE_DIR:tinytracks>/assets/models/${model}.glb"
+                    VERBATIM)
+            endforeach()
+        endif()
     endif()
     target_link_libraries(tinytracks PRIVATE tinytracks_app)
     tinytracks_configure_target(tinytracks)
@@ -252,21 +289,43 @@ if(TINYTRACKS_BUILD_APP)
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui")
             set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 60)
         endif()
+        if(TINYTRACKS_BUILD_TESTS AND TINYTRACKS_P008_ASSETS)
+            add_test(NAME tinytracks_p008_models
+                COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/test_p008_models.py"
+                    "${tinytracksP008Output}" "$<TARGET_FILE_DIR:tinytracks>/assets/models")
+            set_tests_properties(tinytracks_p008_models PROPERTIES TIMEOUT 20)
+        endif()
         if(TINYTRACKS_BUILD_TESTS)
             add_executable(tinytracks_model_cache_test
                 "${PROJECT_SOURCE_DIR}/tests/integration/model_cache_test.cpp")
             target_link_libraries(tinytracks_model_cache_test PRIVATE tinytracks_render raylib)
             tinytracks_configure_target(tinytracks_model_cache_test)
             set(TINYTRACKS_PROTOTYPE_DIR "" CACHE PATH "Dossier des GLB Pastel et Twilight de P0.08")
+            if(TINYTRACKS_P008_ASSETS)
+                add_dependencies(tinytracks_model_cache_test tinytracks_p008_assets)
+            endif()
+            set(tinytracksGpuTestRunner "")
+            if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                find_program(TINYTRACKS_XVFB_RUN_EXECUTABLE NAMES xvfb-run REQUIRED)
+                set(tinytracksGpuTestRunner "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a)
+            endif()
             if(TINYTRACKS_PROTOTYPE_DIR)
                 foreach(model IN ITEMS pastel twilight)
                     if(NOT EXISTS "${TINYTRACKS_PROTOTYPE_DIR}/${model}.glb")
                         message(FATAL_ERROR "Prototype GLB absent : ${model}.glb")
                     endif()
                 endforeach()
-                add_test(NAME tinytracks_model_cache_test COMMAND tinytracks_model_cache_test
+                add_test(NAME tinytracks_model_cache_test COMMAND ${tinytracksGpuTestRunner}
+                    "$<TARGET_FILE:tinytracks_model_cache_test>"
                     "${TINYTRACKS_PROTOTYPE_DIR}/pastel.glb"
                     "${TINYTRACKS_PROTOTYPE_DIR}/twilight.glb"
+                    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
+                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60)
+            elseif(TINYTRACKS_P008_ASSETS)
+                add_test(NAME tinytracks_model_cache_test COMMAND ${tinytracksGpuTestRunner}
+                    "$<TARGET_FILE:tinytracks_model_cache_test>"
+                    "${tinytracksP008Output}/pastel.glb"
+                    "${tinytracksP008Output}/twilight.glb"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
                 set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60)
             endif()

@@ -1,0 +1,5 @@
+# @file requirements-linux-assets.txt
+# @brief Dépendances minimales et épinglées pour générer les GLB P0.08 sans VTK.
+numpy==2.3.5
+scipy==1.17.0
+trimesh==4.11.1

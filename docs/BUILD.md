@@ -160,3 +160,34 @@ xvfb-run -a python tools/test_linux_ui.py build/native-release/tinytracks build/
 ```
 
 Recette du 1er décembre 2026 : GCC C++23, Raylib 6.0 précompilé, Xvfb/Mesa, 14/14 CTest ; deux recettes UI réussies avec le modèle Pastel et avec la scène de repli, après correction de la visibilité du marqueur de picking. Le chargement du GLB est testé par son rendu effectif et le test `tinytracks_model_cache_test` couvre la reconstruction GPU séparément. La compilation complète du dernier HEAD GitHub et la présence du modèle dans un clone neuf restent à recetter.
+
+## Recette de phase 1 Linux depuis une source propre (prioritaire)
+
+Les autres plateformes sont différées. Sous Linux, installer GCC 14+ ou Clang compatible C++23, CMake 3.20+, Ninja, Git, Python 3.11+ et les bibliothèques nécessaires au build de Raylib/X11/OpenGL, ainsi que Xvfb et xauth pour isoler les tests GPU. Les paquets système sont propres à la distribution. Préparer l'environnement Python du projet (de préférence un venv) :
+
+```sh
+python3 -m pip install -r tools/requirements-dev.txt
+python3 -m pip install -r tools/requirements-linux-assets.txt
+python3 -m pip install Pillow==12.3.0 python-xlib==0.33
+```
+
+La phase 1 n'a pas besoin de VTK pour compiler les deux dioramas GLB : le générateur P0.08 possède un mode `--glb-only` qui utilise seulement numpy, scipy et trimesh. Le mode artistique avec rendus PNG conserve VTK/Pillow. Pendant le build Linux standard, CMake crée `build/.../generated/p008/pastel.glb` et `twilight.glb`, puis les copie automatiquement vers `build/.../assets/models/`. **Aucune archive ni copie manuelle n'est requise.** Le renderer affiche le GLB Pastel et conserve son repli en primitives si l'asset est volontairement absent.
+
+Pour utiliser l'archive officielle Raylib précompilée à la place du build source (utile sur une machine sans en-têtes de développement X11), indiquer le dossier avec `--raylib-prebuilt`. Les deux autres options servent uniquement au travail hors ligne :
+
+```sh
+python3 tools/recipe_linux.py \
+    --raylib-prebuilt /chemin/raylib-6.0_linux_amd64
+# En environnement hors ligne, ajouter :
+# --json-source /chemin/json-3.12.0 --catch2-source /chemin/Catch2-3.8.1
+```
+
+Ce script exige un dossier `build/phase1-linux` **inexistant**. Il configure un build Release Linux neuf, compile toutes les cibles, exécute CTest (règles documentaires, traductions, modèles, cache GPU, UI Xvfb) et vérifie que les deux GLB sont présents auprès de l'exécutable. Pour effectuer réellement le critère P1.01 **depuis GitHub** avec un clone neuf, exécuter depuis un autre checkout :
+
+```sh
+python3 tools/recipe_linux.py --clone-dir /tmp/tinytracks-phase1-clean
+```
+
+Les paquets Python doivent déjà être installés dans l'interpréteur qui exécutera CMake. Le script ne modifie pas les fichiers du dépôt, ne désactive aucun test et refuse de réutiliser un dossier de build existant. `--dry-run` permet d'inspecter les commandes sans créer de clone ni compiler. Les options `--raylib-prebuilt`, `--json-source` et `--catch2-source` sont cumulables avec `--clone-dir`. Aucune action GitHub CI n'est créée.
+
+**Recette disponible au 1er décembre 2026 :** configuration CMake et compilation dans un dossier de build neuf, 15/15 CTest sous GCC 14.2/Raylib 6.0 précompilé, rendu et cache GPU sous Xvfb/Mesa, et validation négative des GLB. Cette exécution a été réalisée sur une **copie locale de sources partielle** où le générateur était remplacé par une fixture de copie des modèles précédemment validés ; elle valide le branchement CMake, la distribution et les tests, pas la régénération réelle depuis le HEAD GitHub. Les tâches P1.01, P1.03, P1.08 et P1.13 conservent leurs cases ouvertes jusqu'aux recettes restantes.
