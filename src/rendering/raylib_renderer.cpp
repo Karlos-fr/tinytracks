@@ -7,6 +7,7 @@
 #include <raylib.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <string>
 
 namespace {
@@ -64,35 +65,44 @@ void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size)
 /**
  * @brief Dessine le plateau provisoire, les rails et un jouet locomotive statique.
  * @param frame Données de caméra et sélection de contrôle.
+ * @param prototype Modèle GPU optionnel du décor de référence.
  * @return Aucun (void).
  */
-void drawDemoScene(const tinytracks::rendering::RenderFrame& frame) {
+void drawDemoScene(const tinytracks::rendering::RenderFrame& frame, const Model* prototype) {
     const Camera3D camera{toRaylib(frame.camera.position), toRaylib(frame.camera.target),
                           {0.0F, 1.0F, 0.0F}, static_cast<float>(frame.camera.verticalSize),
                           CAMERA_ORTHOGRAPHIC};
     BeginMode3D(camera);
     DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
-    for (int index = -8; index <= 8; ++index) {
-        DrawCube({index * 0.45F, 0.08F, 0.0F}, 0.23F, 0.16F, 1.02F,
-                 Color{154, 111, 79, 255});
+    if (prototype != nullptr) {
+        DrawModel(*prototype, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
+    } else {
+        for (int index = -8; index <= 8; ++index) {
+            DrawCube({index * 0.45F, 0.08F, 0.0F}, 0.23F, 0.16F, 1.02F,
+                     Color{154, 111, 79, 255});
+        }
+        DrawCube({0.0F, 0.20F, -0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
+        DrawCube({0.0F, 0.20F, 0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
+        DrawCube({0.0F, 0.50F, 0.0F}, 1.7F, 0.30F, 0.82F, Color{67, 82, 91, 255});
+        DrawCylinderEx({-0.18F, 0.94F, 0.0F}, {0.77F, 0.94F, 0.0F},
+                       0.30F, 0.30F, 16, Color{202, 91, 72, 255});
+        DrawCube({-0.55F, 0.93F, 0.0F}, 0.65F, 0.83F, 0.72F, Color{202, 91, 72, 255});
+        DrawCube({-0.55F, 1.43F, 0.0F}, 0.80F, 0.16F, 0.88F, Color{67, 82, 91, 255});
+        DrawCylinder({0.48F, 1.23F, 0.0F}, 0.12F, 0.10F, 0.43F, 12, DARKGRAY);
+        DrawCylinder({2.4F, 0.0F, 1.8F}, 0.15F, 0.15F, 0.65F, 8, BROWN);
+        DrawCylinder({2.4F, 0.40F, 1.8F}, 0.0F, 0.75F, 1.35F, 10, Color{75, 135, 95, 255});
+        DrawCylinder({2.4F, 1.08F, 1.8F}, 0.0F, 0.52F, 1.06F, 10, Color{96, 156, 112, 255});
     }
-    DrawCube({0.0F, 0.20F, -0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
-    DrawCube({0.0F, 0.20F, 0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
-    DrawCube({0.0F, 0.50F, 0.0F}, 1.7F, 0.30F, 0.82F, Color{67, 82, 91, 255});
-    DrawCylinderEx({-0.18F, 0.94F, 0.0F}, {0.77F, 0.94F, 0.0F},
-                   0.30F, 0.30F, 16, Color{202, 91, 72, 255});
-    DrawCube({-0.55F, 0.93F, 0.0F}, 0.65F, 0.83F, 0.72F, Color{202, 91, 72, 255});
-    DrawCube({-0.55F, 1.43F, 0.0F}, 0.80F, 0.16F, 0.88F, Color{67, 82, 91, 255});
-    DrawCylinder({0.48F, 1.23F, 0.0F}, 0.12F, 0.10F, 0.43F, 12, DARKGRAY);
-    DrawCylinder({2.4F, 0.0F, 1.8F}, 0.15F, 0.15F, 0.65F, 8, BROWN);
-    DrawCylinder({2.4F, 0.40F, 1.8F}, 0.0F, 0.75F, 1.35F, 10, Color{75, 135, 95, 255});
-    DrawCylinder({2.4F, 1.08F, 1.8F}, 0.0F, 0.52F, 1.06F, 10, Color{96, 156, 112, 255});
     if (frame.selectedGround) {
         auto marker = toRaylib(*frame.selectedGround);
         marker.y = 0.035F;
         DrawCircle3D(marker, 0.24F, {1.0F, 0.0F, 0.0F}, 90.0F, ORANGE);
     }
     EndMode3D();
+    if (frame.selectedGround) {
+        const Vector2 screen = GetWorldToScreen(toRaylib(*frame.selectedGround), camera);
+        DrawCircleLines(static_cast<int>(screen.x), static_cast<int>(screen.y), 12.0F, ORANGE);
+    }
 }
 
 /**
@@ -148,6 +158,14 @@ bool RaylibRenderer::open() {
     open_ = IsWindowReady();
     if (open_) {
         SetExitKey(KEY_NULL);
+        // Le prototype original est facultatif pendant la recette du socle.
+        const std::filesystem::path asset = "assets/models/pastel.glb";
+        if (std::filesystem::is_regular_file(asset)) {
+            prototypeReady_ = models_.acquire("prototype.pastel", asset.string()).has_value();
+            if (!prototypeReady_) {
+                TraceLog(LOG_WARNING, "TinyTracks: impossible de charger le prototype GLB");
+            }
+        }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
@@ -165,6 +183,9 @@ bool RaylibRenderer::open() {
  */
 void RaylibRenderer::close() noexcept {
     if (open_) {
+        // Détruire les ressources GPU AVANT le contexte Raylib.
+        models_.release("prototype.pastel");
+        prototypeReady_ = false;
         CloseWindow();
         open_ = false;
     }
@@ -257,7 +278,8 @@ void RaylibRenderer::draw(const RenderFrame& frame) {
     }
     BeginDrawing();
     ClearBackground(Color{232, 235, 220, 255});
-    drawDemoScene(frame);
+    const auto* resource = prototypeReady_ ? dynamic_cast<const RaylibModel*>(models_.get("prototype.pastel")) : nullptr;
+    drawDemoScene(frame, resource ? &resource->model() : nullptr);
     drawMenu(frame);
     EndDrawing();
 }

@@ -137,3 +137,26 @@ xvfb-run -a python tools/test_linux_ui.py build/native-release/tinytracks build/
 Le script produit onze PNG de la vraie fenêtre et un journal dans le dossier de recette. Ne pas le lancer sur une session X11 de travail : utiliser Xvfb. La recette vérifie le changement de langue sans fuite vers le monde, le zoom, l'orbite, le picking, Échap, R, le pan, la molette, le redimensionnement, l'utilisation du menu après celui-ci et la fermeture. Elle ne constitue pas un benchmark ni un test tactile. La vérification visuelle des accents est complémentaire.
 
 Résultat du 1er décembre 2026 : 14/14 CTest sur la copie du socle Linux, dont la nouvelle recette UI (script identique au blob Git). Le build complet depuis le HEAD actuel reste à effectuer ; les dernières modifications du catalogue ferroviaire ne sont pas incluses dans cette preuve.
+
+## Décor GLB de référence dans le renderer (P1.08 Linux)
+
+Le renderer charge désormais facultativement `assets/models/pastel.glb` après la création de la fenêtre. Pour produire ce modèle original, utiliser le générateur P0.08 :
+
+```sh
+python -m pip install -r art/prototypes/p008/requirements.txt
+python art/prototypes/p008/prototype.py build/prototypes-p008
+mkdir -p build/native-release/assets/models
+cp build/prototypes-p008/pastel.glb build/native-release/assets/models/pastel.glb
+cd build/native-release
+./tinytracks
+```
+
+La commande de copie est destinée au build Linux ; elle ne remplace pas l'intégration permanente des assets au dépôt. L'application utilise les chemins relatifs à son répertoire de travail, comme le script de recette UI. Sans ce GLB, elle conserve la scène de primitives. Le cache libère le modèle avant la destruction du contexte Raylib.
+
+Contrôle graphique automatisé depuis la racine du dépôt, après compilation et installation du modèle :
+
+```sh
+xvfb-run -a python tools/test_linux_ui.py build/native-release/tinytracks build/native-release/fixtures/ui-with-glb
+```
+
+Recette du 1er décembre 2026 : GCC C++23, Raylib 6.0 précompilé, Xvfb/Mesa, 14/14 CTest ; deux recettes UI réussies avec le modèle Pastel et avec la scène de repli, après correction de la visibilité du marqueur de picking. Le chargement du GLB est testé par son rendu effectif et le test `tinytracks_model_cache_test` couvre la reconstruction GPU séparément. La compilation complète du dernier HEAD GitHub et la présence du modèle dans un clone neuf restent à recetter.

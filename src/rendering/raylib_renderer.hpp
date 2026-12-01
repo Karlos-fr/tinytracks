@@ -6,6 +6,7 @@
 
 #include "platform/common/services.hpp"
 #include "rendering/renderer.hpp"
+#include "rendering/raylib_model.hpp"
 
 /** @brief Backend initial de présentation. */
 namespace tinytracks::rendering {
@@ -107,6 +108,12 @@ public:
 private:
     /** @brief Vrai si ce backend a ouvert la fenêtre. */
     bool open_{};
+    /** @brief Fabrique concrète des modèles GLB du prototype graphique. */
+    RaylibModelLoader modelLoader_{};
+    /** @brief Cache de ressources GPU possédé par le renderer. */
+    ResourceCache models_{modelLoader_};
+    /** @brief Vrai si le modèle du prototype est disponible dans le contexte courant. */
+    bool prototypeReady_{};
 };
 
 } // namespace tinytracks::rendering
