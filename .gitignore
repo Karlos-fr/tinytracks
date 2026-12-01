@@ -1,0 +1,25 @@
+# Sorties locales de compilation et de génération.
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/CMakeUserPresets.json
+
+# Environnements Python et caches.
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Paramètres locaux et caches des outils.
+/.vs/
+*.user
+.DS_Store
+Thumbs.db
+.env
+.env.local
+local.properties
+.gradle/
+
+# Ne pas exclure les modèles GLB ni les ressources sources du projet.

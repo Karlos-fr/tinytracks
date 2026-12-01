@@ -621,6 +621,17 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 ### Phase 1 — Socle multiplateforme et multilingue
 
 - [ ] P1.01 — Créer arborescence, README, gitignore, fichiers CMake et presets → build propre reproductible.
+
+  **Avancement en parallèle de la phase 0 — branche phase1/p101-socle, base main 6bda34c.** Le propriétaire a demandé de démarrer la phase 1 pendant que Codex finalise la phase 0. Cette branche ne valide pas les tâches P0 encore ouvertes.
+
+  - [x] Arborescence prévue au § 5.7 réservée dans Git : src, assets, cmake et tests (fichiers .gitkeep uniquement dans les répertoires vides ; pas de modules métier factices).
+  - [x] README.md : description, prérequis, commandes natives, organisation, licence et état réel du développement.
+  - [x] .gitignore : sorties de compilation, caches et paramètres locaux ignorés ; modèles GLB, sources Blender et code non ignorés. Vérification réelle avec git check-ignore.
+  - [x] CMakePresets.json : profils native-debug/native-release, presets configure/build/test, Ninja et répertoires de sortie distincts. CMakeLists.txt de la phase 0 conservé intégralement pour éviter les conflits avec Codex et préserver le contrôle obligatoire.
+  - [x] CMake 3.31.6 : cmake --list-presets=all et ctest --list-presets reconnaissent les deux profils. Les trois nouveaux fichiers correspondent aux versions contrôlées localement.
+  - [ ] Build propre et CTest depuis un clone complet : configuration réellement tentée pour les deux presets sur Linux, arrêt au contrôle obligatoire Tree-sitter (modules Python absents ; installation pip impossible dans cet environnement). Aucun build ni test C++ déclaré réussi. À vérifier sur la machine équipée de Codex après intégration avec main.
+
+  Aucun workflow GitHub Actions créé. Les cibles applicatives et dépendances seront isolées en P1.02, les recettes Android/Web en P1.04. Aucun changement de code de phase 0. P1.01 reste ouverte jusqu'au build reproductible et aux tests obligatoires réussis.
 - [ ] P1.02 — Isoler les cibles core/app/render/tests, épingler Raylib, JSON et Catch2 → core compilable sans GPU.
 - [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests locaux CMake/CTest → contrôle automatique reproductible.
 - [ ] P1.04 — Créer scripts de recette locaux Windows/Linux/Android/Web et produire les artefacts de build → quatre compilations vérifiées sans GitHub Actions.
