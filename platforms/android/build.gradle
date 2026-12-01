@@ -27,7 +27,7 @@ android {
         minSdk 24
         targetSdk 33
         versionCode 1
-        versionName gameBuild ? '0.1-dev' : 'p0.05'
+        versionName = gameBuild ? '0.1-dev' : 'p0.05'
         manifestPlaceholders = [tinytracks_library: probeTarget, tinytracks_gles: (gameBuild || graphicsProbe) ? '0x00030000' : '0x00020000']
 
         ndk {

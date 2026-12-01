@@ -1,0 +1,265 @@
+/**
+ * @file raylib_renderer.cpp
+ * @brief Dessine le premier plateau navigable et le menu au moyen de Raylib.
+ */
+#include "raylib_renderer.hpp"
+
+#include <raylib.h>
+
+#include <algorithm>
+#include <string>
+
+namespace {
+
+/**
+ * @brief Convertit un vecteur monde vers le type local à Raylib.
+ * @param vector Coordonnées dans le repère Y vertical.
+ * @return Vecteur Raylib.
+ */
+Vector3 toRaylib(tinytracks::core::Vec3 vector) noexcept {
+    return {static_cast<float>(vector.x), static_cast<float>(vector.y), static_cast<float>(vector.z)};
+}
+
+/**
+ * @brief Convertit un rectangle de layout en rectangle Raylib.
+ * @param rect Rectangle en pixels logiques.
+ * @return Rectangle Raylib.
+ */
+Rectangle toRaylib(tinytracks::ui::Rect rect) noexcept {
+    return {static_cast<float>(rect.x), static_cast<float>(rect.y),
+            static_cast<float>(rect.width), static_cast<float>(rect.height)};
+}
+
+/**
+ * @brief Dessine un texte UTF-8 centré en réduisant sa taille si le layout l'exige.
+ * @param text Texte traduit.
+ * @param bounds Rectangle réservé au libellé.
+ * @param nominalSize Taille nominale en pixels.
+ * @param color Couleur du texte.
+ * @return Aucun (void).
+ */
+void drawLabel(std::string_view text, tinytracks::ui::Rect bounds, double nominalSize, Color color) {
+    const std::string owned(text);
+    int size = std::max(8, static_cast<int>(nominalSize));
+    while (size > 8 && MeasureText(owned.c_str(), size) > bounds.width - 6.0) {
+        --size;
+    }
+    const int width = MeasureText(owned.c_str(), size);
+    DrawText(owned.c_str(), static_cast<int>(bounds.x + (bounds.width - width) * 0.5),
+             static_cast<int>(bounds.y + (bounds.height - size) * 0.5), size, color);
+}
+
+/**
+ * @brief Dessine un bouton du menu avec son libellé traduit.
+ * @param bounds Rectangle interactif du bouton.
+ * @param text Texte traduit.
+ * @param size Taille nominale du texte.
+ * @return Aucun (void).
+ */
+void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size) {
+    DrawRectangleRounded(toRaylib(bounds), 0.22F, 8, Color{235, 231, 217, 255});
+    drawLabel(text, bounds, size, Color{51, 65, 66, 255});
+}
+
+/**
+ * @brief Dessine le plateau provisoire, les rails et un jouet locomotive statique.
+ * @param frame Données de caméra et sélection de contrôle.
+ * @return Aucun (void).
+ */
+void drawDemoScene(const tinytracks::rendering::RenderFrame& frame) {
+    const Camera3D camera{toRaylib(frame.camera.position), toRaylib(frame.camera.target),
+                          {0.0F, 1.0F, 0.0F}, static_cast<float>(frame.camera.verticalSize),
+                          CAMERA_ORTHOGRAPHIC};
+    BeginMode3D(camera);
+    DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
+    for (int index = -8; index <= 8; ++index) {
+        DrawCube({index * 0.45F, 0.08F, 0.0F}, 0.23F, 0.16F, 1.02F,
+                 Color{154, 111, 79, 255});
+    }
+    DrawCube({0.0F, 0.20F, -0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
+    DrawCube({0.0F, 0.20F, 0.35F}, 8.0F, 0.10F, 0.09F, DARKGRAY);
+    DrawCube({0.0F, 0.50F, 0.0F}, 1.7F, 0.30F, 0.82F, Color{67, 82, 91, 255});
+    DrawCylinderEx({-0.18F, 0.94F, 0.0F}, {0.77F, 0.94F, 0.0F},
+                   0.30F, 0.30F, 16, Color{202, 91, 72, 255});
+    DrawCube({-0.55F, 0.93F, 0.0F}, 0.65F, 0.83F, 0.72F, Color{202, 91, 72, 255});
+    DrawCube({-0.55F, 1.43F, 0.0F}, 0.80F, 0.16F, 0.88F, Color{67, 82, 91, 255});
+    DrawCylinder({0.48F, 1.23F, 0.0F}, 0.12F, 0.10F, 0.43F, 12, DARKGRAY);
+    DrawCylinder({2.4F, 0.0F, 1.8F}, 0.15F, 0.15F, 0.65F, 8, BROWN);
+    DrawCylinder({2.4F, 0.40F, 1.8F}, 0.0F, 0.75F, 1.35F, 10, Color{75, 135, 95, 255});
+    DrawCylinder({2.4F, 1.08F, 1.8F}, 0.0F, 0.52F, 1.06F, 10, Color{96, 156, 112, 255});
+    if (frame.selectedGround) {
+        auto marker = toRaylib(*frame.selectedGround);
+        marker.y = 0.035F;
+        DrawCircle3D(marker, 0.24F, {1.0F, 0.0F, 0.0F}, 90.0F, ORANGE);
+    }
+    EndMode3D();
+}
+
+/**
+ * @brief Dessine les widgets du socle selon leur layout commun.
+ * @param frame Données de menu, textes et valeur du zoom.
+ * @return Aucun (void).
+ */
+void drawMenu(const tinytracks::rendering::RenderFrame& frame) {
+    const auto& menu = frame.menu;
+    if (!menu.visible) {
+        return;
+    }
+    DrawRectangleRounded(toRaylib(menu.panel), 0.08F, 8, Color{65, 87, 85, 245});
+    drawLabel(frame.title, menu.title, menu.textSize * 1.15, RAYWHITE);
+    drawButton(menu.language, frame.language, menu.textSize);
+    drawButton(menu.recenter, frame.recenter, menu.textSize);
+    drawButton(menu.orbit, frame.orbit, menu.textSize);
+    drawLabel(frame.zoomLabel, menu.zoomLabel, menu.textSize, RAYWHITE);
+    const auto track = toRaylib(menu.zoomTrack);
+    DrawRectangleRounded({track.x, track.y + track.height * 0.38F, track.width,
+                          track.height * 0.24F}, 0.9F, 8, Color{166, 188, 167, 255});
+    DrawCircleV({track.x + track.width * static_cast<float>(frame.zoomFraction),
+                 track.y + track.height * 0.5F}, track.height * 0.32F, Color{242, 206, 132, 255});
+}
+
+} // namespace
+
+/** @brief Implémentation de la fenêtre et du renderer Raylib. */
+namespace tinytracks::rendering {
+
+/**
+ * @brief Ferme la fenêtre détenue avant la destruction du backend.
+ * @param none Aucun paramètre.
+ * @return Aucun (destructeur).
+ */
+RaylibRenderer::~RaylibRenderer() {
+    close();
+}
+
+/**
+ * @brief Initialise la fenêtre ou le canevas de la plateforme.
+ * @param none Aucun paramètre.
+ * @return Vrai si Raylib est prêt.
+ */
+bool RaylibRenderer::open() {
+    if (open_) {
+        return IsWindowReady();
+    }
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+#endif
+    InitWindow(960, 600, "TinyTracks");
+    open_ = IsWindowReady();
+    if (open_) {
+        SetExitKey(KEY_NULL);
+#if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+        SetWindowMinSize(320, 240);
+#endif
+#ifndef __EMSCRIPTEN__
+        SetTargetFPS(60);
+#endif
+    }
+    return open_;
+}
+
+/**
+ * @brief Ferme la fenêtre et les ressources du socle.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::close() noexcept {
+    if (open_) {
+        CloseWindow();
+        open_ = false;
+    }
+}
+
+/**
+ * @brief Consulte la demande de fermeture native.
+ * @param none Aucun paramètre.
+ * @return Vrai si la boucle native doit s'arrêter.
+ */
+bool RaylibRenderer::shouldClose() const noexcept {
+#ifndef __EMSCRIPTEN__
+    return !open_ || WindowShouldClose();
+#else
+    return !open_;
+#endif
+}
+
+/**
+ * @brief Consulte la disponibilité et le focus de Raylib.
+ * @param none Aucun paramètre.
+ * @return Échantillon de cycle de vie.
+ */
+platform::LifecycleSample RaylibRenderer::lifecycle() const noexcept {
+    const bool ready = open_ && IsWindowReady();
+    return {ready && IsWindowFocused() && !IsWindowMinimized(), ready, false};
+}
+
+/**
+ * @brief Retourne les dimensions logiques de la fenêtre.
+ * @param none Aucun paramètre.
+ * @return Viewport en pixels logiques.
+ */
+core::Viewport RaylibRenderer::viewport() const noexcept {
+    return {static_cast<double>(GetScreenWidth()), static_cast<double>(GetScreenHeight())};
+}
+
+/**
+ * @brief Retourne le delta de la dernière image.
+ * @param none Aucun paramètre.
+ * @return Durée en secondes.
+ */
+double RaylibRenderer::frameSeconds() const noexcept {
+    return GetFrameTime();
+}
+
+/**
+ * @brief Échantillonne les entrées Raylib en données communes.
+ * @param none Aucun paramètre.
+ * @return État brut des entrées.
+ */
+platform::RawInput RaylibRenderer::sampleInput() const noexcept {
+    platform::RawInput raw{};
+    raw.touchCount = GetTouchPointCount();
+    const Vector2 position = raw.touchCount > 0 ? GetTouchPosition(0) : GetMousePosition();
+    raw.pointer = {position.x, position.y};
+    if (raw.touchCount > 1) {
+        const Vector2 second = GetTouchPosition(1);
+        raw.secondTouch = {second.x, second.y};
+    }
+    raw.primaryDown = IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    raw.panDown = IsMouseButtonDown(MOUSE_BUTTON_MIDDLE);
+    raw.orbitDown = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+    raw.wheel = GetMouseWheelMove();
+    raw.recenter = IsKeyPressed(KEY_R);
+    raw.cancel = IsKeyPressed(KEY_ESCAPE);
+    return raw;
+}
+
+/**
+ * @brief Traite les événements natifs pendant une suspension sans dessiner.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::idle() noexcept {
+#ifndef __EMSCRIPTEN__
+    PollInputEvents();
+    WaitTime(0.01);
+#endif
+}
+
+/**
+ * @brief Dessine le plateau provisoire puis les widgets en surimpression.
+ * @param frame Données de présentation de l'image.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::draw(const RenderFrame& frame) {
+    if (!open_ || !IsWindowReady()) {
+        return;
+    }
+    BeginDrawing();
+    ClearBackground(Color{232, 235, 220, 255});
+    drawDemoScene(frame);
+    drawMenu(frame);
+    EndDrawing();
+}
+
+} // namespace tinytracks::rendering

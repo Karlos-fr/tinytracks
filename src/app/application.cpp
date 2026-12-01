@@ -1,29 +1,155 @@
 /**
  * @file application.cpp
- * @brief Vérifie l'assemblage du cœur et du module de rendu avant P1.05.
+ * @brief Branche la session commune sur les lanceurs natifs et Web.
  */
 #include "application.hpp"
+#include "app/game_session.hpp"
 #include "core/project_info.hpp"
 #include "rendering/backend_info.hpp"
+#include "rendering/raylib_renderer.hpp"
 
 #include <cstdlib>
 #include <iostream>
+#include <locale>
+#include <memory>
+#include <stdexcept>
+#include <string>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#endif
+
+namespace {
 
 /**
- * @brief Orchestration de l'application.
+ * @brief Détermine la préférence de langue de l'hôte avec un override de développement.
+ * @param none Aucun paramètre.
+ * @return Identifiant de locale ou anglais de repli.
  */
+std::string preferredLocale() {
+    if (const char* overrideLocale = std::getenv("TINYTRACKS_LOCALE");
+        overrideLocale && *overrideLocale) {
+        return overrideLocale;
+    }
+#ifdef __EMSCRIPTEN__
+    const char* locale = emscripten_run_script_string("navigator.language || 'en'");
+    return locale ? locale : "en";
+#else
+    try {
+        return std::locale("").name();
+    } catch (const std::runtime_error&) {
+        return "en";
+    }
+#endif
+}
+
+#ifdef __EMSCRIPTEN__
+/** @brief État CPU conservé durant toute la vie du module Web. */
+struct WebSession {
+    /** @brief Backend de la fenêtre. */
+    tinytracks::rendering::RaylibRenderer renderer;
+    /** @brief Session indépendante du contexte GPU. */
+    tinytracks::app::GameSession game{renderer};
+    /** @brief Contexte perdu et rendu interdit. */
+    bool lost{};
+    /** @brief Reconstruction de la fenêtre demandée. */
+    bool restore{};
+};
+
+/**
+ * @brief Enregistre la perte ou la restauration du contexte sans dessiner dans le callback.
+ * @param eventType Type d'événement WebGL.
+ * @param event Données inutilisées de l'événement.
+ * @param data Pointeur non nul vers la session Web.
+ * @return Vrai pour autoriser la restauration du contexte.
+ */
+EM_BOOL webContextEvent(int eventType, const void* event, void* data) {
+    static_cast<void>(event);
+    auto& session = *static_cast<WebSession*>(data);
+    session.lost = eventType == EMSCRIPTEN_EVENT_WEBGLCONTEXTLOST;
+    session.restore = !session.lost;
+    return EM_TRUE;
+}
+
+/**
+ * @brief Exécute une image à la demande du navigateur, sans boucle bloquante.
+ * @param data Pointeur non nul vers la session Web conservée par le module.
+ * @return Aucun (void).
+ */
+void frameWeb(void* data) {
+    auto& session = *static_cast<WebSession*>(data);
+    EmscriptenVisibilityChangeEvent visibility{};
+    const bool hidden = emscripten_get_visibility_status(&visibility) == EMSCRIPTEN_RESULT_SUCCESS &&
+                        visibility.hidden;
+    if (session.lost || hidden) {
+        static_cast<void>(session.game.frame(0.0, {}, {}, {false, !session.lost, false}));
+        return;
+    }
+    if (session.restore) {
+        session.restore = false;
+        static_cast<void>(session.game.frame(0.0, {}, {}, {false, false, false}));
+        // Même reconstruction de fenêtre que la sonde P0.07 ; aucun modèle GPU persistant à ce stade.
+        session.renderer.close();
+        if (!session.renderer.open()) {
+            session.game.shutdown();
+            emscripten_cancel_main_loop();
+            return;
+        }
+    }
+    static_cast<void>(session.game.frame(session.renderer.frameSeconds(), session.renderer.sampleInput(),
+                                         session.renderer.viewport(), {true, true, false}));
+}
+#endif
+
+} // namespace
+
+/** @brief Orchestration de l'application. */
 namespace tinytracks::app {
 
 /**
- * @brief Vérifie la liaison du socle et journalise le profil compilé.
+ * @brief Vérifie la liaison du socle sans créer de contexte graphique.
  * @param none Aucun paramètre.
  * @return Code de sortie du processus.
  */
 int runLinkProbe() {
     const auto backend = rendering::graphicsBackend();
-    // Diagnostic technique, pas un texte d'interface joueur.
     std::cout << core::projectName() << " | " << backend << '\n';
     return backend == "Unsupported graphics profile" ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
+/**
+ * @brief Lance la session native ou enregistre la boucle Web.
+ * @param none Aucun paramètre.
+ * @return Code de démarrage ou de fermeture native.
+ */
+int runApplication() {
+#ifdef __EMSCRIPTEN__
+    auto session = std::make_unique<WebSession>();
+    if (!session->renderer.open() || !session->game.init(preferredLocale())) {
+        return EXIT_FAILURE;
+    }
+    emscripten_set_webglcontextlost_callback("#canvas", session.get(), EM_FALSE, webContextEvent);
+    emscripten_set_webglcontextrestored_callback("#canvas", session.get(), EM_FALSE, webContextEvent);
+    emscripten_set_main_loop_arg(frameWeb, session.release(), 0, false);
+#else
+    rendering::RaylibRenderer renderer;
+    if (!renderer.open()) {
+        return EXIT_FAILURE;
+    }
+    GameSession game(renderer);
+    if (!game.init(preferredLocale())) {
+        return EXIT_FAILURE;
+    }
+    while (!renderer.shouldClose()) {
+        const auto lifecycle = renderer.lifecycle();
+        if (!game.frame(renderer.frameSeconds(), renderer.sampleInput(), renderer.viewport(), lifecycle)) {
+            renderer.idle();
+        }
+    }
+    game.shutdown();
+#endif
+    return EXIT_SUCCESS;
 }
+
+} // namespace tinytracks::app

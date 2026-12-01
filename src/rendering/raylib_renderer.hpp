@@ -1,0 +1,112 @@
+/**
+ * @file raylib_renderer.hpp
+ * @brief Backend Raylib et accès à la fenêtre sans exposer de types Raylib.
+ */
+#pragma once
+
+#include "platform/common/services.hpp"
+#include "rendering/renderer.hpp"
+
+/** @brief Backend initial de présentation. */
+namespace tinytracks::rendering {
+
+/** @brief Possède la fenêtre Raylib et affiche les données de présentation du socle. */
+class RaylibRenderer final : public IRenderer {
+public:
+    /**
+     * @brief Construit un backend sans ouvrir de fenêtre.
+     * @param none Aucun paramètre.
+     * @return Aucun (constructeur).
+     */
+    RaylibRenderer() = default;
+
+    /**
+     * @brief Ferme la fenêtre encore ouverte.
+     * @param none Aucun paramètre.
+     * @return Aucun (destructeur).
+     */
+    ~RaylibRenderer() override;
+
+    /**
+     * @brief Interdit le partage de la fenêtre par copie.
+     * @param other Backend dont la copie est interdite.
+     * @return Aucun (constructeur).
+     */
+    RaylibRenderer(const RaylibRenderer& other) = delete;
+
+    /**
+     * @brief Interdit l'affectation de la propriété de la fenêtre.
+     * @param other Backend dont l'affectation est interdite.
+     * @return Référence au backend si l'opération était disponible.
+     */
+    RaylibRenderer& operator=(const RaylibRenderer& other) = delete;
+
+    /**
+     * @brief Initialise la fenêtre ou le canevas de la plateforme.
+     * @param none Aucun paramètre.
+     * @return Vrai si Raylib est prêt.
+     */
+    bool open();
+
+    /**
+     * @brief Ferme la fenêtre et libère les ressources Raylib du socle.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void close() noexcept;
+
+    /**
+     * @brief Consulte la demande de fermeture native ; ne pas appeler sur le Web.
+     * @param none Aucun paramètre.
+     * @return Vrai si la boucle native doit s'arrêter.
+     */
+    [[nodiscard]] bool shouldClose() const noexcept;
+
+    /**
+     * @brief Consulte la disponibilité et le focus exposés par Raylib.
+     * @param none Aucun paramètre.
+     * @return Échantillon de cycle de vie.
+     */
+    [[nodiscard]] platform::LifecycleSample lifecycle() const noexcept;
+
+    /**
+     * @brief Retourne les dimensions logiques de la surface.
+     * @param none Aucun paramètre.
+     * @return Viewport en pixels logiques.
+     */
+    [[nodiscard]] core::Viewport viewport() const noexcept;
+
+    /**
+     * @brief Retourne le delta de la dernière image.
+     * @param none Aucun paramètre.
+     * @return Durée en secondes.
+     */
+    [[nodiscard]] double frameSeconds() const noexcept;
+
+    /**
+     * @brief Échantillonne les entrées Raylib en données communes.
+     * @param none Aucun paramètre.
+     * @return État brut des entrées.
+     */
+    [[nodiscard]] platform::RawInput sampleInput() const noexcept;
+
+    /**
+     * @brief Traite les événements natifs pendant une suspension sans dessiner.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void idle() noexcept;
+
+    /**
+     * @brief Dessine la scène de démonstration et son menu traduit.
+     * @param frame Données de présentation de l'image.
+     * @return Aucun (void).
+     */
+    void draw(const RenderFrame& frame) override;
+
+private:
+    /** @brief Vrai si ce backend a ouvert la fenêtre. */
+    bool open_{};
+};
+
+} // namespace tinytracks::rendering

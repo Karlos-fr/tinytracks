@@ -17,7 +17,7 @@ cmake --build --preset native-debug
 ctest --preset native-debug
 ```
 
-Remplacer `native-debug` par `native-release` pour le profil Release. Les sorties sont isolées dans `build/native-debug` et `build/native-release`. Les presets natifs compilent le cœur C++23 et les tests Catch2 sans Raylib ni GPU. Le premier téléchargement FetchContent nécessite un accès à GitHub. Les contrôles documentaires restent obligatoires. Les sondes de la phase 0 restent accessibles selon leur configuration CMake et les commandes consignées dans le plan. Les presets Android et Web et leur recette automatisée seront traités en P1.04.
+Remplacer `native-debug` par `native-release` pour le profil Release. Les sorties sont isolées dans `build/native-debug` et `build/native-release`. Les presets natifs compilent le cœur C++23 et les tests Catch2 sans Raylib ni GPU. Le premier téléchargement FetchContent nécessite un accès à GitHub. Les contrôles documentaires restent obligatoires. Les sondes de la phase 0 restent accessibles selon leur configuration CMake et les commandes consignées dans le plan. Le lanceur de compilation local est disponible pour les quatre cibles ; leur recette intégrale reste ouverte.
 
 ## Socle applicatif (P1.02, recette complète en attente)
 
@@ -29,7 +29,7 @@ cmake --build build/app-debug
 ctest --test-dir build/app-debug --output-on-failure
 ```
 
-Le point d'entrée actuel est une sonde de liaison : il affiche le nom du projet et le profil graphique compilé, sans ouvrir de fenêtre. La boucle du jeu sera créée en P1.05. Les options de la phase 0 restent désactivées dans ce dossier. Les builds de sondes et du jeu doivent utiliser des dossiers distincts (notamment pour éviter la macro Android de destruction forcée du contexte).
+Le point d'entrée normal lance une scène interactive provisoire (primitives 3D, caméra et menu bilingue). `tinytracks --verify` exécute seulement la sonde de liaison sans fenêtre. La compilation et le rendu réels du socle applicatif restent à recetter. Voir [le guide de compilation](docs/BUILD.md). Les options de la phase 0 restent désactivées dans ce dossier. Les builds de sondes et du jeu doivent utiliser des dossiers distincts (notamment pour éviter la macro Android de destruction forcée du contexte).
 
 Dépendances FetchContent épinglées : Raylib 6.0 (zlib/libpng), nlohmann/json 3.12.0 (MIT), Catch2 3.8.1 (Boost Software License 1.0, tests uniquement). Les sources et notices originales de chaque dépendance restent soumises à leurs licences respectives ; conserver les notices lors d'une distribution. Le correctif ES3 de P0.07 est appliqué automatiquement au checkout Raylib Android téléchargé. En cas d'override local, le checkout doit correspondre au commit épinglé et être déjà corrigé pour Android.
 
