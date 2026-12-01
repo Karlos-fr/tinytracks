@@ -1,0 +1,7 @@
+# @file requirements.txt
+# @brief Dépendances de production et de rendu des prototypes P0.08.
+numpy==2.3.5
+scipy==1.17.0
+trimesh==4.11.1
+vtk==9.6.2
+Pillow==12.3.0
