@@ -6,12 +6,13 @@
 
 #include "app/frame_loop.hpp"
 #include "i18n/catalog_data.hpp"
-#include "platform/common/services.hpp"
+#include "platform/common/host_services.hpp"
 #include "rendering/renderer.hpp"
 
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
@@ -29,12 +30,14 @@ public:
     /**
      * @brief Démarre la session avec une locale initiale.
      * @param locale Identifiant système ou choix explicite de langue.
+     * @param services Services possédés par la session, éventuellement indisponibles.
      * @return Vrai si la session a été initialisée.
      */
-    bool init(std::string_view locale) {
+    bool init(std::string_view locale, platform::HostServices services = platform::HostServices{}) {
         if (!loop_.init()) {
             return false;
         }
+        services_ = std::move(services);
         catalogs_.setLocale(i18n::resolveLocale(locale));
         camera_ = {};
         input_.reset();
@@ -118,12 +121,22 @@ public:
     }
 
     /**
+     * @brief Expose les services non graphiques pour les futures commandes de persistance.
+     * @param none Aucun paramètre.
+     * @return Référence non propriétaire, valable jusqu'à l'arrêt de la session.
+     */
+    [[nodiscard]] platform::HostServices& services() noexcept {
+        return services_;
+    }
+
+    /**
      * @brief Arrête la session sans dépendre de la fermeture du contexte graphique.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void shutdown() noexcept {
         loop_.shutdown();
+        services_ = {};
         input_.reset();
         menu_.reset();
     }
@@ -131,6 +144,8 @@ public:
 private:
     /** @brief Renderer non propriétaire. */
     rendering::IRenderer& renderer_;
+    /** @brief Services non graphiques détenus par la session. */
+    platform::HostServices services_;
     /** @brief Horloge et état de vie. */
     FrameLoop loop_;
     /** @brief Normalisation des gestes. */

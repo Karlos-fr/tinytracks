@@ -126,7 +126,7 @@ int runLinkProbe() {
 int runApplication() {
 #ifdef __EMSCRIPTEN__
     auto session = std::make_unique<WebSession>();
-    if (!session->renderer.open() || !session->game.init(preferredLocale())) {
+    if (!session->renderer.open() || !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }
     emscripten_set_webglcontextlost_callback("#canvas", session.get(), EM_FALSE, webContextEvent);
@@ -138,7 +138,7 @@ int runApplication() {
         return EXIT_FAILURE;
     }
     GameSession game(renderer);
-    if (!game.init(preferredLocale())) {
+    if (!game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }
     while (!renderer.shouldClose()) {

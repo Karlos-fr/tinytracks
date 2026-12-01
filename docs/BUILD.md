@@ -106,3 +106,10 @@ ctest --preset native-release
 Utiliser un chemin absolu pour TINYTRACKS_PROTOTYPE_DIR si la configuration est lancée depuis un autre répertoire. Sous Linux sans écran, exécuter `LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ctest --preset native-release`. La recette ouvre une fenêtre, charge les deux scènes, vérifie leurs maillages, matériaux et pixels, détruit puis recrée le contexte et contrôle la restauration. Les quatre captures sont écrites dans `build/native-release/fixtures/p008-render/`. Sans TINYTRACKS_PROTOTYPE_DIR, le test graphique est compilé mais n'est pas enregistré dans CTest.
 
 Le chargeur est limité aux GLB statiques originaux sans textures ni animations. Le rendu utilise le shader par défaut ; seuls les facteurs émissifs sont restaurés, pas encore les effets d'éclairage. Recette Linux réussie (8/8 CTest) ; l'intégration dans la scène interactive et les autres plateformes reste à valider.
+
+
+## Services de fichiers (P1.06)
+
+Les assets du bureau sont copiés à côté de l'exécutable. Données utilisateur : `%LOCALAPPDATA%/TinyTracks` sous Windows, `$XDG_DATA_HOME/TinyTracks` ou `$HOME/.local/share/TinyTracks` sous Linux ; Android utilise le répertoire privé NativeActivity, Web utilise IDBFS. Les réponses de stockage sont consommées avec poll et le pont Web n'annonce le succès qu'après synchronisation. Le stockage de mondes et les réglages ne sont pas encore raccordés aux commandes joueur.
+
+Les tests natifs incluent tinytracks_platform_tests et, si Node est installé, tinytracks_web_storage_protocol. Ce dernier simule le système de fichiers IDBFS ; il ne valide pas IndexedDB réel ni la compilation Emscripten. Recette Linux 10/10 ; Android et Web restent à tester.

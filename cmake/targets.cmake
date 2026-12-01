@@ -74,6 +74,16 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_session_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_session_tests)
     add_test(NAME tinytracks_session_tests COMMAND tinytracks_session_tests)
+
+    add_executable(tinytracks_platform_tests "${PROJECT_SOURCE_DIR}/tests/unit/platform_services_test.cpp")
+    target_link_libraries(tinytracks_platform_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_platform_tests)
+    add_test(NAME tinytracks_platform_tests COMMAND tinytracks_platform_tests)
+    find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
+    if(TINYTRACKS_NODE_EXECUTABLE)
+        add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tools/test_web_storage.js")
+    endif()
 endif()
 
 if(TINYTRACKS_BUILD_APP)
@@ -152,9 +162,16 @@ if(TINYTRACKS_BUILD_APP)
     set_target_properties(tinytracks_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
     tinytracks_configure_target(tinytracks_render)
 
-    add_library(tinytracks_app STATIC "${PROJECT_SOURCE_DIR}/src/app/application.cpp")
+    add_library(tinytracks_app STATIC
+        "${PROJECT_SOURCE_DIR}/src/app/application.cpp"
+        "${PROJECT_SOURCE_DIR}/src/platform/common/host_services.cpp")
     target_include_directories(tinytracks_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(tinytracks_app PRIVATE tinytracks_core tinytracks_render)
+    target_link_libraries(tinytracks_app PRIVATE tinytracks_core tinytracks_render raylib)
+    if(ANDROID)
+        target_include_directories(tinytracks_app PRIVATE
+            "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
+        target_link_libraries(tinytracks_app PRIVATE android)
+    endif()
     set_target_properties(tinytracks_app PROPERTIES POSITION_INDEPENDENT_CODE ON)
     tinytracks_configure_target(tinytracks_app)
 
@@ -169,6 +186,24 @@ if(TINYTRACKS_BUILD_APP)
             set_property(TARGET tinytracks APPEND PROPERTY LINK_DEPENDS "${webShell}")
             target_link_options(tinytracks PRIVATE "SHELL:--shell-file \"${webShell}\"")
         endif()
+    endif()
+    file(GLOB_RECURSE tinytracksAssets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
+    if(EMSCRIPTEN)
+        set(storageJs "${PROJECT_SOURCE_DIR}/platforms/web/storage.js")
+        set(storageLibrary "${PROJECT_SOURCE_DIR}/platforms/web/storage_library.js")
+        set_property(TARGET tinytracks APPEND PROPERTY LINK_DEPENDS
+            "${storageJs}" "${storageLibrary}" ${tinytracksAssets})
+        target_link_options(tinytracks PRIVATE
+            "SHELL:--pre-js \"${storageJs}\""
+            "SHELL:--js-library \"${storageLibrary}\""
+            "SHELL:--embed-file \"${PROJECT_SOURCE_DIR}/assets@/assets\""
+            -lidbfs.js -sFORCE_FILESYSTEM=1)
+    elseif(NOT ANDROID)
+        set_property(TARGET tinytracks APPEND PROPERTY LINK_DEPENDS ${tinytracksAssets})
+        add_custom_command(TARGET tinytracks POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                "${PROJECT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:tinytracks>/assets"
+            VERBATIM)
     endif()
     target_link_libraries(tinytracks PRIVATE tinytracks_app)
     tinytracks_configure_target(tinytracks)
