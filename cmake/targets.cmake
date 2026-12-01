@@ -43,7 +43,9 @@ function(tinytracks_configure_target target)
     tinytracks_apply_quality(${target})
 endfunction()
 
-add_library(tinytracks_core STATIC "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp")
+add_library(tinytracks_core STATIC
+    "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/world.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -79,6 +81,11 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_platform_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_platform_tests)
     add_test(NAME tinytracks_platform_tests COMMAND tinytracks_platform_tests)
+
+    add_executable(tinytracks_world_tests "${PROJECT_SOURCE_DIR}/tests/unit/world_test.cpp")
+    target_link_libraries(tinytracks_world_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_world_tests)
+    add_test(NAME tinytracks_world_tests COMMAND tinytracks_world_tests)
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
