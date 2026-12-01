@@ -3,6 +3,10 @@
 
 option(TINYTRACKS_BUILD_CORE "Compiler le cœur indépendant du GPU" OFF)
 option(TINYTRACKS_BUILD_APP "Compiler le socle applicatif et Raylib" OFF)
+option(TINYTRACKS_LINUX_UI_TEST "Activer la recette graphique X11 isolée sous Linux" OFF)
+if(TINYTRACKS_LINUX_UI_TEST AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT TINYTRACKS_BUILD_APP OR NOT TINYTRACKS_BUILD_TESTS OR CMAKE_CROSSCOMPILING))
+    message(FATAL_ERROR "La recette UI exige un build Linux natif avec application et tests.")
+endif()
 option(TINYTRACKS_BUILD_TESTS "Compiler les tests natifs Catch2" OFF)
 
 if(TINYTRACKS_BUILD_APP AND (TINYTRACKS_SCENE_PROBE OR TINYTRACKS_GRAPHICS_PROBE))
@@ -233,6 +237,21 @@ if(TINYTRACKS_BUILD_APP)
     if(NOT ANDROID AND NOT EMSCRIPTEN)
         add_test(NAME tinytracks_link_probe COMMAND tinytracks --verify)
         set_tests_properties(tinytracks_link_probe PROPERTIES TIMEOUT 10)
+        if(TINYTRACKS_LINUX_UI_TEST)
+            find_program(TINYTRACKS_XVFB_RUN_EXECUTABLE NAMES xvfb-run REQUIRED)
+            execute_process(
+                COMMAND "${Python3_EXECUTABLE}" -c "from PIL import Image, ImageChops; from Xlib.ext import xtest"
+                RESULT_VARIABLE tinytracksUiDependencies
+            )
+            if(NOT tinytracksUiDependencies EQUAL 0)
+                message(FATAL_ERROR "Installer les dépendances de recette UI : Pillow et python-xlib.")
+            endif()
+            add_test(NAME tinytracks_linux_ui
+                COMMAND "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a "${Python3_EXECUTABLE}"
+                    "${PROJECT_SOURCE_DIR}/tools/test_linux_ui.py" "$<TARGET_FILE:tinytracks>"
+                    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui")
+            set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 60)
+        endif()
         if(TINYTRACKS_BUILD_TESTS)
             add_executable(tinytracks_model_cache_test
                 "${PROJECT_SOURCE_DIR}/tests/integration/model_cache_test.cpp")

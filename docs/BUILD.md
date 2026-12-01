@@ -1,5 +1,7 @@
 # Compilation et recette locale
 
+**Priorité actuelle : Linux natif.** Les commandes Windows, Android et Web sont conservées pour les portages ultérieurs, sans obligation de les exécuter à chaque modification.
+
 ## Prérequis communs
 
 Git, Python 3.10+, CMake 3.20+, Ninja et compilateur C++23. Installer les modules du contrôle documentaire depuis la racine :
@@ -113,3 +115,25 @@ Le chargeur est limité aux GLB statiques originaux sans textures ni animations.
 Les assets du bureau sont copiés à côté de l'exécutable. Données utilisateur : `%LOCALAPPDATA%/TinyTracks` sous Windows, `$XDG_DATA_HOME/TinyTracks` ou `$HOME/.local/share/TinyTracks` sous Linux ; Android utilise le répertoire privé NativeActivity, Web utilise IDBFS. Les réponses de stockage sont consommées avec poll et le pont Web n'annonce le succès qu'après synchronisation. Le stockage de mondes et les réglages ne sont pas encore raccordés aux commandes joueur.
 
 Les tests natifs incluent tinytracks_platform_tests et, si Node est installé, tinytracks_web_storage_protocol. Ce dernier simule le système de fichiers IDBFS ; il ne valide pas IndexedDB réel ni la compilation Emscripten. Recette Linux 10/10 ; Android et Web restent à tester.
+
+## Recette automatisée de l'interface Linux (P1.07/P1.10)
+
+Le script de recette est indépendant de la simulation et ne nécessite aucune modification du moteur. Il utilise un serveur X11 isolé (Xvfb), le rendu Mesa logiciel et des événements natifs XTest. Installer `xvfb` et `xauth` selon la distribution, puis les dépendances Python de test dans l'environnement de CMake :
+
+```sh
+python -m pip install Pillow python-xlib
+cmake --preset native-release -DTINYTRACKS_BUILD_APP=ON -DTINYTRACKS_BUILD_TESTS=ON \
+  -DTINYTRACKS_LINUX_UI_TEST=ON
+cmake --build --preset native-release
+ctest --preset native-release -R '^tinytracks_linux_ui$' --output-on-failure
+```
+
+En mode hors ligne, ajouter les overrides du paragraphe Raylib précompilé. Pour le lancement direct du même test :
+
+```sh
+xvfb-run -a python tools/test_linux_ui.py build/native-release/tinytracks build/native-release/fixtures/linux-ui
+```
+
+Le script produit onze PNG de la vraie fenêtre et un journal dans le dossier de recette. Ne pas le lancer sur une session X11 de travail : utiliser Xvfb. La recette vérifie le changement de langue sans fuite vers le monde, le zoom, l'orbite, le picking, Échap, R, le pan, la molette, le redimensionnement, l'utilisation du menu après celui-ci et la fermeture. Elle ne constitue pas un benchmark ni un test tactile. La vérification visuelle des accents est complémentaire.
+
+Résultat du 1er décembre 2026 : 14/14 CTest sur la copie du socle Linux, dont la nouvelle recette UI (script identique au blob Git). Le build complet depuis le HEAD actuel reste à effectuer ; les dernières modifications du catalogue ferroviaire ne sont pas incluses dans cette preuve.
