@@ -96,6 +96,12 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_rail_pose_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_rail_pose_tests)
     add_test(NAME tinytracks_rail_pose_tests COMMAND tinytracks_rail_pose_tests)
+
+    add_executable(tinytracks_rail_catalog_tests "${PROJECT_SOURCE_DIR}/tests/unit/rail_catalog_test.cpp")
+    target_link_libraries(tinytracks_rail_catalog_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_rail_catalog_tests)
+    add_test(NAME tinytracks_rail_catalog_tests COMMAND tinytracks_rail_catalog_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
