@@ -383,14 +383,14 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   - [x] Licence et conséquences documentées dans [LICENSE](LICENSE).
   - [x] Décision du propriétaire : code accessible et modifiable sans exploitation commerciale ; [PolyForm Noncommercial 1.0.0 et périmètre](LICENSE).
   - Recette documentaire : cohérence avec AGENTS.md et le plan vérifiée. Le contrôleur local n'a pas été exécuté : les modules Tree-sitter requis sont absents de l'environnement de travail et leur installation n'a pas abouti. Aucun changement de code applicatif ni de contrôleur pour cette tâche. P0.02 validée sur ses livrables documentaires après vérification des fichiers distants ; P0.03 reste à réaliser séparément.
-- [ ] P0.03 — Tester C++23 et les fonctionnalités C++26 souhaitées sur les quatre compilateurs → matrice des résultats et versions retenues.
+- [x] P0.03 — Tester C++23 et les fonctionnalités C++26 souhaitées sur les quatre compilateurs → matrice des résultats et versions retenues.
 
   - [x] Sonde reproductible : [tools/probe_cpp.py](tools/probe_cpp.py), Python standard, sans GitHub Actions et sans dépendance au moteur.
   - [x] Linux x86_64 : compilation, liaison et exécution des sondes avec GCC 14.2.0 et Clang 17.0.0 (bibliothèque standard disponible sur l'hôte).
-  - Windows x64 : MSVC et sa bibliothèque standard ont compilé, lié et exécuté les deux sondes C++23.
-  - Android ARM64 : Clang NDK et libc++ ont compilé et lié les sondes pour l'API 24. Les binaires AArch64 ont été exécutés sous Android API 37 dans l'émulateur x86_64 via `libndk_translation.so`.
-  - WebAssembly : Emscripten et libc++ ont produit des binaires wasm32 exécutés sous Node.js.
-  - Les versions de référence et le choix du standard sont consignés dans la [décision P0.03](docs/decisions/p0_03_toolchains_cpp.md).
+  - [x] Windows x64 : MSVC et sa bibliothèque standard ont compilé, lié et exécuté les deux sondes C++23.
+  - [x] Android ARM64 : Clang NDK et libc++ ont compilé et lié les sondes pour l'API 24. Les binaires AArch64 ont été exécutés sous Android API 37 dans l'émulateur x86_64 via `libndk_translation.so`.
+  - [x] WebAssembly : Emscripten et libc++ ont produit des binaires wasm32 exécutés sous Node.js.
+  - [x] Les versions de référence et le choix du standard sont consignés dans la [décision P0.03](docs/decisions/p0_03_toolchains_cpp.md).
 
   **Matrice de recette P0.03 — résultats réellement obtenus le 1er décembre 2026**
 
@@ -429,7 +429,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
   La recette Android sur matériel ARM64 et l'exécution sur un système à l'API minimale restent à vérifier. La recette graphique et tactile sur appareil réel relève de P0.05, et la recette navigateur de P0.06.
 
-  La case P0.03 reste ouverte jusqu'à vérification de la mise à jour distante, conformément à [AGENTS.md](AGENTS.md). Les résultats ci-dessus sont ceux de la recette locale.
+  Le commit de recette `bb7e233` a été vérifié sur `origin/main` avant la clôture de P0.03. La recette a été exécutée localement, sans GitHub Actions.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
 - [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
 - [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
