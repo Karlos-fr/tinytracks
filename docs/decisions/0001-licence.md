@@ -6,7 +6,7 @@
 
 ## Décision
 
-Le propriétaire souhaite que le code demeure public, consultable, utilisable, modifiable et partageable à des fins non commerciales, sans autoriser son exploitation commerciale par des tiers. Le code original et les scripts logiciels sont donc placés sous la **PolyForm Noncommercial License 1.0.0** (SPDX : PolyForm-Noncommercial-1.0.0). Le texte officiel, non modifié, figure dans [LICENSE](../../LICENSE). Le [périmètre](../../LICENSE_SCOPE.md) est explicite.
+Le propriétaire souhaite que le code demeure public, consultable, utilisable, modifiable et partageable à des fins non commerciales, sans autoriser son exploitation commerciale par des tiers. Le code original et les scripts logiciels sont donc placés sous la **PolyForm Noncommercial License 1.0.0** (SPDX : PolyForm-Noncommercial-1.0.0). Le texte officiel, non modifié, figure dans [LICENSE](../../LICENSE), suivi d'une notice distincte précisant le périmètre d'application.
 
 Les ressources graphiques, modèles 3D, sons, logos et la documentation originaux ne sont pas inclus dans cette concession de droits en l'absence d'une demande explicite les concernant. Les droits effectivement détenus sur ces éléments sont réservés. Les composants tiers restent soumis à leurs propres licences. Aucun droit sur un élément non protégeable n'est présumé.
 
