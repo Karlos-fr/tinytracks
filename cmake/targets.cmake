@@ -17,6 +17,7 @@ endif()
 
 enable_language(CXX)
 include(FetchContent)
+include("${PROJECT_SOURCE_DIR}/cmake/quality.cmake")
 
 # Versions épinglées au commit exact, pas à une branche ou un tag mutable.
 set(JSON_BuildTests OFF CACHE BOOL "Tests propres à nlohmann/json" FORCE)
@@ -38,6 +39,7 @@ function(tinytracks_configure_target target)
         CXX_EXTENSIONS NO
     )
     add_dependencies(${target} check_coding_rules)
+    tinytracks_apply_quality(${target})
 endfunction()
 
 add_library(tinytracks_core STATIC "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp")
@@ -145,6 +147,9 @@ if(TINYTRACKS_BUILD_APP)
         add_executable(tinytracks "${PROJECT_SOURCE_DIR}/src/main.cpp")
         if(EMSCRIPTEN)
             set_target_properties(tinytracks PROPERTIES SUFFIX ".html")
+            set(webShell "${PROJECT_SOURCE_DIR}/platforms/web/scene_shell.html")
+            set_property(TARGET tinytracks APPEND PROPERTY LINK_DEPENDS "${webShell}")
+            target_link_options(tinytracks PRIVATE "SHELL:--shell-file \"${webShell}\"")
         endif()
     endif()
     target_link_libraries(tinytracks PRIVATE tinytracks_app)

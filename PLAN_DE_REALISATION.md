@@ -657,7 +657,13 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   ```
   Aucun GitHub Actions. Aucun résultat de performance déduit de ces contrôles.
 - [ ] P1.03 — Ajouter outils de formatage, analyse statique, sanitizers et tests locaux CMake/CTest → contrôle automatique reproductible.
+
+  Avancement : [cmake/quality.cmake](cmake/quality.cmake), .clang-format et .clang-tidy ajoutés. Diagnostics /W4 ou -Wall/-Wextra/-Wpedantic sur les cibles propres ; options TINYTRACKS_FORMAT_CHECK (clang-format --dry-run --Werror), TINYTRACKS_CLANG_TIDY (analyse des cibles propres) et TINYTRACKS_SANITIZERS (ASan/UBSan natifs GCC/Clang, rejet explicite des cibles incompatibles). Le contrôle documentaire obligatoire reste inchangé. Recette réelle : module CMake exact (blob 0ecff9d31d4a3673d19c0d35983c00912130b744) testé sous GCC 14.2 avec une bibliothèque et un exécutable synthétiques instrumentés, CTest 1/1 réussi. clang-format, clang-tidy et Tree-sitter absents ici ; contrôle des sources du jeu et recette de l'ensemble des cibles encore à effectuer. Les outils de qualité facultatifs ne sont pas activés par défaut pour ne pas imposer leur installation aux builds de jeu.
+
 - [ ] P1.04 — Créer scripts de recette locaux Windows/Linux/Android/Web et produire les artefacts de build → quatre compilations vérifiées sans GitHub Actions.
+
+  Avancement : [tools/build_local.py](tools/build_local.py) pilote les builds locaux Windows/Linux (Ninja/CMake/CTest), Web (emcmake, HTML/JS/WASM) et Android (Gradle, mode gameBuild, APK ARM64) ; Debug/Release, vérification des artefacts, arrêt sur erreur, --dry-run. Les sondes P0 restent disponibles dans leur mode dédié. Le shell HTML et le manifeste Android sont adaptés à la cible applicative. Recette effectuée : py_compile, quatre dry-runs Debug réussis et rejet d'un argument CMake Android non supporté ; blob exact 44423f97c3a2622ddb03b41aa6f5ad1cc2773ff5. Aucun artefact du jeu n'a été compilé ici : dépendances Python et C++ indisponibles, DNS GitHub bloqué ; Gradle et Emscripten non vérifiés. P1.04 reste ouverte jusqu'aux quatre builds réels. Aucun GitHub Actions.
+
 - [ ] P1.05 — Implémenter App init/frame/shutdown, horloge fixe et gestion pause/reprise → test de delta anormal et suspension.
 - [ ] P1.06 — Introduire services stockage/ressources/cycle de vie et adaptateurs minimaux → tests avec faux services.
 - [ ] P1.07 — Normaliser souris, clavier et tactile en actions communes → mêmes commandes métier sur les quatre cibles.

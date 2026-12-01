@@ -1,0 +1,5 @@
+# @file .clang-tidy
+# @brief Analyse statique des erreurs et des coûts évitables.
+Checks: '-*,bugprone-*,clang-analyzer-*,performance-*'
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(^|[/\\])src[/\\]'
