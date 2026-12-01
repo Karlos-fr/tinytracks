@@ -204,6 +204,12 @@ La palette n'apparaît que lorsque la hauteur de fenêtre permet de conserver le
 
 Recette Linux du 1er décembre 2026 : **22/22 CTest** avec build qualité GCC 14.2/LLVM 20.1.2. La recette X11 injecte de vrais événements souris pour choisir un droit, afficher son aperçu, le poser, tourner l'aperçu suivant, sélectionner la pièce et la supprimer. Les captures verte et posée ont été inspectées visuellement. Les tests sans GPU couvrent aussi l'aimantation compatible, le refus d'une orientation incompatible, la collision polygonale et la sélection. Le cœur Debug passe **16/16 CTest** sous ASan, UBSan et détection de fuites.
 
+### Connexions simples et routes (P2.D)
+
+Le graphe est intégralement reconstruit depuis la liste des instances et le catalogue après chaque pose ou suppression. Chaque route catalogue devient une arête interne ; deux ports absolus compatibles créent une seule arête externe réciproque. La reconstruction refuse qu'un même port rencontre plusieurs voisins et ne conserve aucun index persistant parallèle.
+
+Recette Linux du 1er décembre 2026 : la recette sans GPU assemble huit courbes R72 en boucle fermée, puis un R40 avec un droit sur chaque sortie. Elle vérifie 11 instances, 10 raccords externes exclusifs et 12 routes internes, sans rail manquant. Le build qualité passe **23/23 CTest** et le cœur Debug **17/17 CTest** sous ASan/UBSan avec détection de fuites. Les interactions de pose à la souris restent couvertes par les deux recettes X11 réelles de l'éditeur.
+
 **Recette disponible au 1er décembre 2026 :** configuration CMake et compilation dans un dossier de build neuf, 15/15 CTest sous GCC 14.2/Raylib 6.0 précompilé, rendu et cache GPU sous Xvfb/Mesa, et validation négative des GLB. Cette exécution a été réalisée sur une **copie locale de sources partielle** où le générateur était remplacé par une fixture de copie des modèles précédemment validés ; elle valide le branchement CMake, la distribution et les tests, pas la régénération réelle depuis le HEAD GitHub. Les tâches P1.01, P1.03, P1.08 et P1.13 conservent leurs cases ouvertes jusqu'aux recettes restantes.
 
 ### Isolation des tests GPU Linux

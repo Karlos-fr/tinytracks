@@ -60,6 +60,8 @@ Le socle existe ; pas de réécriture.
 
   **Recette Linux du 1er décembre 2026** — La palette bilingue pilote les quatre types V4, un aperçu vert/rouge, la rotation par pas de 45°, la pose, la sélection et la suppression. L'aimantation recherche les ports libres compatibles dans la liste simple ; une orientation proche incompatible et les intersections polygonales non raccordées sont refusées. Le build qualité GCC 14.2/LLVM 20.1.2 passe **22/22 CTest**, dont une recette X11 réelle de toute la séquence souris. Les captures de l'aperçu valide et de la pièce posée ont été vérifiées visuellement. Le cœur Debug passe **16/16 CTest** sous ASan/UBSan avec détection de fuites.
 - [ ] P2.D — Connexions simples entre ports et routes internes. Recette : construire à la souris un ovale et une dérivation, sans rail manquant ni chevauchement manifeste.
+
+  **Recette Linux du 1er décembre 2026** — Le graphe reconstruit les routes internes et les raccords externes réciproques après chaque édition, avec exclusivité de chaque port. La recette métier assemble un ovale fermé de huit courbes et une dérivation R40 reliée à deux droits : 11 instances, 10 raccords externes et 12 routes internes, sans rail manquant. Les interactions de pose restent exercées par les recettes souris X11 réelles. Le build qualité GCC 14.2/LLVM 20.1.2 passe **23/23 CTest** ; le cœur Debug passe **17/17 CTest** sous ASan/UBSan avec détection de fuites.
 - [ ] P2.E — Ajouter seulement les variantes indispensables constatées en jouant : droit court, courbe symétrique, aiguillage gauche (miroir vérifié), butoir si nécessaire. Pas de génération industrielle préalable.
 
 Jalon : construire un circuit fermé et une dérivation à la souris dans le vrai jeu Linux.

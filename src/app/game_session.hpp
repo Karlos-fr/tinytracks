@@ -9,6 +9,7 @@
 #include "platform/common/host_services.hpp"
 #include "railway/catalog_showcase.hpp"
 #include "railway/rail_editor.hpp"
+#include "railway/rail_network.hpp"
 #include "rendering/renderer.hpp"
 #include "world/flat_board.hpp"
 
@@ -65,6 +66,10 @@ public:
                         return false;
                     }
                     rails_ = std::move(*showcase);
+                    if (!refreshNetwork()) {
+                        shutdown();
+                        return false;
+                    }
                 } catch (const std::exception &) {
                     shutdown();
                     return false;
@@ -145,6 +150,9 @@ public:
         if ((controls.deletePiece || actions.remove) && selectedRail_) {
             if (rails_.remove(*selectedRail_)) {
                 selectedRail_.reset();
+                if (!refreshNetwork()) {
+                    return false;
+                }
             }
         }
         preview_.reset();
@@ -178,7 +186,13 @@ public:
                     if (previewAllowed_ && preview_ && candidate) {
                         const auto added = rails_.add(preview_->type, candidate->pose);
                         if (added) {
-                            selectedRail_ = *added;
+                            if (refreshNetwork()) {
+                                selectedRail_ = *added;
+                            } else {
+                                if (!rails_.remove(*added)) {
+                                    return false;
+                                }
+                            }
                         }
                     }
                 } else if (selected_) {
@@ -239,11 +253,26 @@ public:
         services_ = {};
         rails_ = {};
         railCatalog_ = {};
+        network_ = {};
         input_.reset();
         menu_.reset();
     }
 
 private:
+    /**
+     * @brief Reconstruit le graphe simple après une modification de la liste.
+     * @param none Aucun paramètre.
+     * @return Vrai si tous les ports restent réciproques et exclusifs.
+     */
+    bool refreshNetwork() {
+        auto network = railway::buildRailNetwork(railCatalog_, rails_);
+        if (!network) {
+            return false;
+        }
+        network_ = std::move(*network);
+        return true;
+    }
+
     /** @brief Ordre stable des quatre références proposées dans la palette. */
     static constexpr std::array<std::string_view, 4> kPieceTypes{
         "rail.straight_2", "rail.curve_r72_45", "rail.turnout_r40_right",
@@ -258,6 +287,8 @@ private:
     railway::PlacedRailList rails_;
     /** @brief Catalogue partagé possédé par la session pour valider l'édition. */
     railway::RailCatalog railCatalog_;
+    /** @brief Routes internes et connexions externes reconstruites après chaque édition. */
+    railway::RailNetwork network_;
     /** @brief Horloge et état de vie. */
     FrameLoop loop_;
     /** @brief Normalisation des gestes. */
