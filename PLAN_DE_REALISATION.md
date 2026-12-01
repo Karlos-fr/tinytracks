@@ -387,37 +387,49 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
   - [x] Sonde reproductible : [tools/probe_cpp.py](tools/probe_cpp.py), Python standard, sans GitHub Actions et sans dépendance au moteur.
   - [x] Linux x86_64 : compilation, liaison et exécution des sondes avec GCC 14.2.0 et Clang 17.0.0 (bibliothèque standard disponible sur l'hôte).
-  - [ ] Windows x64 : valider MSVC et sa bibliothèque standard sur une installation complète.
-  - [ ] Android ARM64 : valider Clang NDK et libc++ avec le niveau API choisi.
-  - [ ] WebAssembly : valider Emscripten et sa bibliothèque standard ; exécuter les sondes WASM.
-  - [ ] Retenir les versions minimales et épinglées après validation des quatre chaînes.
+  - Windows x64 : MSVC et sa bibliothèque standard ont compilé, lié et exécuté les deux sondes C++23.
+  - Android ARM64 : Clang NDK et libc++ ont compilé et lié les sondes pour l'API 24. Les binaires AArch64 ont été exécutés sous Android API 37 dans l'émulateur x86_64 via `libndk_translation.so`.
+  - WebAssembly : Emscripten et libc++ ont produit des binaires wasm32 exécutés sous Node.js.
+  - Les versions de référence et le choix du standard sont consignés dans la [décision P0.03](docs/decisions/p0_03_toolchains_cpp.md).
 
   **Matrice de recette P0.03 — résultats réellement obtenus le 1er décembre 2026**
 
   | Cible / outil | C++23 : mode et bibliothèque | Mode C++26 expérimental | static_assert avec expression | Indexation des packs | État |
   |---|---|---|---|---|---|
-  | Linux GCC 14.2.0 | 2/2, exécutés | OK, exécuté | OK | Échec compilation | C++23 validé sur cette configuration |
-  | Linux Clang 17.0.0 | 2/2, exécutés | OK, exécuté | OK | OK | C++23 validé sur cette configuration |
-  | Windows clang-cl 17 (hôte Linux, sans SDK Windows) | 0/2, compilation seule | Échec : en-têtes standard manquants | Non vérifié | Syntaxe compilée seule | Non validé ; MSVC et SDK absents |
-  | Android NDK | Non testé | Non testé | Non testé | Non testé | SDK/NDK absent |
-  | Web Emscripten | Non testé | Non testé | Non testé | Non testé | em++/SDK absent |
+  | Linux x86_64, GCC 14.2.0 et libstdc++ | 2/2, exécutés | 3/4, exécutés | OK | Échec compilation | C++23 validé |
+  | Linux x86_64, Clang 17.0.0 (recette précédente) | 2/2, exécutés | 4/4, exécutés | OK | OK | Résultat complémentaire |
+  | Windows x64, MSVC 19.44.35228 et SDK 10.0.26100.0 | 2/2, exécutés | 2/4, exécutés | Échec compilation | Échec compilation | C++23 validé |
+  | Android ARM64, NDK 30.0.16248370, Clang 21.0.0 et libc++ | 2/2, exécutés | 4/4, exécutés | OK | OK | C++23 validé sur émulateur via traduction ARM64 |
+  | Web wasm32, Emscripten 7.0.0 et libc++ | 2/2, exécutés | 4/4, exécutés | OK | OK | C++23 validé sous Node.js 24.19.0 |
 
-  La sonde de bibliothèque compile et vérifie std::expected, std::span, std::views::zip et std::to_underlying. Sur Linux, la macro __cplusplus vaut 202302 en mode C++23 et 202400 dans le mode expérimental -std=c++2c pour les deux compilateurs. La sonde C++26 est indicative, non exhaustive ; aucun compilateur n'est déclaré conforme à l'intégralité du standard. Résultats globaux : GCC 2/2 en C++23 et 3/4 en mode expérimental ; Clang 2/2 et 4/4. Les deux scripts se terminent avec le code 0 (le retour dépend du socle C++23). Le test clang-cl retourne 1 ; il ne valide pas Windows.
+  La sonde de bibliothèque compile et vérifie `std::expected`, `std::span`, `std::views::zip` et `std::to_underlying`. Les chaînes retenues déclarent `__cplusplus` à 202302 en C++23 et 202400 en mode expérimental. Les totaux C++26 incluent deux sondes du socle réexécutées dans le mode expérimental et les deux fonctionnalités ciblées. Le code de sortie de la sonde dépend du socle C++23. Le résultat C++26 décrit uniquement les fonctionnalités testées.
 
-  **Reproduction locale (commandes Linux exécutées ; commandes Windows/Android/Web à vérifier sur leurs SDK respectifs)**
+  **Reproduction locale**
 
   ```sh
-  python tools/probe_cpp.py --compiler g++
+  # Linux : GCC 14.2.0 vérifié dans un environnement Ubuntu 24.04 x86_64 sous WSL2
+  python3 tools/probe_cpp.py --compiler g++-14
+  # Recette complémentaire précédente, avec Clang 17.0.0
   python tools/probe_cpp.py --compiler clang++
-  # Windows : depuis un terminal développeur Visual Studio
+  # Windows x64 : depuis le terminal développeur Visual Studio x64
   python tools/probe_cpp.py --compiler cl --style msvc
-  # Android : compiler et lier avec le wrapper NDK ARM64, API 24 à titre provisoire
-  python tools/probe_cpp.py --compiler /path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++ --mode link
-  # Web : SDK Emscripten activé, première exécution en Node (pas une recette navigateur)
+  # Web : activer emsdk 7.0.0 dans le terminal, puis utiliser le Node du SDK
   python tools/probe_cpp.py --compiler em++ --output-suffix .js --runner node
   ```
 
-  Les modes compile et link ne prétendent pas exécuter le programme sur la cible. Pour Android, compléter par une recette d'exécution sur appareil avec un lanceur adapté ; pour le Web, la recette navigateur est prévue en P0.06. Les options de standard peuvent être adaptées à la version testée avec --cxx23 et --cxx26. Ne pas utiliser un mode C++26 en production tant que la matrice commune n'est pas validée. C++23 reste le choix provisoire ; P0.03 à P0.06 sont reportées sur décision du propriétaire ; elles restent à réaliser et ne sont pas cochées. P0.07 peut être préparée sans attendre, mais la validation complète de la phase 0 reste bloquée jusqu'à leur recette. Contrôle documentaire Tree-sitter : nouvelle tentative d'installation infructueuse (aucun paquet disponible dans l'environnement) ; tests du contrôleur non exécutés. La nouvelle sonde a été réellement exécutée sur Linux, et sa version distante est identique au fichier testé.
+  Android depuis PowerShell, après sélection de la cible avec `adb devices`. La liaison statique de libc++ permet de transférer uniquement l'exécutable avec le [lanceur ADB](tools/run_android_probe.py).
+
+  ```powershell
+  $sdk = "$env:LOCALAPPDATA\Android\Sdk"
+  $ndkBin = "$sdk\ndk\30.0.16248370\toolchains\llvm\prebuilt\windows-x86_64\bin"
+  python tools/probe_cpp.py --compiler "$ndkBin\clang++.exe" --arg=--target=aarch64-linux-android24 --arg=-static-libstdc++ --output-suffix '' --runner python --runner tools/run_android_probe.py --runner=--adb --runner "$sdk\platform-tools\adb.exe" --runner=--serial --runner emulator-5554
+  ```
+
+  Contrôles sur Windows : installation des dépendances Python épinglées, analyse documentaire (1 source C++, 0 violation), 10 auto-tests, configuration et build CMake du socle avec Visual Studio et Ninja, puis CTest en Debug (2/2 avec chaque générateur). Le lanceur ADB restitue également le code d'échec 7 d'un binaire de contrôle et retire sa copie distante.
+
+  La recette Android sur matériel ARM64 et l'exécution sur un système à l'API minimale restent à vérifier. La recette graphique et tactile sur appareil réel relève de P0.05, et la recette navigateur de P0.06.
+
+  La case P0.03 reste ouverte jusqu'à vérification de la mise à jour distante, conformément à [AGENTS.md](AGENTS.md). Les résultats ci-dessus sont ceux de la recette locale.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
 - [ ] P0.05 — Compiler la même scène sur Android ARM64 → APK lancé sur appareil réel, contrôle tactile démontré.
 - [ ] P0.06 — Compiler la même scène en WASM/WebGL2 → navigateur affiche cube, souris/tactile et son après interaction.
@@ -711,7 +723,7 @@ Peut avancer partiellement en parallèle de P3/P4 sur les assets, mais l'intégr
 | Risque ou choix | Traitement |
 |---|---|
 | Compatibilité Raylib 6 WebGL2/Android | P0 bloquante ; prouver scène réelle, épingler backend et version ; éviter les fonctionnalités non portables. |
-| C++26 incomplet sur NDK/Emscripten | C++23 commun, utilisation progressive des nouveautés détectées par les compilateurs ; pas de fork. |
+| Disponibilité des fonctionnalités C++26 selon la chaîne | C++23 commun, nouvelles fonctionnalités évaluées sur les quatre chaînes avant leur utilisation (P0.03). |
 | Qualité du rendu toy-like | Prototype artistique avant production massive ; charte, modèles et matériaux cohérents. |
 | Coût GPU des ombres/guirlandes | Lumières émissives et ombres simples, profil bas, bloom réduit, mesure précoce. |
 | Géométrie des aiguillages et rames | Données logiques distinctes des modèles, tests de ports, tangentes et historique de route. |
@@ -720,7 +732,7 @@ Peut avancer partiellement en parallèle de P3/P4 sur les assets, mais l'intégr
 | Explosion du périmètre | MVP un train et terrain plat ; ponts, rames multiples et automatisation après validation du socle. |
 | Licence et distribution | Licence à choisir par le propriétaire ; assets libres ou originaux ; signature Android et politique de distribution à décider avant release. |
 
-Choix proposés mais non définitifs : orthographique par défaut, commandes souris, orientation Android paysage initiale, C++23 comme base de compatibilité, version exacte des toolchains, objectifs de taille de scène et profils graphiques. Les arbitrages issus des prototypes seront inscrits dans les décisions d'architecture.
+Choix proposés mais non définitifs : orthographique par défaut, commandes souris, orientation Android paysage initiale, objectifs de taille de scène et profils graphiques. Le standard commun et les versions de référence des chaînes C++ sont consignés en P0.03. Les arbitrages issus des prototypes seront inscrits dans les décisions d'architecture.
 
 ## 10. Première étape concrète
 

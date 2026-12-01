@@ -52,9 +52,10 @@ int main() { return First<int, double>{0}; }
 }
 
 
-def run(command):
+def run(command, show_stderr=False):
     """Exécute une commande et affiche ses diagnostics.
     @param command Arguments du processus sans interpréteur de commandes.
+    @param show_stderr Affiche aussi la sortie d'erreur lorsque la commande réussit.
     @return Vrai si le processus termine avec un code nul.
     """
     try:
@@ -64,7 +65,7 @@ def run(command):
         return False
     if result.stdout.strip():
         print(result.stdout.strip())
-    if result.returncode and result.stderr.strip():
+    if (show_stderr or result.returncode) and result.stderr.strip():
         print(result.stderr.strip())
     return result.returncode == 0
 
@@ -83,8 +84,12 @@ def probe(args, directory, standard, name):
     source.write_text(header + SOURCES[name].lstrip().replace("int main()", doc + "int main()"), encoding="utf-8")
     suffix = ".obj" if args.style == "msvc" else ".o"
     output = directory / (name + (suffix if args.mode == "compile" else args.output_suffix))
+    report_version = args.style == "msvc" and name == "mode" and standard == args.cxx23
     if args.style == "msvc":
         command = [args.compiler, "/nologo", standard, "/Zc:__cplusplus", "/permissive-", "/EHsc", *args.arg]
+        # /Bv exige un fichier d'entrée pour afficher la version sans erreur D8003.
+        if report_version:
+            command.append("/Bv")
         if args.mode == "compile":
             command += ["/c", str(source), "/Fo" + str(output)]
         else:
@@ -95,7 +100,7 @@ def probe(args, directory, standard, name):
             command.append("-c")
         command += [str(source), "-o", str(output)]
     print(f"\n{standard} / {name} / {args.mode}", flush=True)
-    success = run(command)
+    success = run(command, show_stderr=report_version)
     if success and args.mode == "run":
         success = run([*args.runner, str(output)])
     print("PASS" if success else "FAIL", flush=True)
@@ -119,7 +124,8 @@ def main():
     args = cli.parse_args()
     args.cxx23 = args.cxx23 or ("/std:c++23preview" if args.style == "msvc" else "-std=c++23")
     args.cxx26 = args.cxx26 or ("/std:c++latest" if args.style == "msvc" else "-std=c++2c")
-    run([args.compiler, "/Bv" if args.style == "msvc" else "--version"])
+    if args.style == "gnu":
+        run([args.compiler, "--version"])
     with tempfile.TemporaryDirectory(prefix="tinytracks-cxx-") as temp:
         directory = Path(temp)
         baseline = [probe(args, directory, args.cxx23, name) for name in ("mode", "baseline")]
