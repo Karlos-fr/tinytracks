@@ -1,24 +1,21 @@
-# ADR-0001 — Régime de droits de TinyTracks
+# ADR-0001 — Licence non commerciale de TinyTracks
 
 - Date : 1er décembre 2026
-- Statut : accepté
+- Statut : accepté (remplace la proposition MIT et la réserve générale de droits)
 - Tâche : P0.02
 
 ## Décision
 
-Le propriétaire refuse MIT, car il ne souhaite pas autoriser des tiers à tirer un profit commercial de TinyTracks sans son accord. Le projet reste propriétaire, tous droits réservés. La publication du dépôt ne constitue pas une licence générale d'utilisation, de modification, de redistribution ou de commercialisation. Le fichier [LICENSE](../../LICENSE) formalise cette réserve de droits, dans la mesure permise par la loi.
+Le propriétaire souhaite que le code demeure public, consultable, utilisable, modifiable et partageable à des fins non commerciales, sans autoriser son exploitation commerciale par des tiers. Le code original et les scripts logiciels sont donc placés sous la **PolyForm Noncommercial License 1.0.0** (SPDX : PolyForm-Noncommercial-1.0.0). Le texte officiel, non modifié, figure dans [LICENSE](../../LICENSE). Le [périmètre](../../LICENSE_SCOPE.md) est explicite.
 
-Le périmètre couvre les contributions originales protégées au code, scripts, documentation, modèles 3D et autres ressources, sous réserve de la titularité effective des droits. Les composants et ressources tiers restent soumis à leurs propres licences, qui devront être recensées et compatibles avec la distribution propriétaire. Aucune licence tierce n'est annulée par cette décision. La mention ne présume pas de droits d'auteur sur des éléments non protégeables, notamment certains contenus générés automatiquement.
+Les ressources graphiques, modèles 3D, sons, logos et la documentation originaux ne sont pas inclus dans cette concession de droits en l'absence d'une demande explicite les concernant. Les droits effectivement détenus sur ces éléments sont réservés. Les composants tiers restent soumis à leurs propres licences. Aucun droit sur un élément non protégeable n'est présumé.
 
 ## Conséquences
 
-- Aucune exploitation commerciale par un tiers sans autorisation écrite du titulaire des droits, sauf droit accordé par une licence tierce ou disposition légale applicable.
-- Aucun droit général de réutilisation non commerciale n'est accordé non plus ; le propriétaire pourra choisir ultérieurement un régime plus permissif ou des autorisations individuelles.
-- La distribution gratuite ou payante du jeu par le propriétaire reste possible, sous réserve des droits et licences des composants intégrés. Les conditions d'utilisation du jeu distribué seront définies avant publication.
-- Le dépôt reste public : les conditions de GitHub autorisent sa consultation et les forks sur le service. Le passage en privé, si souhaité, relève d'une décision distincte ; une réserve de droits ne constitue pas une protection technique contre la copie.
-- Privilégier les dépendances permissives compatibles avec une distribution propriétaire ; évaluer les obligations de chaque dépendance avant intégration.
-- Ne pas appliquer MIT, GPL ou une autre licence au projet global sans accord explicite du propriétaire.
+- Autoriser les usages personnels, l'étude, les modifications et la redistribution non commerciale du code selon les conditions de la licence, notamment le maintien des notices requises.
+- Les usages commerciaux ne sont pas accordés par la licence ; une autorisation séparée du titulaire des droits est nécessaire. Les catégories d'organisations expressément autorisées par PolyForm et les exceptions légales restent applicables.
+- Le propriétaire conserve la possibilité de proposer une licence commerciale distincte pour les droits qu'il détient ; les droits nécessaires sur les contributions tierces devront être clarifiés avant acceptation et avant toute commercialisation. Le simple fait d'être propriétaire du dépôt ne confère pas les droits sur toutes les contributions.
+- Le dépôt reste public. La licence ne constitue pas un dispositif technique anti-copie. Les termes open source au sens OSI ne conviennent pas, car l'usage commercial y est nécessairement autorisé ; employer source-available / code source accessible.
+- Aucun changement de régime ni extension de la concession aux assets sans décision du propriétaire. Vérifier la compatibilité des dépendances et la provenance des ressources avant distribution.
 
-La proposition MIT initiale est rejetée. Le fichier LICENSE est une notice de réserve de droits et non une licence open source ni une concession de droits exclusive.
-
-Références : https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository ; https://docs.github.com/en/site-policy/github-terms/github-terms-of-service ; https://choosealicense.com/no-permission/
+Références : https://polyformproject.org/licenses/noncommercial/1.0.0 ; https://opensource.org/osd ; https://github.com/polyformproject/polyform-licenses/tree/1.0.0 .
