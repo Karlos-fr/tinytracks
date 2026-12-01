@@ -480,7 +480,77 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
   ```
 
   Les sorties pastel.png, twilight.png, pastel.glb et twilight.glb sont générées localement. Les binaires de cette expérimentation ont été fournis au propriétaire séparément ; le dépôt conserve le générateur et les dépendances, pas les binaires. VTK, trimesh, NumPy et Pillow sont des outils de production expérimentaux, pas des dépendances d'exécution de TinyTracks. Les halos du rendu nocturne sont une postproduction 2D de contrôle : ils ne démontrent ni le bloom Raylib, ni l'occlusion des sources lumineuses, ni la performance du moteur. Les maillages sont une maquette statique, non un catalogue de pièces ferroviaires modulaires ; les pivots, connexions, animation et budgets du jeu seront traités dans leurs tâches dédiées. Le rendu manque encore d'ombres de contact et de finitions. P0.07 et la validation Raylib/plateformes restent ouvertes ; contrôle documentaire C++ Tree-sitter toujours indisponible, aucun nouveau C++ dans cette tâche. Aucun GitHub Actions utilisé.
-- [ ] P0.09 — Définir appareils/navigateurs de référence, budgets de performance et profils qualité → scène benchmark et protocole reproductible.
+- [x] P0.09 — Définir appareils/navigateurs de référence, budgets de performance et profils qualité → scène benchmark et protocole reproductible (1er décembre 2026).
+
+  **Appareils et environnements de référence (proposés, non encore mesurés dans TinyTracks)**
+
+  | Cible | Référence | Profil / objectif |
+  |---|---|---|
+  | Windows x64 | PC portable Asus ROG Strix GL553VD, GTX 1050, 8 Go de RAM, Windows 11 ; relever CPU et pilote au test | Normal, 60 FPS à 1080p |
+  | Linux x64 | Machine de classe équivalente, GPU OpenGL matériel, distribution et pilote relevés ; si possible même matériel pour comparer | Normal, 60 FPS à 1080p |
+  | Android ARM64 | Ayn Odin 2 Portal, si disponible pour la recette ; compléter avec un téléphone milieu de gamme de référence, modèle exact à identifier | Normal, 60 FPS ; Économique, 30 FPS sur appareil plus modeste |
+  | Web desktop | Chrome/Chromium et Firefox stables au moment de la mesure sur le PC de référence, WebGL2 avec accélération matérielle | Normal, 60 FPS ; repli Économique |
+  | Web Android | Chrome stable au moment de la mesure sur l'appareil Android de référence, WebGL2 matériel | Économique, 30 FPS ; Normal si budget tenu |
+  | Hôte logiciel | Linux Mesa llvmpipe | Tests fonctionnels uniquement ; pas de seuil FPS de publication |
+
+  Le PC et l'appareil Android sont des références proposées, pas des machines effectivement accessibles ici. Consigner versions de l'OS, navigateur, toolchain, GPU, pilote, RAM, fréquence écran, résolution, état énergétique, backend et commit. Ne pas assimiler un émulateur ou un rendu logiciel à un appareil réel.
+
+  **Scénario de charge reproductible : TT-BENCH-1000**
+
+  Générateur autonome : [tools/generate_benchmark.py](tools/generate_benchmark.py), Python standard, graine 20261201, format fixture_version 1 (fixture de test, distincte du futur format de sauvegarde). Terrain plat, dix boucles de 100 cellules espacées, 960 droits et 40 courbes ; 500 arbres, 500 maisons, 500 lampadaires et 500 cadeaux, sans occupation commune avec les voies ; dix locomotives et quarante wagons, une rame par boucle, vitesse initiale 2 cellules/s ; nuit à 21 h, neige à 50 %. Caméra centrée sur la grille. Les dimensions et trajectoires physiques des futurs modèles seront associées à ces données après P2 ; les positions sont des cellules abstraites, non des maillages ni une simulation exécutable. Les aiguillages et conflits de trafic seront couverts par un scénario complémentaire en P7.05.
+
+  ```sh
+  python tools/generate_benchmark.py build-benchmark/scene.json
+  ```
+
+  Recette locale réellement effectuée sous Python 3.13.5 :
+  - [x] Compilation syntaxique Python.
+  - [x] Deux exécutions indépendantes : JSON strictement identiques, 248 890 octets, SHA-256 4eef7c2507e0ea7ed8e7a4240fa0937c2c66ef38f65ef516280a3aa65660d8af.
+  - [x] Vérification de 1 000 rails, 2 000 décors, 10 trains et 50 véhicules ; identifiants et occupations uniques, boucles fermées avec ports réciproques, quatre courbes par boucle et compositions valides.
+  - [x] Cinq tests négatifs exécutés : rail manquant, cellule occupée deux fois, port cassé, train dupliqué sur une boucle, wagon manquant ; tous rejetés.
+  - [x] Contrôle AST des en-têtes @param et @return des cinq fonctions Python.
+  - [x] Blob Git du générateur identique au script exécuté : 8a0a47f4b81d228c475adf2eddd2912b5fc7e574.
+
+  **Profils graphiques initiaux**
+
+  | Paramètre | Économique | Normal | Élevé |
+  |---|---|---|---|
+  | FPS cible | 30 | 60 | 60 |
+  | Résolution interne (hors UI, ratio conservé, pas de suréchantillonnage) | 720p max | 1080p max | Native, plafond 1440p |
+  | Ombres | Contact simplifié | Directionnelles 1024² si backend validé | Directionnelles 2048² si validé |
+  | Bloom | Désactivé | Demi-résolution | Demi-résolution |
+  | Particules actives max | 500 | 2 000 | 5 000 |
+  | Guirlandes | Émissifs | Émissifs + halos | Émissifs + halos |
+  | Anticrénelage | Désactivé | FXAA si disponible | FXAA si disponible |
+  | Simulation | 60 Hz | 60 Hz | 60 Hz |
+
+  L'UI reste à résolution native. Jour/nuit, météo, éclairage, trains et édition existent dans tous les profils. Ajuster automatiquement le profil uniquement si activé par le joueur ; utiliser hystérésis et délai, jamais changer de qualité à chaque image. Aucun profil ne doit changer la logique de simulation ou la sauvegarde. Ces plafonds et effets sont des objectifs à vérifier avec Raylib.
+
+  **Budgets cibles (non mesurés)**
+
+  | Indicateur | Économique (30 FPS) | Normal/Élevé (60 FPS) |
+  |---|---:|---:|
+  | Intervalle moyen des images cible | 33,33 ms | 16,67 ms |
+  | FPS moyen minimum en mode plafonné (tolérance de mesure) | 29,5 | 59 |
+  | P95 intervalle entre images | 40 ms | 20 ms |
+  | P99 intervalle entre images | 66,7 ms | 33,3 ms |
+  | Temps CPU simulation par pas, P95 | 3 ms | 2 ms |
+  | Temps CPU total hors attente VSync, P95 | 25 ms | 12 ms |
+  | Temps GPU par image, P95 si mesurable | 28 ms | 14 ms |
+  | Draw calls moyens, tous passes incluses (objectif d'optimisation, non critère unique) | 200 | 350 |
+  | Triangles soumis par image, toutes passes | 350 000 | 800 000 |
+
+  Budgets mémoire indicatifs distincts des mesures de GPU : processus natif RSS en jeu au plus 512 Mio sur desktop et 384 Mio sur Android (relever également mémoire proportionnelle si disponible) ; mémoire linéaire WASM au plus 256 Mio, rapporter séparément mémoire JS et GPU si mesurables. Budget de ressources GPU estimées par allocations : 128 Mio en Économique, 256 Mio en Normal, 384 Mio en Élevé. Taille de transfert Web initiale compressée : objectif 20 Mio, assets facultatifs chargés à la demande ; taille du paquet natif hors SDK : objectif 100 Mio. Les budgets ne sont pas des limites de taille des mondes et peuvent être révisés sur mesures réelles. Les temps CPU/GPU se recouvrent, ils ne sont pas additionnés pour déduire le FPS.
+
+  **Protocole de recette à implémenter/exécuter en P7.01/P7.02**
+
+  1. Build Release du même commit et mêmes assets ; charger la fixture, vérifier les quantités, désactiver adaptation automatique, fixer la graine et le pas de simulation. Fermer les charges concurrentes significatives ; noter l'état thermique et d'alimentation. Résolution et profil fixes pour chaque essai.
+  2. Préchauffer 15 secondes ; mesurer 60 secondes de caméra fixe cadrant toutes les voies, 60 secondes de parcours caméra déterministe (pan, zoom et orbite), puis 60 secondes nuit/neige avec toutes les rames actives et guirlandes. Capturer séparément la charge visible et totale ; pas d'actions manuelles pendant une mesure.
+  3. Pour chaque séquence, collecter au minimum horodatage monotone, delta entre images, temps CPU hors attente, temps simulation, draw calls et triangles réellement soumis, mémoire et nombre de particules. Mesurer GPU avec timers compatibles lorsque disponibles ; sinon noter N/A (jamais zéro inventé). Web : rejeter les échantillons GPU disjoint si API disponible ; conserver onglet visible. Android : relever température/throttling si accessible.
+  4. Faire trois répétitions par profil/cible, rapporter médiane des FPS moyens et des P95/P99 par répétition, minimum observé, pics mémoire, temps de chargement, et préciser cap FPS/VSync. Pour les budgets CPU/GPU, effectuer aussi une mesure sans limite FPS si supportée ; ne pas comparer sans distinguer les modes. Les critères FPS et percentiles portent sur le mode plafonné normal.
+  5. Comparer aux budgets ; aucune régression de logique ferroviaire, texte lisible et commandes utilisables. Test de stabilité supplémentaire de 20 min sur Android et Web, relever mémoire et éventuel throttling. Documenter les anomalies et les écarts avant optimisation.
+
+  **Statut :** les appareils de référence, budgets, profils et fixture de charge sont définis et le générateur a été exécuté avec succès. P0.09 est donc validée sur son périmètre de cadrage ; les performances en jeu, l'adaptateur d'import de la fixture vers le moteur, l'instrumentation et le parcours de caméra restent à réaliser dans les phases prévues. Aucun benchmark de FPS Raylib n'a été exécuté. Contrôleur C++ Tree-sitter toujours absent de l'environnement ; aucun C++ nouveau dans P0.09, contrôle documentaire Python effectué par AST. Aucun GitHub Actions utilisé.
 - [ ] P0.10 — Vérifier risques Web/Android et choisir version/backend Raylib définitif pour le socle → décision motivée, aucune cible reportée silencieusement.
 
 - [ ] P0.11 — Prouver la génération originale d'un rail, d'une locomotive et d'un arbre par script Blender headless ou générateur géométrique → GLB chargés dans la scène, scripts reproductibles et rendus de contrôle disponibles.
