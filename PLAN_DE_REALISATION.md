@@ -1,6 +1,6 @@
 # TinyTracks — Besoin, architecture et plan de réalisation
 
-> Statut : proposition de référence initiale — 1er décembre 2026.
+> Statut : cadrage fonctionnel validé (P0.01) — 1er décembre 2026 ; preuves techniques à réaliser.
 > Dépôt : https://github.com/Karlos-fr/tinytracks
 > Description : A cozy cross-platform 3D railway sandbox. Build your own miniature tracks, control toy trains, decorate your world and enjoy dynamic weather, day-night cycles and warm lighting. Built with modern C++.
 
@@ -21,6 +21,32 @@ Principes non négociables :
 - Multilingue dès le premier écran ; français et anglais livrés initialement.
 - Fonctionnement local sans serveur de jeu ni télémétrie obligatoire.
 - Priorité à la qualité visuelle, au ressenti des interactions et à la fluidité plutôt qu'au nombre de fonctionnalités.
+
+### 1.1 Validation du cadrage — P0.01
+
+**Décision du 1er décembre 2026 :** à la suite de l'accord du propriétaire pour démarrer la phase 0, la vision et le périmètre ci-dessous constituent la référence de développement. Les choix techniques nécessitant une expérimentation restent provisoires ; leur validation relève des tâches P0.02 à P0.11.
+
+**MVP retenu (jalon P4) :**
+- Un bac à sable ferroviaire 3D low poly, toy-like, avec des modèles originaux produits dans le cadre du projet.
+- Un terrain plat extensible, une caméra orthographique manipulable (déplacement, zoom et orbite), souris/clavier et tactile.
+- Un éditeur permettant de créer et modifier un circuit ouvert ou fermé : rails droits, courbes, aiguillages, croisements et butoirs ; aimantation, rotation, suppression et annulation/rétablissement.
+- Une locomotive pilotable (démarrage, arrêt, vitesse, marche arrière, phares et sifflet), aiguillages manuels, circulation continue et arrêt sûr aux extrémités.
+- Premiers décors, éclairage, cycle jour/nuit, pluie et neige de base, retours visuels et sonores ; les guirlandes de Noël et la finition zen complète restent prévues en P5.
+- Interface et aide en français et anglais dès le socle, réglages et sauvegarde locale de plusieurs mondes.
+- Windows, Linux, Android et WebAssembly dès le socle, logique C++ commune, un seul backend graphique initial, contrôles et recettes exclusivement locaux sans GitHub Actions.
+
+**Hors MVP mais conservé dans le projet :** composition de rames, circulation simultanée de plusieurs trains, prévention des collisions entre trains, signalisation, ponts et tunnels, terrain enrichi, gares interactives, export/import portable, guirlandes avancées et mode contemplation complet (P5/P6). Automatisation d'itinéraires, relief avancé, caméra embarquée, défis et langues supplémentaires sont des évolutions facultatives (P8).
+
+**Exclusions du projet initial :** économie, progression obligatoire, multijoueur, compte utilisateur, serveur indispensable, simulation ferroviaire professionnelle, moteur physique généraliste, backends Vulkan/DirectX/WebGPU développés en parallèle. Le mode bureau animé et le partage communautaire ne font pas partie du jeu initial.
+
+**Critères de recette du cadrage :**
+- [x] Vision et boucle de jeu cohérentes avec le besoin exprimé.
+- [x] Périmètre du MVP et fonctionnalités reportées distingués.
+- [x] Exclusions et quatre plateformes cibles explicites.
+- [x] Direction artistique, production interne des modèles, caméra, multilingue et contrôles locaux pris en compte.
+- [x] Risques et choix techniques à valider identifiés, sans les déclarer résolus.
+
+**Résultat :** cadrage validé ; aucune validation de compilation, de performance ou de rendu n'est déduite de cette tâche documentaire. La licence, les versions définitives des outils, les appareils de référence et les paramètres précis de rendu restent à déterminer dans leurs tâches respectives. Réaliser les tâches de phase 0 une à une, cocher une tâche uniquement après vérification de son livrable et de ses critères, puis s'arrêter avant la suivante.
 
 ## 2. Périmètre fonctionnel
 
@@ -352,7 +378,7 @@ Lecture : chaque phase dépend des jalons précédents sauf indication. Les tâc
 
 ### Phase 0 — Cadrage et preuves techniques (bloquante)
 
-- [ ] P0.01 — Valider ce document, le périmètre MVP et les exclusions → vision et arbitrages approuvés.
+- [x] P0.01 — Valider ce document, le périmètre MVP et les exclusions → vision et arbitrages approuvés (voir § 1.1, 1er décembre 2026).
 - [ ] P0.02 — Définir les conventions de code, de données, de commits et la licence du dépôt (décision propriétaire) → CODING_RULES et décision de licence.
 - [ ] P0.03 — Tester C++23 et les fonctionnalités C++26 souhaitées sur les quatre compilateurs → matrice des résultats et versions retenues.
 - [ ] P0.04 — Compiler Raylib 6.0 sur Windows et Linux → fenêtre et cube 3D sur les deux.
