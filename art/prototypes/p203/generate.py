@@ -145,6 +145,22 @@ class Model:
         return scene
 
 
+# Matières à arêtes vives : traverses et patins sont ombrés à plat, une normale par face.
+FACETED_ROLES = ('tie', 'chair')
+
+
+def facet(scene, roles=FACETED_ROLES):
+    """Duplique les sommets des matières à arêtes vives pour exporter une normale par face.
+
+    Les autres matières (rails, lames) gardent des normales lissées le long des courbes.
+    À appeler juste avant l'export : les maillages ne sont plus étanches ensuite.
+    """
+    for mesh in scene.geometry.values():
+        if mesh.visual.material.name in roles:
+            mesh.unmerge_vertices()
+    return scene
+
+
 def half_station(s, depth, part):
     """Retourne le centre et la profondeur d'un élément entier ou coupé au raccord."""
     if part=='start':
@@ -297,7 +313,7 @@ def main():
         assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
         desc['triangles']=sum(len(m.faces) for m in scene.geometry.values())
         desc['bounds']=scene.bounds.tolist()
-        scene.export(args.output/Path(piece['model']).name,include_normals=True)
+        facet(scene).export(args.output/Path(piece['model']).name,include_normals=True)
         if not args.no_render:
             render(scene,args.output/f'{name}.png')
             render(scene,args.output/f'{name}_top.png',True)

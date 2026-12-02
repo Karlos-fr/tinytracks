@@ -129,9 +129,9 @@ void freeCpuModel(Model &model) noexcept {
 /**
  * @brief Remplace un maillage par des triangles indépendants à normales plates.
  *
- * Correctif de chargement : les GLB du matériel roulant n'ont pas de normales, et les traverses
- * et coussinets des rails ont des normales lissées par-dessus leurs arêtes. La correction
- * durable, l'export de normales justes par les générateurs de art/, sera faite séparément.
+ * Comportement exigé par glTF 2.0 pour une primitive sans normales. Les GLB versionnés du jeu
+ * exportent leurs normales (générateurs de art/) ; ce calcul sert aux modèles qui n'en ont pas,
+ * comme le prototype facultatif pastel.glb.
  * @param mesh Maillage chargé et envoyé au GPU ; remplacé seulement en cas de succès.
  * @return Vrai si le maillage a été remplacé.
  */
@@ -230,13 +230,9 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
         };
         maps[MATERIAL_MAP_EMISSION].color = {channel(0), channel(1), channel(2), 255};
     }
-    // L'éclairage stylisé exige des normales : plates si absentes ou lissées à tort.
+    // L'éclairage stylisé exige des normales : glTF 2.0 impose des normales plates si absentes.
     for (int index = 0; index < model_.meshCount; ++index) {
-        const int material = model_.meshMaterial[index];
-        const bool faceted = material > 0 &&
-                             static_cast<std::size_t>(material) <= factors->size() &&
-                             (*factors)[static_cast<std::size_t>(material) - 1].facetedNormals;
-        if ((model_.meshes[index].normals == nullptr || faceted) &&
+        if (model_.meshes[index].normals == nullptr &&
             !replaceWithFlatNormals(model_.meshes[index])) {
             UnloadModel(model_);
             model_ = {};

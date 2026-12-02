@@ -12,7 +12,6 @@
 
 #include <array>
 #include <optional>
-#include <string_view>
 #include <vector>
 
 /** @brief Données et traitements du rendu indépendant des API graphiques. */
@@ -26,22 +25,7 @@ struct MaterialFactors {
     float roughness{1.0F};
     /** @brief emissiveFactor RVB dans [0, 1] ; noir par défaut. */
     std::array<float, 3> emissive{};
-    /**
-     * @brief Vrai si les primitives de cette matière doivent recevoir des normales plates.
-     *
-     * Correctif provisoire : les traverses (tie) et coussinets (chair) des rails ont des
-     * normales lissées par-dessus leurs arêtes, d'où des dégradés en diagonale sous
-     * l'éclairage. La vraie correction sera faite dans les générateurs de art/.
-     */
-    bool facetedNormals{};
 };
-
-/**
- * @brief Indique si une matière doit être refacettée au chargement (correctif provisoire).
- * @param materialName Nom glTF de la matière.
- * @return Vrai pour les traverses et coussinets des rails.
- */
-[[nodiscard]] bool needsFacetedNormals(std::string_view materialName) noexcept;
 
 /**
  * @brief Lit les facteurs de toutes les matières d'un document glTF, dans leur ordre.

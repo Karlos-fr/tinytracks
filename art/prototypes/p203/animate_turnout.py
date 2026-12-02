@@ -12,7 +12,7 @@ import numpy as np
 import trimesh as tm
 from shapely import LineString, Point, Polygon, box as rectangle, constrained_delaunay_triangles
 
-from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, half_station, port, straight, sweep
+from generate import Model, GAUGE, facet, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, half_station, port, straight, sweep
 from catalog_source import load_catalog, validator, verify_export_ports
 import generate as rail_generator
 
@@ -347,6 +347,8 @@ def export_turnout(piece, defaults, out):
     for name in a.geometry:
         assert np.array_equal(a.geometry[name].faces,b.geometry[name].faces)
         assert (np.max(np.abs(a.geometry[name].vertices-b.geometry[name].vertices))>1e-8)==(name in MOBILE)
+    # Facettage identique des deux poses : mêmes faces, cibles de morphing cohérentes.
+    a,b=facet(a),facet(b)
     a.export(out/Path(piece['model']).name,include_normals=True)
     b.export(out/Path(piece['diverging_model']).name,include_normals=True)
     animate(a,b,out/Path(piece['animated_model']).name)

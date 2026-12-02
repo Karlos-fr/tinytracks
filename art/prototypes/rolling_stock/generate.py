@@ -122,6 +122,8 @@ class Vehicle:
                 continue
             mesh = tm.util.concatenate(meshes)
             mesh.visual = tm.visual.TextureVisuals(material=material(role))
+            # Style brique : arêtes vives, chaque face garde ses propres sommets et sa normale.
+            mesh.unmerge_vertices()
             scene.add_geometry(mesh, node_name=f'{node}.{role}', geom_name=f'{node}.{role}')
         return scene
 
@@ -393,12 +395,12 @@ def main():
     bounds = common.scene().bounds
     # La bande de roulement repose sur le rail ; seul le boudin descend plus bas.
     assert abs(bounds[0][1] - (RAIL_TOP - FLANGE)) < 1e-6, 'bogie : roues hors du rail'
-    common.scene(wheels=False).export(args.output / 'bogie.glb')
+    common.scene(wheels=False).export(args.output / 'bogie.glb', include_normals=True)
     # Essieu monté commun, origine sur son axe : le jeu le place à Y = RAIL_TOP + WHEEL_RADIUS
     # (0,21), à ±AXLE_SPACING / 2 (0,21) du centre de chaque bogie, le long de la voie.
     axle = Vehicle('wheelset', 2 * WHEEL_RADIUS, [])
     wheelset(axle, (0., 0., 0.), 'wheels')
-    axle.scene().export(args.output / 'wheelset.glb')
+    axle.scene().export(args.output / 'wheelset.glb', include_normals=True)
     for vehicle in (locomotive(), container_wagon(), open_wagon()):
         complete = vehicle.scene()
         assert complete.bounds[1][0] - complete.bounds[0][0] < GAUGE + .3, \
@@ -406,7 +408,7 @@ def main():
         body = vehicle.scene(bogies=False)
         assert body.bounds[0][1] > RAIL_TOP + 2 * WHEEL_RADIUS - .1, \
             f'{vehicle.name}: caisse trop basse pour les bogies'
-        body.export(args.output / f'{vehicle.name}.glb')
+        body.export(args.output / f'{vehicle.name}.glb', include_normals=True)
         desc = vehicle.describe()
         desc['bounds'] = body.bounds.tolist()
         manifest.append(desc)

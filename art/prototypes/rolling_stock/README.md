@@ -6,6 +6,8 @@ Modèles originaux au style « jouet en briques », générés par `generate.py`
 python art/prototypes/rolling_stock/generate.py assets/models
 ```
 
+Chaque face garde ses propres sommets et sa normale (ombrage plat, arêtes vives du style brique) ; les GLB exportent ces normales.
+
 Le script écrit aussi `rolling_stock.json` (cotes de chaque véhicule) dans le dossier de sortie ; ce descriptif n'est pas versionné tant que le jeu ne le lit pas.
 
 ## Véhicules (version du 2 décembre 2026)

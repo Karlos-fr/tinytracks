@@ -40,15 +40,6 @@ std::optional<float> unitFactor(const nlohmann::json &owner, const char *key, fl
 namespace tinytracks::rendering {
 
 /**
- * @brief Indique si une matière doit être refacettée au chargement (correctif provisoire).
- * @param materialName Nom glTF de la matière.
- * @return Vrai pour les traverses et coussinets des rails.
- */
-bool needsFacetedNormals(std::string_view materialName) noexcept {
-    return materialName == "tie" || materialName == "chair";
-}
-
-/**
  * @brief Lit les facteurs de toutes les matières d'un document glTF, dans leur ordre.
  * @param document Objet JSON du GLB ; la clé materials est facultative.
  * @return Un élément par matière glTF, ou absence si une valeur est invalide.
@@ -101,12 +92,8 @@ std::optional<std::vector<MaterialFactors>> readMaterialFactors(const nlohmann::
                 factors.emissive[channel] = static_cast<float>(number);
             }
         }
-        if (material.contains("name")) {
-            if (!material["name"].is_string()) {
-                return std::nullopt;
-            }
-            factors.facetedNormals =
-                needsFacetedNormals(material["name"].get_ref<const std::string &>());
+        if (material.contains("name") && !material["name"].is_string()) {
+            return std::nullopt;
         }
         result.push_back(factors);
     }

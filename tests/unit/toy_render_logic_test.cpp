@@ -358,14 +358,13 @@ void checkMaterialFactors(const std::filesystem::path &models) {
     })");
     const auto factors = requireValue(readMaterialFactors(document), "factors");
     require(factors.size() == 4, "one entry per material");
-    require(near(factors[0].metallic, 0.25) && near(factors[0].roughness, 0.45) &&
-                !factors[0].facetedNormals,
+    require(near(factors[0].metallic, 0.25) && near(factors[0].roughness, 0.45),
             "explicit factors");
     require(near(factors[1].metallic, 1.0) && near(factors[1].roughness, 1.0) &&
                 near(factors[1].emissive[1], 0.92) && near(factors[1].emissive[2], 0.7),
             "glTF defaults and emissive");
-    require(factors[2].facetedNormals && near(factors[2].metallic, 1.0), "tie is refaceted");
-    require(near(factors[3].emissive[0], 0.0) && !factors[3].facetedNormals, "empty material");
+    require(near(factors[2].metallic, 1.0), "named material with defaults");
+    require(near(factors[3].emissive[0], 0.0), "empty material");
     require(requireValue(readMaterialFactors(nlohmann::json::object()), "none").empty(),
             "no materials");
     for (const char *bad :
@@ -391,9 +390,59 @@ void checkMaterialFactors(const std::filesystem::path &models) {
     require(light && metal, "locomotive light and metal factors");
     const auto straight =
         requireValue(readMaterialFactors(readGlbJson(models / "straight.glb")), "straight factors");
-    require(straight.size() == 3 && straight[0].facetedNormals && straight[1].facetedNormals &&
-                !straight[2].facetedNormals && near(straight[2].metallic, 0.65, 1e-6),
+    require(straight.size() == 3 && near(straight[2].metallic, 0.65, 1e-6),
             "rail tie, chair and rail factors");
+}
+
+/** @brief Attente d'ombrage pour un GLB versionné. */
+struct NormalExpectation {
+    /** @brief Nom du fichier dans assets/models. */
+    const char *file;
+    /** @brief Vrai si toutes les primitives sont à ombrage plat (matériel roulant). */
+    bool allFaceted;
+};
+
+/**
+ * @brief Vérifie que les GLB générés exportent leurs normales et leurs arêtes vives.
+ *
+ * Toute primitive porte l'attribut NORMAL ; celles à ombrage plat (tout le matériel roulant,
+ * traverses et patins des rails) ont des sommets propres à chaque triangle, donc autant de
+ * sommets que d'indices.
+ * @param models Dossier assets/models contenant les GLB versionnés.
+ * @return Aucun (void).
+ */
+void checkExportedNormals(const std::filesystem::path &models) {
+    constexpr NormalExpectation kFiles[] = {
+        {"loco_diesel.glb", true},       {"wagon_container.glb", true},
+        {"wagon_open.glb", true},        {"bogie.glb", true},
+        {"wheelset.glb", true},          {"straight.glb", false},
+        {"curve_r40.glb", false},        {"crossing_90.glb", false},
+        {"turnout_r40_left.glb", false}, {"turnout_r40_right_animated.glb", false}};
+    for (const auto &expectation : kFiles) {
+        const auto document = readGlbJson(models / expectation.file);
+        bool sawFacetedTie = expectation.allFaceted;
+        for (const auto &mesh : document.at("meshes")) {
+            for (const auto &primitive : mesh.at("primitives")) {
+                const auto &attributes = primitive.at("attributes");
+                require(attributes.contains("NORMAL"), expectation.file);
+                const auto name = document.at("materials")
+                                      .at(primitive.at("material").get<std::size_t>())
+                                      .value("name", std::string());
+                const bool faceted = expectation.allFaceted || name == "tie" || name == "chair";
+                if (!faceted) {
+                    continue;
+                }
+                const auto &accessors = document.at("accessors");
+                const auto vertices =
+                    accessors.at(attributes.at("POSITION").get<std::size_t>()).at("count");
+                const auto indices =
+                    accessors.at(primitive.at("indices").get<std::size_t>()).at("count");
+                require(vertices == indices, "faceted primitive has one vertex per corner");
+                sawFacetedTie = sawFacetedTie || name == "tie";
+            }
+        }
+        require(sawFacetedTie, "rail model has faceted ties");
+    }
 }
 
 } // namespace
@@ -415,6 +464,7 @@ int main(int argc, char **argv) {
         checkShadowFit();
         checkFlatNormals();
         checkMaterialFactors(argv[1]);
+        checkExportedNormals(argv[1]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -30,6 +30,8 @@ python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catal
 python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json
 ```
 
+Les GLB exportent leurs normales : traverses et patins (matières `tie` et `chair`) ont des sommets propres à chaque face, donc un ombrage plat à arêtes vives ; rails et lames gardent des normales lissées le long des courbes.
+
 `generate.py` produit droit, courbe et croisement ; `animate_turnout.py` produit tous les aiguillages du catalogue (ou un seul avec `--piece rail.turnout_r40_left`). Les deux scripts vérifient l'étanchéité des maillages et la conformité des ports au catalogue. Sans `--no-render`, `generate.py` produit aussi des aperçus VTK.
 
 ## Historique
