@@ -12,9 +12,12 @@
 #include "railway/demo_circuit.hpp"
 #include "rendering/renderer.hpp"
 #include "simulation/simulation.hpp"
+#include "ui/theme.hpp"
 #include "ui/toolbar.hpp"
+#include "ui/tween.hpp"
 #include "world/flat_board.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -23,8 +26,10 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
@@ -76,6 +81,13 @@ public:
         vehicleCount_ = 0;
         ensureTrain();
         suppressInput_ = false;
+        previewAngleValid_ = false;
+        previewMagnetKey_.clear();
+        previewGlide_ = false;
+        previewVisible_ = false;
+        pulses_.clear();
+        portHints_.clear();
+        animationSeconds_ = 0.0;
         return true;
     }
 
@@ -133,6 +145,8 @@ public:
         }
         camera_.update(seconds);
         updatePreviewAngle(seconds);
+        updatePreviewMotion(seconds);
+        updatePlacementPulses(seconds);
         draw(batch->interpolation);
         return true;
     }
@@ -271,7 +285,8 @@ private:
         if (controls.piece) {
             editor_.selectPiece(*controls.piece);
         }
-        // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés.
+        // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés. Sur un
+        // aperçu aimanté, ces commandes font défiler les variantes de raccord du port visé.
         const bool secondaryRotate =
             actions.secondaryTap && !controls.consumed && editor_.activePiece().has_value();
         if (controls.rotate || actions.rotate || secondaryRotate) {
@@ -295,8 +310,13 @@ private:
             if (actions.tap) {
                 // Le point touché est relu après le mouvement de caméra de cette image.
                 selected_ = camera_.pickGround(actions.pointer, viewport);
+                const auto magnet = editor_.magnetPort();
+                const auto railCount = editor_.rails().size();
                 if (!editor_.tap(selected_)) {
                     return false;
+                }
+                if (editor_.rails().size() > railCount) {
+                    startPlacementPulse(magnet);
                 }
             }
         }
@@ -334,6 +354,142 @@ private:
     }
 
     /**
+     * @brief Calcule le centre de l'empreinte d'une pièce posée selon le catalogue courant.
+     * @param rail Instance ou aperçu dont le type figure dans le catalogue.
+     * @return Centre X/Z en unités du monde ; le pivot si le type est inconnu.
+     */
+    [[nodiscard]] railway::RailPoint railCenter(const railway::PlacedRail &rail) const {
+        const auto &pieces = editor_.catalog().pieces;
+        const auto found = std::ranges::find(pieces, rail.type.value, &railway::CatalogPiece::id);
+        if (found == pieces.end()) {
+            return {static_cast<double>(rail.pose.x) / railway::kPoseScale,
+                    static_cast<double>(rail.pose.z) / railway::kPoseScale};
+        }
+        return railway::footprintCenter(*found, rail.pose);
+    }
+
+    /**
+     * @brief Construit la clé d'aimantation de l'aperçu : port visé et variante affichée.
+     * @param none Aucun paramètre.
+     * @return Clé vide en pose libre ; change dès que le port ou la variante change.
+     */
+    [[nodiscard]] std::string magnetKey() const {
+        const auto port = editor_.magnetPort();
+        if (!port) {
+            return {};
+        }
+        return std::to_string(port->reference.rail.value) + '/' + port->reference.port + '/' +
+               std::to_string(editor_.magnetVariant());
+    }
+
+    /**
+     * @brief Anime la position et l'échelle de l'aperçu et prépare les ports à signaler.
+     *
+     * En pose libre, l'aperçu suit exactement le pointeur. Lorsqu'il s'aimante ou change de
+     * variante, il glisse par ressort vers sa nouvelle pose avec un léger rebond d'échelle ;
+     * le glissement s'arrête dès que le ressort est au repos.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updatePreviewMotion(double seconds) {
+        constexpr double kSettleTolerance{0.01};
+        if (std::isfinite(seconds) && seconds > 0.0) {
+            animationSeconds_ += std::min(seconds, ui::kMaxAnimationStep);
+        }
+        portHints_.clear();
+        const auto magnet = editor_.magnetPort();
+        for (const auto &port : editor_.nearbyFreePorts()) {
+            const bool aimed = magnet && magnet->reference.rail == port.reference.rail &&
+                               magnet->reference.port == port.reference.port;
+            portHints_.push_back({port.geometry.point.x, port.geometry.point.z, aimed});
+        }
+        const auto &preview = editor_.preview();
+        const auto key = magnetKey();
+        const bool changed = key != previewMagnetKey_;
+        previewMagnetKey_ = key;
+        if (!preview) {
+            previewVisible_ = false;
+            previewGlide_ = false;
+            previewScale_ = {1.0, 0.0};
+            return;
+        }
+        const double targetX = static_cast<double>(preview->pose.x) / railway::kPoseScale;
+        const double targetZ = static_cast<double>(preview->pose.z) / railway::kPoseScale;
+        const auto center = railCenter(*preview);
+        previewCenterOffset_ = {center.x - targetX, center.z - targetZ};
+        // Un aperçu qui vient d'apparaître se place directement, sans glisser depuis l'ancien.
+        const bool appeared = !previewVisible_;
+        previewVisible_ = true;
+        if (appeared || (changed && key.empty())) {
+            previewGlide_ = false;
+        } else if (changed) {
+            previewGlide_ = true;
+            previewScale_ = {ui::theme::kMagnetBounceScale, 0.0};
+        }
+        if (previewGlide_) {
+            ui::advanceSpring(previewX_, targetX, ui::theme::kSpringStiffness,
+                              ui::theme::kSpringDamping, seconds);
+            ui::advanceSpring(previewZ_, targetZ, ui::theme::kSpringStiffness,
+                              ui::theme::kSpringDamping, seconds);
+            previewGlide_ = !ui::isSpringSettled(previewX_, targetX, kSettleTolerance) ||
+                            !ui::isSpringSettled(previewZ_, targetZ, kSettleTolerance);
+        }
+        if (!previewGlide_) {
+            previewX_ = {targetX, 0.0};
+            previewZ_ = {targetZ, 0.0};
+        }
+        ui::advanceSpring(previewScale_, 1.0, ui::theme::kSpringStiffness,
+                          ui::theme::kSpringDamping, seconds);
+    }
+
+    /**
+     * @brief Démarre le rebond et l'anneau de la pièce qui vient d'être posée.
+     * @param magnet Port libre visé juste avant la pose, centre de l'anneau s'il existe.
+     * @return Aucun (void).
+     */
+    void startPlacementPulse(const std::optional<railway::FreePort> &magnet) {
+        constexpr std::size_t kMaxPulses{8};
+        const auto placed = editor_.selectedRail();
+        if (!placed) {
+            return;
+        }
+        const auto rails = editor_.rails();
+        const auto rail = std::ranges::find(rails, *placed, &railway::PlacedRail::id);
+        if (rail == rails.end()) {
+            return;
+        }
+        const auto center = railCenter(*rail);
+        const auto ring = magnet ? magnet->geometry.point : center;
+        if (pulses_.size() >= kMaxPulses) {
+            pulses_.erase(pulses_.begin());
+        }
+        pulses_.push_back(
+            {*placed, ui::theme::kPlaceBounceScale, center.x, center.z, ring.x, ring.z, 0.0});
+    }
+
+    /**
+     * @brief Fait avancer les rebonds de pose et retire ceux qui sont terminés.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updatePlacementPulses(double seconds) {
+        if (!std::isfinite(seconds) || seconds <= 0.0) {
+            return;
+        }
+        const double step =
+            std::min(seconds, ui::kMaxAnimationStep) / ui::theme::kPlaceBounceSeconds;
+        for (auto &pulse : pulses_) {
+            pulse.progress = std::min(1.0, pulse.progress + step);
+            // easeOutBack dépasse 1 puis y revient : l'échelle part de kPlaceBounceScale, passe
+            // brièvement sous 1 puis se pose à 1, comme une pièce qui s'enclenche.
+            const double overshoot = 1.0 - ui::easeOutBack(pulse.progress);
+            pulse.scale = 1.0 + (ui::theme::kPlaceBounceScale - 1.0) * overshoot;
+        }
+        std::erase_if(pulses_,
+                      [](const rendering::PlacementPulse &pulse) { return pulse.progress >= 1.0; });
+    }
+
+    /**
      * @brief Transmet au renderer l'état en lecture seule de l'image courante.
      * @param interpolation Fraction de pas restante, dans [0, 1[.
      * @return Aucun (void).
@@ -357,7 +513,15 @@ private:
                         simulation_.ticks(),
                         interpolation,
                         std::span<const core::VehicleInstance>(vehicles_.data(), vehicleCount_),
-                        previewAngle_.value});
+                        previewAngle_.value,
+                        previewX_.value,
+                        previewZ_.value,
+                        previewScale_.value,
+                        previewCenterOffset_.x,
+                        previewCenterOffset_.z,
+                        portHints_,
+                        pulses_,
+                        animationSeconds_});
     }
 
     /** @brief Renderer non propriétaire. */
@@ -393,6 +557,26 @@ private:
     ui::SpringState previewAngle_{};
     /** @brief Vrai si previewAngle_ suit déjà un aperçu visible. */
     bool previewAngleValid_{};
+    /** @brief Abscisse affichée du pivot de l'aperçu et sa vitesse, animées par ressort. */
+    ui::SpringState previewX_{};
+    /** @brief Ordonnée Z affichée du pivot de l'aperçu et sa vitesse, animées par ressort. */
+    ui::SpringState previewZ_{};
+    /** @brief Échelle affichée de l'aperçu, rebond lors d'une aimantation. */
+    ui::SpringState previewScale_{1.0, 0.0};
+    /** @brief Écart entre le pivot et le centre de l'empreinte de l'aperçu. */
+    railway::RailPoint previewCenterOffset_{};
+    /** @brief Vrai tant que l'aperçu glisse vers une pose aimantée. */
+    bool previewGlide_{};
+    /** @brief Vrai si un aperçu était visible à l'image précédente. */
+    bool previewVisible_{};
+    /** @brief Clé d'aimantation de l'image précédente (port et variante), vide en pose libre. */
+    std::string previewMagnetKey_;
+    /** @brief Ports libres signalés à l'image courante. */
+    std::vector<rendering::PortHint> portHints_;
+    /** @brief Rebonds des pièces récemment posées, du plus ancien au plus récent. */
+    std::vector<rendering::PlacementPulse> pulses_;
+    /** @brief Temps réel cumulé des animations, en secondes. */
+    double animationSeconds_{};
 };
 
 } // namespace tinytracks::app

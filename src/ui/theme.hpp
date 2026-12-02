@@ -104,4 +104,21 @@ inline constexpr double kSpringStiffness{420.0};
 /** @brief Amortissement des ressorts des widgets, en s^-1 (rapport d'amortissement ~0,55). */
 inline constexpr double kSpringDamping{22.0};
 
+/** @brief Fréquence de pulsation des ports libres signalés, en hertz. */
+inline constexpr double kPortPulseHz{1.5};
+/** @brief Rayon nominal du disque d'un port libre signalé, en unités du monde. */
+inline constexpr double kPortHintRadius{0.22};
+/** @brief Rayon nominal du disque du port sur lequel l'aperçu est aimanté, en unités du monde. */
+inline constexpr double kPortMagnetRadius{0.30};
+/** @brief Amplitude relative de la pulsation du rayon des disques de ports. */
+inline constexpr double kPortPulseAmplitude{0.15};
+/** @brief Échelle de départ du rebond de l'aperçu qui s'aimante. */
+inline constexpr double kMagnetBounceScale{1.06};
+/** @brief Échelle de départ du rebond d'une pièce posée. */
+inline constexpr double kPlaceBounceScale{1.12};
+/** @brief Durée du rebond et de l'anneau d'une pièce posée, en secondes. */
+inline constexpr double kPlaceBounceSeconds{0.25};
+/** @brief Rayon final de l'anneau du « clac » de pose, en unités du monde. */
+inline constexpr double kPlaceRingRadius{0.9};
+
 } // namespace tinytracks::ui::theme

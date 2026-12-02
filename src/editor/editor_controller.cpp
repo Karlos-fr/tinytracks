@@ -7,6 +7,9 @@
 #include "railway/rail_pose.hpp"
 #include "world/flat_board.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -67,21 +70,27 @@ void EditorController::selectPiece(std::size_t index) noexcept {
 }
 
 /**
- * @brief Tourne la rotation de pose d'un quart de tour dans le sens horaire.
+ * @brief Tourne la pose d'un quart de tour, ou passe à la variante suivante si l'aperçu est
+ *        aimanté sur un port libre.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
-void EditorController::rotate() noexcept {
-    placementHeading_ = (placementHeading_ + kRotationStep) % railway::kHeadingCount;
+void EditorController::rotate() {
+    if (!cycleMagnetVariant()) {
+        placementHeading_ = (placementHeading_ + kRotationStep) % railway::kHeadingCount;
+    }
 }
 
 /**
- * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire.
+ * @brief Tourne la pose de 22,5 degrés (rotation fine), ou passe à la variante suivante si
+ *        l'aperçu est aimanté.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
-void EditorController::rotateFine() noexcept {
-    placementHeading_ = (placementHeading_ + kFineRotationStep) % railway::kHeadingCount;
+void EditorController::rotateFine() {
+    if (!cycleMagnetVariant()) {
+        placementHeading_ = (placementHeading_ + kFineRotationStep) % railway::kHeadingCount;
+    }
 }
 
 /**
@@ -105,16 +114,25 @@ bool EditorController::removeSelected() {
 void EditorController::updatePreview(std::optional<core::Vec3> ground) {
     preview_.reset();
     candidate_.reset();
+    nearbyPorts_.clear();
     if (!activePiece_ || !ground || !world::FlatBoard::contains(*ground)) {
+        resetMagnet();
         return;
     }
     const auto desired = railway::makeRailPose({ground->x, ground->z}, 0, placementHeading_);
     if (!desired) {
+        resetMagnet();
         return;
     }
-    // Un aperçu refusé reste affiché à la pose demandée pour que le joueur voie le conflit.
-    preview_ =
-        railway::PlacedRail{{}, core::TypeId{std::string(kPalettePieces[*activePiece_])}, *desired};
+    core::TypeId type{std::string(kPalettePieces[*activePiece_])};
+    const railway::RailPoint pointer{ground->x, ground->z};
+    nearbyPorts_ = railway::findFreePorts(catalog_, rails_, network_, pointer, kFreePortHintRadius);
+    if (applyMagnet(type, pointer)) {
+        return;
+    }
+    // Pose libre, avec l'aimantation fine de repli de preparePlacement. Un aperçu refusé reste
+    // affiché à la pose demandée pour que le joueur voie le conflit.
+    preview_ = railway::PlacedRail{{}, std::move(type), *desired};
     const auto prepared = railway::preparePlacement(catalog_, rails_, preview_->type, *desired);
     if (prepared) {
         preview_->pose = prepared->pose;
@@ -159,6 +177,8 @@ void EditorController::cancel() noexcept {
     selectedRail_.reset();
     preview_.reset();
     candidate_.reset();
+    nearbyPorts_.clear();
+    resetMagnet();
 }
 
 /**
@@ -240,6 +260,133 @@ std::optional<std::size_t> EditorController::activePiece() const noexcept {
  */
 unsigned EditorController::placementHeading() const noexcept {
     return placementHeading_;
+}
+
+/**
+ * @brief Indique si l'aperçu est aimanté sur un port libre par l'aimantation intelligente.
+ * @param none Aucun paramètre.
+ * @return Vrai si l'aperçu affiché est l'une des variantes de raccord du port visé.
+ */
+bool EditorController::previewMagnetized() const noexcept {
+    return magnetTarget_.has_value() && !magnetOptions_.empty();
+}
+
+/**
+ * @brief Expose le port libre sur lequel l'aperçu est aimanté.
+ * @param none Aucun paramètre.
+ * @return Port visé, ou absence si l'aperçu n'est pas aimanté.
+ */
+std::optional<railway::FreePort> EditorController::magnetPort() const {
+    return previewMagnetized() ? magnetTarget_ : std::nullopt;
+}
+
+/**
+ * @brief Expose les variantes valides du port visé, dans leur ordre stable de défilement.
+ * @param none Aucun paramètre.
+ * @return Vue valable jusqu'au prochain updatePreview ; vide si l'aperçu n'est pas aimanté.
+ */
+std::span<const railway::MagnetOption> EditorController::magnetOptions() const noexcept {
+    return magnetOptions_;
+}
+
+/**
+ * @brief Expose l'index de la variante affichée dans magnetOptions().
+ * @param none Aucun paramètre.
+ * @return Index valide si l'aperçu est aimanté, zéro sinon.
+ */
+std::size_t EditorController::magnetVariant() const noexcept {
+    return previewMagnetized() ? magnetIndex_ : 0;
+}
+
+/**
+ * @brief Expose les ports libres proches du pointeur, à signaler au joueur.
+ * @param none Aucun paramètre.
+ * @return Ports libres à moins de kFreePortHintRadius, du plus proche au plus lointain ; vide
+ *         hors mode pose.
+ */
+std::span<const railway::FreePort> EditorController::nearbyFreePorts() const noexcept {
+    return nearbyPorts_;
+}
+
+/**
+ * @brief Oublie le port visé, ses variantes et la variante choisie par le joueur.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::resetMagnet() noexcept {
+    magnetTarget_.reset();
+    magnetOptions_.clear();
+    magnetIndex_ = 0;
+    chosenVariant_.reset();
+}
+
+/**
+ * @brief Passe à la variante suivante du port visé et met l'aperçu à jour aussitôt.
+ * @param none Aucun paramètre.
+ * @return Vrai si l'aperçu était aimanté (la commande est alors consommée).
+ */
+bool EditorController::cycleMagnetVariant() {
+    if (!previewMagnetized()) {
+        return false;
+    }
+    magnetIndex_ = (magnetIndex_ + 1) % magnetOptions_.size();
+    const auto &option = magnetOptions_[magnetIndex_];
+    chosenVariant_ = option.localPort;
+    candidate_ = option.placement;
+    if (preview_) {
+        preview_->pose = option.placement.pose;
+    }
+    return true;
+}
+
+/**
+ * @brief Tente d'aimanter l'aperçu sur le port libre le plus proche du pointeur.
+ * @param type Type de la pièce active.
+ * @param point Point du sol sous le pointeur, en unités du monde.
+ * @return Vrai si une variante valide est affichée ; faux laisse le port visé oublié.
+ */
+bool EditorController::applyMagnet(const core::TypeId &type, railway::RailPoint point) {
+    if (nearbyPorts_.empty() || nearbyPorts_.front().distance > railway::kMagnetRadius) {
+        resetMagnet();
+        return false;
+    }
+    const auto &target = nearbyPorts_.front();
+    const bool sameTarget = magnetTarget_ &&
+                            magnetTarget_->reference.rail == target.reference.rail &&
+                            magnetTarget_->reference.port == target.reference.port;
+    if (!sameTarget) {
+        chosenVariant_.reset();
+    }
+    magnetTarget_ = target;
+    magnetOptions_ = railway::magnetOptions(catalog_, rails_, network_, type, target);
+    if (magnetOptions_.empty()) {
+        resetMagnet();
+        return false;
+    }
+    const auto chosen = chosenVariant_ ? std::ranges::find(magnetOptions_, *chosenVariant_,
+                                                           &railway::MagnetOption::localPort)
+                                       : magnetOptions_.end();
+    if (chosen != magnetOptions_.end()) {
+        magnetIndex_ = static_cast<std::size_t>(chosen - magnetOptions_.begin());
+    } else {
+        // Variante par défaut : la pièce part du côté du pointeur. Une variante choisie devenue
+        // invalide est oubliée.
+        chosenVariant_.reset();
+        magnetIndex_ = 0;
+        double best = std::numeric_limits<double>::infinity();
+        for (std::size_t index = 0; index < magnetOptions_.size(); ++index) {
+            const auto center = magnetOptions_[index].center;
+            const double distance = std::hypot(center.x - point.x, center.z - point.z);
+            if (distance < best) {
+                best = distance;
+                magnetIndex_ = index;
+            }
+        }
+    }
+    const auto &option = magnetOptions_[magnetIndex_];
+    preview_ = railway::PlacedRail{{}, type, option.placement.pose};
+    candidate_ = option.placement;
+    return true;
 }
 
 /**

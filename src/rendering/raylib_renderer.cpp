@@ -10,6 +10,7 @@
 
 #include <raylib.h>
 #include <raymath.h>
+#include <rlgl.h>
 
 #include <algorithm>
 #include <array>
@@ -143,43 +144,111 @@ void fillTriangle(Vector2 first, Vector2 second, Vector2 third, Color color) {
 }
 
 /**
- * @brief Dessine les instances ferroviaires avec leurs poses quantifiées.
- * @param frame Image contenant instances, sélection et aperçu.
+ * @brief Dessine les instances ferroviaires, leurs rebonds de pose et l'aperçu animé.
+ * @param frame Image contenant instances, sélection, rebonds et aperçu.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
  * @return Aucun (void).
  */
 void drawRails(const tinytracks::rendering::RenderFrame &frame,
                const tinytracks::rendering::ResourceCache &models) {
+    // Dessine un modèle au pivot (x, z), tourné de angleDegrees et mis à l'échelle autour du
+    // centre (centerX, centerZ) : le modèle a son origine au pivot, d'où le décalage du pivot.
     const auto drawRail = [&models](const tinytracks::railway::PlacedRail &rail, Color tint,
-                                    std::optional<double> displayAngle = std::nullopt) {
+                                    float angleDegrees, double x, double z, double scale,
+                                    double centerX, double centerZ) {
         const auto *resource =
             dynamic_cast<const tinytracks::rendering::RaylibModel *>(models.get(rail.type.value));
         if (resource == nullptr) {
             return;
         }
-        const Vector3 position{
-            static_cast<float>(rail.pose.x) / static_cast<float>(tinytracks::railway::kPoseScale),
-            0.0F,
-            static_cast<float>(rail.pose.z) / static_cast<float>(tinytracks::railway::kPoseScale)};
-        // Un angle d'affichage animé (aperçu) remplace le cap quantifié de la pose.
-        const float angle = displayAngle
-                                ? -static_cast<float>(*displayAngle * 180.0 / std::numbers::pi)
-                                : -static_cast<float>(rail.pose.heading) * 360.0F /
-                                      static_cast<float>(tinytracks::railway::kHeadingCount);
-        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angle, {1.0F, 1.0F, 1.0F},
-                    tint);
+        const Vector3 position{static_cast<float>(centerX + (x - centerX) * scale), 0.0F,
+                               static_cast<float>(centerZ + (z - centerZ) * scale)};
+        const auto factor = static_cast<float>(scale);
+        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angleDegrees,
+                    {factor, factor, factor}, tint);
     };
     for (const auto &rail : frame.rails) {
+        const double x =
+            static_cast<double>(rail.pose.x) / static_cast<double>(tinytracks::railway::kPoseScale);
+        const double z =
+            static_cast<double>(rail.pose.z) / static_cast<double>(tinytracks::railway::kPoseScale);
+        const float angle = -static_cast<float>(rail.pose.heading) * 360.0F /
+                            static_cast<float>(tinytracks::railway::kHeadingCount);
+        const auto pulse = std::ranges::find(frame.placementPulses, rail.id,
+                                             &tinytracks::rendering::PlacementPulse::rail);
+        const bool bouncing = pulse != frame.placementPulses.end();
         drawRail(rail,
-                 frame.selectedRail == rail.id ? toColor(tinytracks::ui::theme::kHoney) : WHITE);
+                 frame.selectedRail == rail.id ? toColor(tinytracks::ui::theme::kHoney) : WHITE,
+                 angle, x, z, bouncing ? pulse->scale : 1.0, bouncing ? pulse->centerX : x,
+                 bouncing ? pulse->centerZ : z);
     }
     if (frame.preview) {
-        // Teintes douces de la palette : sauge si la pose est possible, rose terre sinon.
+        // Teintes douces de la palette : sauge si la pose est possible, rose terre sinon. La
+        // position, l'angle et l'échelle affichés sont animés par la session.
         drawRail(*frame.preview,
                  frame.previewAllowed ? toColor(tinytracks::ui::theme::kSage, 0.75)
                                       : toColor(tinytracks::ui::theme::kRose, 0.75),
-                 frame.previewAngle);
+                 -static_cast<float>(frame.previewAngle * 180.0 / std::numbers::pi), frame.previewX,
+                 frame.previewZ, frame.previewScale, frame.previewX + frame.previewCenterOffsetX,
+                 frame.previewZ + frame.previewCenterOffsetZ);
     }
+}
+
+/**
+ * @brief Dessine un disque horizontal plat posé juste au-dessus du sol.
+ * @param x Abscisse du centre, en unités du monde.
+ * @param z Ordonnée Z du centre, en unités du monde.
+ * @param height Hauteur du disque au-dessus du sol, en unités du monde.
+ * @param radius Rayon du disque, en unités du monde.
+ * @param color Couleur de remplissage, éventuellement translucide.
+ * @return Aucun (void).
+ */
+void drawGroundDisc(double x, double z, float height, float radius, Color color) {
+    if (radius <= 0.0F || color.a == 0) {
+        return;
+    }
+    DrawCylinder({static_cast<float>(x), height, static_cast<float>(z)}, radius, radius, 0.004F, 28,
+                 color);
+}
+
+/**
+ * @brief Signale les ports libres proches par des disques miel pulsants et dessine les anneaux
+ *        du « clac » des pièces récemment posées.
+ * @param frame Image contenant les ports signalés, les rebonds et le temps d'animation.
+ * @return Aucun (void).
+ */
+void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
+    namespace theme = tinytracks::ui::theme;
+    const double wave =
+        std::sin(2.0 * std::numbers::pi * theme::kPortPulseHz * frame.animationSeconds);
+    // Les disques sont dessinés par-dessus les rails : un port libre reste visible même lorsque
+    // l'extrémité de la voie le recouvre en partie.
+    rlDrawRenderBatchActive();
+    rlDisableDepthTest();
+    for (const auto &hint : frame.portHints) {
+        const double base = hint.magnet ? theme::kPortMagnetRadius : theme::kPortHintRadius;
+        const auto radius = static_cast<float>(base * (1.0 + theme::kPortPulseAmplitude * wave));
+        const double alpha = hint.magnet ? 0.9 + 0.1 * wave : 0.55 + 0.2 * wave;
+        drawGroundDisc(hint.x, hint.z, 0.05F, radius * 1.55F, toColor(theme::kHoney, alpha * 0.3));
+        drawGroundDisc(hint.x, hint.z, 0.055F, radius, toColor(theme::kHoney, alpha));
+        if (hint.magnet) {
+            drawGroundDisc(hint.x, hint.z, 0.06F, radius * 0.45F,
+                           toColor(theme::kCreamLight, 0.85));
+        }
+    }
+    for (const auto &pulse : frame.placementPulses) {
+        const double eased = 1.0 - (1.0 - pulse.progress) * (1.0 - pulse.progress);
+        const auto radius = static_cast<float>(theme::kPlaceRingRadius * (0.3 + 0.7 * eased));
+        const auto color = toColor(theme::kHoney, 0.9 * (1.0 - pulse.progress));
+        const Vector3 center{static_cast<float>(pulse.ringX), 0.06F,
+                             static_cast<float>(pulse.ringZ)};
+        for (int ring = 0; ring < 4; ++ring) {
+            DrawCircle3D(center, radius - 0.012F * static_cast<float>(ring), {1.0F, 0.0F, 0.0F},
+                         90.0F, color);
+        }
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthTest();
 }
 
 /**
@@ -233,6 +302,7 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
         DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, Color{184, 202, 158, 255});
         DrawGrid(static_cast<int>(frame.boardHalfExtent), 2.0F);
         drawRails(frame, models);
+        drawPlacementCues(frame);
         drawRollingStock(frame, models);
     } else {
         DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});

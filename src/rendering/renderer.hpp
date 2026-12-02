@@ -26,6 +26,34 @@ enum class SceneKind : std::uint8_t {
     Diorama,
 };
 
+/** @brief Port libre à signaler au sol par un disque miel pulsant. */
+struct PortHint {
+    /** @brief Abscisse du port, en unités du monde. */
+    double x{};
+    /** @brief Ordonnée Z du port, en unités du monde. */
+    double z{};
+    /** @brief Vrai pour le port sur lequel l'aperçu est aimanté (disque plus gros et lumineux). */
+    bool magnet{};
+};
+
+/** @brief Animation brève d'une pièce qui vient d'être posée : rebond d'échelle et anneau. */
+struct PlacementPulse {
+    /** @brief Instance posée qui rebondit. */
+    core::InstanceId rail;
+    /** @brief Échelle courante de la pièce, 1 au repos. */
+    double scale{1.0};
+    /** @brief Abscisse du centre de l'empreinte, centre de la mise à l'échelle. */
+    double centerX{};
+    /** @brief Ordonnée Z du centre de l'empreinte, centre de la mise à l'échelle. */
+    double centerZ{};
+    /** @brief Abscisse du centre de l'anneau du « clac » (port raccordé ou centre). */
+    double ringX{};
+    /** @brief Ordonnée Z du centre de l'anneau du « clac ». */
+    double ringZ{};
+    /** @brief Avancement de l'animation, de 0 (pose) à 1 (fin). */
+    double progress{};
+};
+
 /** @brief Données en lecture seule nécessaires à une image du socle. */
 struct RenderFrame {
     /** @brief Scène à présenter pour cette session. */
@@ -62,6 +90,22 @@ struct RenderFrame {
      * Suit le cap de la pose par un ressort : l'aperçu pivote en douceur au lieu de sauter.
      */
     double previewAngle{};
+    /** @brief Abscisse affichée du pivot de l'aperçu, animée lors d'une aimantation. */
+    double previewX{};
+    /** @brief Ordonnée Z affichée du pivot de l'aperçu, animée lors d'une aimantation. */
+    double previewZ{};
+    /** @brief Échelle affichée de l'aperçu : léger rebond quand il s'aimante, 1 au repos. */
+    double previewScale{1.0};
+    /** @brief Écart X entre le pivot et le centre de l'empreinte de l'aperçu, en unités. */
+    double previewCenterOffsetX{};
+    /** @brief Écart Z entre le pivot et le centre de l'empreinte de l'aperçu, en unités. */
+    double previewCenterOffsetZ{};
+    /** @brief Ports libres proches du pointeur à signaler pendant la pose. */
+    std::span<const PortHint> portHints;
+    /** @brief Pièces récemment posées et leur rebond en cours. */
+    std::span<const PlacementPulse> placementPulses;
+    /** @brief Temps réel écoulé depuis le démarrage, en secondes, pour les pulsations. */
+    double animationSeconds{};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

@@ -15,7 +15,9 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 /** @brief Commandes d'édition du circuit, indépendantes du rendu et des entrées brutes. */
 namespace tinytracks::editor {
@@ -24,6 +26,9 @@ namespace tinytracks::editor {
 inline constexpr std::array<std::string_view, 5> kPalettePieces{
     "rail.straight", "rail.curve_r40", "rail.turnout_r40_left", "rail.turnout_r40_right",
     "rail.crossing_90"};
+
+/** @brief Rayon autour du pointeur dans lequel les ports libres sont signalés, en unités. */
+inline constexpr double kFreePortHintRadius{3.0};
 
 /**
  * @brief Possède le circuit en cours d'édition et applique les commandes du joueur.
@@ -57,18 +62,20 @@ public:
     void selectPiece(std::size_t index) noexcept;
 
     /**
-     * @brief Tourne la rotation de pose d'un quart de tour dans le sens horaire.
+     * @brief Tourne la pose d'un quart de tour, ou passe à la variante suivante si l'aperçu est
+     *        aimanté sur un port libre.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
-    void rotate() noexcept;
+    void rotate();
 
     /**
-     * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire (rotation fine).
+     * @brief Tourne la pose de 22,5 degrés (rotation fine), ou passe à la variante suivante si
+     *        l'aperçu est aimanté : une rotation libre y serait invisible.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
-    void rotateFine() noexcept;
+    void rotateFine();
 
     /**
      * @brief Supprime le rail sélectionné, s'il existe.
@@ -162,6 +169,42 @@ public:
      */
     [[nodiscard]] unsigned placementHeading() const noexcept;
 
+    /**
+     * @brief Indique si l'aperçu est aimanté sur un port libre par l'aimantation intelligente.
+     * @param none Aucun paramètre.
+     * @return Vrai si l'aperçu affiché est l'une des variantes de raccord du port visé.
+     */
+    [[nodiscard]] bool previewMagnetized() const noexcept;
+
+    /**
+     * @brief Expose le port libre sur lequel l'aperçu est aimanté.
+     * @param none Aucun paramètre.
+     * @return Port visé, ou absence si l'aperçu n'est pas aimanté.
+     */
+    [[nodiscard]] std::optional<railway::FreePort> magnetPort() const;
+
+    /**
+     * @brief Expose les variantes valides du port visé, dans leur ordre stable de défilement.
+     * @param none Aucun paramètre.
+     * @return Vue valable jusqu'au prochain updatePreview ; vide si l'aperçu n'est pas aimanté.
+     */
+    [[nodiscard]] std::span<const railway::MagnetOption> magnetOptions() const noexcept;
+
+    /**
+     * @brief Expose l'index de la variante affichée dans magnetOptions().
+     * @param none Aucun paramètre.
+     * @return Index valide si l'aperçu est aimanté, zéro sinon.
+     */
+    [[nodiscard]] std::size_t magnetVariant() const noexcept;
+
+    /**
+     * @brief Expose les ports libres proches du pointeur, à signaler au joueur.
+     * @param none Aucun paramètre.
+     * @return Ports libres à moins de kFreePortHintRadius, du plus proche au plus lointain ; vide
+     *         hors mode pose.
+     */
+    [[nodiscard]] std::span<const railway::FreePort> nearbyFreePorts() const noexcept;
+
 private:
     /**
      * @brief Reconstruit le graphe après une modification de la liste.
@@ -169,6 +212,28 @@ private:
      * @return Vrai si tous les ports restent réciproques et exclusifs.
      */
     [[nodiscard]] bool refreshNetwork();
+
+    /**
+     * @brief Oublie le port visé, ses variantes et la variante choisie par le joueur.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void resetMagnet() noexcept;
+
+    /**
+     * @brief Passe à la variante suivante du port visé et met l'aperçu à jour aussitôt.
+     * @param none Aucun paramètre.
+     * @return Vrai si l'aperçu était aimanté (la commande est alors consommée).
+     */
+    bool cycleMagnetVariant();
+
+    /**
+     * @brief Tente d'aimanter l'aperçu sur le port libre le plus proche du pointeur.
+     * @param type Type de la pièce active.
+     * @param point Point du sol sous le pointeur, en unités du monde.
+     * @return Vrai si une variante valide est affichée ; faux laisse le port visé oublié.
+     */
+    bool applyMagnet(const core::TypeId &type, railway::RailPoint point);
 
     /** @brief Catalogue partagé contenant ports, routes et empreintes. */
     railway::RailCatalog catalog_;
@@ -186,6 +251,21 @@ private:
     std::optional<railway::PlacementCandidate> candidate_;
     /** @brief Rotation horaire courante de la palette en pas de 11,25 degrés. */
     unsigned placementHeading_{};
+    /** @brief Ports libres proches du pointeur, triés par distance. */
+    std::vector<railway::FreePort> nearbyPorts_;
+    /** @brief Port libre visé par l'aimantation, absent en pose libre. */
+    std::optional<railway::FreePort> magnetTarget_;
+    /** @brief Variantes valides du port visé, dans l'ordre du catalogue. */
+    std::vector<railway::MagnetOption> magnetOptions_;
+    /** @brief Index de la variante affichée dans magnetOptions_. */
+    std::size_t magnetIndex_{};
+    /**
+     * @brief Port local de la variante choisie par le joueur sur le port visé.
+     *
+     * Absent tant que le joueur n'a pas fait défiler les variantes : la variante affichée est
+     * alors celle dont la pièce est la plus proche du pointeur, et suit donc la souris.
+     */
+    std::optional<std::string> chosenVariant_;
 };
 
 } // namespace tinytracks::editor

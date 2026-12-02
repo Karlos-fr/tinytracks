@@ -87,6 +87,47 @@ void checkEditor(const tinytracks::railway::RailCatalog &catalog) {
     require(selected == rails.rails().front().id, "rail selection failed");
 }
 
+/**
+ * @brief Vérifie ports libres, variantes de raccord, ordre stable et fusion des symétriques.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkMagnetOptions(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    railway::PlacedRailList rails;
+    const auto origin = requireValue(railway::makeRailPose({0.0, 0.0}, 0, 0), "origin");
+    const auto turnoutId =
+        requireValue(rails.add(core::TypeId{"rail.turnout_r40_left"}, origin), "turnout");
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    const auto &turnout = piece(catalog, "rail.turnout_r40_left");
+    const auto diverging =
+        requireValue(railway::positionPort(turnout.ports[2].geometry, origin), "diverging");
+
+    const auto ports = railway::findFreePorts(catalog, rails, network, diverging.point, 1.0);
+    require(ports.size() == 1 && ports.front().reference.rail == turnoutId &&
+                ports.front().reference.port == "diverging" && ports.front().distance == 0.0,
+            "free diverging port found");
+    require(railway::findFreePorts(catalog, rails, network, diverging.point, 5.0).size() == 3,
+            "all three turnout ports free");
+
+    const auto straight =
+        railway::magnetOptions(catalog, rails, network, core::TypeId{"rail.straight"}, ports[0]);
+    require(straight.size() == 1 && straight[0].localPort == "entry" &&
+                straight[0].placement.snappedTo == turnoutId,
+            "straight follows the branch only");
+    const auto onTurnout = railway::magnetOptions(catalog, rails, network,
+                                                  core::TypeId{"rail.turnout_r40_left"}, ports[0]);
+    require(onTurnout.size() == 3 && onTurnout[0].localPort == "entry" &&
+                onTurnout[1].localPort == "straight" && onTurnout[2].localPort == "diverging",
+            "turnout variants in catalogue order");
+    const auto crossing =
+        railway::magnetOptions(catalog, rails, network, core::TypeId{"rail.crossing_90"}, ports[0]);
+    require(crossing.size() == 1, "symmetric crossing variants merged");
+    require(railway::magnetOptions(catalog, rails, network, core::TypeId{"rail.unknown"}, ports[0])
+                .empty(),
+            "unknown type has no variant");
+}
+
 } // namespace
 
 /**
@@ -101,8 +142,10 @@ int main(int argc, char **argv) {
         std::ifstream stream(argv[1], std::ios::binary);
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
-        checkEditor(tinytracks::railway::parseRailCatalog(source));
-        std::cout << "Snap, incompatibility, overlap and selection: PASS\n";
+        const auto catalog = tinytracks::railway::parseRailCatalog(source);
+        checkEditor(catalog);
+        checkMagnetOptions(catalog);
+        std::cout << "Snap, incompatibility, overlap, selection and magnet options: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
