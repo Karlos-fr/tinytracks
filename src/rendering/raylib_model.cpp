@@ -4,11 +4,18 @@
  */
 #include "raylib_model.hpp"
 
+#include "rendering/flat_normals.hpp"
+#include "rendering/material_factors.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
+#include <span>
+#include <vector>
 
 namespace {
 
@@ -119,6 +126,48 @@ void freeCpuModel(Model &model) noexcept {
     model = {};
 }
 
+/**
+ * @brief Remplace un maillage par des triangles indépendants à normales plates.
+ *
+ * Correctif de chargement : les GLB du matériel roulant n'ont pas de normales, et les traverses
+ * et coussinets des rails ont des normales lissées par-dessus leurs arêtes. La correction
+ * durable, l'export de normales justes par les générateurs de art/, sera faite séparément.
+ * @param mesh Maillage chargé et envoyé au GPU ; remplacé seulement en cas de succès.
+ * @return Vrai si le maillage a été remplacé.
+ */
+bool replaceWithFlatNormals(Mesh &mesh) {
+    if (mesh.vertices == nullptr || mesh.vertexCount <= 0) {
+        return false;
+    }
+    const std::span<const float> positions(mesh.vertices,
+                                           static_cast<std::size_t>(mesh.vertexCount) * 3);
+    std::span<const std::uint16_t> indices;
+    if (mesh.indices != nullptr && mesh.triangleCount > 0) {
+        indices = {mesh.indices, static_cast<std::size_t>(mesh.triangleCount) * 3};
+    }
+    const auto flat = tinytracks::rendering::buildFlatTriangles(positions, indices);
+    if (!flat) {
+        return false;
+    }
+    const std::size_t bytes = flat->positions.size() * sizeof(float);
+    Mesh replacement{};
+    replacement.vertexCount = static_cast<int>(flat->positions.size() / 3);
+    replacement.triangleCount = replacement.vertexCount / 3;
+    replacement.vertices = static_cast<float *>(MemAlloc(static_cast<unsigned int>(bytes)));
+    replacement.normals = static_cast<float *>(MemAlloc(static_cast<unsigned int>(bytes)));
+    if (replacement.vertices == nullptr || replacement.normals == nullptr) {
+        MemFree(replacement.vertices);
+        MemFree(replacement.normals);
+        return false;
+    }
+    std::memcpy(replacement.vertices, flat->positions.data(), bytes);
+    std::memcpy(replacement.normals, flat->normals.data(), bytes);
+    UploadMesh(&replacement, false);
+    UnloadMesh(mesh);
+    mesh = replacement;
+    return true;
+}
+
 } // namespace
 
 /** @brief Implémentation de ressources du backend graphique. */
@@ -136,7 +185,7 @@ RaylibModel::~RaylibModel() {
 }
 
 /**
- * @brief Charge un modèle statique original et restaure les facteurs émissifs uniformes.
+ * @brief Charge un modèle statique original, restaure ses facteurs de matière et ses normales.
  * @param path Chemin d'un asset de confiance.
  * @return Succès ou erreur stable.
  */
@@ -160,20 +209,38 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
         model_ = {};
         return std::unexpected(ResourceError::LoadFailed);
     }
-    // Raylib 6.0 réserve le matériau 0 et ne lit emissiveFactor qu'avec une texture émissive.
-    const auto materials = metadata->value("materials", nlohmann::json::array());
-    if (static_cast<std::size_t>(model_.materialCount) != materials.size() + 1) {
+    // Raylib 6.0 réserve le matériau 0 et ne lit metallicFactor, roughnessFactor et
+    // emissiveFactor qu'avec une texture correspondante : le matériau glTF i devient
+    // materials[i + 1], dont on renseigne les cartes à partir des facteurs relus.
+    const auto factors = readMaterialFactors(*metadata);
+    if (!factors || static_cast<std::size_t>(model_.materialCount) != factors->size() + 1) {
         UnloadModel(model_);
         model_ = {};
         return std::unexpected(ResourceError::LoadFailed);
     }
-    for (std::size_t i = 0; i < materials.size(); ++i) {
-        if (materials[i].contains("emissiveFactor")) {
-            const auto &factor = materials[i]["emissiveFactor"];
-            model_.materials[i + 1].maps[MATERIAL_MAP_EMISSION].color = {
-                static_cast<unsigned char>(std::lround(factor[0].get<double>() * 255.0)),
-                static_cast<unsigned char>(std::lround(factor[1].get<double>() * 255.0)),
-                static_cast<unsigned char>(std::lround(factor[2].get<double>() * 255.0)), 255};
+    model_.materials[0].maps[MATERIAL_MAP_METALNESS].value = 0.0F;
+    model_.materials[0].maps[MATERIAL_MAP_ROUGHNESS].value = 0.6F;
+    for (std::size_t i = 0; i < factors->size(); ++i) {
+        const auto &source = (*factors)[i];
+        MaterialMap *maps = model_.materials[i + 1].maps;
+        maps[MATERIAL_MAP_METALNESS].value = source.metallic;
+        maps[MATERIAL_MAP_ROUGHNESS].value = source.roughness;
+        const auto channel = [&source](std::size_t index) {
+            return static_cast<unsigned char>(std::lround(source.emissive[index] * 255.0F));
+        };
+        maps[MATERIAL_MAP_EMISSION].color = {channel(0), channel(1), channel(2), 255};
+    }
+    // L'éclairage stylisé exige des normales : plates si absentes ou lissées à tort.
+    for (int index = 0; index < model_.meshCount; ++index) {
+        const int material = model_.meshMaterial[index];
+        const bool faceted = material > 0 &&
+                             static_cast<std::size_t>(material) <= factors->size() &&
+                             (*factors)[static_cast<std::size_t>(material) - 1].facetedNormals;
+        if ((model_.meshes[index].normals == nullptr || faceted) &&
+            !replaceWithFlatNormals(model_.meshes[index])) {
+            UnloadModel(model_);
+            model_ = {};
+            return std::unexpected(ResourceError::LoadFailed);
         }
     }
     return {};

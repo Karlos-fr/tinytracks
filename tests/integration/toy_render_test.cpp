@@ -1,0 +1,310 @@
+/**
+ * @file toy_render_test.cpp
+ * @brief Recette GPU de la chaîne « jouet » : shaders, matières relues, normales, ombres,
+ *        MSAA, post-traitement, redimensionnement, niveaux de qualité et recréation.
+ */
+#include "rendering/raylib_model.hpp"
+#include "rendering/shadow_fit.hpp"
+#include "rendering/toy_pipeline.hpp"
+
+#include <raymath.h>
+#include <rlgl.h>
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+/**
+ * @brief Signale une condition de recette non satisfaite.
+ * @param condition Condition attendue.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void require(bool condition, const char *message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/** @brief Modèles de la scène de recette, dans le cache de ressources. */
+struct SceneModels {
+    /** @brief Rail droit. */
+    const Model *straight{};
+    /** @brief Courbe R40. */
+    const Model *curve{};
+    /** @brief Locomotive diesel. */
+    const Model *loco{};
+};
+
+/** @brief Résumé d'une image rendue. */
+struct Frame {
+    /** @brief Luminance moyenne, de 0 à 255. */
+    double luminance{};
+    /** @brief Nombre de pixels différents du fond pur. */
+    int changed{};
+    /** @brief Empreinte FNV des pixels RGBA. */
+    std::uint64_t hash{};
+};
+
+/**
+ * @brief Consulte un modèle du cache.
+ * @param cache Cache de ressources.
+ * @param id Identifiant du modèle.
+ * @return Référence non propriétaire au modèle.
+ */
+const Model *modelOf(const tinytracks::rendering::ResourceCache &cache, const std::string &id) {
+    const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(cache.get(id));
+    require(resource != nullptr, "model in cache");
+    return &resource->model();
+}
+
+/**
+ * @brief Vérifie que chaque primitive a des normales et que les facteurs glTF sont relus.
+ * @param loco Modèle de la locomotive (GLB sans normales à l'origine).
+ * @param straight Modèle du rail droit.
+ * @return Aucun (void).
+ */
+void checkMaterials(const Model &loco, const Model &straight) {
+    bool emissive = false;
+    bool metal = false;
+    for (int index = 0; index < loco.meshCount; ++index) {
+        require(loco.meshes[index].normals != nullptr, "flat normals computed for rolling stock");
+        const MaterialMap *maps = loco.materials[loco.meshMaterial[index]].maps;
+        emissive = emissive || maps[MATERIAL_MAP_EMISSION].color.g == 235;
+        metal = metal || (std::abs(maps[MATERIAL_MAP_METALNESS].value - 0.6F) < 1e-5F &&
+                          std::abs(maps[MATERIAL_MAP_ROUGHNESS].value - 0.35F) < 1e-5F);
+    }
+    require(emissive && metal, "locomotive emissive and metallic factors");
+    for (int index = 0; index < straight.meshCount; ++index) {
+        const Mesh &mesh = straight.meshes[index];
+        require(mesh.normals != nullptr, "rail normals");
+    }
+    // Rail métallique : facteur 0,65 relu (Raylib seul laisserait 0).
+    bool rail = false;
+    for (int material = 1; material < straight.materialCount; ++material) {
+        rail = rail || std::abs(straight.materials[material].maps[MATERIAL_MAP_METALNESS].value -
+                                0.65F) < 1e-5F;
+    }
+    require(rail, "rail metallic factor");
+}
+
+/**
+ * @brief Rend une image complète de la scène de recette et la relit.
+ * @param pipeline Chaîne chargée.
+ * @param models Modèles de la scène.
+ * @param width Largeur de l'image.
+ * @param height Hauteur de l'image.
+ * @param shadows Vrai pour cadrer la carte d'ombre, faux pour la désactiver.
+ * @param screenshot Chemin de la capture PNG.
+ * @return Résumé de l'image.
+ */
+Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModels &models,
+                  int width, int height, bool shadows, const std::filesystem::path &screenshot) {
+    using namespace tinytracks::rendering;
+    CameraView view;
+    view.target = {0.0, 0.0, 0.0};
+    view.position = {32.0, 40.0, 32.0};
+    view.verticalSize = 9.0;
+    const Camera3D camera{
+        {32.0F, 40.0F, 32.0F}, {0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, 9.0F, CAMERA_ORTHOGRAPHIC};
+    std::optional<ShadowFrustum> frustum;
+    if (shadows) {
+        ShadowFitInput fit;
+        fit.camera = view;
+        fit.aspect = static_cast<double>(width) / static_cast<double>(height);
+        fit.towardSun = sunDirection(pipeline.ambience());
+        fit.sceneMin = {-20.0, -0.5, -20.0};
+        fit.sceneMax = {20.0, 3.0, 20.0};
+        fit.mapSize = pipeline.shadowMapSize();
+        frustum = fitShadowFrustum(fit);
+        require(frustum.has_value(), "shadow frustum");
+    }
+    const std::array<ContactShadow, 1> contacts{
+        ContactShadow{0.0F, 0.0F, 0.0F, -1.0F, 1.3F, 0.45F}};
+    pipeline.beginFrame(width, height, camera, frustum, contacts);
+    const auto drawCasters = [&pipeline, &models]() {
+        for (int index = -2; index <= 1; ++index) {
+            pipeline.drawModel(*models.straight,
+                               MatrixTranslate(0.0F, 0.0F, static_cast<float>(index) * 2.0F), WHITE,
+                               DrawStyle::GroundLit);
+        }
+        pipeline.drawModel(*models.curve, MatrixTranslate(0.0F, 0.0F, -4.0F), WHITE,
+                           DrawStyle::GroundLit);
+        pipeline.drawModel(*models.loco, MatrixTranslate(0.0F, 0.21F, 0.0F), WHITE,
+                           DrawStyle::VehicleLit);
+    };
+    if (pipeline.beginShadowPass()) {
+        drawCasters();
+        pipeline.endShadowPass();
+    }
+    pipeline.beginScenePass({240, 228, 208, 255});
+    pipeline.drawGroundPlane({0.0F, -0.03F, 0.0F}, 40.0F, 40.0F, {184, 202, 158, 255});
+    drawCasters();
+    // Aperçu translucide : éclairé, sans ombre portée.
+    pipeline.drawModel(*models.straight, MatrixTranslate(2.5F, 0.0F, 0.0F), {143, 185, 150, 191},
+                       DrawStyle::LitNoCast);
+    pipeline.endScenePass();
+    pipeline.preparePostProcess(1.0F);
+    const RenderTexture2D output = LoadRenderTexture(width, height);
+    require(IsRenderTextureValid(output), "output target");
+    BeginTextureMode(output);
+    ClearBackground(BLACK);
+    pipeline.composite();
+    EndTextureMode();
+    Image image = LoadImageFromTexture(output.texture);
+    UnloadRenderTexture(output);
+    require(IsImageValid(image), "image readback");
+    ImageFlipVertical(&image);
+    Frame frame;
+    double sum = 0.0;
+    std::uint64_t hash = 14695981039346656037ULL;
+    const Color first = GetImageColor(image, 0, 0);
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            const Color color = GetImageColor(image, x, y);
+            sum += 0.299 * color.r + 0.587 * color.g + 0.114 * color.b;
+            frame.changed += color.r != first.r || color.g != first.g || color.b != first.b;
+            for (const auto channel : {color.r, color.g, color.b, color.a}) {
+                hash = (hash ^ channel) * 1099511628211ULL;
+            }
+        }
+    }
+    frame.luminance = sum / (static_cast<double>(image.width) * image.height);
+    frame.hash = hash;
+    const bool exported = ExportImage(image, screenshot.string().c_str());
+    UnloadImage(image);
+    require(exported, "PNG export");
+    const unsigned int error = pipeline.extensions().takeError();
+    if (error != 0) {
+        std::cerr << "GL error 0x" << std::hex << error << std::dec << '\n';
+    }
+    require(error == 0, "no pending OpenGL error after a frame");
+    std::cout << screenshot.filename().string() << ": " << width << 'x' << height
+              << " luminance=" << frame.luminance << " changed=" << frame.changed
+              << " msaa=" << pipeline.activeMsaaSamples()
+              << " shadowMap=" << pipeline.shadowMapSize() << '\n';
+    return frame;
+}
+
+/**
+ * @brief Compile les variantes GLSL ES 3.00 sur le pilote bureau, à titre indicatif.
+ * @param shaders Dossier assets/shaders.
+ * @return Aucun (void).
+ */
+void reportEmbeddedVariants(const std::filesystem::path &shaders) {
+    const std::array<std::array<const char *, 2>, 4> pairs{{{"toy.vs", "toy.fs"},
+                                                            {"depth.vs", "depth.fs"},
+                                                            {"post.vs", "tiltshift.fs"},
+                                                            {"post.vs", "grade.fs"}}};
+    for (const auto &pair : pairs) {
+        const auto directory = shaders / "glsl300es";
+        Shader shader = LoadShader((directory / pair[0]).string().c_str(),
+                                   (directory / pair[1]).string().c_str());
+        const bool compiled = shader.id != 0 && shader.id != rlGetShaderIdDefault();
+        // Information seulement : un pilote bureau sans GL_ARB_ES3_compatibility peut refuser.
+        std::cout << "GLSL ES 3.00 " << pair[0] << " + " << pair[1]
+                  << " on desktop driver: " << (compiled ? "compiled and linked" : "not accepted")
+                  << '\n';
+        if (compiled) {
+            UnloadShader(shader);
+        }
+    }
+}
+
+} // namespace
+
+/**
+ * @brief Recette GPU de la chaîne « jouet » sur un contexte natif.
+ * @param argc Nombre d'arguments.
+ * @param argv Dossier assets puis dossier des captures.
+ * @return Zéro si toutes les vérifications passent.
+ */
+int main(int argc, char **argv) {
+    if (argc != 3) {
+        std::cerr << "Usage: toy_render_test assets-directory output-directory\n";
+        return 2;
+    }
+    const std::filesystem::path assets(argv[1]);
+    const std::filesystem::path output(argv[2]);
+    std::filesystem::create_directories(output);
+    tinytracks::rendering::RaylibModelLoader loader;
+    tinytracks::rendering::ResourceCache cache(loader);
+    tinytracks::rendering::ToyPipeline pipeline;
+    using tinytracks::rendering::AmbiencePreset;
+    using tinytracks::rendering::RenderQuality;
+    try {
+        InitWindow(800, 450, "TinyTracks P5.A");
+        require(IsWindowReady(), "window initialization");
+        for (const auto *id : {"straight", "curve_r40", "loco_diesel"}) {
+            require(cache.acquire(id, (assets / "models" / (std::string(id) + ".glb")).string())
+                        .has_value(),
+                    "model load");
+        }
+        const SceneModels models{modelOf(cache, "straight"), modelOf(cache, "curve_r40"),
+                                 modelOf(cache, "loco_diesel")};
+        checkMaterials(*models.loco, *models.straight);
+
+        require(pipeline.load(assets / "shaders",
+                              {AmbiencePreset::GoldenAfternoon, RenderQuality::High}),
+                "shader compilation");
+        require(pipeline.extensions().available(), "OpenGL extension layer");
+        require(pipeline.shadowsAvailable() && pipeline.shadowMapSize() == 2048, "2048 shadow map");
+        const auto lit = renderScene(pipeline, models, 800, 450, true, output / "high.png");
+        require(pipeline.activeMsaaSamples() == 4, "4x MSAA offscreen target");
+        require(lit.changed > 100000, "visible lit scene");
+        const auto flat = renderScene(pipeline, models, 800, 450, false, output / "no-shadow.png");
+        // Les ombres projetées assombrissent le sol sous le train et les traverses.
+        require(lit.luminance < flat.luminance - 0.2, "sun shadows darken the scene");
+
+        // Redimensionnement : les cibles sont recréées à la nouvelle taille.
+        static_cast<void>(renderScene(pipeline, models, 640, 360, true, output / "resized.png"));
+
+        // Qualité basse : carte 1024, sans MSAA, flou en quart de résolution.
+        pipeline.applySettings({AmbiencePreset::LateDay, RenderQuality::Low});
+        require(pipeline.shadowMapSize() == 1024, "low quality shadow map");
+        const auto low = renderScene(pipeline, models, 800, 450, true, output / "low-evening.png");
+        require(pipeline.activeMsaaSamples() == 0 && low.changed > 100000, "low quality frame");
+        pipeline.applySettings({AmbiencePreset::SoftMorning, RenderQuality::Medium});
+        static_cast<void>(
+            renderScene(pipeline, models, 800, 450, true, output / "medium-morning.png"));
+        require(pipeline.activeMsaaSamples() == 4 && pipeline.shadowMapSize() == 1024,
+                "medium quality");
+
+        // Libération puis recréation complète : même image qu'au premier chargement.
+        pipeline.release();
+        require(!pipeline.ready(), "released pipeline");
+        require(pipeline.load(assets / "shaders",
+                              {AmbiencePreset::GoldenAfternoon, RenderQuality::High}),
+                "pipeline reload");
+        const auto again = renderScene(pipeline, models, 800, 450, true, output / "reloaded.png");
+        require(std::abs(again.luminance - lit.luminance) < 0.05, "same image after reload");
+
+        reportEmbeddedVariants(assets / "shaders");
+        pipeline.release();
+        cache.release("straight");
+        cache.release("curve_r40");
+        cache.release("loco_diesel");
+        CloseWindow();
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        if (IsWindowReady()) {
+            pipeline.release();
+            cache.release("straight");
+            cache.release("curve_r40");
+            cache.release("loco_diesel");
+            CloseWindow();
+        } else {
+            cache.loseContext();
+        }
+        return 1;
+    }
+}

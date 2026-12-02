@@ -7,6 +7,8 @@
 #include "platform/common/services.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
+#include "rendering/toy_look.hpp"
+#include "rendering/toy_pipeline.hpp"
 
 #include <functional>
 #include <map>
@@ -111,6 +113,20 @@ public:
      */
     void draw(const RenderFrame &frame) override;
 
+    /**
+     * @brief Change l'ambiance et la qualité du rendu (l'interface viendra avec P4.F).
+     * @param settings Ambiance et niveau de qualité à appliquer, y compris avant open().
+     * @return Aucun (void).
+     */
+    void applyRenderSettings(RenderSettings settings);
+
+    /**
+     * @brief Consulte les réglages de rendu actifs.
+     * @param none Aucun paramètre.
+     * @return Ambiance et niveau de qualité.
+     */
+    [[nodiscard]] const RenderSettings &renderSettings() const noexcept;
+
 private:
     /**
      * @brief Charge les modèles statiques indiqués par le catalogue distribué.
@@ -157,6 +173,43 @@ private:
      */
     void releaseRailModels() noexcept;
 
+    /**
+     * @brief Lit les réglages de développement : TINYTRACKS_AMBIENCE (afternoon, morning,
+     *        evening), TINYTRACKS_RENDER_QUALITY (high, medium, low) et TINYTRACKS_FRAME_STATS=1.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void readDevelopmentOverrides();
+
+    /**
+     * @brief Mémorise la boîte englobante locale d'une caisse pour son ombre de contact.
+     * @param id Identifiant du modèle dans le cache.
+     * @return Aucun (void).
+     */
+    void cacheBodyBounds(const std::string &id);
+
+    /**
+     * @brief Dessine la scène 3D par la chaîne « jouet » : ombre, scène MSAA, flou de maquette.
+     * @param frame Données de présentation de l'image.
+     * @param prototype Modèle du diorama, ou nullptr.
+     * @return Aucun (void).
+     */
+    void drawToyWorld(const RenderFrame &frame, const Model *prototype);
+
+    /**
+     * @brief Fait évoluer en douceur la force du flou et l'opacité de la grille.
+     * @param frame Données de présentation, dont l'état de construction.
+     * @return Aucun (void).
+     */
+    void updateEasing(const RenderFrame &frame);
+
+    /**
+     * @brief Journalise toutes les cinq secondes le temps moyen par image si demandé.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateFrameStatistics();
+
     /** @brief Vrai si ce backend a ouvert la fenêtre. */
     bool open_{};
     /** @brief Fabrique concrète des modèles GLB du prototype graphique. */
@@ -175,6 +228,28 @@ private:
     bool fontReady_{};
     /** @brief Vignettes des pièces, indexées par identifiant catalogue, possédées ici. */
     std::map<std::string, RenderTexture2D, std::less<>> thumbnails_;
+    /** @brief Boîtes englobantes locales des caisses, pour leurs ombres de contact. */
+    std::map<std::string, BoundingBox, std::less<>> bodyBounds_;
+    /** @brief Réglages de rendu ; défaut de la plateforme appliqué à open() s'ils sont libres. */
+    RenderSettings renderSettings_{};
+    /** @brief Vrai si applyRenderSettings a fixé les réglages avant l'ouverture. */
+    bool renderSettingsChosen_{};
+    /** @brief Chaîne d'image « jouet », libérée avant CloseWindow. */
+    ToyPipeline pipeline_;
+    /** @brief Force courante du flou de maquette, réduite en construction, de 0 à 1. */
+    float tiltStrength_{1.0F};
+    /** @brief Opacité courante de la grille de construction, de 0 à 1. */
+    float gridAlpha_{};
+    /** @brief Vrai si le temps par image doit être journalisé (TINYTRACKS_FRAME_STATS=1). */
+    bool frameStats_{};
+    /** @brief Durée cumulée des images de la fenêtre de mesure, en secondes. */
+    double statsSeconds_{};
+    /** @brief Nombre d'images de la fenêtre de mesure. */
+    int statsFrames_{};
+    /** @brief Plus courte image de la fenêtre de mesure, en secondes. */
+    double statsShortest_{};
+    /** @brief Plus longue image de la fenêtre de mesure, en secondes. */
+    double statsLongest_{};
 };
 
 } // namespace tinytracks::rendering

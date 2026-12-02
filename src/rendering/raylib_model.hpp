@@ -44,6 +44,11 @@ public:
 
     /**
      * @brief Charge un GLB statique de confiance, sans textures ni animations.
+     *
+     * Les facteurs metallicFactor, roughnessFactor et emissiveFactor ignorés par Raylib 6 sont
+     * relus dans les cartes METALNESS, ROUGHNESS et EMISSION de chaque matériau ; les primitives
+     * sans normales (matériel roulant) ou à normales lissées à tort (traverses, coussinets)
+     * reçoivent des normales plates, en attendant la correction des générateurs de art/.
      * @param path Chemin d'un asset produit par le projet.
      * @return Succès ou erreur stable, sans conserver un modèle invalide.
      */

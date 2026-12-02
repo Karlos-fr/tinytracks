@@ -1,0 +1,424 @@
+/**
+ * @file toy_render_logic_test.cpp
+ * @brief Recette sans GPU de la logique du rendu « jouet » : ambiances, qualité, cadrage de la
+ *        carte d'ombre aligné sur les texels, normales plates et facteurs de matière glTF.
+ */
+#include "rendering/camera.hpp"
+#include "rendering/flat_normals.hpp"
+#include "rendering/material_factors.hpp"
+#include "rendering/shadow_fit.hpp"
+#include "rendering/toy_look.hpp"
+#include "require_value.hpp"
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace {
+
+/** @brief Extraction vérifiée des résultats facultatifs de recette. */
+using tinytracks::testing::requireValue;
+
+/**
+ * @brief Signale une condition de recette non satisfaite.
+ * @param condition Condition attendue.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void require(bool condition, const char *message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/**
+ * @brief Compare deux réels à une tolérance absolue près.
+ * @param actual Valeur obtenue.
+ * @param expected Valeur attendue.
+ * @param tolerance Écart absolu admis.
+ * @return Vrai si l'écart est inférieur ou égal à la tolérance.
+ */
+bool near(double actual, double expected, double tolerance = 1e-6) {
+    return std::abs(actual - expected) <= tolerance;
+}
+
+/**
+ * @brief Vérifie les trois ambiances validées, leurs noms stables et la direction du soleil.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkAmbiences() {
+    using namespace tinytracks::rendering;
+    const auto afternoon = ambienceFor(AmbiencePreset::GoldenAfternoon);
+    require(near(afternoon.sunAzimuthDegrees, -40.0) && near(afternoon.sunElevationDegrees, 42.0),
+            "afternoon sun");
+    require(near(afternoon.sunColor.r, 0.70) && near(afternoon.skyColor.g, 0.56) &&
+                near(afternoon.wrap, 0.55) && near(afternoon.shadowRadiusTexels, 3.4) &&
+                near(afternoon.tiltRadiusPixels, 6.0) && near(afternoon.contrast, 0.22) &&
+                near(afternoon.saturation, 1.06) && near(afternoon.vignette, 0.35),
+            "afternoon validated values");
+    const auto morning = ambienceFor(AmbiencePreset::SoftMorning);
+    require(near(morning.sunAzimuthDegrees, 95.0) && near(morning.contrast, 0.12) &&
+                near(morning.focusHalfHeight, afternoon.focusHalfHeight),
+            "morning inherits post-processing band");
+    const auto evening = ambienceFor(AmbiencePreset::LateDay);
+    require(near(evening.sunElevationDegrees, 21.0) && near(evening.vignette, 0.45) &&
+                near(evening.sunColor.r, 0.86),
+            "evening values");
+    for (const auto preset :
+         {AmbiencePreset::GoldenAfternoon, AmbiencePreset::SoftMorning, AmbiencePreset::LateDay}) {
+        const auto sun = sunDirection(ambienceFor(preset));
+        require(near(sun.x * sun.x + sun.y * sun.y + sun.z * sun.z, 1.0, 1e-9) && sun.y > 0.3,
+                "unit sun above horizon");
+    }
+    const auto sun = sunDirection(afternoon);
+    require(near(sun.y, std::sin(42.0 * std::acos(-1.0) / 180.0), 1e-9) && sun.x < 0.0 &&
+                sun.z > 0.0,
+            "afternoon sun direction");
+    require(requireValue(parseAmbiencePreset("afternoon"), "afternoon") ==
+                    AmbiencePreset::GoldenAfternoon &&
+                requireValue(parseAmbiencePreset("morning"), "morning") ==
+                    AmbiencePreset::SoftMorning &&
+                requireValue(parseAmbiencePreset("evening"), "evening") == AmbiencePreset::LateDay,
+            "ambience names");
+    require(!parseAmbiencePreset("Afternoon") && !parseAmbiencePreset(""), "unknown ambience");
+}
+
+/**
+ * @brief Vérifie les trois niveaux de qualité et les réglages par défaut des plateformes.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkQuality() {
+    using namespace tinytracks::rendering;
+    const auto high = qualitySettingsFor(RenderQuality::High);
+    const auto medium = qualitySettingsFor(RenderQuality::Medium);
+    const auto low = qualitySettingsFor(RenderQuality::Low);
+    require(high.shadowMapSize == 2048 && high.pcfSamples == kMaxPcfSamples &&
+                high.blurDivisor == 2 && high.msaaSamples == 4,
+            "high quality matches the validated research");
+    require(medium.shadowMapSize == 1024 && medium.pcfSamples == 8 && medium.msaaSamples == 4,
+            "medium quality");
+    require(low.shadowMapSize == 1024 && low.pcfSamples == 4 && low.blurDivisor == 4 &&
+                low.msaaSamples == 0,
+            "low quality");
+    for (const auto quality : {high, medium, low}) {
+        const int size = quality.shadowMapSize;
+        require(size >= 512 && (size & (size - 1)) == 0, "power-of-two shadow map");
+        require(quality.pcfSamples >= 1 && quality.pcfSamples <= kMaxPcfSamples, "PCF bounds");
+    }
+    require(high.pcfSamples >= medium.pcfSamples && medium.pcfSamples >= low.pcfSamples,
+            "decreasing PCF cost");
+    const auto desktop = defaultRenderSettings(false);
+    const auto constrained = defaultRenderSettings(true);
+    require(desktop.quality == RenderQuality::High &&
+                desktop.ambience == AmbiencePreset::GoldenAfternoon,
+            "desktop default");
+    require(constrained.quality == RenderQuality::Medium, "mobile and web default");
+    require(requireValue(parseRenderQuality("low"), "low") == RenderQuality::Low &&
+                !parseRenderQuality("ultra"),
+            "quality names");
+    require(near(tiltRadiusForHeight(6.0F, 900), 6.0) &&
+                near(tiltRadiusForHeight(6.0F, 450), 3.0) &&
+                near(tiltRadiusForHeight(6.0F, 600), 4.0, 1e-5),
+            "tilt radius follows the window height");
+    require(tiltRadiusForHeight(6.0F, 0) == 0.0F && tiltRadiusForHeight(-1.0F, 900) == 0.0F &&
+                near(tiltRadiusForHeight(6.0F, 100000), 24.0),
+            "tilt radius bounds");
+}
+
+/**
+ * @brief Construit l'entrée de cadrage d'une caméra de jeu ciblant un point donné.
+ * @param target Cible au sol de la caméra.
+ * @param verticalSize Hauteur visible en unités du monde.
+ * @return Entrée de cadrage pour une carte 2048² et le plateau de 128 unités.
+ */
+tinytracks::rendering::ShadowFitInput gameInput(tinytracks::core::Vec3 target,
+                                                double verticalSize) {
+    tinytracks::rendering::CameraController controller;
+    auto view = controller.view();
+    const tinytracks::core::Vec3 offset{view.position.x - view.target.x,
+                                        view.position.y - view.target.y,
+                                        view.position.z - view.target.z};
+    view.target = target;
+    view.position = {target.x + offset.x, target.y + offset.y, target.z + offset.z};
+    view.verticalSize = verticalSize;
+    tinytracks::rendering::ShadowFitInput input;
+    input.camera = view;
+    input.aspect = 16.0 / 9.0;
+    input.towardSun = tinytracks::rendering::sunDirection(
+        tinytracks::rendering::ambienceFor(tinytracks::rendering::AmbiencePreset::GoldenAfternoon));
+    input.sceneMin = {-64.0, -0.5, -64.0};
+    input.sceneMax = {64.0, 3.0, 64.0};
+    input.mapSize = 2048;
+    return input;
+}
+
+/**
+ * @brief Vérifie le cadrage de la carte d'ombre : couverture, profondeur et alignement texel.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkShadowFit() {
+    using namespace tinytracks::rendering;
+    require(near(quantizeShadowExtent(16.0), 16.0) && near(quantizeShadowExtent(1.0), 1.0),
+            "exact steps are kept");
+    for (double extent = 0.3; extent < 300.0; extent *= 1.37) {
+        const double step = quantizeShadowExtent(extent);
+        require(step >= extent && step <= extent * std::exp2(0.25) + 1e-9, "quantized step");
+    }
+    require(quantizeShadowExtent(0.0) == 0.0 && quantizeShadowExtent(-2.0) == 0.0,
+            "invalid extent");
+
+    const auto base = requireValue(fitShadowFrustum(gameInput({3.0, 0.0, -2.0}, 12.0)), "fit");
+    require(near(base.right - base.left, base.top - base.bottom) && base.texelSize > 0.0 &&
+                near(base.texelSize * 2048.0, base.right - base.left),
+            "square map and texel size");
+    require(base.farDepth > base.nearDepth, "depth range");
+    // Les points visibles (coins de l'écran à 98 %, au sol et au toit des véhicules) sont dans
+    // la carte : rayons orthographiques de la caméra coupés par les plans Y = 0 et Y = 1,6.
+    const auto input = gameInput({3.0, 0.0, -2.0}, 12.0);
+    const auto &eye = input.camera.position;
+    const auto &aim = input.camera.target;
+    const double length =
+        std::sqrt((aim.x - eye.x) * (aim.x - eye.x) + (aim.y - eye.y) * (aim.y - eye.y) +
+                  (aim.z - eye.z) * (aim.z - eye.z));
+    const tinytracks::core::Vec3 forward{(aim.x - eye.x) / length, (aim.y - eye.y) / length,
+                                         (aim.z - eye.z) / length};
+    const double flat = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    const tinytracks::core::Vec3 right{-forward.z / flat, 0.0, forward.x / flat};
+    const tinytracks::core::Vec3 up{right.y * forward.z - right.z * forward.y,
+                                    right.z * forward.x - right.x * forward.z,
+                                    right.x * forward.y - right.y * forward.x};
+    for (const double sx : {-0.98, 0.0, 0.98}) {
+        for (const double sy : {-0.98, 0.0, 0.98}) {
+            for (const double plane : {0.0, 1.6}) {
+                const double u = sx * 6.0 * input.aspect;
+                const double v = sy * 6.0;
+                const tinytracks::core::Vec3 origin{eye.x + right.x * u + up.x * v,
+                                                    eye.y + right.y * u + up.y * v,
+                                                    eye.z + right.z * u + up.z * v};
+                const double t = (plane - origin.y) / forward.y;
+                const auto ndc = projectToShadowMap(
+                    base, {origin.x + forward.x * t, plane, origin.z + forward.z * t});
+                require(std::abs(ndc.x) < 1.0 && std::abs(ndc.y) < 1.0 && std::abs(ndc.z) < 1.0,
+                        "visible receiver inside the shadow map");
+            }
+        }
+    }
+    // Un projeteur haut placé entre un receveur visible et le soleil reste dans la profondeur.
+    const auto sun = gameInput({}, 12.0).towardSun;
+    const double reach = 3.0 / sun.y;
+    const auto caster = projectToShadowMap(base, {3.0 + sun.x * reach, 3.0, -2.0 + sun.z * reach});
+    require(std::abs(caster.z) < 1.0 && caster.z < projectToShadowMap(base, {3.0, 0.0, -2.0}).z,
+            "high caster is nearer to the sun and inside the depth range");
+    require(near(depthBiasFor(base, 0.015), 0.015 / (base.farDepth - base.nearDepth)) &&
+                normalOffsetFor(base, 0.02) >= 0.02,
+            "bias conversions");
+
+    // Stabilité : un point fixe du monde garde la même position sous-texel quand la caméra
+    // glisse d'une distance quelconque, et la taille de la carte ne change pas.
+    const tinytracks::core::Vec3 probe{1.234, 0.0, -0.777};
+    const auto texelOf = [&probe](const ShadowFrustum &frustum) {
+        const auto ndc = projectToShadowMap(frustum, probe);
+        return std::array<double, 2>{(ndc.x * 0.5 + 0.5) * 2048.0, (ndc.y * 0.5 + 0.5) * 2048.0};
+    };
+    const auto reference = texelOf(base);
+    for (const auto delta :
+         {std::array<double, 2>{0.1234, 0.0}, std::array<double, 2>{-0.987, 0.31},
+          std::array<double, 2>{2.71828, -1.41421}}) {
+        const auto moved = requireValue(
+            fitShadowFrustum(gameInput({3.0 + delta[0], 0.0, -2.0 + delta[1]}, 12.0)), "moved");
+        require(near(moved.right - moved.left, base.right - base.left, 1e-9),
+                "extent stable under translation");
+        const double shiftX = (moved.left - base.left) / base.texelSize;
+        const double shiftY = (moved.bottom - base.bottom) / base.texelSize;
+        require(near(shiftX, std::round(shiftX), 1e-6) && near(shiftY, std::round(shiftY), 1e-6),
+                "bounds move by whole texels");
+        const auto texel = texelOf(moved);
+        const auto fraction = [](double value) { return value - std::floor(value); };
+        require(near(fraction(texel[0]), fraction(reference[0]), 1e-4) &&
+                    near(fraction(texel[1]), fraction(reference[1]), 1e-4),
+                "fixed world point keeps its sub-texel position");
+    }
+    // Zoom très large : la carte couvre la scène entière, pas plus.
+    const auto wide = requireValue(fitShadowFrustum(gameInput({}, 400.0)), "wide fit");
+    require(wide.right - wide.left <= 2.0 * 128.0 * std::exp2(0.25) + 1e-6, "scene-bounded map");
+    auto invalid = gameInput({}, 12.0);
+    invalid.mapSize = 2047;
+    require(!fitShadowFrustum(invalid), "odd map size rejected");
+    invalid = gameInput({}, 12.0);
+    invalid.aspect = 0.0;
+    require(!fitShadowFrustum(invalid), "invalid aspect rejected");
+    invalid = gameInput({}, 12.0);
+    invalid.towardSun = {0.0, -1.0, 0.0};
+    require(!fitShadowFrustum(invalid), "sun below the horizon rejected");
+    invalid = gameInput({}, 12.0);
+    invalid.camera.verticalSize = std::nan("");
+    require(!fitShadowFrustum(invalid), "non-finite camera rejected");
+}
+
+/**
+ * @brief Vérifie les normales plates d'un triangle, d'un cube indexé et les refus.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkFlatNormals() {
+    using tinytracks::rendering::buildFlatTriangles;
+    // Sens trigonométrique vu de dessus (+Y) : normale +Y, comme une face avant glTF.
+    const std::array<float, 9> triangle{0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 1.0F, 1.0F, 0.0F, 0.0F};
+    const auto single = requireValue(buildFlatTriangles(triangle, {}), "single triangle");
+    require(single.positions.size() == 9 && single.normals.size() == 9, "one triangle");
+    for (std::size_t k = 0; k < 3; ++k) {
+        require(near(single.normals[k * 3 + 1], 1.0) && near(single.normals[k * 3], 0.0) &&
+                    near(single.normals[k * 3 + 2], 0.0),
+                "upward normal on each vertex");
+    }
+    // Cube unité indexé : 8 sommets partagés, 12 triangles orientés vers l'extérieur.
+    const std::array<float, 24> corners{-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1,
+                                        -1, -1, 1,  1, -1, 1,  1, 1, 1,  -1, 1, 1};
+    const std::array<std::uint16_t, 36> indices{0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
+                                                0, 1, 5, 0, 5, 4, 3, 6, 2, 3, 7, 6,
+                                                0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5};
+    const auto cube = requireValue(buildFlatTriangles(corners, indices), "cube");
+    require(cube.positions.size() == 36 * 3 && cube.normals.size() == 36 * 3, "de-indexed cube");
+    for (std::size_t vertex = 0; vertex < 36; ++vertex) {
+        const double nx = cube.normals[vertex * 3];
+        const double ny = cube.normals[vertex * 3 + 1];
+        const double nz = cube.normals[vertex * 3 + 2];
+        require(near(nx * nx + ny * ny + nz * nz, 1.0, 1e-6), "unit normal");
+        // Normale axiale et sortante : même signe que la coordonnée du sommet sur cet axe.
+        const double px = cube.positions[vertex * 3];
+        const double py = cube.positions[vertex * 3 + 1];
+        const double pz = cube.positions[vertex * 3 + 2];
+        require(near(std::abs(nx) + std::abs(ny) + std::abs(nz), 1.0, 1e-6) &&
+                    nx * px + ny * py + nz * pz > 0.0,
+                "axis-aligned outward normal");
+    }
+    const std::array<float, 9> degenerate{1, 1, 1, 1, 1, 1, 1, 1, 1};
+    const auto flatDegenerate = requireValue(buildFlatTriangles(degenerate, {}), "degenerate");
+    require(near(flatDegenerate.normals[1], 1.0) && std::isfinite(flatDegenerate.normals[0]),
+            "degenerate triangle gets a finite upward normal");
+    const std::array<std::uint16_t, 3> outOfRange{0, 1, 3};
+    require(!buildFlatTriangles(triangle, outOfRange), "out-of-range index rejected");
+    const std::array<std::uint16_t, 2> partial{0, 1};
+    require(!buildFlatTriangles(triangle, partial), "partial triangle rejected");
+    const std::array<float, 4> ragged{0, 0, 0, 1};
+    require(!buildFlatTriangles(ragged, {}), "ragged positions rejected");
+    require(!buildFlatTriangles({}, {}), "empty mesh rejected");
+}
+
+/**
+ * @brief Extrait le document JSON d'un GLB versionné.
+ * @param path Chemin du GLB.
+ * @return Document JSON du premier bloc.
+ */
+nlohmann::json readGlbJson(const std::filesystem::path &path) {
+    std::ifstream stream(path, std::ios::binary);
+    require(stream.good(), "GLB readable");
+    const std::vector<unsigned char> bytes(std::istreambuf_iterator<char>{stream}, {});
+    require(bytes.size() > 20, "GLB header");
+    const auto word = [&bytes](std::size_t offset) {
+        return static_cast<std::uint32_t>(bytes[offset]) |
+               (static_cast<std::uint32_t>(bytes[offset + 1]) << 8U) |
+               (static_cast<std::uint32_t>(bytes[offset + 2]) << 16U) |
+               (static_cast<std::uint32_t>(bytes[offset + 3]) << 24U);
+    };
+    const std::size_t length = word(12);
+    require(word(0) == 0x46546C67U && 20 + length <= bytes.size(), "GLB magic and JSON chunk");
+    return nlohmann::json::parse(bytes.begin() + 20,
+                                 bytes.begin() + 20 + static_cast<std::ptrdiff_t>(length));
+}
+
+/**
+ * @brief Vérifie la relecture des facteurs glTF, leurs valeurs par défaut et les refus.
+ * @param models Dossier assets/models contenant les GLB versionnés.
+ * @return Aucun (void).
+ */
+void checkMaterialFactors(const std::filesystem::path &models) {
+    using tinytracks::rendering::readMaterialFactors;
+    const auto document = nlohmann::json::parse(R"({
+        "materials": [
+            {"name": "body", "pbrMetallicRoughness": {"metallicFactor": 0.25,
+                                                      "roughnessFactor": 0.45}},
+            {"name": "light", "emissiveFactor": [1.0, 0.92, 0.7]},
+            {"name": "tie", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1]}},
+            {}
+        ]
+    })");
+    const auto factors = requireValue(readMaterialFactors(document), "factors");
+    require(factors.size() == 4, "one entry per material");
+    require(near(factors[0].metallic, 0.25) && near(factors[0].roughness, 0.45) &&
+                !factors[0].facetedNormals,
+            "explicit factors");
+    require(near(factors[1].metallic, 1.0) && near(factors[1].roughness, 1.0) &&
+                near(factors[1].emissive[1], 0.92) && near(factors[1].emissive[2], 0.7),
+            "glTF defaults and emissive");
+    require(factors[2].facetedNormals && near(factors[2].metallic, 1.0), "tie is refaceted");
+    require(near(factors[3].emissive[0], 0.0) && !factors[3].facetedNormals, "empty material");
+    require(requireValue(readMaterialFactors(nlohmann::json::object()), "none").empty(),
+            "no materials");
+    for (const char *bad :
+         {R"({"materials": [{"pbrMetallicRoughness": {"metallicFactor": 1.5}}]})",
+          R"({"materials": [{"pbrMetallicRoughness": {"roughnessFactor": "0.5"}}]})",
+          R"({"materials": [{"emissiveFactor": [1, 1]}]})",
+          R"({"materials": [{"emissiveFactor": [1, -0.1, 0]}]})", R"({"materials": {}})",
+          R"({"materials": [3]})", R"({"materials": [{"name": 4}]})"}) {
+        require(!readMaterialFactors(nlohmann::json::parse(bad)), "invalid factors rejected");
+    }
+    // GLB versionnés : phares émissifs et métal de la locomotive, traverses des rails.
+    const auto loco = requireValue(readMaterialFactors(readGlbJson(models / "loco_diesel.glb")),
+                                   "locomotive factors");
+    const auto materials = readGlbJson(models / "loco_diesel.glb")["materials"];
+    bool light = false;
+    bool metal = false;
+    for (std::size_t index = 0; index < loco.size(); ++index) {
+        const auto name = materials[index].value("name", std::string());
+        light = light || (name == "light" && near(loco[index].emissive[1], 0.92, 1e-6));
+        metal = metal || (name == "metal" && near(loco[index].metallic, 0.6, 1e-6) &&
+                          near(loco[index].roughness, 0.35, 1e-6));
+    }
+    require(light && metal, "locomotive light and metal factors");
+    const auto straight =
+        requireValue(readMaterialFactors(readGlbJson(models / "straight.glb")), "straight factors");
+    require(straight.size() == 3 && straight[0].facetedNormals && straight[1].facetedNormals &&
+                !straight[2].facetedNormals && near(straight[2].metallic, 0.65, 1e-6),
+            "rail tie, chair and rail factors");
+}
+
+} // namespace
+
+/**
+ * @brief Exécute la recette de la logique du rendu « jouet ».
+ * @param argc Nombre d'arguments.
+ * @param argv Dossier assets/models en premier argument.
+ * @return Zéro si toutes les vérifications passent.
+ */
+int main(int argc, char **argv) {
+    if (argc != 2) {
+        std::cerr << "Usage: toy_render_logic_test assets/models\n";
+        return 2;
+    }
+    try {
+        checkAmbiences();
+        checkQuality();
+        checkShadowFit();
+        checkFlatNormals();
+        checkMaterialFactors(argv[1]);
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+    std::cout << "toy render logic: ok\n";
+    return 0;
+}

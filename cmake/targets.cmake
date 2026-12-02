@@ -62,6 +62,18 @@ target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 tinytracks_configure_target(tinytracks_core)
 
+# Logique pure du rendu « jouet » (P5.A) : ambiances, qualité, cadrage des ombres, facteurs de
+# matière et normales plates. Sans Raylib, elle est testée sans GPU.
+add_library(tinytracks_render_logic STATIC
+    "${PROJECT_SOURCE_DIR}/src/rendering/flat_normals.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp")
+target_include_directories(tinytracks_render_logic PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(tinytracks_render_logic PUBLIC nlohmann_json::nlohmann_json)
+set_target_properties(tinytracks_render_logic PROPERTIES POSITION_INDEPENDENT_CODE ON)
+tinytracks_configure_target(tinytracks_render_logic)
+
 if(TINYTRACKS_BUILD_TESTS)
     set(CATCH_BUILD_TESTING OFF CACHE BOOL "Tests propres à Catch2" FORCE)
     set(CATCH_INSTALL_DOCS OFF CACHE BOOL "Documentation Catch2" FORCE)
@@ -176,6 +188,17 @@ if(TINYTRACKS_BUILD_TESTS)
     add_test(NAME tinytracks_editor_controller_tests COMMAND tinytracks_editor_controller_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
+    add_executable(tinytracks_render_logic_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/toy_render_logic_test.cpp")
+    target_link_libraries(tinytracks_render_logic_tests PRIVATE tinytracks_render_logic)
+    tinytracks_configure_target(tinytracks_render_logic_tests)
+    add_test(NAME tinytracks_render_logic_tests COMMAND tinytracks_render_logic_tests
+        "${PROJECT_SOURCE_DIR}/assets/models")
+
+    # Les variantes GLSL ES 3.00 doivent rester générées depuis les shaders GLSL 330.
+    add_test(NAME tinytracks_shader_variants COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/tools/make_es_shaders.py" --check)
+
     add_executable(tinytracks_train_tests "${PROJECT_SOURCE_DIR}/tests/unit/train_test.cpp")
     target_link_libraries(tinytracks_train_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_train_tests)
@@ -254,9 +277,12 @@ if(TINYTRACKS_BUILD_APP)
 
     add_library(tinytracks_render STATIC
         "${PROJECT_SOURCE_DIR}/src/rendering/backend_info.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/gl_extensions.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/raylib_renderer.cpp"
-        "${PROJECT_SOURCE_DIR}/src/rendering/raylib_model.cpp")
+        "${PROJECT_SOURCE_DIR}/src/rendering/raylib_model.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/toy_pipeline.cpp")
     target_include_directories(tinytracks_render PUBLIC "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(tinytracks_render PUBLIC tinytracks_render_logic)
     target_link_libraries(tinytracks_render PRIVATE raylib nlohmann_json::nlohmann_json)
     if(WIN32)
         target_link_libraries(tinytracks_render PRIVATE winmm)
@@ -449,6 +475,16 @@ if(TINYTRACKS_BUILD_APP)
                 "${tinytracksPrototypeDir}/twilight.glb"
                 "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
             set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
+            # Chaîne « jouet » P5.A : shaders, ombres, MSAA et post-traitement sur un vrai contexte.
+            add_executable(tinytracks_toy_render_test
+                "${PROJECT_SOURCE_DIR}/tests/integration/toy_render_test.cpp")
+            target_link_libraries(tinytracks_toy_render_test PRIVATE tinytracks_render raylib)
+            tinytracks_configure_target(tinytracks_toy_render_test)
+            add_test(NAME tinytracks_toy_render_test COMMAND ${tinytracksGpuTestRunner}
+                "$<TARGET_FILE:tinytracks_toy_render_test>"
+                "${PROJECT_SOURCE_DIR}/assets"
+                "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p5a-render")
+            set_tests_properties(tinytracks_toy_render_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
             set(TINYTRACKS_TURNOUT_REFERENCE_DIR "" CACHE PATH "Dossier des deux poses de l'aiguillage droit R40")
             if(TINYTRACKS_TURNOUT_REFERENCE_DIR)
                 foreach(pose IN ITEMS turnout_r40_right turnout_r40_right_diverging)

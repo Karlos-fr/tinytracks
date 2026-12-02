@@ -1,10 +1,11 @@
 /**
  * @file raylib_renderer.cpp
- * @brief Dessine le plateau, la barre d'outils animée et ses vignettes au moyen de Raylib.
+ * @brief Dessine le plateau en rendu « jouet », la barre d'outils animée et ses vignettes.
  */
 #include "raylib_renderer.hpp"
 
 #include "railway/rail_catalog.hpp"
+#include "rendering/shadow_fit.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
 
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -24,10 +26,51 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
+
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+/** @brief Vrai sur les plateformes à GPU contraint (Android, Web) : qualité Moyenne par défaut. */
+constexpr bool kConstrainedDevice = true;
+#else
+/** @brief Faux sur le bureau : qualité Haute par défaut. */
+constexpr bool kConstrainedDevice = false;
+#endif
+
+/**
+ * @brief Lit une variable d'environnement de développement.
+ * @param name Nom de la variable.
+ * @return Valeur, ou chaîne vide si la variable est absente.
+ */
+std::string environmentValue(const char *name) {
+#ifdef _MSC_VER
+    // MSVC déconseille getenv ; _dupenv_s alloue une copie à libérer.
+    char *value = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&value, &size, name) != 0 || value == nullptr) {
+        return {};
+    }
+    std::string result(value);
+    std::free(value);
+    return result;
+#else
+    const char *value = std::getenv(name);
+    return value != nullptr ? std::string(value) : std::string();
+#endif
+}
+
+/** @brief Vitesse de convergence du flou et de la grille vers leur cible, en s^-1. */
+constexpr float kEasingRate = 6.0F;
+
+/** @brief Opacité du halo miel additif des pièces sélectionnées, de 0 à 1. */
+constexpr double kSelectionGlow = 0.22;
+
+/** @brief Force du flou de maquette pendant la construction, pour un aperçu lisible. */
+constexpr float kBuildingTiltStrength = 0.4F;
 
 /**
  * @brief Convertit un vecteur monde vers le type local à Raylib.
@@ -161,18 +204,35 @@ Color mixColor(tinytracks::ui::theme::Rgba from, tinytracks::ui::theme::Rgba to,
 }
 
 /**
+ * @brief Compose la transformation de DrawModelEx : échelle, rotation autour de Y, translation.
+ * @param position Position de l'origine du modèle, en unités du monde.
+ * @param angleDegrees Rotation autour de Y, en degrés (convention Raylib).
+ * @param scale Échelle selon chaque axe.
+ * @return Matrice du monde à appliquer après model.transform.
+ */
+Matrix placement(Vector3 position, float angleDegrees, Vector3 scale) noexcept {
+    return MatrixMultiply(MatrixMultiply(MatrixScale(scale.x, scale.y, scale.z),
+                                         MatrixRotateY(angleDegrees * DEG2RAD)),
+                          MatrixTranslate(position.x, position.y, position.z));
+}
+
+/**
  * @brief Dessine les instances ferroviaires, leurs rebonds de pose et l'aperçu animé.
  * @param frame Image contenant instances, sélection, rebonds, secousses et aperçu.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
  * @return Aucun (void).
  */
 void drawRails(const tinytracks::rendering::RenderFrame &frame,
-               const tinytracks::rendering::ResourceCache &models) {
+               const tinytracks::rendering::ResourceCache &models,
+               tinytracks::rendering::ToyPipeline &painter) {
+    using tinytracks::rendering::DrawStyle;
     // Dessine un modèle au pivot (x, z), tourné de angleDegrees et mis à l'échelle autour du
     // centre (centerX, centerZ) : le modèle a son origine au pivot, d'où le décalage du pivot.
-    const auto drawRail = [&models](const tinytracks::railway::PlacedRail &rail, Color tint,
-                                    float angleDegrees, double x, double z, double scale,
-                                    double centerX, double centerZ) {
+    const auto drawRail = [&models, &painter](const tinytracks::railway::PlacedRail &rail,
+                                              Color tint, float angleDegrees, double x, double z,
+                                              double scale, double centerX, double centerZ,
+                                              DrawStyle style) {
         const auto *resource =
             dynamic_cast<const tinytracks::rendering::RaylibModel *>(models.get(rail.type.value));
         if (resource == nullptr) {
@@ -181,8 +241,8 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
         const Vector3 position{static_cast<float>(centerX + (x - centerX) * scale), 0.0F,
                                static_cast<float>(centerZ + (z - centerZ) * scale)};
         const auto factor = static_cast<float>(scale);
-        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angleDegrees,
-                    {factor, factor, factor}, tint);
+        painter.drawModel(resource->model(),
+                          placement(position, angleDegrees, {factor, factor, factor}), tint, style);
     };
     namespace theme = tinytracks::ui::theme;
     // Pulsation lente et légère : le miel de la sélection respire vers le miel pâle.
@@ -220,28 +280,40 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
             std::ranges::find(frame.winks, rail.id, &tinytracks::rendering::RailWink::rail);
         if (wink != frame.winks.end() && !bouncing) {
             // Clin d'œil de copie : léger gonflement autour du centre, puis une seconde passe
-            // additive miel qui illumine la pièce (une teinte multiplicative ne peut qu'assombrir).
+            // additive miel, sans éclairage, qui illumine la pièce (une teinte multiplicative ne
+            // peut qu'assombrir).
             const double scale = 1.0 + theme::kWinkScale * wink->amount;
             drawRail(rail, chosen ? selected : WHITE, angle, x, z, scale, wink->centerX,
-                     wink->centerZ);
+                     wink->centerZ, DrawStyle::GroundLit);
             BeginBlendMode(BLEND_ADDITIVE);
             drawRail(rail, toColor(theme::kHoney, theme::kWinkGlow * wink->amount), angle, x, z,
-                     scale, wink->centerX, wink->centerZ);
+                     scale, wink->centerX, wink->centerZ, DrawStyle::Flat);
             EndBlendMode();
             continue;
         }
         drawRail(rail, chosen ? selected : WHITE, angle, x, z, bouncing ? pulse->scale : 1.0,
-                 bouncing ? pulse->centerX : x, bouncing ? pulse->centerZ : z);
+                 bouncing ? pulse->centerX : x, bouncing ? pulse->centerZ : z,
+                 DrawStyle::GroundLit);
+        if (chosen) {
+            // Léger halo miel additif et pulsant : la sélection reste lumineuse sous l'éclairage
+            // stylisé, où la seule teinte multiplicative la rendrait brun foncé.
+            BeginBlendMode(BLEND_ADDITIVE);
+            drawRail(rail, toColor(theme::kHoney, kSelectionGlow * (0.6 + 0.4 * wave)), angle, x, z,
+                     bouncing ? pulse->scale : 1.0, bouncing ? pulse->centerX : x,
+                     bouncing ? pulse->centerZ : z, DrawStyle::Flat);
+            EndBlendMode();
+        }
     }
     if (frame.preview) {
         // Teintes douces de la palette : sauge si la pose est possible, rose terre sinon. La
-        // position, l'angle et l'échelle affichés sont animés par la session.
+        // position, l'angle et l'échelle affichés sont animés par la session. L'aperçu est
+        // éclairé mais ne projette pas d'ombre, pour rester léger.
         drawRail(*frame.preview,
                  frame.previewAllowed ? toColor(tinytracks::ui::theme::kSage, 0.75)
                                       : toColor(tinytracks::ui::theme::kRose, 0.75),
                  -static_cast<float>(frame.previewAngle * 180.0 / std::numbers::pi), frame.previewX,
                  frame.previewZ, frame.previewScale, frame.previewX + frame.previewCenterOffsetX,
-                 frame.previewZ + frame.previewCenterOffsetZ);
+                 frame.previewZ + frame.previewCenterOffsetZ, DrawStyle::LitNoCast);
     }
 }
 
@@ -249,11 +321,15 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
  * @brief Dessine une passe des pièces en main, soulevées et agrandies autour de leur centre.
  * @param frame Image contenant les pièces soulevées, leur hauteur et leur échelle.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
- * @param tint Teinte multipliée aux textures des modèles.
+ * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @param tint Teinte multipliée à la couleur de base des modèles.
+ * @param style Éclairée sans ombre portée, ou plate pour une passe additive.
  * @return Aucun (void).
  */
 void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
-                    const tinytracks::rendering::ResourceCache &models, Color tint) {
+                    const tinytracks::rendering::ResourceCache &models,
+                    tinytracks::rendering::ToyPipeline &painter, Color tint,
+                    tinytracks::rendering::DrawStyle style) {
     const double scale = frame.liftScale;
     for (const auto &lifted : frame.liftedRails) {
         const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
@@ -266,9 +342,11 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
             static_cast<float>(frame.liftHeight),
             static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
         const auto factor = static_cast<float>(scale);
-        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F},
-                    -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
-                    {factor, factor, factor}, tint);
+        painter.drawModel(resource->model(),
+                          placement(position,
+                                    -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
+                                    {factor, factor, factor}),
+                          tint, style);
     }
 }
 
@@ -277,19 +355,23 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
  *        agrandies autour du centre du groupe.
  * @param frame Image contenant les pièces soulevées et leur hauteur.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @param painter Chaîne d'image qui dessine chaque modèle.
  * @return Aucun (void).
  */
 void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
-                     const tinytracks::rendering::ResourceCache &models) {
+                     const tinytracks::rendering::ResourceCache &models,
+                     tinytracks::rendering::ToyPipeline &painter) {
     namespace theme = tinytracks::ui::theme;
+    using tinytracks::rendering::DrawStyle;
     if (frame.liftedRails.empty()) {
         return;
     }
     const double scale = frame.liftScale;
     const double strength = std::clamp(frame.liftHeight / theme::kLiftHeight, 0.0, 1.0);
     // Ombre : le modèle aplati au ras du sol, teinté d'un brun translucide. Une première couche
-    // plus large et plus pâle adoucit son bord.
-    // Le sol et la grille sont dessinés en lot différé alors que DrawModelEx dessine aussitôt :
+    // plus large et plus pâle adoucit son bord. Elle marque la hauteur du groupe en main, qui ne
+    // projette pas d'ombre dans la carte du soleil.
+    // Le sol et la grille sont dessinés en lot différé alors que DrawMesh dessine aussitôt :
     // sans vidage préalable, l'ombre se mélangerait à la couleur de fond au lieu du sol. L'ombre
     // n'écrit pas la profondeur, pour ne masquer ni le sol ni ses propres couches.
     rlDrawRenderBatchActive();
@@ -297,7 +379,7 @@ void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
     constexpr std::array<double, 2> kShadowSpread{1.045, 1.0};
     constexpr std::array<double, 2> kShadowWeight{0.45, 0.75};
     for (std::size_t layer = 0; layer < kShadowSpread.size(); ++layer) {
-        // Noir translucide : la teinte multiplie la texture du modèle, seule l'opacité compte.
+        // Noir translucide : la teinte multiplie la couleur du modèle, seule l'opacité compte.
         const auto opacity = static_cast<unsigned char>(
             std::lround(255.0 * theme::kLiftShadowAlpha * kShadowWeight[layer] * strength));
         const Color shadow{0, 0, 0, opacity};
@@ -313,9 +395,11 @@ void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
                 0.012F + 0.002F * static_cast<float>(layer),
                 static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * spread)};
             const auto factor = static_cast<float>(spread);
-            DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F},
-                        -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
-                        {factor, 0.01F, factor}, shadow);
+            painter.drawModel(
+                resource->model(),
+                placement(position, -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
+                          {factor, 0.01F, factor}),
+                shadow, DrawStyle::Flat);
         }
     }
     rlDrawRenderBatchActive();
@@ -326,17 +410,14 @@ void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
     if (frame.liftGhost) {
         tint = toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostAlpha);
     }
+    drawLiftedPass(frame, models, painter, tint, DrawStyle::LitNoCast);
     // Un fantôme reçoit une seconde passe additive de sa teinte : il paraît clair et léger au
     // lieu d'assombrir le bois des traverses.
-    const std::size_t passes = frame.liftGhost ? 2 : 1;
-    for (std::size_t pass = 0; pass < passes; ++pass) {
-        if (pass == 1) {
-            BeginBlendMode(BLEND_ADDITIVE);
-            tint = toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostGlow);
-        }
-        drawLiftedPass(frame, models, tint);
-    }
-    if (passes > 1) {
+    if (frame.liftGhost) {
+        BeginBlendMode(BLEND_ADDITIVE);
+        drawLiftedPass(frame, models, painter,
+                       toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostGlow),
+                       DrawStyle::Flat);
         EndBlendMode();
     }
 }
@@ -424,64 +505,165 @@ void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
 }
 
 /**
+ * @brief Indique si une pièce de matériel roulant est une caisse (ni bogie ni essieu monté).
+ * @param model Identifiant du modèle de la pièce.
+ * @return Vrai pour une locomotive ou un wagon, qui reçoit une ombre de contact.
+ */
+bool isVehicleBody(std::string_view model) noexcept {
+    return model != tinytracks::simulation::kBogieModelId &&
+           model != tinytracks::simulation::kWheelsetModelId;
+}
+
+/**
  * @brief Dessine les pièces de matériel roulant : caisse, bogies et essieux montés.
  *
  * Le lacet suit la convention des rails : un cap a se dessine avec l'angle Raylib -a autour de Y.
- * Le roulis est appliqué d'abord, dans model.transform, autour de l'axe X local : la rotation
- * Raylib d'angle -roulis envoie le haut de la roue vers -Z, l'avant du modèle, donc la roue roule
- * vers l'avant quand le roulis croît. DrawModelEx ne gère qu'un axe, d'où cette composition.
+ * Le roulis est appliqué d'abord, autour de l'axe X local : la rotation Raylib d'angle -roulis
+ * envoie le haut de la roue vers -Z, l'avant du modèle, donc la roue roule vers l'avant quand le
+ * roulis croît.
  * @param frame Image contenant les pièces à dessiner.
  * @param models Cache contenant les modèles loco_diesel, bogie et wheelset.
+ * @param painter Chaîne d'image qui dessine chaque modèle.
  * @return Aucun (void).
  */
 void drawRollingStock(const tinytracks::rendering::RenderFrame &frame,
-                      const tinytracks::rendering::ResourceCache &models) {
+                      const tinytracks::rendering::ResourceCache &models,
+                      tinytracks::rendering::ToyPipeline &painter) {
     for (const auto &part : frame.rollingStock) {
         const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
             models.get(std::string(part.model)));
         if (resource == nullptr) {
             continue;
         }
-        // Copie superficielle : les handles GPU restent possédés par le cache.
-        Model model = resource->model();
-        model.transform =
-            MatrixMultiply(model.transform, MatrixRotateX(-static_cast<float>(part.roll)));
         const float yawDegrees = -static_cast<float>(part.yaw * 180.0 / std::numbers::pi);
-        DrawModelEx(
-            model,
-            {static_cast<float>(part.x), static_cast<float>(part.y), static_cast<float>(part.z)},
-            {0.0F, 1.0F, 0.0F}, yawDegrees, {1.0F, 1.0F, 1.0F}, WHITE);
+        const Matrix transform =
+            MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
+                           placement({static_cast<float>(part.x), static_cast<float>(part.y),
+                                      static_cast<float>(part.z)},
+                                     yawDegrees, {1.0F, 1.0F, 1.0F}));
+        painter.drawModel(resource->model(), transform, WHITE,
+                          tinytracks::rendering::DrawStyle::VehicleLit);
     }
 }
 
 /**
- * @brief Dessine le plateau jouable ou le diorama graphique demandé.
- * @param frame Données de caméra et sélection de contrôle.
- * @param prototype Modèle GPU optionnel du décor de référence.
- * @param models Cache des modèles ferroviaires indexés par leur type.
+ * @brief Calcule les ombres de contact des caisses les plus proches de la cible de la caméra.
+ * @param frame Image contenant le matériel roulant.
+ * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
+ * @param target Cible de la caméra, pour choisir les caisses visibles en priorité.
+ * @return Au plus kMaxContactShadows empreintes, de la plus proche à la plus lointaine.
+ */
+std::vector<tinytracks::rendering::ContactShadow>
+collectContactShadows(const tinytracks::rendering::RenderFrame &frame,
+                      const std::map<std::string, BoundingBox, std::less<>> &bodyBounds,
+                      Vector3 target) {
+    std::vector<std::pair<float, tinytracks::rendering::ContactShadow>> found;
+    for (const auto &part : frame.rollingStock) {
+        const auto bounds = bodyBounds.find(part.model);
+        if (!isVehicleBody(part.model) || bounds == bodyBounds.end()) {
+            continue;
+        }
+        const BoundingBox &box = bounds->second;
+        // Le cap suit la convention des rails : avant = (sin cap, -cos cap) dans le plan X/Z.
+        tinytracks::rendering::ContactShadow contact;
+        contact.centerX = static_cast<float>(part.x);
+        contact.centerZ = static_cast<float>(part.z);
+        contact.forwardX = static_cast<float>(std::sin(part.yaw));
+        contact.forwardZ = static_cast<float>(-std::cos(part.yaw));
+        contact.halfLength = (box.max.z - box.min.z) * 0.5F * 0.94F;
+        contact.halfWidth = (box.max.x - box.min.x) * 0.5F * 0.92F;
+        const float dx = contact.centerX - target.x;
+        const float dz = contact.centerZ - target.z;
+        found.emplace_back(dx * dx + dz * dz, contact);
+    }
+    std::ranges::sort(found, {}, &std::pair<float, tinytracks::rendering::ContactShadow>::first);
+    std::vector<tinytracks::rendering::ContactShadow> result;
+    for (const auto &entry : found) {
+        if (result.size() == tinytracks::rendering::kMaxContactShadows) {
+            break;
+        }
+        result.push_back(entry.second);
+    }
+    return result;
+}
+
+/**
+ * @brief Dessine la grille légère du plateau, affichée seulement en construction.
+ * @param halfExtent Demi-côté du plateau, en unités du monde.
+ * @param alpha Opacité de la grille, de 0 (cachée) à 1.
  * @return Aucun (void).
  */
-void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model *prototype,
-                    const tinytracks::rendering::ResourceCache &models) {
-    const Camera3D camera{toRaylib(frame.camera.position),
-                          toRaylib(frame.camera.target),
-                          {0.0F, 1.0F, 0.0F},
-                          static_cast<float>(frame.camera.verticalSize),
-                          CAMERA_ORTHOGRAPHIC};
-    BeginMode3D(camera);
+void drawConstructionGrid(double halfExtent, float alpha) {
+    if (alpha <= 0.01F || halfExtent <= 0.0) {
+        return;
+    }
+    namespace theme = tinytracks::ui::theme;
+    constexpr float kSpacing = 2.0F;
+    constexpr float kHeight = 0.004F;
+    const auto half = static_cast<float>(halfExtent);
+    const int lines = static_cast<int>(std::floor(half / kSpacing));
+    const Color color = toColor(theme::kCreamLight, 0.32 * static_cast<double>(alpha));
+    rlBegin(RL_LINES);
+    rlColor4ub(color.r, color.g, color.b, color.a);
+    for (int index = -lines; index <= lines; ++index) {
+        const float offset = static_cast<float>(index) * kSpacing;
+        rlVertex3f(offset, kHeight, -half);
+        rlVertex3f(offset, kHeight, half);
+        rlVertex3f(-half, kHeight, offset);
+        rlVertex3f(half, kHeight, offset);
+    }
+    rlEnd();
+}
+
+/**
+ * @brief Dessine le contenu 3D du plateau jouable ou du diorama, sans ouvrir le mode 3D.
+ *
+ * Appelée deux fois par image avec la chaîne « jouet » : passe d'ombre (projeteurs seulement,
+ * sans les repères dessinés en lot) puis passe de scène.
+ * @param frame Données de l'image.
+ * @param prototype Modèle GPU optionnel du décor de référence.
+ * @param models Cache des modèles ferroviaires indexés par leur type.
+ * @param painter Chaîne d'image qui dessine les modèles.
+ * @param shadowPass Vrai pendant la passe d'ombre.
+ * @param gridAlpha Opacité de la grille de construction, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Model *prototype,
+                      const tinytracks::rendering::ResourceCache &models,
+                      tinytracks::rendering::ToyPipeline &painter, bool shadowPass,
+                      float gridAlpha) {
+    // Sauge du plateau provisoire : sous le soleil doré et l'étalonnage chaud, une base un peu
+    // plus froide restitue à l'écran la teinte d'avant P5.A au lieu d'un vert-jaune délavé.
+    const bool lit = painter.ready();
+    const Color boardColor = lit ? Color{164, 190, 162, 255} : Color{184, 202, 158, 255};
     if (frame.scene == tinytracks::rendering::SceneKind::Board) {
-        const float side = static_cast<float>(frame.boardHalfExtent * 2.0);
-        DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, Color{184, 202, 158, 255});
-        DrawGrid(static_cast<int>(frame.boardHalfExtent), 2.0F);
-        drawRails(frame, models);
-        drawLiftedRails(frame, models);
-        drawPlacementCues(frame);
-        drawRollingStock(frame, models);
+        if (!shadowPass) {
+            const float side = static_cast<float>(frame.boardHalfExtent * 2.0);
+            if (lit) {
+                painter.drawGroundPlane({0.0F, -0.03F, 0.0F}, side, side, boardColor);
+            } else {
+                DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, boardColor);
+            }
+            drawConstructionGrid(frame.boardHalfExtent, lit ? gridAlpha : 1.0F);
+        }
+        drawRails(frame, models, painter);
+        if (!shadowPass) {
+            drawLiftedRails(frame, models, painter);
+            drawPlacementCues(frame);
+        }
+        drawRollingStock(frame, models, painter);
     } else {
-        DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
+        if (!shadowPass) {
+            if (lit) {
+                painter.drawBox({0.0F, -0.22F, 0.0F}, {9.0F, 0.44F, 6.0F}, boardColor);
+            } else {
+                DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, boardColor);
+            }
+        }
         if (prototype != nullptr) {
-            DrawModel(*prototype, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
-        } else {
+            painter.drawModel(*prototype, MatrixIdentity(), WHITE,
+                              tinytracks::rendering::DrawStyle::GroundLit);
+        } else if (!shadowPass) {
             for (int index = -8; index <= 8; ++index) {
                 DrawCube({static_cast<float>(index) * 0.45F, 0.08F, 0.0F}, 0.23F, 0.16F, 1.02F,
                          Color{154, 111, 79, 255});
@@ -499,16 +681,24 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
             DrawCylinder({2.4F, 1.08F, 1.8F}, 0.0F, 0.52F, 1.06F, 10, Color{96, 156, 112, 255});
         }
     }
-    if (frame.selectedGround) {
+    if (frame.selectedGround && !shadowPass) {
         auto marker = toRaylib(*frame.selectedGround);
         marker.y = 0.035F;
         DrawCircle3D(marker, 0.24F, {1.0F, 0.0F, 0.0F}, 90.0F, ORANGE);
     }
-    EndMode3D();
-    if (frame.selectedGround) {
-        const Vector2 screen = GetWorldToScreen(toRaylib(*frame.selectedGround), camera);
-        DrawCircleLines(static_cast<int>(screen.x), static_cast<int>(screen.y), 12.0F, ORANGE);
-    }
+}
+
+/**
+ * @brief Construit la caméra orthographique Raylib de l'image.
+ * @param frame Données de caméra de l'image.
+ * @return Caméra 3D orthographique.
+ */
+Camera3D sceneCamera(const tinytracks::rendering::RenderFrame &frame) noexcept {
+    return {toRaylib(frame.camera.position),
+            toRaylib(frame.camera.target),
+            {0.0F, 1.0F, 0.0F},
+            static_cast<float>(frame.camera.verticalSize),
+            CAMERA_ORTHOGRAPHIC};
 }
 
 /**
@@ -913,6 +1103,7 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
             return false;
         }
         railModelIds_.push_back(std::string(id));
+        cacheBodyBounds(std::string(id));
     }
     return true;
 }
@@ -928,6 +1119,7 @@ void RaylibRenderer::releaseRailModels() noexcept {
     }
     railModelIds_.clear();
     pieceIds_.clear();
+    bodyBounds_.clear();
 }
 
 /**
@@ -1034,6 +1226,36 @@ void RaylibRenderer::releaseInterface() noexcept {
 }
 
 /**
+ * @brief Lit les réglages de développement : TINYTRACKS_AMBIENCE (afternoon, morning,
+ *        evening), TINYTRACKS_RENDER_QUALITY (high, medium, low) et TINYTRACKS_FRAME_STATS=1.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::readDevelopmentOverrides() {
+#ifndef __EMSCRIPTEN__
+    if (const auto preset = parseAmbiencePreset(environmentValue("TINYTRACKS_AMBIENCE"))) {
+        renderSettings_.ambience = *preset;
+    }
+    if (const auto quality = parseRenderQuality(environmentValue("TINYTRACKS_RENDER_QUALITY"))) {
+        renderSettings_.quality = *quality;
+    }
+    frameStats_ = environmentValue("TINYTRACKS_FRAME_STATS") == "1";
+#endif
+}
+
+/**
+ * @brief Mémorise la boîte englobante locale d'une caisse pour son ombre de contact.
+ * @param id Identifiant du modèle dans le cache.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::cacheBodyBounds(const std::string &id) {
+    const auto *resource = dynamic_cast<const RaylibModel *>(models_.get(id));
+    if (resource != nullptr && isVehicleBody(id)) {
+        bodyBounds_.insert_or_assign(id, GetModelBoundingBox(resource->model()));
+    }
+}
+
+/**
  * @brief Initialise la fenêtre ou le canevas de la plateforme.
  * @param none Aucun paramètre.
  * @return Vrai si Raylib est prêt.
@@ -1079,11 +1301,21 @@ bool RaylibRenderer::open() {
             close();
             return false;
         }
+        if (!renderSettingsChosen_) {
+            renderSettings_ = defaultRenderSettings(kConstrainedDevice);
+        }
+        readDevelopmentOverrides();
+        // Sans shaders, le jeu reste jouable avec le rendu plat de Raylib.
+        if (!pipeline_.load(std::filesystem::path(GetApplicationDirectory()) / "assets/shaders",
+                            renderSettings_)) {
+            TraceLog(LOG_WARNING, "TinyTracks: rendu jouet indisponible, rendu plat de repli");
+        }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
 #ifndef __EMSCRIPTEN__
-        SetTargetFPS(60);
+        // La mesure du temps par image exige une boucle non bridée.
+        SetTargetFPS(frameStats_ ? 0 : 60);
 #endif
     }
     return open_;
@@ -1097,6 +1329,7 @@ bool RaylibRenderer::open() {
 void RaylibRenderer::close() noexcept {
     if (open_) {
         // Détruire les ressources GPU AVANT le contexte Raylib.
+        pipeline_.release();
         releaseInterface();
         releaseRailModels();
         models_.release("prototype.pastel");
@@ -1104,6 +1337,28 @@ void RaylibRenderer::close() noexcept {
         CloseWindow();
         open_ = false;
     }
+}
+
+/**
+ * @brief Change l'ambiance et la qualité du rendu (l'interface viendra avec P4.F).
+ * @param settings Ambiance et niveau de qualité à appliquer, y compris avant open().
+ * @return Aucun (void).
+ */
+void RaylibRenderer::applyRenderSettings(RenderSettings settings) {
+    renderSettings_ = settings;
+    renderSettingsChosen_ = true;
+    if (pipeline_.ready()) {
+        pipeline_.applySettings(settings);
+    }
+}
+
+/**
+ * @brief Consulte les réglages de rendu actifs.
+ * @param none Aucun paramètre.
+ * @return Ambiance et niveau de qualité.
+ */
+const RenderSettings &RaylibRenderer::renderSettings() const noexcept {
+    return renderSettings_;
 }
 
 /**
@@ -1193,7 +1448,91 @@ void RaylibRenderer::idle() noexcept {
 }
 
 /**
- * @brief Dessine le plateau provisoire puis les widgets en surimpression.
+ * @brief Fait évoluer en douceur la force du flou et l'opacité de la grille.
+ * @param frame Données de présentation, dont l'état de construction.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::updateEasing(const RenderFrame &frame) {
+    // Construction : barre ouverte, pièce en main ou sélection au rectangle. Le flou de maquette
+    // est alors réduit pour garder l'aperçu lisible jusqu'aux bords, et la grille apparaît.
+    const bool building = frame.toolbar.open || frame.preview.has_value() ||
+                          !frame.liftedRails.empty() || frame.selectionBox.has_value();
+    const float seconds = std::clamp(GetFrameTime(), 0.0F, 0.1F);
+    const float weight = 1.0F - std::exp(-kEasingRate * seconds);
+    tiltStrength_ += ((building ? kBuildingTiltStrength : 1.0F) - tiltStrength_) * weight;
+    gridAlpha_ += ((building ? 1.0F : 0.0F) - gridAlpha_) * weight;
+}
+
+/**
+ * @brief Journalise toutes les cinq secondes le temps moyen par image si demandé.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::updateFrameStatistics() {
+    if (!frameStats_) {
+        return;
+    }
+    const double seconds = GetFrameTime();
+    if (seconds <= 0.0) {
+        return;
+    }
+    if (statsFrames_ == 0) {
+        statsShortest_ = seconds;
+        statsLongest_ = seconds;
+    }
+    statsSeconds_ += seconds;
+    ++statsFrames_;
+    statsShortest_ = std::min(statsShortest_, seconds);
+    statsLongest_ = std::max(statsLongest_, seconds);
+    if (statsSeconds_ >= 5.0) {
+        TraceLog(LOG_INFO,
+                 "TinyTracks: %d images en %.2f s, moyenne %.3f ms (min %.3f, max %.3f), %dx%d, "
+                 "qualite %d, MSAA %d, ombres %d",
+                 statsFrames_, statsSeconds_, 1000.0 * statsSeconds_ / statsFrames_,
+                 1000.0 * statsShortest_, 1000.0 * statsLongest_, GetRenderWidth(),
+                 GetRenderHeight(), static_cast<int>(renderSettings_.quality),
+                 pipeline_.activeMsaaSamples(), pipeline_.shadowMapSize());
+        statsSeconds_ = 0.0;
+        statsFrames_ = 0;
+    }
+}
+
+/**
+ * @brief Dessine la scène 3D par la chaîne « jouet » : ombre, scène MSAA, flou de maquette.
+ * @param frame Données de présentation de l'image.
+ * @param prototype Modèle du diorama, ou nullptr.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototype) {
+    const Camera3D camera = sceneCamera(frame);
+    const int width = std::max(GetRenderWidth(), 1);
+    const int height = std::max(GetRenderHeight(), 1);
+    // Boîte de tout ce qui peut projeter une ombre : plateau entier, ou socle du diorama.
+    const bool board = frame.scene == SceneKind::Board;
+    const double half = board ? std::max(frame.boardHalfExtent, 1.0) : 5.0;
+    ShadowFitInput fit;
+    fit.camera = frame.camera;
+    fit.aspect = static_cast<double>(width) / static_cast<double>(height);
+    fit.towardSun = sunDirection(pipeline_.ambience());
+    fit.receiverTop = 1.6;
+    fit.sceneMin = {-half, -0.5, board ? -half : -4.0};
+    fit.sceneMax = {half, 3.0, board ? half : 4.0};
+    fit.mapSize = std::max(pipeline_.shadowMapSize(), 2);
+    const auto frustum = fitShadowFrustum(fit);
+    const auto contacts = collectContactShadows(frame, bodyBounds_, toRaylib(frame.camera.target));
+    pipeline_.beginFrame(width, height, camera, frustum, contacts);
+    if (pipeline_.beginShadowPass()) {
+        drawWorldContent(frame, prototype, models_, pipeline_, true, gridAlpha_);
+        pipeline_.endShadowPass();
+    }
+    pipeline_.beginScenePass(toColor(ui::theme::kBackground));
+    drawWorldContent(frame, prototype, models_, pipeline_, false, gridAlpha_);
+    pipeline_.endScenePass();
+    pipeline_.preparePostProcess(tiltStrength_);
+}
+
+/**
+ * @brief Dessine la scène par la chaîne « jouet », puis l'interface nette par-dessus.
  * @param frame Données de présentation de l'image.
  * @return Aucun (void).
  */
@@ -1201,12 +1540,32 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
     if (!open_ || !IsWindowReady()) {
         return;
     }
-    BeginDrawing();
-    ClearBackground(toColor(ui::theme::kBackground));
+    updateFrameStatistics();
+    updateEasing(frame);
     const auto *resource = prototypeReady_
                                ? dynamic_cast<const RaylibModel *>(models_.get("prototype.pastel"))
                                : nullptr;
-    drawWorldScene(frame, resource ? &resource->model() : nullptr, models_);
+    const Model *prototype = resource ? &resource->model() : nullptr;
+    if (pipeline_.ready()) {
+        // Passes hors écran avant l'image : carte d'ombre puis scène MSAA résolue.
+        drawToyWorld(frame, prototype);
+    }
+    BeginDrawing();
+    ClearBackground(toColor(ui::theme::kBackground));
+    const Camera3D camera = sceneCamera(frame);
+    if (pipeline_.ready()) {
+        // Composition étalonnée de la scène floutée hors de la bande nette.
+        pipeline_.composite();
+    } else {
+        BeginMode3D(camera);
+        drawWorldContent(frame, prototype, models_, pipeline_, false, 1.0F);
+        EndMode3D();
+    }
+    // Interface 2D par-dessus le post-traitement : jamais floutée ni étalonnée.
+    if (frame.selectedGround) {
+        const Vector2 screen = GetWorldToScreen(toRaylib(*frame.selectedGround), camera);
+        DrawCircleLines(static_cast<int>(screen.x), static_cast<int>(screen.y), 12.0F, ORANGE);
+    }
     drawSelectionBox(frame);
     drawToolbar(frame, thumbnails_);
     if (fontReady_) {

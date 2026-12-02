@@ -1,0 +1,181 @@
+/**
+ * @file toy.fs
+ * @brief Éclairage stylisé « jouet en plastique » : hémisphère deux tons, soleil enveloppant,
+ *        liseré, spéculaire Blinn-Phong piloté par la rugosité, ombre PCF et ombres de contact.
+ *
+ * Les couleurs des GLB (baseColorFactor) sont utilisées telles quelles, comme le rendu validé
+ * lors de la recherche d'ambiance P5.A : le calcul se fait directement sur ces valeurs, sans
+ * conversion sRGB/linéaire, pour conserver les teintes validées par le propriétaire. Pas de PBR
+ * physique. L'opacité de colDiffuse (aperçus translucides) est conservée en sortie.
+ */
+#version 330
+
+in vec3 vWorldPos;
+in vec3 vNormal;
+
+// --- Matériau (un appel par primitive du GLB) ---
+uniform vec4 colDiffuse;      // baseColorFactor × teinte (Raylib : maps[ALBEDO].color)
+uniform float uMetallic;      // metallicFactor, 0..1
+uniform float uRoughness;     // roughnessFactor, 0..1
+uniform vec3 uEmissive;       // emissiveFactor (phares), 0..1
+
+// --- Ambiance ---
+uniform vec3 uSunDir;         // direction normalisée VERS le soleil
+uniform vec3 uSunColor;       // couleur * intensité du soleil
+uniform vec3 uSkyColor;       // ambiance venant du haut (chaude)
+uniform vec3 uGroundColor;    // ambiance venant du bas (plus froide)
+uniform float uWrap;          // enveloppement : 0 = Lambert, 1 = half-Lambert complet
+uniform vec3 uRimColor;       // couleur * intensité du liseré
+uniform float uSpecStrength;  // force globale du reflet spéculaire
+uniform vec3 uViewDir;        // direction normalisée VERS la caméra (orthographique : constante)
+uniform vec3 uShadowFill;     // lumière chaude ajoutée dans l'ombre (évite les ombres noires)
+uniform float uEmissiveBoost; // multiplicateur de l'émissif
+
+// --- Ombre du soleil ---
+uniform int uShadowsOn;              // 0 : pas d'ombre projetée
+uniform sampler2DShadow uShadowMap;  // profondeur vue du soleil, comparaison matérielle
+uniform mat4 uLightVP;               // vue * projection orthographique du soleil
+uniform vec2 uShadowTexel;           // 1 / taille de la carte d'ombre
+uniform float uShadowRadius;         // rayon du filtrage PCF, en texels de la carte
+uniform int uPcfSamples;             // nombre d'échantillons PCF utilisés, 1..12 (qualité)
+uniform float uDepthBias;            // biais constant de profondeur (espace [0,1])
+uniform float uNormalOffset;         // décalage le long de la normale, en unités du monde
+
+// --- Ombres de contact analytiques (boîtes arrondies sous les véhicules) ---
+uniform vec4 uContactBox[4];  // xy = centre XZ, zw = axe avant XZ normalisé
+uniform vec2 uContactHalf[4]; // demi-longueur, demi-largeur
+uniform int uContactCount;
+uniform float uContactStrength;
+uniform float uContactReceive; // 1 pour le sol et les rails, 0 pour les véhicules
+
+out vec4 finalColor;
+
+// Disque de Poisson à 12 points (rayon unité) pour le PCF. Ordre choisi pour que les préfixes
+// de 4 et 8 points restent répartis dans les quatre quadrants (niveaux de qualité réduits).
+const vec2 kPoisson[12] = vec2[12](
+    vec2(-0.326, -0.406), vec2(0.519, 0.767), vec2(-0.696, 0.457), vec2(0.473, -0.480),
+    vec2(-0.840, -0.074), vec2(0.896, 0.412), vec2(-0.203, 0.621), vec2(0.185, -0.893),
+    vec2(0.962, -0.195), vec2(-0.792, -0.598), vec2(0.507, 0.064), vec2(-0.322, -0.933));
+
+// Bruit de gradient entrelacé : fait tourner le disque d'un pixel à l'autre (évite les bandes).
+float interleavedNoise(vec2 pixel)
+{
+    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
+// Visibilité du soleil (1 = éclairé) par PCF à uPcfSamples échantillons comparés et filtrés.
+float sunVisibility(vec3 worldPos, vec3 normal, float ndl)
+{
+    // Décalage normal plus fort sur les faces rasantes : supprime l'acné sans décoller l'ombre.
+    vec3 offsetPos = worldPos + normal * uNormalOffset * (1.5 - ndl);
+    vec4 lightClip = uLightVP * vec4(offsetPos, 1.0);
+    vec3 coords = lightClip.xyz / lightClip.w * 0.5 + 0.5;
+    if (coords.x <= 0.0 || coords.x >= 1.0 || coords.y <= 0.0 || coords.y >= 1.0 || coords.z >= 1.0) {
+        return 1.0;
+    }
+    float angle = 6.2831853 * interleavedNoise(gl_FragCoord.xy);
+    float c = cos(angle);
+    float s = sin(angle);
+    mat2 rotation = mat2(c, s, -s, c);
+    float reference = coords.z - uDepthBias;
+    int count = clamp(uPcfSamples, 1, 12);
+    float sum = 0.0;
+    for (int i = 0; i < 12; ++i) {
+        if (i >= count) {
+            break;
+        }
+        vec2 offset = rotation * kPoisson[i] * uShadowRadius * uShadowTexel;
+        sum += texture(uShadowMap, vec3(coords.xy + offset, reference));
+    }
+    return sum / float(count);
+}
+
+// Distance signée à un rectangle arrondi centré (demi-tailles halfSize, rayon de coin radius).
+float roundedBoxDistance(vec2 p, vec2 halfSize, float radius)
+{
+    vec2 q = abs(p) - halfSize + radius;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+}
+
+// Occlusion de contact (0 = aucune, 1 = maximale) sous les caisses des véhicules.
+float contactOcclusion(vec3 worldPos)
+{
+    float occlusion = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        if (i >= uContactCount) {
+            break;
+        }
+        vec2 rel = worldPos.xz - uContactBox[i].xy;
+        vec2 forward = uContactBox[i].zw;
+        vec2 local = vec2(dot(rel, vec2(-forward.y, forward.x)), dot(rel, forward));
+        float d = roundedBoxDistance(local, vec2(uContactHalf[i].y, uContactHalf[i].x), 0.25);
+        // Tache floue : pleine sous la caisse, s'estompe sur ~0,35 unité autour.
+        occlusion = max(occlusion, 1.0 - smoothstep(-0.25, 0.35, d));
+    }
+    // Ne concerne que ce qui est près du sol (traverses, rails, plateau).
+    float heightFade = 1.0 - smoothstep(0.02, 0.30, worldPos.y);
+    return occlusion * heightFade * uContactReceive;
+}
+
+// Épaule douce au-dessus de 0,8 : les reflets ne saturent pas brutalement.
+vec3 softClip(vec3 c)
+{
+    vec3 over = max(c - 0.8, 0.0);
+    return min(c, 0.8) + 0.2 * (1.0 - exp(-over / 0.2));
+}
+
+void main()
+{
+    vec3 n = normalize(vNormal);
+    vec3 l = normalize(uSunDir);
+    vec3 v = normalize(uViewDir);
+    vec3 albedo = colDiffuse.rgb;
+    float metal = clamp(uMetallic, 0.0, 1.0);
+    // Métal mat : la rugosité effective des métaux est relevée (rails, roues).
+    float rough = mix(clamp(uRoughness, 0.05, 1.0), max(uRoughness, 0.62), metal);
+
+    float ndl = dot(n, l);
+    float ndv = max(dot(n, v), 0.0);
+
+    // Soleil enveloppant (wrap lighting), au carré pour un dégradé doux vers le terminateur.
+    float wrapped = clamp((ndl + uWrap) / (1.0 + uWrap), 0.0, 1.0);
+    wrapped *= wrapped;
+
+    // Ombre projetée : ignorée sur les faces tournées vers l'arrière (déjà sombres par le wrap),
+    // ce qui évite l'acné au terminateur.
+    float visibility = 1.0;
+    if (uShadowsOn != 0) {
+        float facing = smoothstep(-0.05, 0.25, ndl);
+        visibility = mix(1.0, sunVisibility(vWorldPos, n, max(ndl, 0.0)), facing);
+    }
+    float contact = contactOcclusion(vWorldPos);
+    float ambientOcclusion = 1.0 - uContactStrength * contact;
+    visibility *= 1.0 - 0.6 * uContactStrength * contact;
+
+    // Ambiance hémisphérique à deux tons.
+    vec3 hemi = mix(uGroundColor, uSkyColor, n.y * 0.5 + 0.5);
+
+    vec3 sun = uSunColor * wrapped;
+    vec3 light = hemi * ambientOcclusion + sun * visibility + uShadowFill * wrapped * (1.0 - visibility);
+    vec3 diffuse = albedo * (1.0 - 0.45 * metal) * light;
+
+    // Spéculaire Blinn-Phong : net pour le plastique, large et teinté pour le métal mat.
+    vec3 h = normalize(l + v);
+    float ndh = max(dot(n, h), 0.0);
+    float shininess = exp2(10.0 * (1.0 - rough) + 1.0);
+    float specular = pow(ndh, shininess) * smoothstep(0.0, 0.15, ndl);
+    vec3 plasticTint = mix(vec3(1.0), albedo, 0.15);
+    vec3 metalTint = mix(vec3(1.0), albedo, 0.6) * 0.55;
+    vec3 specColor = mix(plasticTint, metalTint, metal) * uSunColor;
+    vec3 spec = specColor * specular * uSpecStrength * (1.0 - rough * 0.7) * visibility;
+
+    // Reflet du ciel sur le plastique vernis (Fresnel approché) et liseré lumineux.
+    float fresnel = pow(1.0 - ndv, 4.0);
+    vec3 sheen = uSkyColor * fresnel * (1.0 - rough) * (1.0 - metal) * 0.35;
+    float rimMask = smoothstep(0.45, 1.0, 1.0 - ndv) * (0.35 + 0.65 * clamp(n.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 rim = uRimColor * rimMask * mix(0.6, 1.0, visibility);
+
+    vec3 color = diffuse + spec + sheen * ambientOcclusion + rim * ambientOcclusion;
+    color += uEmissive * uEmissiveBoost;
+    finalColor = vec4(softClip(color), colDiffuse.a);
+}

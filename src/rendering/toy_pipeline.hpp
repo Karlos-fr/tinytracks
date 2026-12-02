@@ -1,0 +1,394 @@
+/**
+ * @file toy_pipeline.hpp
+ * @brief Chaîne d'image du rendu « jouet » : carte d'ombre, scène MSAA hors écran, tilt-shift
+ *        et étalonnage, interne au backend Raylib.
+ *
+ * Ordre d'une image : passe d'ombre (profondeur vue du soleil) → scène éclairée dans un tampon
+ * multiéchantillonné, résolu dans une texture → flou de maquette séparable en résolution
+ * réduite → composition, étalonnage et vignettage dans l'écran. L'interface 2D est dessinée
+ * ensuite par l'appelant, nette, par-dessus. Toutes les ressources GPU sont possédées ici et
+ * doivent être libérées par release() avant CloseWindow.
+ */
+#pragma once
+
+#include "rendering/gl_extensions.hpp"
+#include "rendering/shadow_fit.hpp"
+#include "rendering/toy_look.hpp"
+
+#include <raylib.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+
+/** @brief Données et traitements du rendu indépendant des API graphiques. */
+namespace tinytracks::rendering {
+
+/** @brief Manière de dessiner un modèle selon son rôle dans la scène. */
+enum class DrawStyle : std::uint8_t {
+    /** @brief Éclairé, projette une ombre et reçoit les ombres de contact (rails, sol, décor). */
+    GroundLit,
+    /** @brief Éclairé et projetant une ombre, sans ombre de contact sur lui-même (véhicules). */
+    VehicleLit,
+    /** @brief Éclairé sans projeter d'ombre (aperçu, groupe soulevé, fantôme de collage). */
+    LitNoCast,
+    /** @brief Shader Raylib par défaut, ni éclairage ni ombre (passes additives, ombre factice). */
+    Flat,
+};
+
+/** @brief Empreinte au sol d'une caisse de véhicule, pour son ombre de contact. */
+struct ContactShadow {
+    /** @brief Abscisse du centre, en unités du monde. */
+    float centerX{};
+    /** @brief Ordonnée Z du centre, en unités du monde. */
+    float centerZ{};
+    /** @brief Composante X de l'axe avant normalisé. */
+    float forwardX{};
+    /** @brief Composante Z de l'axe avant normalisé. */
+    float forwardZ{1.0F};
+    /** @brief Demi-longueur le long de l'axe avant, en unités du monde. */
+    float halfLength{};
+    /** @brief Demi-largeur, en unités du monde. */
+    float halfWidth{};
+};
+
+/** @brief Nombre maximal d'ombres de contact transmises au shader toy.fs. */
+inline constexpr std::size_t kMaxContactShadows{4};
+
+/** @brief Possède les shaders et les cibles de la chaîne d'image et dessine les modèles. */
+class ToyPipeline {
+public:
+    /**
+     * @brief Construit une chaîne vide, sans ressource GPU.
+     * @param none Aucun paramètre.
+     * @return Aucun (constructeur).
+     */
+    ToyPipeline() = default;
+
+    /**
+     * @brief Libère les ressources si le contexte est encore ouvert, sinon les abandonne.
+     * @param none Aucun paramètre.
+     * @return Aucun (destructeur).
+     */
+    ~ToyPipeline();
+
+    /**
+     * @brief Interdit la copie des handles GPU.
+     * @param other Chaîne dont la copie est interdite.
+     * @return Aucun (constructeur).
+     */
+    ToyPipeline(const ToyPipeline &other) = delete;
+
+    /**
+     * @brief Interdit l'affectation des handles GPU.
+     * @param other Chaîne dont l'affectation est interdite.
+     * @return Référence à la chaîne si l'opération était disponible.
+     */
+    ToyPipeline &operator=(const ToyPipeline &other) = delete;
+
+    /**
+     * @brief Compile les shaders du dialecte du contexte et crée la carte d'ombre.
+     *
+     * Le dialecte suit la version OpenGL de Raylib : glsl330 sur le bureau, glsl300es sous
+     * OpenGL ES 3.0 / WebGL2. Sans extensions OpenGL, la chaîne fonctionne sans MSAA ni ombres
+     * projetées plutôt que d'échouer.
+     * @param shaderRoot Dossier assets/shaders contenant glsl330 et glsl300es.
+     * @param settings Ambiance et qualité initiales.
+     * @return Vrai si les quatre programmes sont compilés ; faux laisse la chaîne inactive.
+     */
+    bool load(const std::filesystem::path &shaderRoot, RenderSettings settings);
+
+    /**
+     * @brief Libère shaders, cibles et textures de profondeur ; à appeler avant CloseWindow.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void release() noexcept;
+
+    /**
+     * @brief Indique si la chaîne complète est utilisable.
+     * @param none Aucun paramètre.
+     * @return Vrai après un load() réussi et avant release().
+     */
+    [[nodiscard]] bool ready() const noexcept;
+
+    /**
+     * @brief Change l'ambiance et la qualité ; recrée la carte d'ombre et les cibles si besoin.
+     * @param settings Nouveaux réglages.
+     * @return Aucun (void).
+     */
+    void applySettings(RenderSettings settings);
+
+    /**
+     * @brief Consulte les réglages actifs.
+     * @param none Aucun paramètre.
+     * @return Ambiance et qualité.
+     */
+    [[nodiscard]] const RenderSettings &settings() const noexcept;
+
+    /**
+     * @brief Consulte l'ambiance active.
+     * @param none Aucun paramètre.
+     * @return Paramètres de lumière et de post-traitement.
+     */
+    [[nodiscard]] const Ambience &ambience() const noexcept;
+
+    /**
+     * @brief Nombre d'échantillons MSAA réellement utilisés.
+     * @param none Aucun paramètre.
+     * @return 0 si le rendu hors écran est fait sans MSAA (repli ou qualité basse).
+     */
+    [[nodiscard]] int activeMsaaSamples() const noexcept;
+
+    /**
+     * @brief Indique si les ombres projetées du soleil sont disponibles.
+     * @param none Aucun paramètre.
+     * @return Vrai si la carte d'ombre et la comparaison de profondeur sont prêtes.
+     */
+    [[nodiscard]] bool shadowsAvailable() const noexcept;
+
+    /**
+     * @brief Côté de la carte d'ombre active.
+     * @param none Aucun paramètre.
+     * @return Taille en texels, 0 sans ombres.
+     */
+    [[nodiscard]] int shadowMapSize() const noexcept;
+
+    /**
+     * @brief Accède à la couche d'extensions OpenGL (recettes : erreurs et synchronisation).
+     * @param none Aucun paramètre.
+     * @return Référence valable pendant la vie de la chaîne.
+     */
+    [[nodiscard]] const GlExtensions &extensions() const noexcept;
+
+    /**
+     * @brief Prépare une image : cibles à la taille demandée, caméra, soleil et contacts.
+     * @param width Largeur de l'image en pixels de rendu.
+     * @param height Hauteur de l'image en pixels de rendu.
+     * @param camera Caméra 3D de la scène.
+     * @param frustum Projection du soleil, ou absence pour désactiver les ombres projetées.
+     * @param contacts Ombres de contact, dont seules les kMaxContactShadows premières servent.
+     * @return Aucun (void).
+     */
+    void beginFrame(int width, int height, const Camera3D &camera,
+                    const std::optional<ShadowFrustum> &frustum,
+                    std::span<const ContactShadow> contacts);
+
+    /**
+     * @brief Ouvre la passe d'ombre : les dessins suivants écrivent la profondeur du soleil.
+     * @param none Aucun paramètre.
+     * @return Vrai si la passe est ouverte ; faux sans ombres (ne pas appeler endShadowPass).
+     */
+    bool beginShadowPass();
+
+    /**
+     * @brief Ferme la passe d'ombre.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void endShadowPass();
+
+    /**
+     * @brief Ouvre la passe de scène hors écran (MSAA si disponible) en mode 3D.
+     * @param background Couleur de fond hors du plateau.
+     * @return Aucun (void).
+     */
+    void beginScenePass(Color background);
+
+    /**
+     * @brief Ferme la passe de scène et résout le MSAA dans la texture nette.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void endScenePass();
+
+    /**
+     * @brief Applique tilt-shift, étalonnage et vignettage vers la cible courante (l'écran).
+     * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
+     * @return Aucun (void).
+     */
+    void present(float tiltStrength);
+
+    /**
+     * @brief Calcule le flou de maquette séparable dans les deux cibles de résolution réduite.
+     *
+     * Première moitié de present(), à appeler hors de toute BeginTextureMode de l'appelant.
+     * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
+     * @return Aucun (void).
+     */
+    void preparePostProcess(float tiltStrength);
+
+    /**
+     * @brief Compose l'image finale (net/flou, étalonnage, vignettage) dans la cible courante.
+     *
+     * Seconde moitié de present() : la cible courante peut être l'écran ou une texture de la
+     * taille de l'image (recettes).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void composite();
+
+    /**
+     * @brief Dessine un modèle primitive par primitive avec ses paramètres de matière.
+     *
+     * Hors passe (chaîne inactive), le modèle est dessiné avec le shader Raylib par défaut.
+     * Dans la passe d'ombre, seuls les styles qui projettent une ombre sont dessinés.
+     * @param model Modèle chargé ; ses couleurs de matière ne sont modifiées que pendant l'appel.
+     * @param transform Transformation du monde appliquée après model.transform.
+     * @param tint Teinte multipliée à la couleur de base, opacité comprise.
+     * @param style Rôle du modèle (éclairage, ombre portée, ombre de contact).
+     * @return Aucun (void).
+     */
+    void drawModel(const Model &model, const Matrix &transform, Color tint, DrawStyle style);
+
+    /**
+     * @brief Dessine un plan horizontal unitaire mis à l'échelle (plateau), éclairé.
+     * @param center Centre du plan, en unités du monde.
+     * @param width Côté selon X, en unités du monde.
+     * @param depth Côté selon Z, en unités du monde.
+     * @param color Couleur de base opaque.
+     * @return Aucun (void).
+     */
+    void drawGroundPlane(Vector3 center, float width, float depth, Color color);
+
+    /**
+     * @brief Dessine une boîte unitaire mise à l'échelle (socle du diorama), éclairée.
+     * @param center Centre de la boîte, en unités du monde.
+     * @param size Dimensions de la boîte, en unités du monde.
+     * @param color Couleur de base opaque.
+     * @return Aucun (void).
+     */
+    void drawBox(Vector3 center, Vector3 size, Color color);
+
+private:
+    /** @brief Passe en cours, qui décide du shader utilisé par drawModel. */
+    enum class Pass : std::uint8_t {
+        /** @brief Hors passe : shader par défaut (chaîne inactive ou repli). */
+        None,
+        /** @brief Profondeur vue du soleil. */
+        Shadow,
+        /** @brief Scène éclairée hors écran. */
+        Scene,
+    };
+
+    /** @brief Emplacements des uniformes de toy.fs modifiés à chaque dessin. */
+    struct ToyLocations {
+        /** @brief uMetallic. */
+        int metallic{-1};
+        /** @brief uRoughness. */
+        int roughness{-1};
+        /** @brief uEmissive. */
+        int emissive{-1};
+        /** @brief uContactReceive. */
+        int contactReceive{-1};
+    };
+
+    /**
+     * @brief Crée la carte d'ombre de la qualité active, ou désactive les ombres.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void createShadowMap();
+
+    /**
+     * @brief Libère la carte d'ombre.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void releaseShadowMap() noexcept;
+
+    /**
+     * @brief Recrée les cibles de couleur si la taille ou la qualité ont changé.
+     * @param width Largeur de l'image en pixels de rendu.
+     * @param height Hauteur de l'image en pixels de rendu.
+     * @return Aucun (void).
+     */
+    void ensureTargets(int width, int height);
+
+    /**
+     * @brief Libère la scène, les deux cibles de flou et le tampon MSAA.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void releaseTargets() noexcept;
+
+    /**
+     * @brief Envoie au shader toy.fs les uniformes d'ambiance, d'ombre et de contact.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void uploadSceneUniforms();
+
+    /**
+     * @brief Dessine un maillage avec un matériau en fixant ses uniformes de matière.
+     * @param mesh Maillage à dessiner.
+     * @param material Matériau dont la couleur de base a déjà reçu la teinte.
+     * @param transform Transformation complète du maillage.
+     * @param style Rôle du maillage.
+     * @return Aucun (void).
+     */
+    void drawMeshStyled(const Mesh &mesh, const Material &material, const Matrix &transform,
+                        DrawStyle style);
+
+    /** @brief Couche des fonctions OpenGL hors rlgl. */
+    GlExtensions gl_;
+    /** @brief Réglages actifs. */
+    RenderSettings settings_{};
+    /** @brief Ambiance active, déduite de settings_. */
+    Ambience ambience_{ambienceFor(AmbiencePreset::GoldenAfternoon)};
+    /** @brief Coût GPU actif, déduit de settings_. */
+    QualitySettings quality_{qualitySettingsFor(RenderQuality::High)};
+    /** @brief Vrai entre un load() réussi et release(). */
+    bool ready_{};
+    /** @brief Éclairage stylisé des modèles. */
+    Shader toyShader_{};
+    /** @brief Passe de profondeur du soleil. */
+    Shader depthShader_{};
+    /** @brief Flou de maquette séparable. */
+    Shader tiltShader_{};
+    /** @brief Composition, étalonnage et vignettage. */
+    Shader gradeShader_{};
+    /** @brief Emplacements des uniformes de matière de toyShader_. */
+    ToyLocations toyLocations_{};
+    /** @brief Carte d'ombre : framebuffer et texture de profondeur seule (texture.id nul). */
+    RenderTexture2D shadowTarget_{};
+    /** @brief Vrai si shadowTarget_ est complet et comparable. */
+    bool shadowsAvailable_{};
+    /** @brief Scène nette résolue (couleur filtrée bilinéairement). */
+    RenderTexture2D sceneTarget_{};
+    /** @brief Première passe du flou (horizontale), en résolution réduite. */
+    RenderTexture2D blurTargetA_{};
+    /** @brief Seconde passe du flou (verticale), en résolution réduite. */
+    RenderTexture2D blurTargetB_{};
+    /** @brief Tampon multiéchantillonné de la scène, vide sans MSAA. */
+    MultisampleTarget multisample_{};
+    /** @brief Largeur des cibles actuelles, 0 si absentes. */
+    int targetWidth_{};
+    /** @brief Hauteur des cibles actuelles, 0 si absentes. */
+    int targetHeight_{};
+    /** @brief Vrai si les cibles doivent être recréées (qualité changée). */
+    bool targetsDirty_{true};
+    /** @brief Plan unitaire horizontal (normales +Y) servant au plateau. */
+    Mesh unitPlane_{};
+    /** @brief Boîte unitaire centrée servant au socle du diorama. */
+    Mesh unitCube_{};
+    /** @brief Matériau par défaut réutilisé pour les primitives générées. */
+    Material primitiveMaterial_{};
+    /** @brief Passe en cours. */
+    Pass pass_{Pass::None};
+    /** @brief Caméra de l'image en cours. */
+    Camera3D camera_{};
+    /** @brief Projection du soleil de l'image en cours, absente sans ombres. */
+    std::optional<ShadowFrustum> frustum_;
+    /** @brief Ombres de contact de l'image en cours. */
+    std::array<ContactShadow, kMaxContactShadows> contacts_{};
+    /** @brief Nombre d'ombres de contact valides dans contacts_. */
+    int contactCount_{};
+    /** @brief Force du flou calculée par preparePostProcess, 0 si aucun flou n'est prêt. */
+    float postTilt_{};
+};
+
+} // namespace tinytracks::rendering
