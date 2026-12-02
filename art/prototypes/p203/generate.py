@@ -15,7 +15,7 @@ from shapely import Polygon, constrained_delaunay_triangles
 
 GAUGE = .625
 WIDTH = 1.0
-TIE_THICKNESS = .125
+TIE_THICKNESS = .25
 TIE_SPACING = .5
 TIE_MARGIN = .075
 TOP = .10

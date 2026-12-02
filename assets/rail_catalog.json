@@ -9,7 +9,7 @@
         "gauge": 625,
         "sleeper_width": 1.0,
         "sleeper_spacing": 0.5,
-        "sleeper_thickness": 0.125,
+        "sleeper_thickness": 0.25,
         "rail_top": 0.1
     },
     "materials": [
