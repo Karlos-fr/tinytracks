@@ -1627,6 +1627,7 @@ private:
      */
     void draw(double interpolation) {
         updateTrainView();
+        updateSupportViews();
         const auto &view = toolbar_.view();
         updateTooltipText(view);
         const ui::OptionsMenuView *options = nullptr;
@@ -1675,7 +1676,71 @@ private:
                         speedText_,
                         catalogs_.text(ui::kSpeedUnitKey),
                         catalogs_.text(ui::kReverseLabelKey),
-                        turnoutViews_});
+                        turnoutViews_,
+                        supportsInView_ ? std::span<const railway::SupportSite>(visibleSupports_)
+                                        : editor_.supports(),
+                        previewSupports_,
+                        settings_.structureStyle});
+    }
+
+    /**
+     * @brief Prépare les supports à dessiner : ceux du circuit sans le groupe soulevé, et ceux
+     *        de l'aperçu de pose dans le repère de sa pièce.
+     *
+     * Un groupe déplacé ne porte plus ses raccords : les supports dont tous les ports lui
+     * appartiennent sont masqués tant qu'il est en main (un support partagé avec une pièce
+     * immobile reste). Les supports du groupe en main ne sont pas dessinés. L'aperçu reçoit un
+     * support sous chacun de ses ports en hauteur, sauf là où un support existe déjà.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateSupportViews() {
+        const auto supports = editor_.supports();
+        const auto rails = editor_.rails();
+        supportsInView_ = !lifted_.empty() && !liftGhost_;
+        visibleSupports_.clear();
+        if (supportsInView_) {
+            for (const auto &site : supports) {
+                const bool anchored = std::ranges::any_of(site.owners, [this,
+                                                                        rails](std::size_t owner) {
+                    return owner < rails.size() && std::ranges::none_of(
+                                                       lifted_,
+                                                       [&](const rendering::LiftedRail &lifted) {
+                                                           return lifted.rail.id == rails[owner].id;
+                                                       });
+                });
+                if (anchored) {
+                    visibleSupports_.push_back(site);
+                }
+            }
+        }
+        previewSupports_.clear();
+        const auto &preview = editor_.preview();
+        if (!preview) {
+            return;
+        }
+        const auto &pieces = editor_.catalog().pieces;
+        const auto piece =
+            std::ranges::find(pieces, preview->type.value, &railway::CatalogPiece::id);
+        if (piece == pieces.end()) {
+            return;
+        }
+        for (const auto &port : piece->ports) {
+            const auto placed = railway::positionPort(port.geometry, preview->pose);
+            if (!placed || placed->altitude <= 0) {
+                continue;
+            }
+            const bool existing =
+                std::ranges::any_of(supports, [&placed](const railway::SupportSite &site) {
+                    return site.height == placed->altitude &&
+                           std::hypot(site.point.x - placed->point.x,
+                                      site.point.z - placed->point.z) <= railway::kJoinTolerance;
+                });
+            if (!existing) {
+                previewSupports_.push_back(
+                    {port.geometry.point, placed->altitude, port.geometry.heading, {}, {}});
+            }
+        }
     }
 
     /**
@@ -1866,6 +1931,12 @@ private:
     std::vector<LeverCue> leverCues_;
     /** @brief Vue des aiguillages de l'image courante, transmise au renderer. */
     std::vector<rendering::TurnoutView> turnoutViews_;
+    /** @brief Vrai si visibleSupports_ remplace les supports du circuit (groupe en main). */
+    bool supportsInView_{};
+    /** @brief Supports du circuit sans ceux du seul groupe soulevé, à l'image courante. */
+    std::vector<railway::SupportSite> visibleSupports_;
+    /** @brief Supports de l'aperçu, dans le repère de sa pièce, à l'image courante. */
+    std::vector<railway::SupportSite> previewSupports_;
 };
 
 } // namespace tinytracks::app

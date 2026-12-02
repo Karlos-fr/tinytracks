@@ -11,6 +11,7 @@
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
+#include "railway/supports.hpp"
 
 #include <array>
 #include <cstddef>
@@ -357,6 +358,14 @@ public:
     [[nodiscard]] const railway::RailNetwork &network() const noexcept;
 
     /**
+     * @brief Expose les supports automatiques du circuit courant (un par raccord en hauteur).
+     * @param none Aucun paramètre.
+     * @return Supports recalculés avec le graphe, valables jusqu'à la prochaine modification du
+     *         circuit ; leurs index owners désignent les pièces de rails().
+     */
+    [[nodiscard]] std::span<const railway::SupportSite> supports() const noexcept;
+
+    /**
      * @brief Expose l'aperçu courant, valide ou refusé.
      * @param none Aucun paramètre.
      * @return Aperçu ou absence hors mode pose.
@@ -536,6 +545,8 @@ private:
     railway::PlacedRailList rails_;
     /** @brief Routes internes et raccords externes reconstruits après chaque édition. */
     railway::RailNetwork network_;
+    /** @brief Supports automatiques recalculés avec le graphe après chaque édition. */
+    std::vector<railway::SupportSite> supports_;
     /** @brief Type actif dans la palette, ou absence en mode sélection. */
     std::optional<std::size_t> activePiece_;
     /** @brief Pièces sélectionnées, sans doublon, dans leur ordre d'ajout. */

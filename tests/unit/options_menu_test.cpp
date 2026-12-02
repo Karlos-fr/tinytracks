@@ -213,6 +213,13 @@ void testLayout() {
     }
     require(!overlaps(layout.resetKeys, layout.bindingSlots.back()[0]), "reset below keys");
     require(!overlaps(layout.notice, layout.qualityChips[0]), "notice below choices");
+    for (const auto &chip : layout.structureChips) {
+        require(inside(chip, layout.panel) && !overlaps(chip, layout.notice) &&
+                    !overlaps(chip, layout.qualityChips[0]) &&
+                    !overlaps(layout.sectionHeaders[4], layout.qualityChips[0]),
+                "structure chips below quality, above the notice");
+    }
+    require(!overlaps(layout.structureChips[0], layout.structureChips[1]), "two style chips");
 
     const auto narrow = makeOptionsMenuLayout({800.0, 600.0}, true);
     require(narrow.visible && narrow.scale < 1.0 && narrow.languageCount == 4,
@@ -299,8 +306,17 @@ void testKeyboard() {
 
     static_cast<void>(press(menu, settings, Key::Tab));
     static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Structure, 0, 0}).focused,
+            "tab and down reach the structure style, on the current value");
+    static_cast<void>(press(menu, settings, Key::Right));
+    const auto bricks = press(menu, settings, Key::Enter);
+    require(bricks.changed &&
+                settings.structureStyle == tinytracks::settings::StructureStyle::TrixBrix,
+            "enter selects grey bricks");
+    static_cast<void>(press(menu, settings, Key::Left));
+    static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).focused,
-            "tab and down reach the first key");
+            "down again reaches the first key");
     static_cast<void>(press(menu, settings, Key::Enter));
     require(menu.isCapturing(), "enter starts capture");
     require(itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).labelKey ==
@@ -317,7 +333,7 @@ void testKeyboard() {
             "swap notice");
 
     // Haut depuis la première ligne : retour cyclique sur Fermer.
-    for (int step = 0; step < 4; ++step) {
+    for (int step = 0; step < 5; ++step) {
         static_cast<void>(press(menu, settings, Key::Up));
     }
     require(itemView(menu.view(), {OptionsItemKind::Close, 0, 0}).focused, "wrap to close");
@@ -346,6 +362,17 @@ void testMouseAndCapture() {
                 settings.quality == tinytracks::settings::GraphicsQuality::Low,
             "click selects low quality");
     require(itemView(menu.view(), low).selected, "selected chip");
+    const OptionsItem wood{OptionsItemKind::Structure, 0, 0};
+    const OptionsItem bricks{OptionsItemKind::Structure, 1, 0};
+    require(itemView(menu.view(), wood).selected && !itemView(menu.view(), bricks).selected,
+            "wood and brass selected by default");
+    require(clickItem(menu, settings, bricks).changed &&
+                settings.structureStyle == tinytracks::settings::StructureStyle::TrixBrix,
+            "click selects grey bricks");
+    require(!clickItem(menu, settings, bricks).changed, "same style is not a change");
+    require(clickItem(menu, settings, wood).changed &&
+                settings.structureStyle == tinytracks::settings::StructureStyle::WoodBrass,
+            "click selects wood and brass again");
 
     const OptionsItem rotate{OptionsItemKind::Binding, 0, 0};
     static_cast<void>(clickItem(menu, settings, rotate));
@@ -512,7 +539,9 @@ void testComposedText() {
     openFully(menu, settings);
     OptionsMenuText text;
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
-    require(text.title == "Options" && text.sections[3] == "Touches", "title and sections");
+    require(text.title == "Options" && text.sections[3] == "Touches" &&
+                text.sections[4] == "Ouvrages",
+            "title and sections");
     require(text.actions[0] == "Tourner la pièce", "action labels");
     const auto label = [&menu, &text](OptionsItem item) {
         for (std::size_t index = 0; index < menu.view().itemCount; ++index) {
@@ -526,6 +555,9 @@ void testComposedText() {
     require(label({OptionsItemKind::Binding, 0, 1}) == "—", "empty slot");
     require(label({OptionsItemKind::Binding, 6, 0}) == "Ctrl+C", "copy keycap");
     require(label({OptionsItemKind::Ambience, 2, 0}) == "Fin de journée", "ambience chip");
+    require(label({OptionsItemKind::Structure, 0, 0}) == "Bois et laiton" &&
+                label({OptionsItemKind::Structure, 1, 0}) == "Briques grises",
+            "structure chips");
     require(label({OptionsItemKind::ResetKeys, 0, 0}) == "Réinitialiser les touches",
             "reset button");
     require(text.notice.empty(), "no notice yet");

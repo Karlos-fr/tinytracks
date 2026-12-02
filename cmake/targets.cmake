@@ -55,6 +55,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/supports.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/turnout_board.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/platform/common/keyboard_bindings.cpp"
@@ -244,6 +245,14 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_ramp_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_ramp_tests)
     add_test(NAME tinytracks_ramp_tests COMMAND tinytracks_ramp_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Supports automatiques (P6.E) : composition des piles, un support par raccord en hauteur,
+    # filtre du pont et refus des conflits avec les voies inférieures.
+    add_executable(tinytracks_supports_tests "${PROJECT_SOURCE_DIR}/tests/unit/supports_test.cpp")
+    target_link_libraries(tinytracks_supports_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_supports_tests)
+    add_test(NAME tinytracks_supports_tests COMMAND tinytracks_supports_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Aiguillages (P6.A) : bascule, refus, talonnage, routage, conservation de l'état et levier.

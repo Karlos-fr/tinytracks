@@ -5,6 +5,7 @@
 #include "rail_editor.hpp"
 
 #include "railway/route_geometry.hpp"
+#include "railway/supports.hpp"
 #include "world/flat_board.hpp"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -534,6 +536,67 @@ bool conflicts(const tinytracks::railway::CatalogPiece &first,
                     altitudeNear(second, secondPose, firstPolygon));
 }
 
+/**
+ * @brief Recherche un conflit entre supports et voies dans un ensemble hypothétique de pièces.
+ * @param catalog Catalogue partagé contenant ports, routes et empreintes.
+ * @param all Pièces fixes (les fixedCount premières) puis pièces modifiées.
+ * @param fixedCount Nombre de pièces fixes en tête de all.
+ * @param suppress Filtre des supports retirés, vide pour tout garder.
+ * @return Premier conflit trouvé, ou absence.
+ */
+std::optional<tinytracks::railway::SupportConflict>
+supportConflictIn(const tinytracks::railway::RailCatalog &catalog,
+                  std::span<const tinytracks::railway::PlacedRail> all, std::size_t fixedCount,
+                  const tinytracks::railway::SupportSuppressor &suppress) {
+    using namespace tinytracks::railway;
+    const auto sites = computeSupports(catalog, all, suppress);
+    if (sites.empty()) {
+        return std::nullopt;
+    }
+    std::vector<const CatalogPiece *> pieces;
+    std::vector<std::vector<RailPoint>> polygons;
+    std::vector<Bounds> boxes;
+    pieces.reserve(all.size());
+    polygons.reserve(all.size());
+    boxes.reserve(all.size());
+    for (const auto &rail : all) {
+        const auto *piece = findPiece(catalog, rail.type.value);
+        pieces.push_back(piece);
+        polygons.push_back(piece == nullptr ? std::vector<RailPoint>{}
+                                            : worldPolygon(*piece, rail.pose));
+        boxes.push_back(boundsOf(polygons.back()));
+    }
+    for (const auto &site : sites) {
+        const bool carriedByChange = std::ranges::any_of(
+            site.owners, [fixedCount](std::size_t owner) { return owner >= fixedCount; });
+        const auto corners = supportFootprint(site);
+        const std::span<const RailPoint> footprint(corners);
+        const auto box = boundsOf(footprint);
+        // Un support porté par une pièce fixe ne peut gêner qu'une pièce modifiée.
+        for (std::size_t index = carriedByChange ? 0 : fixedCount; index < all.size(); ++index) {
+            const auto *piece = pieces[index];
+            if (piece == nullptr || piece->footprint.size() < 3 ||
+                std::ranges::find(site.owners, index) != site.owners.end() ||
+                !boundsTouch(box, boxes[index])) {
+                continue;
+            }
+            const auto &pose = all[index].pose;
+            if (flatPiece(*piece) && pose.altitude >= site.height) {
+                continue;
+            }
+            if (!overlaps(polygons[index], footprint)) {
+                continue;
+            }
+            // Voie strictement sous le dessus du support : la colonne la traverserait.
+            if (altitudeNear(*piece, pose, footprint).min <
+                static_cast<double>(site.height) - kStackTolerance) {
+                return SupportConflict{site.point, site.height, all[index].id};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 /** @brief Modèle métier minimal des voies du circuit. */
@@ -717,7 +780,11 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
                        conflicts(*piece, *pose, polygon, *existing, rail.pose,
                                  worldPolygon(*existing, rail.pose));
             });
-        if (overlapping) {
+        // Les supports de la variante ne doivent couper aucune voie inférieure, et la variante ne
+        // doit traverser aucun support existant.
+        const PlacedRail placed{{}, type, *pose};
+        if (overlapping ||
+            findSupportConflict(catalog, rails.rails(), std::span<const PlacedRail>(&placed, 1))) {
             continue;
         }
         accepted.push_back(std::move(placedPorts));
@@ -887,7 +954,33 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
             return std::unexpected(RailEditError::Overlap);
         }
     }
+    const PlacedRail placed{{}, type, result.pose};
+    if (findSupportConflict(catalog, rails.rails(), std::span<const PlacedRail>(&placed, 1))) {
+        return std::unexpected(RailEditError::SupportConflict);
+    }
     return result;
+}
+
+/**
+ * @brief Recherche un support automatique qui couperait une voie inférieure.
+ * @param catalog Catalogue partagé contenant ports, routes et empreintes.
+ * @param fixed Pièces immobiles, déjà validées.
+ * @param changed Pièces posées, déplacées ou collées (identifiants éventuellement provisoires).
+ * @param suppress Filtre des supports retirés (piles d'un futur pont), vide pour tout garder.
+ * @return Premier conflit trouvé, ou absence si la pose est permise.
+ */
+std::optional<SupportConflict> findSupportConflict(const RailCatalog &catalog,
+                                                   std::span<const PlacedRail> fixed,
+                                                   std::span<const PlacedRail> changed,
+                                                   const SupportSuppressor &suppress) {
+    if (changed.empty()) {
+        return std::nullopt;
+    }
+    std::vector<PlacedRail> all;
+    all.reserve(fixed.size() + changed.size());
+    all.insert(all.end(), fixed.begin(), fixed.end());
+    all.insert(all.end(), changed.begin(), changed.end());
+    return supportConflictIn(catalog, all, fixed.size(), suppress);
 }
 
 /**
@@ -1225,7 +1318,8 @@ bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene
             }
         }
     }
-    return true;
+    // Supports du groupe sur le reste du circuit, et groupe à travers les supports immobiles.
+    return !findSupportConflict(catalog, scene.rest, moved);
 }
 
 } // namespace tinytracks::railway

@@ -6,13 +6,16 @@
 
 #include "platform/common/services.hpp"
 #include "railway/rail_catalog.hpp"
+#include "railway/supports.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/toy_look.hpp"
 #include "rendering/toy_pipeline.hpp"
 #include "rendering/turnout_animator.hpp"
 #include "settings/key_bindings.hpp"
+#include "settings/settings.hpp"
 
+#include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -174,6 +177,30 @@ private:
     bool loadRollingStockModels(std::string_view applicationDirectory);
 
     /**
+     * @brief Charge les éléments de support des deux styles d'ouvrage (support_*.glb et
+     *        support_tb_*.glb).
+     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+     * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
+     */
+    void loadSupportModels(std::string_view applicationDirectory);
+
+    /**
+     * @brief Donne le préfixe des fichiers et des identifiants de cache d'un style d'ouvrage.
+     * @param style Style connu.
+     * @return « support_ » pour le bois et laiton, « support_tb_ » pour les briques grises.
+     */
+    [[nodiscard]] static std::string_view supportPrefix(settings::StructureStyle style) noexcept;
+
+    /**
+     * @brief Résout les modèles des éléments de support du style demandé.
+     * @param style Style choisi par le joueur.
+     * @return Modèles dans l'ordre de SupportElement ; ceux du bois si le style demandé n'est pas
+     *         chargé, tous nuls si aucun style ne l'est.
+     */
+    [[nodiscard]] std::array<const Model *, railway::kSupportElementCount>
+    supportElements(settings::StructureStyle style) const;
+
+    /**
      * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
      * @return Vrai si la police est chargée et possède son atlas de glyphes.
@@ -251,6 +278,8 @@ private:
     bool prototypeReady_{};
     /** @brief Identifiants catalogue des modèles ferroviaires détenus par le cache. */
     std::vector<std::string> railModelIds_;
+    /** @brief Vrai pour chaque style d'ouvrage dont les six éléments sont chargés. */
+    std::array<bool, 2> supportStylesReady_{};
     /** @brief Copies de travail des aiguillages, posées entre leurs deux positions. */
     TurnoutAnimator turnouts_;
     /** @brief Identifiants catalogue des pièces de voie, dont on rend les vignettes. */

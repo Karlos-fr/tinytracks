@@ -361,6 +361,41 @@ void testJsonRoundTrip() {
 }
 
 /**
+ * @brief Vérifie le style des ouvrages : défaut, écriture, lecture, absence et refus.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testStructureStyle() {
+    using tinytracks::settings::StructureStyle;
+    require(Settings{}.structureStyle == StructureStyle::WoodBrass, "wood and brass by default");
+    require(tinytracks::settings::structureStyleChoices().size() == 2 &&
+                tinytracks::settings::structureStyleChoices()[1] == StructureStyle::TrixBrix,
+            "two styles in menu order");
+    require(tinytracks::settings::structureStyleName(StructureStyle::TrixBrix) == "trixbrix" &&
+                tinytracks::settings::structureStyleLabelKey(StructureStyle::WoodBrass) ==
+                    "ui.options.structures.wood_brass",
+            "stable names and label keys");
+    const std::string wood = serializeSettings(Settings{});
+    require(wood.find("    \"structure_style\": \"wood_brass\"") != std::string::npos,
+            "default style written");
+    Settings bricks;
+    bricks.structureStyle = StructureStyle::TrixBrix;
+    const std::string text = serializeSettings(bricks);
+    require(text.find("\"format_version\": 1") != std::string::npos, "format version unchanged");
+    const auto parsed = parseSettings(text, Settings{});
+    require(parsed && parsed->structureStyle == StructureStyle::TrixBrix, "style round-trip");
+    // Un fichier écrit avant P6.E n'a pas la propriété : le repli est conservé.
+    const auto older = parseSettings(R"({"format_version": 1, "language": "fr"})", bricks);
+    require(older && older->structureStyle == StructureStyle::TrixBrix,
+            "absent style keeps fallback");
+    const auto fresh = parseSettings(R"({"format_version": 1})", Settings{});
+    require(fresh && fresh->structureStyle == StructureStyle::WoodBrass, "absent style is wood");
+    const auto read =
+        parseSettings(R"({"format_version": 1, "structure_style": "wood_brass"})", bricks);
+    require(read && read->structureStyle == StructureStyle::WoodBrass, "style read");
+}
+
+/**
  * @brief Vérifie qu'un document invalide est refusé avec le bon motif.
  * @param text Document JSON.
  * @param expected Motif attendu.
@@ -400,6 +435,12 @@ void testJsonRejections() {
                     SettingsErrorCode::UnknownValue, "unknown ambience");
     requireRejected(R"({"format_version": 1, "graphics_quality": "ultra"})",
                     SettingsErrorCode::UnknownValue, "unknown quality");
+    requireRejected(R"({"format_version": 1, "structure_style": "marble"})",
+                    SettingsErrorCode::UnknownValue, "unknown structure style");
+    requireRejected(R"({"format_version": 1, "structure_style": "TrixBrix"})",
+                    SettingsErrorCode::UnknownValue, "structure style is case sensitive");
+    requireRejected(R"({"format_version": 1, "structure_style": 1})", SettingsErrorCode::WrongType,
+                    "numeric structure style");
     requireRejected(R"({"format_version": 1, "key_bindings": []})", SettingsErrorCode::NotObject,
                     "bindings not object");
     requireRejected(R"({"format_version": 1, "key_bindings": {"jump": ["j"]}})",
@@ -530,6 +571,7 @@ int main() {
         testKeyboardMapping();
         testLanguage();
         testJsonRoundTrip();
+        testStructureStyle();
         testJsonRejections();
         testStore();
         std::cout << "Settings: PASS\n";

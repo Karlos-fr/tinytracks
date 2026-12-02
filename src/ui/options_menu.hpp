@@ -70,16 +70,18 @@ inline constexpr std::size_t kOptionsMaxLanguages{4};
 inline constexpr std::size_t kOptionsAmbienceCount{3};
 /** @brief Nombre de niveaux de qualité proposés. */
 inline constexpr std::size_t kOptionsQualityCount{3};
-/** @brief Nombre de lignes navigables : trois choix, une par action, Réinitialiser, Fermer. */
-inline constexpr std::size_t kOptionsRowCount{3 + settings::kActionCount + 2};
+/** @brief Nombre de styles d'ouvrage proposés. */
+inline constexpr std::size_t kOptionsStructureCount{2};
+/** @brief Nombre de lignes navigables : quatre choix, une par action, Réinitialiser, Fermer. */
+inline constexpr std::size_t kOptionsRowCount{4 + settings::kActionCount + 2};
 /** @brief Nombre maximal d'éléments interactifs du menu. */
 inline constexpr std::size_t kOptionsItemCapacity{
-    kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount +
+    kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount + kOptionsStructureCount +
     settings::kActionCount * settings::kSlotsPerAction + 2};
 /** @brief Clé de traduction du titre du menu. */
 inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
 
-/** @brief Sections du menu, dans l'ordre d'affichage. */
+/** @brief Sections du menu ; l'ordre des valeurs est celui des intitulés, pas de l'affichage. */
 enum class OptionsSection : std::uint8_t {
     /** @brief Langue de l'interface. */
     Language,
@@ -87,12 +89,14 @@ enum class OptionsSection : std::uint8_t {
     Ambience,
     /** @brief Qualité graphique. */
     Quality,
-    /** @brief Affectation des touches. */
+    /** @brief Affectation des touches (colonne droite). */
     Keys,
+    /** @brief Style des ouvrages (colonne gauche, sous la qualité). */
+    Structures,
 };
 
 /** @brief Nombre de sections du menu. */
-inline constexpr std::size_t kOptionsSectionCount{4};
+inline constexpr std::size_t kOptionsSectionCount{5};
 
 /**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
@@ -123,6 +127,8 @@ struct OptionsMenuLayout {
     std::array<Rect, kOptionsAmbienceCount> ambienceChips{};
     /** @brief Pastilles de qualité, dans l'ordre de settings::qualityChoices. */
     std::array<Rect, kOptionsQualityCount> qualityChips{};
+    /** @brief Pastilles de style d'ouvrage, dans l'ordre de settings::structureStyleChoices. */
+    std::array<Rect, kOptionsStructureCount> structureChips{};
     /** @brief Libellés des actions, dans l'ordre de settings::allActions. */
     std::array<Rect, settings::kActionCount> bindingLabels{};
     /** @brief Cases des touches : [action][emplacement principal ou secondaire]. */
@@ -153,6 +159,8 @@ enum class OptionsItemKind : std::uint8_t {
     Ambience,
     /** @brief Pastille de qualité, index dans settings::qualityChoices. */
     Quality,
+    /** @brief Pastille de style d'ouvrage, index dans settings::structureStyleChoices. */
+    Structure,
     /** @brief Case de touche : index d'action dans settings::allActions et emplacement. */
     Binding,
     /** @brief Bouton « Réinitialiser les touches ». */

@@ -357,7 +357,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeRampDemoCircuit(const RailCa
         return std::unexpected(DemoCircuitError::NotClosed);
     }
     // Voie au sol en impasse, du nord vers le sud (cap 16), sous la section en hauteur.
-    builder.open = {{0.0, -11.0}, kMinAltitudePlates, 16, catalog.gauge};
+    builder.open = {{1.0, -11.0}, kMinAltitudePlates, 16, catalog.gauge};
     repeat(6, "rail.straight", "entry", "exit");
     if (error) {
         return std::unexpected(*error);

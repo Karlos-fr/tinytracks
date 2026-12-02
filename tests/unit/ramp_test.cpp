@@ -405,7 +405,7 @@ void checkPicking(const railway::RailCatalog &catalog) {
     require(std::hypot(ground.x - raisedPoint.x, ground.z - raisedPoint.z) > 1.0,
             "a raised point is not above its ground pick");
 
-    // Circuit des rampes : la section en hauteur enjambe la voie au sol en X = 0.
+    // Circuit des rampes : la section en hauteur enjambe la voie au sol en X = 1.
     const auto rails = requireValue(railway::makeRampDemoCircuit(catalog), "ramp demo");
     // Points choisis au milieu des pièces, loin des raccords où les empreintes s'interrompent.
     const auto aboveRay = rayThrough(camera, {1.0, 2.0, -5.0});
@@ -416,12 +416,12 @@ void checkPicking(const railway::RailCatalog &catalog) {
     const auto oldPick =
         railway::findRailAt(catalog, rails, {aboveRay.origin.x, aboveRay.origin.z});
     require(!oldPick || *oldPick != above.rail, "ground picking missed the raised straight");
-    const auto belowRay = rayThrough(camera, {0.0, 0.0, -4.0});
+    const auto belowRay = rayThrough(camera, {1.0, 0.0, -4.0});
     const auto below = requireValue(railway::pickRail(catalog, rails, belowRay), "ground pick");
     require(rails.find(below.rail)->pose.altitude == 0 && below.point.y == 0.0,
             "the ground spur stays pickable beside the bridge");
     // Le long d'un rayon qui traverse les deux niveaux, la voie haute (plus proche) l'emporte.
-    const auto through = rayThrough(camera, {1.0, 2.0, -5.2});
+    const auto through = rayThrough(camera, {1.6, 2.0, -5.2});
     const auto underneath =
         railway::findRailAt(catalog, rails, {through.origin.x, through.origin.z});
     require(underneath && rails.find(*underneath)->pose.altitude == 0,

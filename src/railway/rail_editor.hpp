@@ -8,6 +8,7 @@
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_network.hpp"
+#include "railway/supports.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,11 @@ enum class RailEditError : std::uint8_t {
      *        kMinStackSeparationPlates (un étage moins le tablier) au-dessus ou au-dessous.
      */
     Overlap,
+    /**
+     * @brief Un support automatique couperait une voie inférieure, ou la voie traverserait le
+     *        support d'une voie en hauteur.
+     */
+    SupportConflict,
 };
 
 /** @brief Pose validée et éventuelle instance à laquelle elle est aimantée. */
@@ -116,7 +122,9 @@ struct MagnetOption {
  * raccordé (connexion ambiguë), et celles qui chevauchent une pièce à laquelle elles ne sont pas
  * raccordées, sauf séparation verticale d'au moins kMinStackSeparationPlates (pont au-dessus d'une
  * voie, par exemple). La pose reprend l'altitude du port visé, éventuellement en hauteur : c'est
- * le moyen de prolonger une voie posée à un étage. Les variantes géométriquement identiques (pièce symétrique) ne sont gardées qu'une
+ * le moyen de prolonger une voie posée à un étage. Sont aussi écartées les variantes dont un
+ * support automatique couperait une voie inférieure, ou qui traverseraient un support existant
+ * (findSupportConflict). Les variantes géométriquement identiques (pièce symétrique) ne sont gardées qu'une
  * fois. L'ordre suit celui des ports de la pièce dans le catalogue : il est donc stable.
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param rails Liste actuelle des rails posés.
@@ -184,6 +192,8 @@ inline constexpr double kVariantTieDistance{0.05};
  * port passerait sous le plateau est refusée (InvalidPose). La pose aimantée reprend l'altitude
  * du port visé ; entre ports superposés à égale distance, celui qui change le moins l'altitude
  * demandée l'emporte.
+ * Enfin, un conflit avec un support automatique (findSupportConflict) est refusé par
+ * SupportConflict.
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param rails Liste actuelle des rails posés.
  * @param type Identifiant du type à prévisualiser.
@@ -241,6 +251,38 @@ struct RailHit {
  *         plate, altitude de l'échantillon de route le plus proche pour une pièce en pente.
  */
 [[nodiscard]] double trackHeightAt(const CatalogPiece &piece, RailPose pose, RailPoint point);
+
+/** @brief Conflit entre un support automatique et une voie inférieure. */
+struct SupportConflict {
+    /** @brief Centre du support en cause, en unités du monde. */
+    RailPoint point;
+    /** @brief Hauteur du dessus du support, en plaques. */
+    Plates height{};
+    /** @brief Pièce dont l'empreinte croise le support sous sa hauteur. */
+    core::InstanceId rail;
+};
+
+/**
+ * @brief Recherche un support automatique qui couperait une voie inférieure.
+ *
+ * Les supports sont ceux de computeSupports sur l'ensemble fixed puis changed. Le volume d'un
+ * support est le prisme de son empreinte (supportFootprint), du plateau jusqu'à sa hauteur : une
+ * pièce qui n'en porte aucun port est en conflit si son empreinte recoupe celle du support et que
+ * sa voie y passe strictement sous le dessus du support (altitude réelle des routes en pente au
+ * voisinage). Les pièces fixes sont supposées compatibles entre elles : seuls les conflits qui
+ * mettent en jeu une pièce de changed, ou un support porté par l'une d'elles, sont recherchés.
+ * C'est la règle de pose, de déplacement et de collage, dans les deux sens : support posé sur une
+ * voie existante, ou voie posée à travers un support existant.
+ * @param catalog Catalogue partagé contenant ports, routes et empreintes.
+ * @param fixed Pièces immobiles, déjà validées.
+ * @param changed Pièces posées, déplacées ou collées (identifiants éventuellement provisoires).
+ * @param suppress Filtre des supports retirés (piles d'un futur pont), vide pour tout garder.
+ * @return Premier conflit trouvé, ou absence si la pose est permise.
+ */
+[[nodiscard]] std::optional<SupportConflict>
+findSupportConflict(const RailCatalog &catalog, std::span<const PlacedRail> fixed,
+                    std::span<const PlacedRail> changed,
+                    const SupportSuppressor &suppress = SupportSuppressor{});
 
 /** @brief Port d'une pièce immobile pendant le déplacement d'un groupe. */
 struct StaticPort {
@@ -354,7 +396,9 @@ transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, 
  * Chaque pivot doit appartenir au plateau et chaque port rester entre le plateau et le dernier
  * étage ; aucune pièce du groupe ne doit chevaucher une pièce immobile à laquelle elle n'est pas
  * raccordée, sauf séparation verticale d'au moins kMinStackSeparationPlates ; chaque port libre du groupe rencontre au plus
- * un port immobile, lui-même libre (sinon le graphe reconstruit serait ambigu).
+ * un port immobile, lui-même libre (sinon le graphe reconstruit serait ambigu). Aucun support
+ * automatique ne doit couper une voie inférieure (findSupportConflict, le groupe étant la partie
+ * modifiée).
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param scene Scène figée du déplacement.
  * @param moved Poses courantes du groupe, dans l'ordre de scene.group.

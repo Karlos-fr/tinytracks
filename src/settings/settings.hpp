@@ -51,6 +51,14 @@ enum class GraphicsQuality : std::uint8_t {
     Low,
 };
 
+/** @brief Style des ouvrages d'art posés automatiquement (supports, plus tard ponts). */
+enum class StructureStyle : std::uint8_t {
+    /** @brief Bois miel et laiton (par défaut). */
+    WoodBrass,
+    /** @brief Briques grises bleutées, façon TrixBrix. */
+    TrixBrix,
+};
+
 /** @brief Version entière du format de settings.json. */
 inline constexpr std::int64_t kSettingsFormatVersion{1};
 
@@ -65,6 +73,11 @@ struct Settings {
     Ambience ambience{Ambience::GoldenAfternoon};
     /** @brief Qualité graphique. */
     GraphicsQuality quality{GraphicsQuality::High};
+    /**
+     * @brief Style des ouvrages ; propriété facultative de settings.json (format 1 inchangé),
+     *        bois et laiton si elle est absente.
+     */
+    StructureStyle structureStyle{StructureStyle::WoodBrass};
     /** @brief Affectations des actions réaffectables. */
     KeyBindings bindings{};
 
@@ -90,7 +103,7 @@ enum class SettingsErrorCode : std::uint8_t {
     UnknownField,
     /** @brief Valeur du mauvais type JSON. */
     WrongType,
-    /** @brief Chaîne qui ne correspond à aucune valeur connue (langue, ambiance, qualité). */
+    /** @brief Chaîne qui ne correspond à aucune valeur connue (langue, ambiance, qualité, style). */
     UnknownValue,
     /** @brief Nom d'action inconnu dans key_bindings. */
     UnknownAction,
@@ -132,6 +145,27 @@ struct SettingsError {
  * @return « high », « medium » ou « low » ; vide si inconnu.
  */
 [[nodiscard]] std::string_view qualityName(GraphicsQuality quality) noexcept;
+
+/**
+ * @brief Donne le nom stable d'un style d'ouvrage.
+ * @param style Style connu.
+ * @return « wood_brass » ou « trixbrix » ; vide si inconnu.
+ */
+[[nodiscard]] std::string_view structureStyleName(StructureStyle style) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'un style d'ouvrage.
+ * @param style Style connu.
+ * @return Clé « ui.options.structures.<nom> », vide si inconnu.
+ */
+[[nodiscard]] std::string_view structureStyleLabelKey(StructureStyle style) noexcept;
+
+/**
+ * @brief Énumère les styles d'ouvrage dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique : bois et laiton, briques grises.
+ */
+[[nodiscard]] std::span<const StructureStyle> structureStyleChoices() noexcept;
 
 /**
  * @brief Donne la clé de traduction du libellé d'une préférence de langue.

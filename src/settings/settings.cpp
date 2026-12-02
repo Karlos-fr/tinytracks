@@ -20,6 +20,7 @@ using tinytracks::settings::GraphicsQuality;
 using tinytracks::settings::LanguagePreference;
 using tinytracks::settings::SettingsError;
 using tinytracks::settings::SettingsErrorCode;
+using tinytracks::settings::StructureStyle;
 
 /**
  * @brief Associe une valeur d'énumération à son nom stable et à sa clé de traduction.
@@ -56,6 +57,16 @@ constexpr std::array<NamedValue<GraphicsQuality>, 3> kQualities{{
     {GraphicsQuality::Low, "low", "ui.options.quality.low"},
 }};
 
+/** @brief Styles d'ouvrage dans l'ordre du menu. */
+constexpr std::array<NamedValue<StructureStyle>, 2> kStructureStyles{{
+    {StructureStyle::WoodBrass, "wood_brass", "ui.options.structures.wood_brass"},
+    {StructureStyle::TrixBrix, "trixbrix", "ui.options.structures.trixbrix"},
+}};
+
+/** @brief Valeurs seules des styles d'ouvrage, pour structureStyleChoices. */
+constexpr std::array<StructureStyle, 2> kStructureStyleValues{StructureStyle::WoodBrass,
+                                                              StructureStyle::TrixBrix};
+
 /** @brief Valeurs seules des langues, pour languageChoices. */
 constexpr std::array<LanguagePreference, 4> kLanguageValues{
     LanguagePreference::System, LanguagePreference::French, LanguagePreference::English,
@@ -77,6 +88,8 @@ constexpr std::string_view kLanguageField{"language"};
 constexpr std::string_view kAmbienceField{"ambience"};
 /** @brief Propriété de qualité graphique. */
 constexpr std::string_view kQualityField{"graphics_quality"};
+/** @brief Propriété facultative du style des ouvrages. */
+constexpr std::string_view kStructureStyleField{"structure_style"};
 /** @brief Propriété des affectations de touches. */
 constexpr std::string_view kBindingsField{"key_bindings"};
 
@@ -227,6 +240,35 @@ std::string_view qualityName(GraphicsQuality quality) noexcept {
 }
 
 /**
+ * @brief Donne le nom stable d'un style d'ouvrage.
+ * @param style Style connu.
+ * @return Nom stable, vide si inconnu.
+ */
+std::string_view structureStyleName(StructureStyle style) noexcept {
+    const auto *entry = findValue(kStructureStyles, style);
+    return entry ? entry->name : std::string_view{};
+}
+
+/**
+ * @brief Donne la clé de traduction du libellé d'un style d'ouvrage.
+ * @param style Style connu.
+ * @return Clé de traduction, vide si inconnu.
+ */
+std::string_view structureStyleLabelKey(StructureStyle style) noexcept {
+    const auto *entry = findValue(kStructureStyles, style);
+    return entry ? entry->labelKey : std::string_view{};
+}
+
+/**
+ * @brief Énumère les styles d'ouvrage dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique des deux styles.
+ */
+std::span<const StructureStyle> structureStyleChoices() noexcept {
+    return kStructureStyleValues;
+}
+
+/**
  * @brief Donne la clé de traduction du libellé d'une préférence de langue.
  * @param language Préférence connue.
  * @return Clé de traduction, vide si inconnue.
@@ -315,6 +357,8 @@ std::string serializeSettings(const Settings &settings) {
     document[std::string(kLanguageField)] = std::string(languageName(settings.language));
     document[std::string(kAmbienceField)] = std::string(ambienceName(settings.ambience));
     document[std::string(kQualityField)] = std::string(qualityName(settings.quality));
+    document[std::string(kStructureStyleField)] =
+        std::string(structureStyleName(settings.structureStyle));
     nlohmann::ordered_json bindings = nlohmann::ordered_json::object();
     for (const Action action : allActions()) {
         nlohmann::ordered_json chords = nlohmann::ordered_json::array();
@@ -371,7 +415,7 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
     }
     for (const auto &[name, value] : document.items()) {
         if (name != kVersionField && name != kLanguageField && name != kAmbienceField &&
-            name != kQualityField && name != kBindingsField) {
+            name != kQualityField && name != kStructureStyleField && name != kBindingsField) {
             return fail(SettingsErrorCode::UnknownField, name);
         }
     }
@@ -406,6 +450,13 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
             return std::unexpected(value.error());
         }
         result.quality = *value;
+    }
+    if (const auto node = document.find(kStructureStyleField); node != document.end()) {
+        const auto value = readEnum(*node, kStructureStyles, kStructureStyleField);
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        result.structureStyle = *value;
     }
     if (const auto node = document.find(kBindingsField); node != document.end()) {
         auto bindings = readBindings(*node, fallback.bindings);

@@ -6,8 +6,10 @@
 
 #include "core/vehicle_instance.hpp"
 #include "railway/placed_rail_list.hpp"
+#include "railway/supports.hpp"
 #include "rendering/camera.hpp"
 #include "rendering/toy_look.hpp"
+#include "settings/settings.hpp"
 #include "ui/options_menu.hpp"
 #include "ui/speedometer.hpp"
 #include "ui/toolbar.hpp"
@@ -226,6 +228,18 @@ struct RenderFrame {
      *        voie directe (aperçu, fantôme de collage, vignettes).
      */
     std::span<const TurnoutView> turnouts;
+    /**
+     * @brief Supports automatiques à dessiner, en coordonnées du monde (sans ceux du groupe
+     *        soulevé, dont les ports ne portent plus rien tant qu'il est en main).
+     */
+    std::span<const railway::SupportSite> supports;
+    /**
+     * @brief Supports de l'aperçu de pose, dans le repère de sa pièce : point relatif au pivot
+     *        avant rotation et cap relatif à celui de la pose ; ils suivent la pose animée.
+     */
+    std::span<const railway::SupportSite> previewSupports;
+    /** @brief Style des ouvrages choisi par le joueur (préfixe des modèles de support). */
+    settings::StructureStyle structureStyle{settings::StructureStyle::WoodBrass};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

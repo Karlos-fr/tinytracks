@@ -52,6 +52,7 @@ void EditorController::clear() noexcept {
     catalog_ = {};
     rails_ = {};
     network_ = {};
+    supports_.clear();
     cancel();
     placementHeading_ = 0;
     // Le presse-papiers dépend du catalogue : il est vidé avec lui.
@@ -662,6 +663,15 @@ const railway::RailNetwork &EditorController::network() const noexcept {
 }
 
 /**
+ * @brief Expose les supports automatiques du circuit courant.
+ * @param none Aucun paramètre.
+ * @return Supports valables jusqu'à la prochaine modification du circuit.
+ */
+std::span<const railway::SupportSite> EditorController::supports() const noexcept {
+    return supports_;
+}
+
+/**
  * @brief Expose l'aperçu courant, valide ou refusé.
  * @param none Aucun paramètre.
  * @return Aperçu ou absence hors mode pose.
@@ -914,6 +924,7 @@ bool EditorController::refreshNetwork() {
         return false;
     }
     network_ = std::move(*network);
+    supports_ = railway::computeSupports(catalog_, rails_.rails());
     return true;
 }
 

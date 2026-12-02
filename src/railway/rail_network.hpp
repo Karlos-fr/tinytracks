@@ -5,6 +5,7 @@
 #pragma once
 
 #include "railway/placed_rail_list.hpp"
+#include "railway/port_reference.hpp"
 #include "railway/rail_catalog.hpp"
 
 #include <cstdint>
@@ -14,14 +15,6 @@
 
 /** @brief Modèle métier minimal des voies du circuit. */
 namespace tinytracks::railway {
-
-/** @brief Référence stable d'un port appartenant à une instance. */
-struct PortReference {
-    /** @brief Instance propriétaire. */
-    core::InstanceId rail;
-    /** @brief Identifiant local du port dans sa définition. */
-    std::string port;
-};
 
 /** @brief Nature d'une arête du graphe ferroviaire. */
 enum class RailEdgeKind : std::uint8_t {

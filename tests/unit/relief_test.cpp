@@ -499,8 +499,10 @@ void checkStacking(const railway::RailCatalog &catalog) {
     const std::vector<core::InstanceId> moved{lower};
     const auto scene =
         requireValue(railway::makeGroupMoveScene(group.catalog, group.rails, moved), "scene");
+    // Le droit du bas passe en travers sous le milieu du droit du haut : il évite ainsi les
+    // supports automatiques (P6.E) posés sous les ports Z = 0 et Z = -2 du droit du haut.
     const auto under = requireValue(
-        railway::transformGroup(scene.group, {10.0, 0.0}, {0.0, -0.5}, 0), "slide under");
+        railway::transformGroup(scene.group, {10.0, 0.0}, {-1.0, -1.0}, 8), "slide under");
     require(railway::groupPlacementValid(group.catalog, scene, under), "group under refused");
     auto level = under;
     level.front().pose.altitude = 39;
@@ -516,8 +518,9 @@ void checkOccupancy(const railway::RailCatalog &catalog) {
     Track track{catalog, {}, {}};
     const auto turnout = requireValue(
         track.rails.add(core::TypeId{"rail.turnout_r40_left"}, {0, 0, 0, 0}), "turnout");
-    // Ligne à un étage, de Z = 4 à Z = -8, au-dessus de l'aiguillage.
-    railway::RailPort open{{0.0, 4.0}, railway::kStoreyPlates, 0, catalog.gauge};
+    // Ligne à un étage, de X = -5 à X = 7 en Z = -0,5, qui enjambe la pointe de l'aiguillage.
+    // Ses supports (P6.E), en X impair, tombent de part et d'autre de l'aiguillage.
+    railway::RailPort open{{-5.0, -0.5}, railway::kStoreyPlates, 8, catalog.gauge};
     std::vector<core::InstanceId> upper;
     for (int index = 0; index < 6; ++index) {
         upper.push_back(chain(track, "rail.straight", 0, 1, open));
@@ -535,7 +538,7 @@ void checkOccupancy(const railway::RailCatalog &catalog) {
                 "upper pose changed");
     }
     simulation::Simulation sim;
-    // Le troisième droit (Z de 0 à -2) est juste au-dessus de la pointe de l'aiguillage.
+    // Le troisième droit (X de -1 à 1) est juste au-dessus de la pointe de l'aiguillage.
     require(sim.placeTrain(upper[2], track.catalog, track.rails, track.network), "train placed");
     const auto occupied =
         sim.train()->occupiedRails(track.catalog, track.rails, track.network, &sim.turnouts(),

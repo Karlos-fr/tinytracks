@@ -23,8 +23,10 @@ constexpr std::size_t kLanguageRow{0};
 constexpr std::size_t kAmbienceRow{1};
 /** @brief Ligne de navigation des qualités. */
 constexpr std::size_t kQualityRow{2};
+/** @brief Ligne de navigation des styles d'ouvrage. */
+constexpr std::size_t kStructureRow{3};
 /** @brief Première ligne de navigation des touches (une par action). */
-constexpr std::size_t kFirstBindingRow{3};
+constexpr std::size_t kFirstBindingRow{4};
 /** @brief Ligne de navigation du bouton « Réinitialiser les touches ». */
 constexpr std::size_t kResetRow{kFirstBindingRow + kActionCount};
 /** @brief Ligne de navigation du bouton Fermer. */
@@ -94,6 +96,8 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
         return "ui.options.section.quality";
     case OptionsSection::Keys:
         return "ui.options.section.keys";
+    case OptionsSection::Structures:
+        return "ui.options.section.structures";
     }
     return {};
 }
@@ -148,16 +152,20 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
     layout.title = {left, top, layout.close.x - left - chipGap, kOptionsTitleHeight * scale};
     const double columnsTop = top + (kOptionsTitleHeight + kOptionsTitleGap) * scale;
 
-    // Colonne gauche : langue, ambiance et qualité, chacune sur une ligne de pastilles.
+    // Colonne gauche : langue, ambiance, qualité et ouvrages, chacun sur une ligne de pastilles.
     double y = columnsTop;
     layout.languageCount = settings::languageChoices(includePseudo).size();
-    const std::array<std::size_t, 3> counts{layout.languageCount, kOptionsAmbienceCount,
-                                            kOptionsQualityCount};
-    const std::array<std::span<Rect>, 3> chips{std::span<Rect>(layout.languageChips),
-                                               std::span<Rect>(layout.ambienceChips),
-                                               std::span<Rect>(layout.qualityChips)};
+    const std::array<std::size_t, 4> counts{layout.languageCount, kOptionsAmbienceCount,
+                                            kOptionsQualityCount, kOptionsStructureCount};
+    const std::array<std::span<Rect>, 4> chips{
+        std::span<Rect>(layout.languageChips), std::span<Rect>(layout.ambienceChips),
+        std::span<Rect>(layout.qualityChips), std::span<Rect>(layout.structureChips)};
+    const std::array<OptionsSection, 4> sections{OptionsSection::Language, OptionsSection::Ambience,
+                                                 OptionsSection::Quality,
+                                                 OptionsSection::Structures};
     for (std::size_t index = 0; index < counts.size(); ++index) {
-        layout.sectionHeaders[index] = {left, y, column, section};
+        layout.sectionHeaders[static_cast<std::size_t>(sections[index])] = {left, y, column,
+                                                                            section};
         y += section + rowGap;
         layoutChips(left, y, column, row, chipGap, counts[index], chips[index]);
         y += row + kOptionsSectionGap * scale;
@@ -195,6 +203,8 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
         return item.index < kOptionsAmbienceCount ? layout.ambienceChips[item.index] : Rect{};
     case OptionsItemKind::Quality:
         return item.index < kOptionsQualityCount ? layout.qualityChips[item.index] : Rect{};
+    case OptionsItemKind::Structure:
+        return item.index < kOptionsStructureCount ? layout.structureChips[item.index] : Rect{};
     case OptionsItemKind::Binding:
         return item.index < kActionCount && item.slot < kSlotsPerAction
                    ? layout.bindingSlots[item.index][item.slot]
@@ -485,6 +495,9 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
     if (row == kQualityRow) {
         return kOptionsQualityCount;
     }
+    if (row == kStructureRow) {
+        return kOptionsStructureCount;
+    }
     if (row >= kFirstBindingRow && row < kResetRow) {
         return kSlotsPerAction;
     }
@@ -508,6 +521,9 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
     if (row == kQualityRow) {
         return {OptionsItemKind::Quality, clamped, 0};
     }
+    if (row == kStructureRow) {
+        return {OptionsItemKind::Structure, clamped, 0};
+    }
     if (row >= kFirstBindingRow && row < kResetRow) {
         return {OptionsItemKind::Binding, row - kFirstBindingRow, clamped};
     }
@@ -521,7 +537,8 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
  */
 std::size_t OptionsMenuController::flatIndex(OptionsItem item) const noexcept {
     const std::size_t languages = settings::languageChoices(includePseudo_).size();
-    const std::size_t bindings = languages + kOptionsAmbienceCount + kOptionsQualityCount;
+    const std::size_t bindings =
+        languages + kOptionsAmbienceCount + kOptionsQualityCount + kOptionsStructureCount;
     switch (item.kind) {
     case OptionsItemKind::Language:
         return item.index;
@@ -529,6 +546,8 @@ std::size_t OptionsMenuController::flatIndex(OptionsItem item) const noexcept {
         return languages + item.index;
     case OptionsItemKind::Quality:
         return languages + kOptionsAmbienceCount + item.index;
+    case OptionsItemKind::Structure:
+        return languages + kOptionsAmbienceCount + kOptionsQualityCount + item.index;
     case OptionsItemKind::Binding:
         return bindings + item.index * kSlotsPerAction + item.slot;
     case OptionsItemKind::ResetKeys:
@@ -579,6 +598,8 @@ void OptionsMenuController::focusRow(std::size_t row, const settings::Settings &
         focusColumn_ = choiceIndex(settings::ambienceChoices(), settings.ambience);
     } else if (focusRow_ == kQualityRow) {
         focusColumn_ = choiceIndex(settings::qualityChoices(), settings.quality);
+    } else if (focusRow_ == kStructureRow) {
+        focusColumn_ = choiceIndex(settings::structureStyleChoices(), settings.structureStyle);
     } else {
         focusColumn_ = std::min(focusColumn_, rowSize(focusRow_) - 1);
     }
@@ -647,6 +668,14 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
         const auto choice = settings::qualityChoices()[item.index];
         if (settings.quality != choice) {
             settings.quality = choice;
+            events.changed = true;
+        }
+        break;
+    }
+    case OptionsItemKind::Structure: {
+        const auto choice = settings::structureStyleChoices()[item.index];
+        if (settings.structureStyle != choice) {
+            settings.structureStyle = choice;
             events.changed = true;
         }
         break;
@@ -810,6 +839,12 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             const auto value = settings::qualityChoices()[item.index];
             entry.selected = value == settings.quality;
             entry.labelKey = settings::qualityLabelKey(value);
+            break;
+        }
+        case OptionsItemKind::Structure: {
+            const auto value = settings::structureStyleChoices()[item.index];
+            entry.selected = value == settings.structureStyle;
+            entry.labelKey = settings::structureStyleLabelKey(value);
             break;
         }
         case OptionsItemKind::Binding: {

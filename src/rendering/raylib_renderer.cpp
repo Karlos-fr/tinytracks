@@ -7,6 +7,7 @@
 
 #include "platform/common/keyboard_bindings.hpp"
 #include "railway/rail_catalog.hpp"
+#include "railway/supports.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
@@ -391,6 +392,90 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
 }
 
 /**
+ * @brief Dessine la pile d'un support : chaque élément à sa base, tourné selon le cap de la voie.
+ *
+ * Les éléments ont leur origine au milieu de l'axe de la voie, au bas de l'élément, et suivent
+ * la voie le long de Z : le cap se dessine donc comme celui d'un rail (angle Raylib -cap).
+ * @param elements Modèles des six éléments du style actif, dans l'ordre de SupportElement ;
+ *        un élément absent (nullptr) n'est pas dessiné.
+ * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
+ * @param height Hauteur du dessus du support, en plaques.
+ * @param x Abscisse du centre du support, en unités du monde.
+ * @param z Ordonnée Z du centre du support, en unités du monde.
+ * @param angleDegrees Rotation autour de Y, en degrés (convention Raylib).
+ * @param scale Échelle uniforme (rebond de l'aperçu), 1 au repos.
+ * @param tint Teinte multipliée à la couleur des modèles.
+ * @param style Style de dessin de la passe.
+ * @return Aucun (void).
+ */
+void drawSupportStack(std::span<const Model *const> elements,
+                      tinytracks::rendering::ToyPipeline &painter,
+                      tinytracks::railway::Plates height, double x, double z, float angleDegrees,
+                      double scale, Color tint, tinytracks::rendering::DrawStyle style) {
+    const auto factor = static_cast<float>(scale);
+    for (const auto &layer : tinytracks::railway::composeSupport(height)) {
+        const auto index = static_cast<std::size_t>(layer.element);
+        const Model *model = index < elements.size() ? elements[index] : nullptr;
+        if (model == nullptr) {
+            continue;
+        }
+        const Vector3 position{
+            static_cast<float>(x),
+            static_cast<float>(tinytracks::railway::plateHeight(layer.base) * scale),
+            static_cast<float>(z)};
+        painter.drawModel(*model, placement(position, angleDegrees, {factor, factor, factor}), tint,
+                          style);
+    }
+}
+
+/**
+ * @brief Dessine les supports automatiques du circuit, puis ceux de l'aperçu de pose.
+ *
+ * Les supports posés projettent une ombre comme les rails. Ceux de l'aperçu prennent sa teinte
+ * (sauge ou rose terre) et suivent sa pose animée ; comme lui, ils ne projettent pas d'ombre et
+ * ne sont pas dessinés dans la passe d'ombre.
+ * @param frame Image contenant supports, aperçu et pose animée de l'aperçu.
+ * @param elements Modèles des six éléments du style actif, dans l'ordre de SupportElement.
+ * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @param shadowPass Vrai pendant la passe d'ombre.
+ * @return Aucun (void).
+ */
+void drawSupports(const tinytracks::rendering::RenderFrame &frame,
+                  std::span<const Model *const> elements,
+                  tinytracks::rendering::ToyPipeline &painter, bool shadowPass) {
+    using tinytracks::rendering::DrawStyle;
+    constexpr double kStepDegrees = 360.0 / tinytracks::railway::kHeadingCount;
+    if (std::ranges::all_of(elements, [](const Model *model) { return model == nullptr; })) {
+        return;
+    }
+    for (const auto &site : frame.supports) {
+        drawSupportStack(elements, painter, site.height, site.point.x, site.point.z,
+                         -static_cast<float>(site.heading * kStepDegrees), 1.0, WHITE,
+                         DrawStyle::GroundLit);
+    }
+    if (shadowPass || !frame.preview || frame.previewSupports.empty()) {
+        return;
+    }
+    const Color tint = frame.previewAllowed ? toColor(tinytracks::ui::theme::kSage, 0.75)
+                                            : toColor(tinytracks::ui::theme::kRose, 0.75);
+    const double centerX = frame.previewX + frame.previewCenterOffsetX;
+    const double centerZ = frame.previewZ + frame.previewCenterOffsetZ;
+    const double c = std::cos(frame.previewAngle);
+    const double s = std::sin(frame.previewAngle);
+    for (const auto &site : frame.previewSupports) {
+        // Même rotation que rotateRailPoint, d'angle continu : le support suit l'aperçu animé.
+        const double x = frame.previewX + site.point.x * c - site.point.z * s;
+        const double z = frame.previewZ + site.point.x * s + site.point.z * c;
+        const double degrees =
+            site.heading * kStepDegrees + frame.previewAngle * 180.0 / std::numbers::pi;
+        drawSupportStack(elements, painter, site.height,
+                         centerX + (x - centerX) * frame.previewScale,
+                         centerZ + (z - centerZ) * frame.previewScale, -static_cast<float>(degrees),
+                         frame.previewScale, tint, DrawStyle::LitNoCast);
+    }
+}
+
+/**
  * @brief Dessine une passe des pièces en main, soulevées et agrandies autour de leur centre.
  * @param frame Image contenant les pièces soulevées, leur hauteur et leur échelle.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
@@ -739,13 +824,15 @@ void drawConstructionGrid(double halfExtent, float alpha) {
  * @param painter Chaîne d'image qui dessine les modèles.
  * @param shadowPass Vrai pendant la passe d'ombre.
  * @param gridAlpha Opacité de la grille de construction, de 0 à 1.
+ * @param supportElements Modèles des éléments de support du style actif, dans l'ordre de
+ *        SupportElement ; vide ou nul si les supports ne sont pas disponibles.
  * @return Aucun (void).
  */
 void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Model *prototype,
                       const tinytracks::rendering::ResourceCache &models,
                       tinytracks::rendering::TurnoutAnimator &animator,
-                      tinytracks::rendering::ToyPipeline &painter, bool shadowPass,
-                      float gridAlpha) {
+                      tinytracks::rendering::ToyPipeline &painter, bool shadowPass, float gridAlpha,
+                      std::span<const Model *const> supportElements) {
     // Sauge du plateau provisoire : sous le soleil doré et l'étalonnage chaud, une base un peu
     // plus froide restitue à l'écran la teinte d'avant P5.A au lieu d'un vert-jaune délavé.
     const bool lit = painter.ready();
@@ -761,6 +848,7 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
             drawConstructionGrid(frame.boardHalfExtent, lit ? gridAlpha : 1.0F);
         }
         drawRails(frame, models, animator, painter);
+        drawSupports(frame, supportElements, painter, shadowPass);
         if (!shadowPass) {
             drawLiftedRails(frame, models, animator, painter);
             drawPlacementCues(frame);
@@ -1449,6 +1537,7 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
             case OptionsItemKind::Language:
             case OptionsItemKind::Ambience:
             case OptionsItemKind::Quality:
+            case OptionsItemKind::Structure:
                 drawOptionsChip(item, label, font, scale, alpha, view.keyboardFocus);
                 break;
             case OptionsItemKind::Binding:
@@ -1840,6 +1929,75 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
 }
 
 /**
+ * @brief Donne le préfixe des fichiers et des identifiants de cache d'un style d'ouvrage.
+ * @param style Style connu.
+ * @return « support_ » pour le bois et laiton, « support_tb_ » pour les briques grises.
+ */
+std::string_view RaylibRenderer::supportPrefix(settings::StructureStyle style) noexcept {
+    return style == settings::StructureStyle::TrixBrix ? "support_tb_" : "support_";
+}
+
+/**
+ * @brief Charge les éléments de support des deux styles d'ouvrage.
+ * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+ * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
+ */
+void RaylibRenderer::loadSupportModels(std::string_view applicationDirectory) {
+    const std::filesystem::path root(applicationDirectory);
+    for (const auto style : settings::structureStyleChoices()) {
+        const auto prefix = std::string(supportPrefix(style));
+        std::vector<std::string> loaded;
+        bool complete = true;
+        for (const auto element : railway::kSupportElements) {
+            const auto id = prefix + std::string(railway::supportElementName(element));
+            const auto path = root / "assets/models" / (id + ".glb");
+            std::error_code fileError;
+            if (!std::filesystem::is_regular_file(path, fileError) ||
+                !models_.acquire(id, path.string())) {
+                complete = false;
+                break;
+            }
+            loaded.push_back(id);
+        }
+        if (!complete) {
+            for (const auto &id : loaded) {
+                models_.release(id);
+            }
+            TraceLog(LOG_WARNING, "TinyTracks: supports %s* indisponibles%s", prefix.c_str(),
+                     style == settings::StructureStyle::WoodBrass ? "" : ", repli sur le bois");
+            continue;
+        }
+        railModelIds_.insert(railModelIds_.end(), loaded.begin(), loaded.end());
+        supportStylesReady_[static_cast<std::size_t>(style)] = true;
+    }
+}
+
+/**
+ * @brief Résout les modèles des éléments de support du style demandé.
+ * @param style Style choisi par le joueur.
+ * @return Modèles dans l'ordre de SupportElement ; ceux du bois si le style demandé n'est pas
+ *         chargé, tous nuls si aucun style ne l'est.
+ */
+std::array<const Model *, railway::kSupportElementCount>
+RaylibRenderer::supportElements(settings::StructureStyle style) const {
+    std::array<const Model *, railway::kSupportElementCount> result{};
+    auto chosen = style;
+    if (!supportStylesReady_[static_cast<std::size_t>(chosen)]) {
+        chosen = settings::StructureStyle::WoodBrass;
+    }
+    if (!supportStylesReady_[static_cast<std::size_t>(chosen)]) {
+        return result;
+    }
+    const auto prefix = std::string(supportPrefix(chosen));
+    for (std::size_t index = 0; index < railway::kSupportElements.size(); ++index) {
+        const auto *resource = dynamic_cast<const RaylibModel *>(models_.get(
+            prefix + std::string(railway::supportElementName(railway::kSupportElements[index]))));
+        result[index] = resource == nullptr ? nullptr : &resource->model();
+    }
+    return result;
+}
+
+/**
  * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -1850,6 +2008,7 @@ void RaylibRenderer::releaseRailModels() noexcept {
         models_.release(id);
     }
     railModelIds_.clear();
+    supportStylesReady_.fill(false);
     pieceIds_.clear();
     slopedPieceIds_.clear();
     bodyBounds_.clear();
@@ -2032,6 +2191,8 @@ bool RaylibRenderer::open() {
             close();
             return false;
         }
+        // Les supports ne sont pas indispensables : sans eux, les voies restent jouables.
+        loadSupportModels(GetApplicationDirectory());
         if (!loadFont(GetApplicationDirectory())) {
             TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
             close();
@@ -2274,6 +2435,7 @@ void RaylibRenderer::updateFrameStatistics() {
  * @return Aucun (void).
  */
 void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototype) {
+    const auto supports = supportElements(frame.structureStyle);
     const Camera3D camera = sceneCamera(frame);
     const int width = std::max(GetRenderWidth(), 1);
     const int height = std::max(GetRenderHeight(), 1);
@@ -2292,11 +2454,12 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     const auto contacts = collectContactShadows(frame, bodyBounds_, toRaylib(frame.camera.target));
     pipeline_.beginFrame(width, height, camera, frustum, contacts);
     if (pipeline_.beginShadowPass()) {
-        drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, true, gridAlpha_);
+        drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, true, gridAlpha_,
+                         supports);
         pipeline_.endShadowPass();
     }
     pipeline_.beginScenePass(toColor(ui::theme::kBackground));
-    drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_);
+    drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }
@@ -2328,7 +2491,8 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         pipeline_.composite();
     } else {
         BeginMode3D(camera);
-        drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, 1.0F);
+        drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, 1.0F,
+                         supportElements(frame.structureStyle));
         EndMode3D();
     }
     // Interface 2D par-dessus le post-traitement : jamais floutée ni étalonnée.
