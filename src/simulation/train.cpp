@@ -267,7 +267,7 @@ std::optional<WorldPose> sampleCursor(const TrackCursor &cursor,
     if (!sample) {
         return std::nullopt;
     }
-    return WorldPose{sample->point.x, sample->point.z, sample->angle};
+    return WorldPose{sample->point.x, sample->point.z, sample->angle, sample->y, sample->pitch};
 }
 
 /**
@@ -423,14 +423,19 @@ std::optional<TrainPlacement> Train::placement(const railway::RailCatalog &catal
         return std::nullopt;
     }
     // Direction (sin a, -cos a) : a = atan2(dx, -dz), ramené dans [0, 2 pi).
-    double angle = std::atan2(frontPose->x - rearPose->x, -(frontPose->z - rearPose->z));
+    const double dx = frontPose->x - rearPose->x;
+    const double dz = frontPose->z - rearPose->z;
+    double angle = std::atan2(dx, -dz);
     if (angle < 0.0) {
         angle += kFullTurn;
     }
-    return TrainPlacement{
-        {(frontPose->x + rearPose->x) * 0.5, (frontPose->z + rearPose->z) * 0.5, angle},
-        *frontPose,
-        *rearPose};
+    // La caisse repose sur ses deux bogies : sa hauteur est leur moyenne et son tangage la pente
+    // de la corde qui les relie, ce qui lisse le passage d'un raccord de pente.
+    const double pitch = std::atan2(frontPose->y - rearPose->y, std::hypot(dx, dz));
+    return TrainPlacement{{(frontPose->x + rearPose->x) * 0.5, (frontPose->z + rearPose->z) * 0.5,
+                           angle, (frontPose->y + rearPose->y) * 0.5, pitch},
+                          *frontPose,
+                          *rearPose};
 }
 
 /**
@@ -450,21 +455,33 @@ Train::vehicleInstances(const railway::RailCatalog &catalog, const railway::Plac
         return std::nullopt;
     }
     std::array<core::VehicleInstance, kTrainPartCount> parts{};
-    parts[0] = {kLocomotiveModelId, poses->body.x, 0.0, poses->body.z, poses->body.angle, 0.0};
-    parts[1] = {kBogieModelId,       poses->frontBogie.x,     0.0,
-                poses->frontBogie.z, poses->frontBogie.angle, 0.0};
-    parts[2] = {kBogieModelId,      poses->rearBogie.x,     0.0,
-                poses->rearBogie.z, poses->rearBogie.angle, 0.0};
-    // Deux essieux par bogie, de part et d'autre du pivot le long de la voie. Le roulis est
-    // positif vers l'avant : le haut de la roue avance dans le sens du déplacement.
+    const auto part = [](std::string_view model, const WorldPose &pose) {
+        return core::VehicleInstance{model, pose.x, pose.y, pose.z, pose.angle, 0.0, pose.pitch};
+    };
+    parts[0] = part(kLocomotiveModelId, poses->body);
+    parts[1] = part(kBogieModelId, poses->frontBogie);
+    parts[2] = part(kBogieModelId, poses->rearBogie);
+    // Deux essieux par bogie, de part et d'autre du pivot le long de la voie, dans le repère
+    // incliné du bogie : l'avant 3D vaut (sin a cos p, sin p, -cos a cos p) et le haut
+    // (-sin a sin p, cos p, cos a sin p). Le roulis est positif vers l'avant : le haut de la
+    // roue avance dans le sens du déplacement.
     std::size_t index = 3;
     for (const auto &bogie : {poses->frontBogie, poses->rearBogie}) {
-        const double dirX = std::sin(bogie.angle);
-        const double dirZ = -std::cos(bogie.angle);
+        const double cosPitch = std::cos(bogie.pitch);
+        const double sinPitch = std::sin(bogie.pitch);
+        const double forwardX = std::sin(bogie.angle) * cosPitch;
+        const double forwardZ = -std::cos(bogie.angle) * cosPitch;
+        const double upX = -std::sin(bogie.angle) * sinPitch;
+        const double upZ = std::cos(bogie.angle) * sinPitch;
         for (const double side : {-1.0, 1.0}) {
-            parts[index++] = {kWheelsetModelId, bogie.x + side * kWheelsetOffset * dirX,
-                              kWheelsetHeight,  bogie.z + side * kWheelsetOffset * dirZ,
-                              bogie.angle,      rollAngle_};
+            const double along = side * kWheelsetOffset;
+            parts[index++] = {kWheelsetModelId,
+                              bogie.x + along * forwardX + kWheelsetHeight * upX,
+                              bogie.y + along * sinPitch + kWheelsetHeight * cosPitch,
+                              bogie.z + along * forwardZ + kWheelsetHeight * upZ,
+                              bogie.angle,
+                              rollAngle_,
+                              bogie.pitch};
         }
     }
     return parts;

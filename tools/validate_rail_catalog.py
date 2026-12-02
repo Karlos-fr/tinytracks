@@ -11,6 +11,11 @@ from pathlib import Path
 IDENT = re.compile(r"^rail\.[a-z][a-z0-9_]*$")
 PATH = re.compile(r"^assets/(models|thumbnails)/[a-z0-9_\-]+\.(glb|png)$")
 MOBILE = {"blade_direct", "blade_diverging", "throwbar", "lever"}
+# Relief (P6.C) : altitudes en plaques de 0,05 unité, un étage de 40 plaques au plus par pièce,
+# pente maximale de 25 % ; mêmes bornes que src/railway/altitude.hpp.
+PLATE_HEIGHT = 0.05
+MAX_PIECE_RISE_PLATES = 40
+MAX_ROUTE_GRADE = 0.25
 
 
 def reject_duplicates(pairs):
@@ -37,6 +42,14 @@ def point(value, context):
     return value
 
 
+def plates(container, key, context):
+    """Lit un champ facultatif d'altitude relative en plaques : entier borné, zéro par défaut."""
+    value = container.get(key, 0)
+    require(type(value) is int and abs(value) <= MAX_PIECE_RISE_PLATES,
+            f"{context} : {key} invalide")
+    return value
+
+
 def frog_position(radius, angle, lead, half_gauge):
     """Situe le croisement du rail intérieur de la branche avec le rail droit voisin.
 
@@ -54,6 +67,18 @@ def frog_position(radius, angle, lead, half_gauge):
     extra = (half_gauge * (1 + math.cos(angle)) - radius * (1 - math.cos(angle))) / math.sin(angle)
     return (lead + radius * angle + extra,
             lead + radius * math.sin(angle) + extra * math.cos(angle) + half_gauge * math.sin(angle))
+
+
+def route_length(family, g, route):
+    """Longueur horizontale d'une route, comme completeRoutes dans rail_catalog.hpp."""
+    if family in ("straight", "crossing"):
+        return g["length"]
+    arc = g["radius"] * g["angle_steps"] * math.pi / 16
+    if family == "curve":
+        return arc
+    if route["state"] == "straight":
+        return g["main_length"]
+    return g["lead"] + arc + g["tail"]
 
 
 def validate(data):
@@ -108,9 +133,15 @@ def validate(data):
             point(port.get("point"), name)
             require(type(port.get("heading")) is int and 0 <= port["heading"] < 32,
                     f"{name} : tangente invalide")
+            plates(port, "altitude_plates", name)
             ids[key] = port
-        require("entry" in ids and ids["entry"]["point"] == [0, 0] and ids["entry"]["heading"] == 16,
+        require("entry" in ids and ids["entry"]["point"] == [0, 0] and ids["entry"]["heading"] == 16
+                and plates(ids["entry"], "altitude_plates", name) == 0,
                 f"{name} : entrée non canonique")
+        # Aiguillages et croisements restent à plat : leurs routes partagent la même voie.
+        require(family not in ("turnout", "crossing") or
+                all(plates(p, "altitude_plates", name) == 0 for p in ids.values()),
+                f"{name} : aiguillage ou croisement en pente")
         g = piece.get("geometry")
         require(type(g) is dict, f"{name} : géométrie absente")
         if family == "straight":
@@ -183,6 +214,13 @@ def validate(data):
                     route.get("state") in (states if states else ["always"]),
                     f"{name} : route invalide")
             route_ids.add(route["id"])
+            # Dénivelé de from vers to, égal à l'écart d'altitude des ports, pente bornée.
+            rise = plates(route, "rise_plates", name)
+            require(rise == plates(ids[route["to"]], "altitude_plates", name) -
+                    plates(ids[route["from"]], "altitude_plates", name),
+                    f"{name} : dénivelé incohérent avec les ports")
+            require(abs(rise) * PLATE_HEIGHT <= MAX_ROUTE_GRADE * route_length(family, g, route) + 1e-12,
+                    f"{name} : pente trop forte")
         require({r["state"] for r in routes} == (set(states) if states else {"always"}),
                 f"{name} : états non couverts")
         if family == "crossing":

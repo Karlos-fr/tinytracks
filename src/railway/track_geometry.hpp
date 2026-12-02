@@ -17,8 +17,6 @@ namespace tinytracks::railway {
 
 /** @brief Taille horizontale d'une cellule en unités du monde. */
 inline constexpr double kCellSize = 1.0;
-/** @brief Distance verticale entre niveaux en unités du monde. */
-inline constexpr double kLevelHeight = 1.0;
 /** @brief Écartement entre axes des deux files de rail, en millièmes de cellule (5 studs LEGO). */
 inline constexpr std::uint32_t kRailGauge = 625;
 /** @brief Largeur totale nominale du ballast ou des traverses en unités du monde. */

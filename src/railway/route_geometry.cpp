@@ -29,15 +29,23 @@ double normalizeAngle(double angle) noexcept {
 }
 
 /**
- * @brief Construit un échantillon cohérent depuis une position et un angle.
+ * @brief Construit un échantillon cohérent depuis une position, un angle et un profil vertical.
  * @param point Position horizontale.
  * @param angle Direction de déplacement en radians.
- * @return Échantillon avec angle normalisé et vecteur unitaire associé.
+ * @param altitude Altitude de l'axe en plaques.
+ * @param grade Pente dans le sens de parcours, en unités de monde par unité horizontale.
+ * @return Échantillon avec angle normalisé, vecteur unitaire, hauteur et tangage associés.
  */
-tinytracks::railway::RouteSample makeSample(tinytracks::railway::RailPoint point,
-                                            double angle) noexcept {
+tinytracks::railway::RouteSample makeSample(tinytracks::railway::RailPoint point, double angle,
+                                            double altitude, double grade) noexcept {
     const double normalized = normalizeAngle(angle);
-    return {point, normalized, {std::sin(normalized), -std::cos(normalized)}};
+    return {point,
+            normalized,
+            {std::sin(normalized), -std::cos(normalized)},
+            altitude,
+            tinytracks::railway::plateHeight(altitude),
+            grade,
+            std::atan(grade)};
 }
 
 } // namespace
@@ -59,12 +67,45 @@ double routeLength(const CatalogRoute &route) noexcept {
 }
 
 /**
+ * @brief Calcule l'altitude d'une route selon son profil vertical.
+ * @param route Route du catalogue avec ses tronçons, son altitude de départ et son dénivelé.
+ * @param forward Distance horizontale depuis le port from, bornée à [0, longueur] par la fonction.
+ * @return Altitude locale en plaques (relative à l'entrée de la pièce), fractionnaire en pente ;
+ *         l'altitude de départ pour une route vide.
+ */
+double routeAltitude(const CatalogRoute &route, double forward) noexcept {
+    const double length = routeLength(route);
+    if (route.risePlates == 0 || !std::isfinite(length) || length <= 0 || !std::isfinite(forward)) {
+        return route.startAltitude;
+    }
+    const double ratio = std::clamp(forward / length, 0.0, 1.0);
+    switch (route.profile) {
+    case VerticalProfile::Linear:
+        break;
+    }
+    return route.startAltitude + route.risePlates * ratio;
+}
+
+/**
+ * @brief Calcule la pente d'une route, de from vers to.
+ * @param route Route du catalogue.
+ * @return Dénivelé en unités de monde par unité horizontale, zéro pour une route vide ou plate.
+ */
+double routeGrade(const CatalogRoute &route) noexcept {
+    const double length = routeLength(route);
+    if (route.risePlates == 0 || !std::isfinite(length) || length <= 0) {
+        return 0.0;
+    }
+    return plateHeight(route.risePlates) / length;
+}
+
+/**
  * @brief Échantillonne une route dans le repère local de sa pièce.
  * @param route Route du catalogue avec ses tronçons.
  * @param distance Distance parcourue depuis le départ du sens choisi, dans [0, longueur] ;
  *        un dépassement inférieur à kRouteDistanceTolerance est ramené à la longueur.
- * @param direction Sens de parcours ; en sens inverse la direction est opposée.
- * @return Position et direction, ou refus si la distance est invalide ou la route vide.
+ * @param direction Sens de parcours ; en sens inverse la direction et la pente sont opposées.
+ * @return Position 3D locale et direction, ou refus si la distance est invalide ou la route vide.
  */
 std::expected<RouteSample, RouteSampleError> sampleRoute(const CatalogRoute &route, double distance,
                                                          TravelDirection direction) noexcept {
@@ -78,6 +119,8 @@ std::expected<RouteSample, RouteSampleError> sampleRoute(const CatalogRoute &rou
     // En sens inverse, on lit la route vers l'avant à la distance complémentaire.
     const bool reverse = direction == TravelDirection::Reverse;
     double remaining = std::min(reverse ? length - distance : distance, length);
+    const double altitude = routeAltitude(route, remaining);
+    const double grade = reverse ? -routeGrade(route) : routeGrade(route);
     constexpr double kHeadingStep = std::numbers::pi / 16.0;
     RouteFrame frame{route.start, route.startHeading * kHeadingStep};
     for (std::size_t index = 0; index < route.segments.size(); ++index) {
@@ -91,7 +134,8 @@ std::expected<RouteSample, RouteSampleError> sampleRoute(const CatalogRoute &rou
         frame = advanceFrame(frame, segment, segment.length);
         remaining -= segment.length;
     }
-    return makeSample(frame.point, reverse ? frame.angle + std::numbers::pi : frame.angle);
+    return makeSample(frame.point, reverse ? frame.angle + std::numbers::pi : frame.angle, altitude,
+                      grade);
 }
 
 /**
@@ -100,7 +144,8 @@ std::expected<RouteSample, RouteSampleError> sampleRoute(const CatalogRoute &rou
  * @param pose Pose du pivot de l'instance qui porte la route.
  * @param distance Distance parcourue depuis le départ du sens choisi, dans [0, longueur].
  * @param direction Sens de parcours.
- * @return Position et direction en monde, ou refus si distance, route ou pose sont invalides.
+ * @return Position 3D et direction en monde (altitude de la pose ajoutée au profil), ou refus si
+ *         distance, route ou pose sont invalides.
  */
 std::expected<RouteSample, RouteSampleError> sampleRouteWorld(const CatalogRoute &route,
                                                               RailPose pose, double distance,
@@ -116,7 +161,8 @@ std::expected<RouteSample, RouteSampleError> sampleRouteWorld(const CatalogRoute
     point.x += static_cast<double>(pose.x) / kPoseScale;
     point.z += static_cast<double>(pose.z) / kPoseScale;
     // La rotation d'une pose est un cap entier : elle ajoute heading * pi / 16 à la direction.
-    return makeSample(point, local->angle + pose.heading * (std::numbers::pi / 16.0));
+    return makeSample(point, local->angle + pose.heading * (std::numbers::pi / 16.0),
+                      pose.altitude + local->altitude, local->grade);
 }
 
 } // namespace tinytracks::railway

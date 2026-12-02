@@ -53,6 +53,11 @@ struct ContactShadow {
     float halfLength{};
     /** @brief Demi-largeur, en unités du monde. */
     float halfWidth{};
+    /**
+     * @brief Hauteur monde de la voie sous la caisse, en unités : l'ombre ne s'applique qu'au
+     *        voisinage de cette hauteur, pas au sol sous un train posé en hauteur.
+     */
+    float baseY{};
 };
 
 /** @brief Nombre maximal d'ombres de contact transmises au shader toy.fs. */

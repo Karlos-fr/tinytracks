@@ -280,4 +280,44 @@ std::expected<PlacedRailList, DemoCircuitError> makeTurnoutDemoCircuit(const Rai
     return std::move(builder.rails);
 }
 
+/**
+ * @brief Construit le circuit de recette du relief (P6.C) : un ovale posé à un étage
+ *        (kStoreyPlates) qui enjambe une ligne droite au sol.
+ * @param catalog Catalogue validé contenant rail.straight et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeStoreyDemoCircuit(const RailCatalog &catalog) {
+    // Port virtuel de départ : extrémité ouest de la ligne nord, un étage au-dessus du plateau,
+    // sortie vers l'est (cap 8). Les poses héritent de son altitude par snapRailPose.
+    Builder builder{catalog, {}, {{-6.0, -5.0}, kStoreyPlates, 8, catalog.gauge}};
+    std::optional<DemoCircuitError> error;
+    const auto repeat = [&builder, &error](int count, std::string_view type) {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, "entry", "exit");
+        }
+    };
+    repeat(6, "rail.straight");
+    repeat(8, "rail.curve_r40");
+    repeat(6, "rail.straight");
+    repeat(8, "rail.curve_r40");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    const auto &first = builder.rails.rails().front();
+    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto start = straight == nullptr
+                           ? std::nullopt
+                           : positionPort(straight->ports.front().geometry, first.pose);
+    if (!start || !portsMeet(*start, builder.open)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    // Ligne au sol, du sud vers le nord (cap 0), sous les lignes nord et sud de l'ovale.
+    builder.open = {{-1.0, 9.0}, kMinAltitudePlates, 0, catalog.gauge};
+    repeat(9, "rail.straight");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    return std::move(builder.rails);
+}
+
 } // namespace tinytracks::railway

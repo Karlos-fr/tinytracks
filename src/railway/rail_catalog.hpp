@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -60,6 +61,15 @@ inline constexpr double kTurnoutLeverSide = 0.49;
 /** @brief Recul du boîtier de manœuvre au-delà de la pointe des lames, le long de la voie. */
 inline constexpr double kTurnoutLeverSetback = 0.06;
 
+/**
+ * @brief Forme du profil vertical d'une route entre l'altitude de son départ et celle de son
+ *        arrivée ; une transition adoucie pourra s'ajouter sans changer l'interface.
+ */
+enum class VerticalProfile : std::uint8_t {
+    /** @brief Altitude proportionnelle à la distance horizontale parcourue (pente constante). */
+    Linear,
+};
+
 /** @brief Tolérance de fermeture des routes sur leurs ports, en unités de monde. */
 inline constexpr double kRouteEndTolerance = 1e-8;
 
@@ -77,6 +87,15 @@ struct CatalogRoute {
     RailPoint start;
     /** @brief Cap de déplacement au départ : cap sortant du port from, plus un demi-tour. */
     unsigned startHeading{};
+    /** @brief Altitude locale du port de départ, en plaques relatives à l'entrée de la pièce. */
+    Plates startAltitude{};
+    /**
+     * @brief Dénivelé de from vers to, en plaques (champ catalogue rise_plates, zéro par défaut) ;
+     *        égal à l'écart d'altitude des deux ports.
+     */
+    Plates risePlates{};
+    /** @brief Forme du profil vertical entre le départ et l'arrivée. */
+    VerticalProfile profile{VerticalProfile::Linear};
     /** @brief Tronçons successifs, de from vers to, dont la somme finit sur le port to. */
     std::vector<RouteSegment> segments;
 };
@@ -163,6 +182,34 @@ enum class CatalogAssetKind : std::uint8_t {
         }
     }
     return true;
+}
+
+/**
+ * @brief Lit un champ facultatif d'altitude relative en plaques (zéro s'il est absent).
+ * @param object Objet JSON d'un port ou d'une route.
+ * @param key Nom du champ, altitude_plates ou rise_plates.
+ * @return Valeur entière dans [-kMaxPieceRisePlates, kMaxPieceRisePlates], ou absence si le champ
+ *         n'est pas un entier JSON (réel, booléen, texte) ou sort de cet intervalle.
+ */
+[[nodiscard]] inline std::optional<Plates> readPlates(const nlohmann::json &object,
+                                                      std::string_view key) {
+    const auto found = object.find(key);
+    if (found == object.end()) {
+        return Plates{0};
+    }
+    if (!found->is_number_integer()) {
+        return std::nullopt;
+    }
+    // Un entier non signé est lu comme tel : sa conversion en int64 pourrait déborder.
+    if (found->is_number_unsigned()) {
+        const auto value = found->get<std::uint64_t>();
+        return value <= static_cast<std::uint64_t>(kMaxPieceRisePlates)
+                   ? std::optional<Plates>{static_cast<Plates>(value)}
+                   : std::nullopt;
+    }
+    const auto value = found->get<std::int64_t>();
+    return validRelativeAltitude(value) ? std::optional<Plates>{static_cast<Plates>(value)}
+                                        : std::nullopt;
 }
 
 /**
@@ -265,6 +312,10 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
         }
         route.start = from->geometry.point;
         route.startHeading = (from->geometry.heading + kHeadingCount / 2) % kHeadingCount;
+        route.startAltitude = from->geometry.altitude;
+        if (std::int64_t(to->geometry.altitude) - from->geometry.altitude != route.risePlates) {
+            fail("Route rise differs from its port altitudes");
+        }
         route.segments.clear();
         const auto line = [](double length) {
             return RouteSegment{RouteSegmentKind::Line, length, 0.0, 0};
@@ -296,12 +347,18 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
             }
         }
         RouteFrame frame{route.start, route.startHeading * step};
+        double horizontal = 0.0;
         for (const auto &segment : route.segments) {
             if (!std::isfinite(segment.length) || segment.length <= 0 ||
                 segment.length > kLocalLimit) {
                 fail("Invalid route segment");
             }
             frame = advanceFrame(frame, segment, segment.length);
+            horizontal += segment.length;
+        }
+        // La pente se mesure sur la longueur horizontale, celle que parcourt le train.
+        if (std::abs(plateHeight(route.risePlates)) > kMaxRouteGrade * horizontal + 1e-12) {
+            fail("Route grade too steep");
         }
         const double target = to->geometry.heading * step;
         if (std::hypot(frame.point.x - to->geometry.point.x, frame.point.z - to->geometry.point.z) >
@@ -381,7 +438,9 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
             const RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
             const auto heading = raw.at("heading").get<unsigned>();
             const auto id = raw.at("id").get<std::string>();
-            if (!bounded(point, kLocalLimit) || heading >= kHeadingCount || id.empty()) {
+            const auto altitude = readPlates(raw, "altitude_plates");
+            if (!bounded(point, kLocalLimit) || heading >= kHeadingCount || id.empty() ||
+                !altitude) {
                 fail("Invalid port");
             }
             for (const auto &previous : piece.ports) {
@@ -389,12 +448,20 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
                     fail("Duplicate port id");
                 }
             }
-            piece.ports.push_back({id, {point, 0, heading, gauge}});
+            piece.ports.push_back({id, {point, *altitude, heading, gauge}});
         }
         if (piece.ports.front().id != "entry" || piece.ports.front().geometry.point.x != 0 ||
             piece.ports.front().geometry.point.z != 0 ||
-            piece.ports.front().geometry.heading != 16) {
+            piece.ports.front().geometry.heading != 16 ||
+            piece.ports.front().geometry.altitude != 0) {
             fail("Invalid entry port");
+        }
+        // Aiguillages et croisements restent à plat : leurs routes partagent ou croisent la même
+        // voie, qui ne peut pas porter deux profils différents.
+        if ((turnout || crossing) && std::ranges::any_of(piece.ports, [](const CatalogPort &port) {
+                return port.geometry.altitude != 0;
+            })) {
+            fail("Sloped turnout or crossing");
         }
         const auto &rawFootprint = source.at("footprint");
         if (!rawFootprint.is_array() || rawFootprint.size() < 3 || rawFootprint.size() > 64) {
@@ -431,6 +498,11 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
         for (const auto &raw : rawRoutes) {
             CatalogRoute route{raw.at("id").get<std::string>(), raw.at("from").get<std::string>(),
                                raw.at("to").get<std::string>(), raw.at("state").get<std::string>()};
+            const auto rise = readPlates(raw, "rise_plates");
+            if (!rise) {
+                fail("Invalid route rise");
+            }
+            route.risePlates = *rise;
             const auto hasPort = [&](const std::string &id) {
                 for (const auto &port : piece.ports) {
                     if (port.id == id) {

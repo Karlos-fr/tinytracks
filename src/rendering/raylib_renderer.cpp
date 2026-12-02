@@ -297,6 +297,8 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
     using tinytracks::rendering::DrawStyle;
     // Dessine un modèle au pivot (x, z), tourné de angleDegrees et mis à l'échelle autour du
     // centre (centerX, centerZ) : le modèle a son origine au pivot, d'où le décalage du pivot.
+    // Sa hauteur est l'altitude de sa pose, en plaques converties en unités de monde ; aucune
+    // pièce du catalogue n'est encore en pente, le modèle n'est donc pas incliné.
     // Un aiguillage posé est dessiné à la pose de son mécanisme ; l'aperçu reste en voie directe.
     const auto drawRail = [&frame, &models, &animator, &painter](
                               const tinytracks::railway::PlacedRail &rail, Color tint,
@@ -306,8 +308,10 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
         if (model == nullptr) {
             return;
         }
-        const Vector3 position{static_cast<float>(centerX + (x - centerX) * scale), 0.0F,
-                               static_cast<float>(centerZ + (z - centerZ) * scale)};
+        const Vector3 position{
+            static_cast<float>(centerX + (x - centerX) * scale),
+            static_cast<float>(tinytracks::railway::plateHeight(rail.pose.altitude)),
+            static_cast<float>(centerZ + (z - centerZ) * scale)};
         const auto factor = static_cast<float>(scale);
         painter.drawModel(*model, placement(position, angleDegrees, {factor, factor, factor}), tint,
                           style);
@@ -407,9 +411,11 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
         if (model == nullptr) {
             continue;
         }
+        // Un groupe déplacé garde son altitude : le soulèvement s'y ajoute.
         const Vector3 position{
             static_cast<float>(frame.liftCenterX + (lifted.x - frame.liftCenterX) * scale),
-            static_cast<float>(frame.liftHeight),
+            static_cast<float>(frame.liftHeight +
+                               tinytracks::railway::plateHeight(lifted.rail.pose.altitude)),
             static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
         const auto factor = static_cast<float>(scale);
         painter.drawModel(*model,
@@ -551,10 +557,12 @@ void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
         const double base = hint.magnet ? theme::kPortMagnetRadius : theme::kPortHintRadius;
         const auto radius = static_cast<float>(base * (1.0 + theme::kPortPulseAmplitude * wave));
         const double alpha = hint.magnet ? 0.9 + 0.1 * wave : 0.55 + 0.2 * wave;
-        drawGroundDisc(hint.x, hint.z, 0.05F, radius * 1.55F, toColor(theme::kHoney, alpha * 0.3));
-        drawGroundDisc(hint.x, hint.z, 0.055F, radius, toColor(theme::kHoney, alpha));
+        const auto discBase = static_cast<float>(hint.y);
+        drawGroundDisc(hint.x, hint.z, discBase + 0.05F, radius * 1.55F,
+                       toColor(theme::kHoney, alpha * 0.3));
+        drawGroundDisc(hint.x, hint.z, discBase + 0.055F, radius, toColor(theme::kHoney, alpha));
         if (hint.magnet) {
-            drawGroundDisc(hint.x, hint.z, 0.06F, radius * 0.45F,
+            drawGroundDisc(hint.x, hint.z, discBase + 0.06F, radius * 0.45F,
                            toColor(theme::kCreamLight, 0.85));
         }
     }
@@ -570,7 +578,8 @@ void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
                                                : toColor(theme::kHoney);
         const double breathe = 1.0 + 0.06 * wave * turnout.hover;
         const auto radius = static_cast<float>(theme::kLeverCueRadius * breathe);
-        const Vector3 center{static_cast<float>(turnout.leverX), 0.07F,
+        const Vector3 center{static_cast<float>(turnout.leverX),
+                             static_cast<float>(turnout.leverY) + 0.07F,
                              static_cast<float>(turnout.leverZ)};
         const Color ring{cue.r, cue.g, cue.b,
                          static_cast<unsigned char>(std::lround(230.0 * amount))};
@@ -590,7 +599,8 @@ void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
         const double eased = 1.0 - (1.0 - pulse.progress) * (1.0 - pulse.progress);
         const auto radius = static_cast<float>(theme::kPlaceRingRadius * (0.3 + 0.7 * eased));
         const auto color = toColor(theme::kHoney, 0.9 * (1.0 - pulse.progress));
-        const Vector3 center{static_cast<float>(pulse.ringX), 0.06F,
+        const Vector3 center{static_cast<float>(pulse.ringX),
+                             static_cast<float>(pulse.ringY) + 0.06F,
                              static_cast<float>(pulse.ringZ)};
         for (int ring = 0; ring < 4; ++ring) {
             DrawCircle3D(center, radius - 0.012F * static_cast<float>(ring), {1.0F, 0.0F, 0.0F},
@@ -615,7 +625,7 @@ bool isVehicleBody(std::string_view model) noexcept {
  * @brief Dessine les pièces de matériel roulant : caisse, bogies et essieux montés.
  *
  * Le lacet suit la convention des rails : un cap a se dessine avec l'angle Raylib -a autour de Y.
- * Le roulis est appliqué d'abord, autour de l'axe X local : la rotation Raylib d'angle -roulis
+ * Le tangage d'une pente précède le lacet. Le roulis est appliqué d'abord, autour de l'axe X local : la rotation Raylib d'angle -roulis
  * envoie le haut de la roue vers -Z, l'avant du modèle, donc la roue roule vers l'avant quand le
  * roulis croît.
  * @param frame Image contenant les pièces à dessiner.
@@ -633,8 +643,11 @@ void drawRollingStock(const tinytracks::rendering::RenderFrame &frame,
             continue;
         }
         const float yawDegrees = -static_cast<float>(part.yaw * 180.0 / std::numbers::pi);
+        // MatrixRotateX(+tangage) relève l'avant -Z du modèle : (0, 0, -1) devient
+        // (0, sin p, -cos p), avant le lacet et la translation.
         const Matrix transform =
-            MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
+            MatrixMultiply(MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
+                                          MatrixRotateX(static_cast<float>(part.pitch))),
                            placement({static_cast<float>(part.x), static_cast<float>(part.y),
                                       static_cast<float>(part.z)},
                                      yawDegrees, {1.0F, 1.0F, 1.0F}));
@@ -665,6 +678,7 @@ collectContactShadows(const tinytracks::rendering::RenderFrame &frame,
         tinytracks::rendering::ContactShadow contact;
         contact.centerX = static_cast<float>(part.x);
         contact.centerZ = static_cast<float>(part.z);
+        contact.baseY = static_cast<float>(part.y);
         contact.forwardX = static_cast<float>(std::sin(part.yaw));
         contact.forwardZ = static_cast<float>(-std::cos(part.yaw));
         contact.halfLength = (box.max.z - box.min.z) * 0.5F * 0.94F;

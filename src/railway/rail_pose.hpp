@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "railway/altitude.hpp"
 #include "railway/track_geometry.hpp"
 
 #include <algorithm>
@@ -27,6 +28,10 @@ inline constexpr double kLocalLimit = 128.0;
 /** @brief Largeur nominale des traverses des références V4. */
 inline constexpr double kSleeperWidth = 0.60;
 
+// Le tablier en plaques doit rester la hauteur des modèles de rails (dessus du rail).
+static_assert(kDeckPlates * kPlateHeight > kRailTop - 1e-9 &&
+              kDeckPlates * kPlateHeight < kRailTop + 1e-9);
+
 /** @brief Point horizontal en unités de monde, hors grille. */
 struct RailPoint {
     /** @brief Coordonnée X. */
@@ -41,8 +46,8 @@ struct RailPose {
     std::int64_t x{};
     /** @brief Ordonnée du pivot en millionièmes d'unité. */
     std::int64_t z{};
-    /** @brief Niveau vertical du pivot. */
-    std::int32_t level{};
+    /** @brief Altitude absolue du pivot en plaques, de kMinAltitudePlates à kMaxAltitudePlates. */
+    Plates altitude{};
     /** @brief Rotation horaire en pas de 11,25 degrés, de 0 à 31. */
     unsigned heading{};
 };
@@ -51,8 +56,11 @@ struct RailPose {
 struct RailPort {
     /** @brief Position horizontale de l'axe de voie. */
     RailPoint point;
-    /** @brief Niveau vertical ; relatif en local, absolu après transformation. */
-    std::int32_t level{};
+    /**
+     * @brief Altitude en plaques : relative à l'entrée de la pièce en local (bornée par
+     *        kMaxPieceRisePlates), absolue après transformation (bornée par validAltitude).
+     */
+    Plates altitude{};
     /** @brief Tangente sortante en pas de 11,25 degrés, zéro vers -Z. */
     unsigned heading{};
     /** @brief Écartement en millièmes d'unité. */
@@ -73,28 +81,28 @@ struct RailPort {
 /**
  * @brief Vérifie la représentation entière d'une pose avant toute conversion.
  * @param pose Pose sérialisée ou construite par le moteur.
- * @return Vrai si le pivot et l'orientation sont représentables.
+ * @return Vrai si le pivot, l'altitude et l'orientation sont représentables.
  */
 [[nodiscard]] inline bool validPose(RailPose pose) noexcept {
     constexpr auto limit = static_cast<std::int64_t>(kPoseLimit) * kPoseScale;
     return pose.heading < kHeadingCount && pose.x >= -limit && pose.x <= limit &&
-           pose.z >= -limit && pose.z <= limit;
+           pose.z >= -limit && pose.z <= limit && validAltitude(pose.altitude);
 }
 
 /**
  * @brief Quantifie une seule fois la position du pivot, au millionième d'unité.
  * @param point Position horizontale désirée.
- * @param level Niveau du pivot.
+ * @param altitude Altitude absolue du pivot en plaques, entre le plateau et le dernier étage.
  * @param heading Rotation horaire de 0 à 31.
  * @return Pose valide ou absence de valeur, sans saturation silencieuse.
  */
-[[nodiscard]] inline std::optional<RailPose> makeRailPose(RailPoint point, std::int32_t level,
+[[nodiscard]] inline std::optional<RailPose> makeRailPose(RailPoint point, Plates altitude,
                                                           unsigned heading) noexcept {
-    if (!bounded(point, kPoseLimit) || heading >= kHeadingCount) {
+    if (!bounded(point, kPoseLimit) || heading >= kHeadingCount || !validAltitude(altitude)) {
         return std::nullopt;
     }
-    return RailPose{std::llround(point.x * kPoseScale), std::llround(point.z * kPoseScale), level,
-                    heading};
+    return RailPose{std::llround(point.x * kPoseScale), std::llround(point.z * kPoseScale),
+                    altitude, heading};
 }
 
 /**
@@ -126,22 +134,22 @@ struct RailPort {
  * @brief Transforme un port sans arrondir ses coordonnées locales ni ses tangentes.
  * @param local Port dans le repère de la définition.
  * @param pose Pose du pivot de l'instance.
- * @return Port absolu valide ou absence de valeur.
+ * @return Port absolu valide ou absence de valeur, notamment si son altitude absolue sort de
+ *         [kMinAltitudePlates, kMaxAltitudePlates] (port sous le plateau).
  */
 [[nodiscard]] inline std::optional<RailPort> positionPort(RailPort local, RailPose pose) noexcept {
     if (!validPose(pose) || !bounded(local.point, kLocalLimit) || local.heading >= kHeadingCount ||
-        local.gauge == 0) {
+        local.gauge == 0 || !validRelativeAltitude(local.altitude)) {
         return std::nullopt;
     }
-    const auto level = std::int64_t(pose.level) + local.level;
-    if (level < std::numeric_limits<std::int32_t>::min() ||
-        level > std::numeric_limits<std::int32_t>::max()) {
+    const auto altitude = std::int64_t(pose.altitude) + local.altitude;
+    if (!validAltitude(altitude)) {
         return std::nullopt;
     }
     auto point = rotateRailPoint(local.point, pose.heading);
     point.x += static_cast<double>(pose.x) / kPoseScale;
     point.z += static_cast<double>(pose.z) / kPoseScale;
-    return RailPort{point, static_cast<std::int32_t>(level),
+    return RailPort{point, static_cast<Plates>(altitude),
                     (local.heading + pose.heading) % kHeadingCount, local.gauge};
 }
 
@@ -149,14 +157,15 @@ struct RailPort {
  * @brief Vérifie les conditions géométriques d'un raccord, sans créer de connexion.
  * @param first Premier port absolu.
  * @param second Second port absolu.
- * @return Vrai si distance, tangentes, niveau et écartement sont compatibles.
+ * @return Vrai si distance, tangentes, altitude en plaques (égalité exacte) et écartement sont
+ *         compatibles.
  */
 [[nodiscard]] inline bool portsMeet(RailPort first, RailPort second) noexcept {
     constexpr double limit = kPoseLimit + 2 * kLocalLimit;
     return bounded(first.point, limit) && bounded(second.point, limit) &&
            first.heading < kHeadingCount && second.heading < kHeadingCount &&
-           (first.heading + 16) % kHeadingCount == second.heading && first.level == second.level &&
-           first.gauge != 0 && first.gauge == second.gauge &&
+           (first.heading + 16) % kHeadingCount == second.heading &&
+           first.altitude == second.altitude && first.gauge != 0 && first.gauge == second.gauge &&
            std::hypot(first.point.x - second.point.x, first.point.z - second.point.z) <=
                kJoinTolerance;
 }
@@ -165,7 +174,9 @@ struct RailPort {
  * @brief Aligne le port choisi d'une nouvelle pièce sur un port déjà placé.
  * @param local Port local à accrocher, entrée ou sortie indifféremment.
  * @param target Port absolu de la pièce existante.
- * @return Pose calculée par transformation inverse, ou absence si impossible.
+ * @return Pose calculée par transformation inverse, à l'altitude qui amène le port local à celle
+ *         de la cible, ou absence si impossible (pivot sous le plateau ou au-dessus du dernier
+ *         étage, notamment).
  */
 [[nodiscard]] inline std::optional<RailPose> snapRailPose(RailPort local,
                                                           RailPort target) noexcept {
@@ -174,15 +185,17 @@ struct RailPort {
         target.heading >= kHeadingCount || local.gauge == 0 || local.gauge != target.gauge) {
         return std::nullopt;
     }
-    const auto level = std::int64_t(target.level) - local.level;
-    if (level < std::numeric_limits<std::int32_t>::min() ||
-        level > std::numeric_limits<std::int32_t>::max()) {
+    if (!validRelativeAltitude(local.altitude) || !validAltitude(target.altitude)) {
+        return std::nullopt;
+    }
+    const auto altitude = std::int64_t(target.altitude) - local.altitude;
+    if (!validAltitude(altitude)) {
         return std::nullopt;
     }
     const auto heading = (target.heading + 16 + kHeadingCount - local.heading) % kHeadingCount;
     const auto offset = rotateRailPoint(local.point, heading);
     const auto pose = makeRailPose({target.point.x - offset.x, target.point.z - offset.z},
-                                   static_cast<std::int32_t>(level), heading);
+                                   static_cast<Plates>(altitude), heading);
     if (!pose) {
         return std::nullopt;
     }

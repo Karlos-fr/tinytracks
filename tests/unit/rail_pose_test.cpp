@@ -5,7 +5,10 @@
 #include "railway/rail_pose.hpp"
 #include "require_value.hpp"
 
+#include <cmath>
+#include <cstdint>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -37,7 +40,7 @@ void checkSnap() {
             const RailPort target{{-15.499987, 15.620014}, 3, b};
             const auto pose = requireValue(snapRailPose(local, target), "inverse snap");
             const auto actual = requireValue(positionPort(local, pose), "snapped port");
-            require(portsMeet(actual, target) && pose.level == 2, "inverse port alignment");
+            require(portsMeet(actual, target) && pose.altitude == 2, "inverse port alignment");
             require(std::hypot(actual.point.x - target.point.x, actual.point.z - target.point.z) <
                         0.000001,
                     "quantization error exceeds one micron");
@@ -51,7 +54,7 @@ void checkSnap() {
     b.point.z = kJoinTolerance * .99;
     require(!portsMeet(a, b), "euclidean gap outside tolerance");
     b = {{0, 0}, 1, 16};
-    require(!portsMeet(a, b), "different levels");
+    require(!portsMeet(a, b), "different altitudes");
     b = {{0, 0}, 0, 15};
     require(!portsMeet(a, b), "different headings");
     b = {{0, 0}, 0, 16, 361};
@@ -60,12 +63,59 @@ void checkSnap() {
     require(!makeRailPose({std::numeric_limits<double>::quiet_NaN(), 0}, 0, 0), "NaN rejected");
     require(!makeRailPose({}, 0, 32), "heading limit");
     require(!positionPort({{}, 1, 0}, {0, 0, std::numeric_limits<std::int32_t>::max(), 0}),
-            "level overflow");
+            "altitude overflow");
     require(!snapRailPose({{}, 1, 0}, {{}, std::numeric_limits<std::int32_t>::min(), 16}),
-            "inverse level overflow");
+            "inverse altitude overflow");
     require(!positionPort(a, {std::numeric_limits<std::int64_t>::min(), 0, 0, 0}),
             "malformed serialized pose");
     require(!arcExit(0, 1) && !arcExit(1, 0) && !arcExit(1, 17), "invalid arc");
+}
+
+/**
+ * @brief Vérifie l'unité d'altitude en plaques, ses conversions et ses bornes.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkAltitude() {
+    using namespace tinytracks::railway;
+    static_assert(kStoreyPlates == 40 && kMinStackSeparationPlates == 38 && kDeckPlates == 2);
+    static_assert(kMinAltitudePlates == 0 && kMaxAltitudePlates == 320);
+    require(std::abs(plateHeight(1) - 0.05) < 1e-12, "one plate is 0.05 unit");
+    require(std::abs(plateHeight(kStoreyPlates) - 2.0) < 1e-12, "one storey is two units");
+    require(std::abs(plateHeight(2.5) - 0.125) < 1e-12, "fractional plates on a slope");
+    require(validAltitude(0) && validAltitude(kMaxAltitudePlates), "altitude bounds included");
+    require(!validAltitude(-1) && !validAltitude(kMaxAltitudePlates + 1), "altitude out of range");
+    require(!validAltitude(std::numeric_limits<std::int64_t>::min()), "extreme altitude");
+    require(validRelativeAltitude(-40) && validRelativeAltitude(40) && !validRelativeAltitude(41) &&
+                !validRelativeAltitude(-41),
+            "relative altitude bounds");
+    // Poses : du plateau au huitième étage, jamais sous le sol.
+    require(makeRailPose({}, kMaxAltitudePlates, 0).has_value(), "top storey pose");
+    require(!makeRailPose({}, -1, 0), "pose under the board");
+    require(!makeRailPose({}, kMaxAltitudePlates + 1, 0), "pose above the top storey");
+    require(!validPose({0, 0, -1, 0}) && !validPose({0, 0, std::numeric_limits<Plates>::max(), 0}),
+            "serialized altitude out of range");
+    // Ports : altitude absolue = pose + locale, bornée de la même façon.
+    const RailPort rising{{0, -2}, 4, 0};
+    const auto top = requireValue(positionPort(rising, {0, 0, 36, 0}), "rising port");
+    require(top.altitude == 40, "absolute port altitude");
+    require(!positionPort(rising, {0, 0, kMaxAltitudePlates - 3, 0}), "port above the top");
+    require(!positionPort(RailPort{{0, -2}, -4, 0}, {0, 0, 2, 0}), "port under the board");
+    require(!positionPort(RailPort{{0, -2}, 41, 0}, {0, 0, 0, 0}), "local altitude too large");
+    // Aimantation : la pose reprend l'altitude du port visé, sinon refus.
+    const RailPort ground{{3, 0}, 0, 16};
+    require(!snapRailPose(rising, ground), "snap would sink the pivot under the board");
+    const RailPort storey{{3, 0}, 44, 16};
+    const auto snapped = requireValue(snapRailPose(rising, storey), "snap at a storey");
+    require(snapped.altitude == 40, "snapped altitude follows the target port");
+    require(portsMeet(requireValue(positionPort(rising, snapped), "snapped port"), storey),
+            "snapped ports meet");
+    RailPort lower = storey;
+    lower.heading = 0;
+    lower.altitude = 43;
+    require(!portsMeet(storey, lower), "one plate apart: no joint");
+    lower.altitude = 44;
+    require(portsMeet(storey, lower), "same altitude: joint");
 }
 
 /**
@@ -142,6 +192,7 @@ void checkZones() {
 int main() {
     try {
         checkSnap();
+        checkAltitude();
         checkLoops();
         checkZones();
         std::cout << "Oblique geometry: PASS\n";

@@ -4,10 +4,12 @@
  */
 #include "rail_editor.hpp"
 
+#include "railway/route_geometry.hpp"
 #include "world/flat_board.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <span>
 #include <string_view>
@@ -48,7 +50,7 @@ bool externallyLinked(const tinytracks::railway::RailNetwork &network,
  * @brief Compare deux ensembles de ports absolus, sans tenir compte de leur ordre.
  * @param first Ports absolus d'une première variante.
  * @param second Ports absolus d'une seconde variante de la même pièce.
- * @return Vrai si chaque port de first a un homologue de même position et même tangente.
+ * @return Vrai si chaque port de first a un homologue de même position, tangente et altitude.
  */
 bool samePorts(std::span<const tinytracks::railway::RailPort> first,
                std::span<const tinytracks::railway::RailPort> second) {
@@ -57,7 +59,7 @@ bool samePorts(std::span<const tinytracks::railway::RailPort> first,
     }
     return std::ranges::all_of(first, [second](const tinytracks::railway::RailPort &port) {
         return std::ranges::any_of(second, [port](const tinytracks::railway::RailPort &other) {
-            return other.heading == port.heading && other.level == port.level &&
+            return other.heading == port.heading && other.altitude == port.altitude &&
                    std::hypot(other.point.x - port.point.x, other.point.z - port.point.z) <=
                        tinytracks::railway::kJoinTolerance;
         });
@@ -197,6 +199,146 @@ bool occupied(const tinytracks::railway::RailCatalog &catalog,
     return false;
 }
 
+/**
+ * @brief Distance horizontale autour de l'axe d'une route en deçà de laquelle un échantillon est
+ *        réputé sous ou sur une autre empreinte, en unités du monde : demi-largeur conservatrice
+ *        des empreintes du catalogue (0,5 pour un droit, un peu plus en courbe).
+ */
+constexpr double kStackProbeMargin{0.6};
+
+/** @brief Pas horizontal maximal d'échantillonnage des routes en pente, en unités du monde. */
+constexpr double kStackProbeStep{0.05};
+
+/** @brief Tolérance de comparaison des séparations verticales, en plaques. */
+constexpr double kStackTolerance{1e-9};
+
+/** @brief Intervalle d'altitudes absolues d'une pièce, en plaques éventuellement fractionnaires. */
+struct AltitudeRange {
+    /** @brief Altitude minimale. */
+    double min{std::numeric_limits<double>::infinity()};
+    /** @brief Altitude maximale. */
+    double max{-std::numeric_limits<double>::infinity()};
+};
+
+/**
+ * @brief Indique si toutes les routes et tous les ports d'une pièce sont à l'altitude de son
+ *        entrée.
+ * @param piece Définition validée.
+ * @return Vrai pour une pièce plate, dont toute la voie est à l'altitude de sa pose.
+ */
+bool flatPiece(const tinytracks::railway::CatalogPiece &piece) noexcept {
+    return std::ranges::all_of(piece.ports,
+                               [](const tinytracks::railway::CatalogPort &port) {
+                                   return port.geometry.altitude == 0;
+                               }) &&
+           std::ranges::all_of(piece.routes, [](const tinytracks::railway::CatalogRoute &route) {
+               return route.risePlates == 0;
+           });
+}
+
+/**
+ * @brief Indique si tous les ports d'une pièce restent représentables à une pose.
+ * @param piece Définition validée.
+ * @param pose Pose étudiée.
+ * @return Faux si la pose est invalide ou si un port passerait sous le plateau ou au-dessus du
+ *         dernier étage autorisé.
+ */
+bool posable(const tinytracks::railway::CatalogPiece &piece, tinytracks::railway::RailPose pose) {
+    return tinytracks::railway::validPose(pose) &&
+           std::ranges::all_of(piece.ports, [pose](const tinytracks::railway::CatalogPort &port) {
+               return tinytracks::railway::positionPort(port.geometry, pose).has_value();
+           });
+}
+
+/**
+ * @brief Calcule la distance horizontale d'un point à un polygone.
+ * @param polygon Polygone simple d'au moins trois sommets.
+ * @param point Point testé.
+ * @return Zéro pour un point intérieur ou sur un bord, sinon distance au bord le plus proche.
+ */
+double polygonDistance(std::span<const tinytracks::railway::RailPoint> polygon,
+                       tinytracks::railway::RailPoint point);
+
+/**
+ * @brief Calcule l'intervalle d'altitudes d'une pièce au voisinage d'une autre empreinte.
+ *
+ * Une pièce plate est entièrement à l'altitude de sa pose. Pour une pièce en pente, chaque route
+ * est échantillonnée tous les kStackProbeStep au plus ; seuls les échantillons situés à moins de
+ * kStackProbeMargin de l'autre empreinte comptent, ce qui donne l'altitude réelle de la voie
+ * au-dessus ou au-dessous de la zone de chevauchement. Sans échantillon retenu, toute la pièce
+ * compte (repli conservateur).
+ * @param piece Définition validée.
+ * @param pose Pose valide de l'instance.
+ * @param other Empreinte monde de l'autre pièce.
+ * @return Intervalle d'altitudes absolues en plaques.
+ */
+AltitudeRange altitudeNear(const tinytracks::railway::CatalogPiece &piece,
+                           tinytracks::railway::RailPose pose,
+                           std::span<const tinytracks::railway::RailPoint> other) {
+    using namespace tinytracks::railway;
+    if (flatPiece(piece)) {
+        return {static_cast<double>(pose.altitude), static_cast<double>(pose.altitude)};
+    }
+    AltitudeRange nearby;
+    AltitudeRange whole;
+    for (const auto &route : piece.routes) {
+        const double length = routeLength(route);
+        const auto count =
+            std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(length / kStackProbeStep)));
+        for (std::size_t index = 0; index <= count; ++index) {
+            const double distance =
+                length * static_cast<double>(index) / static_cast<double>(count);
+            const auto sample = sampleRouteWorld(route, pose, distance, TravelDirection::Forward);
+            if (!sample) {
+                continue;
+            }
+            whole.min = std::min(whole.min, sample->altitude);
+            whole.max = std::max(whole.max, sample->altitude);
+            if (polygonDistance(other, sample->point) <= kStackProbeMargin) {
+                nearby.min = std::min(nearby.min, sample->altitude);
+                nearby.max = std::max(nearby.max, sample->altitude);
+            }
+        }
+    }
+    if (nearby.min <= nearby.max) {
+        return nearby;
+    }
+    if (whole.min <= whole.max) {
+        return whole;
+    }
+    return {static_cast<double>(pose.altitude), static_cast<double>(pose.altitude)};
+}
+
+/**
+ * @brief Indique si deux intervalles d'altitude sont séparés d'au moins un étage moins le tablier.
+ * @param first Intervalle de la première pièce.
+ * @param second Intervalle de la seconde pièce.
+ * @return Vrai si l'une est entièrement au moins kMinStackSeparationPlates au-dessus de l'autre.
+ */
+bool stacked(const AltitudeRange &first, const AltitudeRange &second) noexcept {
+    constexpr double minimum =
+        static_cast<double>(tinytracks::railway::kMinStackSeparationPlates) - kStackTolerance;
+    return second.min - first.max >= minimum || first.min - second.max >= minimum;
+}
+
+/**
+ * @brief Indique si deux pièces posées entrent en conflit : empreintes qui se recouvrent sans
+ *        la séparation verticale d'un étage moins le tablier.
+ * @param first Définition de la première pièce.
+ * @param firstPose Pose de la première pièce.
+ * @param firstPolygon Empreinte monde de la première pièce.
+ * @param second Définition de la seconde pièce.
+ * @param secondPose Pose de la seconde pièce.
+ * @param secondPolygon Empreinte monde de la seconde pièce.
+ * @return Vrai si la pose est à refuser.
+ */
+bool conflicts(const tinytracks::railway::CatalogPiece &first,
+               tinytracks::railway::RailPose firstPose,
+               std::span<const tinytracks::railway::RailPoint> firstPolygon,
+               const tinytracks::railway::CatalogPiece &second,
+               tinytracks::railway::RailPose secondPose,
+               std::span<const tinytracks::railway::RailPoint> secondPolygon);
+
 /** @brief Boîte englobante alignée sur les axes d'une empreinte, en unités du monde. */
 struct Bounds {
     /** @brief Abscisse minimale. */
@@ -329,6 +471,68 @@ void partitionScenePorts(std::span<const GroupedPort> ports,
     }
 }
 
+/**
+ * @brief Calcule la distance horizontale d'un point à un polygone.
+ * @param polygon Polygone simple d'au moins trois sommets.
+ * @param point Point testé.
+ * @return Zéro pour un point intérieur ou sur un bord, sinon distance au bord le plus proche.
+ */
+double polygonDistance(std::span<const tinytracks::railway::RailPoint> polygon,
+                       tinytracks::railway::RailPoint point) {
+    if (polygon.empty()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (contains(polygon, point)) {
+        return 0.0;
+    }
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t index = 0; index < polygon.size(); ++index) {
+        const auto a = polygon[index];
+        const auto b = polygon[(index + 1) % polygon.size()];
+        const double dx = b.x - a.x;
+        const double dz = b.z - a.z;
+        const double squared = dx * dx + dz * dz;
+        double t = 0.0;
+        if (squared > 0.0) {
+            t = std::clamp(((point.x - a.x) * dx + (point.z - a.z) * dz) / squared, 0.0, 1.0);
+        }
+        best = std::min(best, std::hypot(point.x - (a.x + t * dx), point.z - (a.z + t * dz)));
+    }
+    return best;
+}
+
+/**
+ * @brief Indique si deux pièces posées entrent en conflit : empreintes qui se recouvrent sans
+ *        la séparation verticale d'un étage moins le tablier.
+ * @param first Définition de la première pièce.
+ * @param firstPose Pose de la première pièce.
+ * @param firstPolygon Empreinte monde de la première pièce.
+ * @param second Définition de la seconde pièce.
+ * @param secondPose Pose de la seconde pièce.
+ * @param secondPolygon Empreinte monde de la seconde pièce.
+ * @return Vrai si la pose est à refuser.
+ */
+bool conflicts(const tinytracks::railway::CatalogPiece &first,
+               tinytracks::railway::RailPose firstPose,
+               std::span<const tinytracks::railway::RailPoint> firstPolygon,
+               const tinytracks::railway::CatalogPiece &second,
+               tinytracks::railway::RailPose secondPose,
+               std::span<const tinytracks::railway::RailPoint> secondPolygon) {
+    // Deux pièces plates assez éloignées en altitude ne peuvent pas se gêner : on évite alors le
+    // test polygonal, le plus coûteux.
+    if (flatPiece(first) && flatPiece(second) &&
+        stacked(
+            {static_cast<double>(firstPose.altitude), static_cast<double>(firstPose.altitude)},
+            {static_cast<double>(secondPose.altitude), static_cast<double>(secondPose.altitude)})) {
+        return false;
+    }
+    if (!overlaps(firstPolygon, secondPolygon)) {
+        return false;
+    }
+    return !stacked(altitudeNear(first, firstPose, secondPolygon),
+                    altitudeNear(second, secondPose, firstPolygon));
+}
+
 } // namespace
 
 /** @brief Modèle métier minimal des voies du circuit. */
@@ -458,11 +662,14 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
         // Les empreintes s'arrêtent avant les ports : une pièce raccordée ne chevauche pas sa
         // voisine. On teste donc toutes les pièces, ce qui écarte aussi une variante repliée sur
         // la pièce visée (un droit raccordé à rebours sur un aiguillage, par exemple).
+        // Une pièce séparée d'un étage moins le tablier passe dessus ou dessous sans gêne.
         const auto polygon = worldPolygon(*piece, *pose);
-        const bool overlapping =
-            std::ranges::any_of(rails.rails(), [&catalog, &polygon](const PlacedRail &rail) {
+        const bool overlapping = std::ranges::any_of(
+            rails.rails(), [&catalog, &polygon, piece, &pose](const PlacedRail &rail) {
                 const auto *existing = findPiece(catalog, rail.type.value);
-                return existing != nullptr && overlaps(polygon, worldPolygon(*existing, rail.pose));
+                return existing != nullptr &&
+                       conflicts(*piece, *pose, polygon, *existing, rail.pose,
+                                 worldPolygon(*existing, rail.pose));
             });
         if (overlapping) {
             continue;
@@ -494,11 +701,12 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
     }
     const RailPoint pivot{static_cast<double>(desired.x) / kPoseScale,
                           static_cast<double>(desired.z) / kPoseScale};
-    if (!validPose(desired) || !world::FlatBoard::contains({pivot.x, 0.0, pivot.z})) {
+    if (!posable(*piece, desired) || !world::FlatBoard::contains({pivot.x, 0.0, pivot.z})) {
         return std::unexpected(RailEditError::InvalidPose);
     }
     std::optional<PlacementCandidate> best;
     double bestDistance = std::numeric_limits<double>::infinity();
+    std::int64_t bestClimb = std::numeric_limits<std::int64_t>::max();
     bool nearby = false;
     for (const auto &rail : rails.rails()) {
         const auto *existing = findPiece(catalog, rail.type.value);
@@ -522,9 +730,17 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
                 }
                 nearby = true;
                 const auto snapped = snapRailPose(local.geometry, *target);
-                if (snapped && snapped->heading == desired.heading && distance < bestDistance) {
+                if (!snapped || snapped->heading != desired.heading) {
+                    continue;
+                }
+                // À distance égale (ports superposés à des altitudes différentes), le raccord qui
+                // change le moins l'altitude demandée l'emporte.
+                const auto climb = std::abs(std::int64_t(snapped->altitude) - desired.altitude);
+                const bool tie = std::abs(distance - bestDistance) <= kJoinTolerance;
+                if ((!tie && distance < bestDistance) || (tie && climb < bestClimb)) {
                     best = PlacementCandidate{*snapped, rail.id};
                     bestDistance = distance;
+                    bestClimb = climb;
                 }
             }
         }
@@ -533,13 +749,17 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
         return std::unexpected(RailEditError::IncompatiblePort);
     }
     PlacementCandidate result = best.value_or(PlacementCandidate{desired, std::nullopt});
+    if (!posable(*piece, result.pose)) {
+        return std::unexpected(RailEditError::InvalidPose);
+    }
     const auto candidate = worldPolygon(*piece, result.pose);
     for (const auto &rail : rails.rails()) {
         if (result.snappedTo == rail.id) {
             continue;
         }
         const auto *existing = findPiece(catalog, rail.type.value);
-        if (existing && overlaps(candidate, worldPolygon(*existing, rail.pose))) {
+        if (existing && conflicts(*piece, result.pose, candidate, *existing, rail.pose,
+                                  worldPolygon(*existing, rail.pose))) {
             return std::unexpected(RailEditError::Overlap);
         }
     }
@@ -547,7 +767,8 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
 }
 
 /**
- * @brief Recherche le dernier rail dont l'empreinte contient un point du plateau.
+ * @brief Recherche le rail le plus haut dont l'empreinte contient un point du plateau ; à
+ *        altitude égale, le dernier posé.
  * @param catalog Catalogue partagé contenant les empreintes locales.
  * @param rails Liste actuelle des rails posés.
  * @param point Point X/Z en unités du monde.
@@ -555,13 +776,19 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
  */
 std::optional<core::InstanceId> findRailAt(const RailCatalog &catalog, const PlacedRailList &rails,
                                            RailPoint point) {
+    std::optional<core::InstanceId> found;
+    Plates highest = kMinAltitudePlates;
     for (auto rail = rails.rails().rbegin(); rail != rails.rails().rend(); ++rail) {
         const auto *piece = findPiece(catalog, rail->type.value);
-        if (piece && contains(worldPolygon(*piece, rail->pose), point)) {
-            return rail->id;
+        // Parcours du plus récent au plus ancien : seule une pièce strictement plus haute
+        // remplace la précédente, le plus récent l'emporte à altitude égale.
+        if (piece && contains(worldPolygon(*piece, rail->pose), point) &&
+            (!found || rail->pose.altitude > highest)) {
+            found = rail->id;
+            highest = rail->pose.altitude;
         }
     }
-    return std::nullopt;
+    return found;
 }
 
 /**
@@ -670,7 +897,7 @@ transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, 
         const RailPoint offset{static_cast<double>(rail.pose.x) / kPoseScale - from.x,
                                static_cast<double>(rail.pose.z) / kPoseScale - from.z};
         const auto turned = rotateRailPoint(offset, steps);
-        const auto pose = makeRailPose({to.x + turned.x, to.z + turned.z}, rail.pose.level,
+        const auto pose = makeRailPose({to.x + turned.x, to.z + turned.z}, rail.pose.altitude,
                                        (rail.pose.heading + steps) % kHeadingCount);
         if (!pose) {
             return std::nullopt;
@@ -681,7 +908,8 @@ transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, 
 }
 
 /**
- * @brief Énumère les paires proches entre un port libre du groupe et un port libre immobile.
+ * @brief Énumère les paires proches entre un port libre du groupe et un port libre immobile de
+ *        même altitude.
  * @param catalog Catalogue partagé contenant les ports.
  * @param scene Scène figée du déplacement.
  * @param moved Poses courantes du groupe, dans l'ordre de scene.group.
@@ -700,7 +928,8 @@ std::vector<GroupSnap> groupSnaps(const RailCatalog &catalog, const GroupMoveSce
             continue;
         }
         for (const auto &port : scene.restPorts) {
-            if (!port.free) {
+            // Un déplacement de groupe garde son altitude : seul un port au même niveau convient.
+            if (!port.free || port.geometry.altitude != geometry->altitude) {
                 continue;
             }
             const double distance = std::hypot(port.geometry.point.x - geometry->point.x,
@@ -736,7 +965,7 @@ std::optional<std::vector<PlacedRail>> snapGroup(const RailCatalog &catalog,
         return std::nullopt;
     }
     const auto snapped = snapRailPose(port->geometry, target);
-    if (!snapped || snapped->level != rail->pose.level) {
+    if (!snapped || snapped->altitude != rail->pose.altitude) {
         return std::nullopt;
     }
     // Rotation autour du pivot de la pièce raccordée, puis translation de ce pivot sur sa pose
@@ -785,19 +1014,22 @@ bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene
         const core::Vec3 pivot{static_cast<double>(rail.pose.x) / kPoseScale, 0.0,
                                static_cast<double>(rail.pose.z) / kPoseScale};
         const auto *piece = findPiece(catalog, rail.type.value);
-        if (piece == nullptr || !validPose(rail.pose) || !world::FlatBoard::contains(pivot)) {
+        if (piece == nullptr || !posable(*piece, rail.pose) || !world::FlatBoard::contains(pivot)) {
             return false;
         }
         const auto polygon = worldPolygon(*piece, rail.pose);
         const auto box = boundsOf(polygon);
         for (std::size_t index = 0; index < scene.rest.size(); ++index) {
             const auto &otherPolygon = scene.restPolygons[index];
-            const std::pair link{rail.id, scene.rest[index].id};
+            const auto &other = scene.rest[index];
+            const std::pair link{rail.id, other.id};
             if (!boundsTouch(box, boundsOf(otherPolygon)) ||
                 std::ranges::find(joined, link) != joined.end()) {
                 continue;
             }
-            if (overlaps(polygon, otherPolygon)) {
+            const auto *otherPiece = findPiece(catalog, other.type.value);
+            if (otherPiece == nullptr ||
+                conflicts(*piece, rail.pose, polygon, *otherPiece, other.pose, otherPolygon)) {
                 return false;
             }
         }

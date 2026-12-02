@@ -504,7 +504,7 @@ tinytracks::railway::PlacedRail railOf(const tinytracks::editor::EditorControlle
  * @return Vrai si tous les champs sont égaux.
  */
 bool samePose(tinytracks::railway::RailPose first, tinytracks::railway::RailPose second) {
-    return first.x == second.x && first.z == second.z && first.level == second.level &&
+    return first.x == second.x && first.z == second.z && first.altitude == second.altitude &&
            first.heading == second.heading;
 }
 
@@ -843,7 +843,7 @@ bool sameShape(std::span<const tinytracks::railway::PlacedRail> first,
         const auto &left = first[index];
         const auto &right = second[index];
         if (left.type.value != right.type.value || left.pose.heading != right.pose.heading ||
-            left.pose.level != right.pose.level ||
+            left.pose.altitude != right.pose.altitude ||
             left.pose.x - first.front().pose.x != right.pose.x - second.front().pose.x ||
             left.pose.z - first.front().pose.z != right.pose.z - second.front().pose.z) {
             return false;

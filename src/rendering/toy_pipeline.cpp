@@ -621,6 +621,7 @@ void ToyPipeline::uploadSceneUniforms() {
     setInt(shader, "uPcfSamples", std::clamp(quality_.pcfSamples, 1, kMaxPcfSamples));
     std::array<float, kMaxContactShadows * 4> boxes{};
     std::array<float, kMaxContactShadows * 2> halves{};
+    std::array<float, kMaxContactShadows> bases{};
     for (int index = 0; index < contactCount_; ++index) {
         const auto &contact = contacts_[static_cast<std::size_t>(index)];
         const auto base = static_cast<std::size_t>(index);
@@ -630,11 +631,14 @@ void ToyPipeline::uploadSceneUniforms() {
         boxes[base * 4 + 3] = contact.forwardZ;
         halves[base * 2 + 0] = contact.halfLength;
         halves[base * 2 + 1] = contact.halfWidth;
+        bases[base] = contact.baseY;
     }
     SetShaderValueV(shader, GetShaderLocation(shader, "uContactBox"), boxes.data(),
                     SHADER_UNIFORM_VEC4, static_cast<int>(kMaxContactShadows));
     SetShaderValueV(shader, GetShaderLocation(shader, "uContactHalf"), halves.data(),
                     SHADER_UNIFORM_VEC2, static_cast<int>(kMaxContactShadows));
+    SetShaderValueV(shader, GetShaderLocation(shader, "uContactBase"), bases.data(),
+                    SHADER_UNIFORM_FLOAT, static_cast<int>(kMaxContactShadows));
     setInt(shader, "uContactCount", contactCount_);
     setFloat(shader, "uContactStrength", contactCount_ > 0 ? a.contactStrength : 0.0F);
     int slot = kShadowTextureSlot;

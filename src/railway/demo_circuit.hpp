@@ -19,6 +19,8 @@ enum class DemoLayout : std::uint8_t {
     Crossings,
     /** @brief Ovale de recette des aiguillages, réservé au développement. */
     Turnouts,
+    /** @brief Ovale posé à un étage au-dessus d'une ligne au sol, réservé au développement. */
+    Storey,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -63,5 +65,22 @@ makeDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeTurnoutDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le circuit de recette du relief (P6.C) : un ovale posé à un étage
+ *        (kStoreyPlates) qui enjambe une ligne droite au sol.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=storey), en attendant la rampe de
+ * P6.D qui créera l'altitude en jeu, et les supports de P6.E (l'ovale flotte encore). Ligne nord
+ * de 6 droits de X = -6 à 6 en Z = -5, cap à l'est ; demi-cercle est de 8 courbes R40 ; ligne
+ * sud de 6 droits ; demi-cercle ouest. La ligne au sol, 9 droits en X = -1 de Z = 9 à Z = -9,
+ * passe sous les deux lignes droites : leurs empreintes se chevauchent avec la séparation d'un
+ * étage, supérieure à kMinStackSeparationPlates. Le premier rail est le droit nord-ouest de
+ * l'ovale, où la locomotive est posée.
+ * @param catalog Catalogue validé contenant rail.straight et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeStoreyDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

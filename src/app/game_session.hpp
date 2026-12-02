@@ -542,9 +542,12 @@ private:
         try {
             auto catalog = railway::parseRailCatalog(*source);
             // Circuit de démonstration : boucle fermée à trois croisements, pour l'essai du train ;
-            // l'ovale des aiguillages n'est chargé que sur demande de développement.
+            // l'ovale des aiguillages et l'ovale à un étage ne sont chargés que sur demande de
+            // développement.
             auto showcase = demoLayout_ == railway::DemoLayout::Turnouts
                                 ? railway::makeTurnoutDemoCircuit(catalog)
+                            : demoLayout_ == railway::DemoLayout::Storey
+                                ? railway::makeStoreyDemoCircuit(catalog)
                                 : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
@@ -1012,8 +1015,13 @@ private:
             if (!lever) {
                 continue;
             }
-            rendering::TurnoutView view{rail.id, board.blend(rail.id), lever->x, lever->z, 0.0,
-                                        0.0};
+            rendering::TurnoutView view{rail.id,
+                                        board.blend(rail.id),
+                                        lever->x,
+                                        lever->z,
+                                        0.0,
+                                        0.0,
+                                        railway::plateHeight(rail.pose.altitude)};
             const auto cue = std::ranges::find(leverCues_, rail.id, &LeverCue::rail);
             if (cue != leverCues_.end()) {
                 view.hover = cue->hover;
@@ -1493,7 +1501,8 @@ private:
         for (const auto &port : editor_.nearbyFreePorts()) {
             const bool aimed = magnet && magnet->reference.rail == port.reference.rail &&
                                magnet->reference.port == port.reference.port;
-            portHints_.push_back({port.geometry.point.x, port.geometry.point.z, aimed});
+            portHints_.push_back({port.geometry.point.x, port.geometry.point.z, aimed,
+                                  railway::plateHeight(port.geometry.altitude)});
         }
         const auto &preview = editor_.preview();
         const auto key = magnetKey();
@@ -1555,7 +1564,7 @@ private:
             pulses_.erase(pulses_.begin());
         }
         pulses_.push_back({placed, ui::theme::kPlaceBounceScale, center.x, center.z, ring.x, ring.z,
-                           0.0, showRing});
+                           0.0, showRing, railway::plateHeight(rail->pose.altitude)});
     }
 
     /**

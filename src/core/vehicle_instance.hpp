@@ -28,6 +28,11 @@ struct VehicleInstance {
      * l'avant. Zéro pour les pièces qui ne tournent pas.
      */
     double roll{};
+    /**
+     * @brief Tangage en radians, appliqué après le roulis autour de l'axe X local : positif quand
+     *        l'avant du modèle (-Z local) monte, comme sur une rampe gravie.
+     */
+    double pitch{};
 };
 
 } // namespace tinytracks::core

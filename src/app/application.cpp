@@ -49,8 +49,9 @@ std::string preferredLocale() {
 /**
  * @brief Lit le circuit de développement demandé par TINYTRACKS_DEMO_CIRCUIT.
  *
- * La valeur turnouts charge l'ovale de recette des aiguillages (P6.A) ; toute autre valeur, ou
- * son absence, garde la boucle de présentation par défaut.
+ * La valeur turnouts charge l'ovale de recette des aiguillages (P6.A), storey l'ovale posé à un
+ * étage au-dessus d'une ligne au sol (P6.C) ; toute autre valeur, ou son absence, garde la boucle
+ * de présentation par défaut.
  * @param none Aucun paramètre.
  * @return Circuit à charger au démarrage.
  */
@@ -58,6 +59,9 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
     const char *value = std::getenv("TINYTRACKS_DEMO_CIRCUIT");
     if (value != nullptr && std::string_view(value) == "turnouts") {
         return tinytracks::railway::DemoLayout::Turnouts;
+    }
+    if (value != nullptr && std::string_view(value) == "storey") {
+        return tinytracks::railway::DemoLayout::Storey;
     }
     return tinytracks::railway::DemoLayout::Crossings;
 }

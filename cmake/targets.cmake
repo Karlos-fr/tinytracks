@@ -230,6 +230,14 @@ if(TINYTRACKS_BUILD_TESTS)
     add_test(NAME tinytracks_train_tests COMMAND tinytracks_train_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
+    # Relief (P6.C) : dénivelé du catalogue, échantillonnage 3D, train en pente, aimantation par
+    # altitude, superposition entre niveaux et occupation sous un pont.
+    add_executable(tinytracks_relief_tests "${PROJECT_SOURCE_DIR}/tests/unit/relief_test.cpp")
+    target_link_libraries(tinytracks_relief_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_relief_tests)
+    add_test(NAME tinytracks_relief_tests COMMAND tinytracks_relief_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
     # Aiguillages (P6.A) : bascule, refus, talonnage, routage, conservation de l'état et levier.
     add_executable(tinytracks_turnout_tests "${PROJECT_SOURCE_DIR}/tests/unit/turnout_test.cpp")
     target_link_libraries(tinytracks_turnout_tests PRIVATE tinytracks_core)

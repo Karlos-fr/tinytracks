@@ -47,7 +47,10 @@ inline constexpr double kTrainBogieOffset = 1.15;
 inline constexpr double kWheelRadius = 0.11;
 /** @brief Distance entre le pivot d'un bogie et chacun de ses deux essieux montés. */
 inline constexpr double kWheelsetOffset = 0.21;
-/** @brief Hauteur du centre des essieux : dessus du rail (0,1) plus le rayon des roues. */
+/**
+ * @brief Hauteur du centre des essieux au-dessus de l'altitude de la voie, perpendiculairement à
+ *        elle : dessus du rail (0,1) plus le rayon des roues.
+ */
 inline constexpr double kWheelsetHeight = 0.21;
 /** @brief Nombre maximal de pièces traversées par un appel d'avance, contre les boucles. */
 inline constexpr std::size_t kMaxPiecesPerAdvance = 64;
@@ -101,7 +104,7 @@ struct AdvanceResult {
     bool blocked{};
 };
 
-/** @brief Position et direction dans le monde, au sol. */
+/** @brief Position 3D et direction dans le monde, sur l'axe de la voie. */
 struct WorldPose {
     /** @brief Abscisse monde. */
     double x{};
@@ -109,6 +112,13 @@ struct WorldPose {
     double z{};
     /** @brief Cap en radians, horaire depuis -Z : direction (sin angle, -cos angle). */
     double angle{};
+    /** @brief Hauteur monde de l'altitude logique de la voie (dessous des traverses), en unités. */
+    double y{};
+    /**
+     * @brief Tangage en radians, positif quand l'avant (direction du cap) est plus haut que
+     *        l'arrière ; zéro sur une voie plate.
+     */
+    double pitch{};
 };
 
 /** @brief Poses de la caisse et des deux bogies de la locomotive. */

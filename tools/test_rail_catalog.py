@@ -10,6 +10,12 @@ from pathlib import Path
 from validate_rail_catalog import validate
 
 
+def ramp(data, rise):
+    """Transforme le droit en rampe montant de rise plaques, port et route cohérents."""
+    data["pieces"][0]["ports"][1]["altitude_plates"] = rise
+    data["pieces"][0]["routes"][0]["rise_plates"] = rise
+
+
 def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
@@ -41,6 +47,20 @@ def main():
         lambda d: d["pieces"][4]["ports"][2]["point"].__setitem__(1, -0.9),
         lambda d: d["pieces"][4]["routes"][1].update(to="exit"),
         lambda d: d["pieces"][4]["ports"].pop(),
+        # Relief (P6.C) : dénivelé sans port cohérent, valeurs non entières ou hors bornes,
+        # entrée surélevée, pente trop forte, aiguillage et croisement en pente.
+        lambda d: d["pieces"][0]["routes"][0].update(rise_plates=4),
+        lambda d: d["pieces"][0]["ports"][1].update(altitude_plates=4),
+        lambda d: ramp(d, 4.5),
+        lambda d: ramp(d, True),
+        lambda d: ramp(d, "4"),
+        lambda d: ramp(d, 41),
+        lambda d: ramp(d, 11),
+        lambda d: d["pieces"][0]["ports"][0].update(altitude_plates=1),
+        lambda d: (d["pieces"][2]["ports"][1].update(altitude_plates=4),
+                   d["pieces"][2]["routes"][0].update(rise_plates=4)),
+        lambda d: (d["pieces"][4]["ports"][1].update(altitude_plates=1),
+                   d["pieces"][4]["routes"][0].update(rise_plates=1)),
     ]
     for index, mutate in enumerate(cases):
         sample = copy.deepcopy(data)
@@ -50,7 +70,17 @@ def main():
         except ValueError:
             continue
         raise AssertionError(f"Mutation {index} acceptée à tort")
-    print(f"Catalogue : 5 définitions valides, {len(cases)} mutations rejetées")
+    # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée ; aucune pièce livrée
+    # n'a de dénivelé.
+    sample = copy.deepcopy(data)
+    ramp(sample, 4)
+    assert validate(sample) == 5
+    descending = copy.deepcopy(data)
+    ramp(descending, -4)
+    assert validate(descending) == 5
+    assert all(port.get("altitude_plates", 0) == 0 for piece in data["pieces"] for port in piece["ports"])
+    assert all(route.get("rise_plates", 0) == 0 for piece in data["pieces"] for route in piece["routes"])
+    print(f"Catalogue : 5 définitions valides, rampe de test acceptée, {len(cases)} mutations rejetées")
     return 0
 
 

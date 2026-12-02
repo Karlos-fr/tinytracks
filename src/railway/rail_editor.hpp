@@ -26,7 +26,10 @@ enum class RailEditError : std::uint8_t {
     InvalidPose,
     /** @brief Port proche mais incompatible avec la rotation demandée. */
     IncompatiblePort,
-    /** @brief Empreinte superposée à une pièce non raccordée. */
+    /**
+     * @brief Empreinte superposée à une pièce non raccordée sans la séparation verticale
+     *        kMinStackSeparationPlates (un étage moins le tablier) au-dessus ou au-dessous.
+     */
     Overlap,
 };
 
@@ -90,7 +93,9 @@ struct MagnetOption {
  * Chaque port de la pièce est aligné sur le port libre par snapRailPose. Sont écartées les poses
  * dont le pivot sort du plateau, celles dont un port rencontrerait plusieurs ports ou un port déjà
  * raccordé (connexion ambiguë), et celles qui chevauchent une pièce à laquelle elles ne sont pas
- * raccordées. Les variantes géométriquement identiques (pièce symétrique) ne sont gardées qu'une
+ * raccordées, sauf séparation verticale d'au moins kMinStackSeparationPlates (pont au-dessus d'une
+ * voie, par exemple). La pose reprend l'altitude du port visé, éventuellement en hauteur : c'est
+ * le moyen de prolonger une voie posée à un étage. Les variantes géométriquement identiques (pièce symétrique) ne sont gardées qu'une
  * fois. L'ordre suit celui des ports de la pièce dans le catalogue : il est donc stable.
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param rails Liste actuelle des rails posés.
@@ -109,7 +114,12 @@ magnetOptions(const RailCatalog &catalog, const PlacedRailList &rails, const Rai
  * Depuis P4.E1, l'éditeur consulte d'abord l'aimantation intelligente (findFreePorts puis
  * magnetOptions). Cette fonction reste le repli d'une pose libre : elle valide la pose demandée
  * et conserve l'aimantation fine historique (kSnapDistance) d'un port de la pièce déjà presque
- * aligné, utile lorsque le pointeur est loin du port libre mais la pièce bien orientée.
+ * aligné, utile lorsque le pointeur est loin du port libre mais la pièce bien orientée. Une
+ * empreinte qui en recouvre une autre n'est admise qu'avec la séparation verticale
+ * kMinStackSeparationPlates, mesurée sur l'altitude réelle des routes en pente ; une pose dont un
+ * port passerait sous le plateau est refusée (InvalidPose). La pose aimantée reprend l'altitude
+ * du port visé ; entre ports superposés à égale distance, celui qui change le moins l'altitude
+ * demandée l'emporte.
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param rails Liste actuelle des rails posés.
  * @param type Identifiant du type à prévisualiser.
@@ -121,7 +131,8 @@ preparePlacement(const RailCatalog &catalog, const PlacedRailList &rails, const 
                  RailPose desired);
 
 /**
- * @brief Recherche le dernier rail dont l'empreinte contient un point du plateau.
+ * @brief Recherche le rail le plus haut dont l'empreinte contient un point du plateau ; à
+ *        altitude égale, le dernier posé.
  * @param catalog Catalogue partagé contenant les empreintes locales.
  * @param rails Liste actuelle des rails posés.
  * @param point Point X/Z en unités du monde.
@@ -208,7 +219,8 @@ makeGroupMoveScene(const RailCatalog &catalog, const PlacedRailList &rails,
 transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, unsigned steps);
 
 /**
- * @brief Énumère les paires proches entre un port libre du groupe et un port libre immobile.
+ * @brief Énumère les paires proches entre un port libre du groupe et un port libre immobile de
+ *        même altitude.
  * @param catalog Catalogue partagé contenant les ports.
  * @param scene Scène figée du déplacement.
  * @param moved Poses courantes du groupe, dans l'ordre de scene.group.
@@ -238,8 +250,9 @@ transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, 
 /**
  * @brief Indique si un groupe peut être posé à ses poses courantes.
  *
- * Chaque pivot doit appartenir au plateau ; aucune pièce du groupe ne doit chevaucher une pièce
- * immobile à laquelle elle n'est pas raccordée ; chaque port libre du groupe rencontre au plus
+ * Chaque pivot doit appartenir au plateau et chaque port rester entre le plateau et le dernier
+ * étage ; aucune pièce du groupe ne doit chevaucher une pièce immobile à laquelle elle n'est pas
+ * raccordée, sauf séparation verticale d'au moins kMinStackSeparationPlates ; chaque port libre du groupe rencontre au plus
  * un port immobile, lui-même libre (sinon le graphe reconstruit serait ambigu).
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param scene Scène figée du déplacement.

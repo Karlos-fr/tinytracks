@@ -37,6 +37,8 @@ struct PortHint {
     double z{};
     /** @brief Vrai pour le port sur lequel l'aperçu est aimanté (disque plus gros et lumineux). */
     bool magnet{};
+    /** @brief Hauteur monde de l'altitude du port, en unités (zéro au sol). */
+    double y{};
 };
 
 /** @brief Animation brève d'une pièce qui vient d'être posée : rebond d'échelle et anneau. */
@@ -57,6 +59,8 @@ struct PlacementPulse {
     double progress{};
     /** @brief Vrai si cette pièce dessine l'anneau ; une seule pièce d'un groupe posé le fait. */
     bool ring{true};
+    /** @brief Hauteur monde de l'anneau, à l'altitude de la pièce posée, en unités. */
+    double ringY{};
 };
 
 /** @brief Pièce soulevée par un glissement, dessinée à une pose animée au lieu de la sienne. */
@@ -110,6 +114,8 @@ struct TurnoutView {
     double hover{};
     /** @brief Lueur rose terre d'une bascule refusée, de 0 à 1. */
     double refusal{};
+    /** @brief Hauteur monde de l'altitude de l'aiguillage, base du boîtier, en unités. */
+    double leverY{};
 };
 
 /** @brief Données en lecture seule nécessaires à une image du socle. */

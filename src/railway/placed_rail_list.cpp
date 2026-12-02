@@ -26,7 +26,7 @@ constexpr std::int64_t kBoardPoseLimit =
  */
 [[nodiscard]] bool samePose(tinytracks::railway::RailPose first,
                             tinytracks::railway::RailPose second) noexcept {
-    return first.x == second.x && first.z == second.z && first.level == second.level &&
+    return first.x == second.x && first.z == second.z && first.altitude == second.altitude &&
            first.heading == second.heading;
 }
 

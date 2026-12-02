@@ -51,6 +51,7 @@ uniform float uNormalOffset;         // décalage le long de la normale, en unit
 // --- Ombres de contact analytiques (boîtes arrondies sous les véhicules) ---
 uniform vec4 uContactBox[4];  // xy = centre XZ, zw = axe avant XZ normalisé
 uniform vec2 uContactHalf[4]; // demi-longueur, demi-largeur
+uniform float uContactBase[4]; // hauteur monde de la voie sous la caisse
 uniform int uContactCount;
 uniform float uContactStrength;
 uniform float uContactReceive; // 1 pour le sol et les rails, 0 pour les véhicules
@@ -116,12 +117,14 @@ float contactOcclusion(vec3 worldPos)
         vec2 forward = uContactBox[i].zw;
         vec2 local = vec2(dot(rel, vec2(-forward.y, forward.x)), dot(rel, forward));
         float d = roundedBoxDistance(local, vec2(uContactHalf[i].y, uContactHalf[i].x), 0.25);
+        // Ne concerne que ce qui est près de la voie qui porte la caisse (traverses, rails,
+        // plateau au sol) : rien au-dessous d'un train posé en hauteur.
+        float height = worldPos.y - uContactBase[i];
+        float heightFade = (1.0 - smoothstep(0.02, 0.30, height)) * step(-0.05, height);
         // Tache floue : pleine sous la caisse, s'estompe sur ~0,35 unité autour.
-        occlusion = max(occlusion, 1.0 - smoothstep(-0.25, 0.35, d));
+        occlusion = max(occlusion, (1.0 - smoothstep(-0.25, 0.35, d)) * heightFade);
     }
-    // Ne concerne que ce qui est près du sol (traverses, rails, plateau).
-    float heightFade = 1.0 - smoothstep(0.02, 0.30, worldPos.y);
-    return occlusion * heightFade * uContactReceive;
+    return occlusion * uContactReceive;
 }
 
 // Épaule douce au-dessus de 0,8 : les reflets ne saturent pas brutalement.
