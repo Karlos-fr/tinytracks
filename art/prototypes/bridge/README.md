@@ -72,47 +72,86 @@ python art/prototypes/bridge/generate.py assets/models
 
 Options : `--catalog` (catalogue des rails) et `--vehicles` (dossier des GLB du matériel roulant pour le contrôle de gabarit). Le script vérifie la composition des piles, l'étanchéité et l'orientation de chaque nœud, les ports du catalogue, l'enchaînement des travées, le gabarit, les hauteurs et empreintes des éléments de pile et les budgets (moins de 1 500 triangles par travée, moins de 600 par extrémité ou élément de pile). Il exporte ensuite les normales plates, avec des sommets propres à chaque face comme `facet` de p203, puis relit chaque GLB. Deux générations successives produisent des fichiers identiques octet pour octet.
 
-## Style tb (briques grises)
+## Style tb (pont à treillis traversant gris)
 
-Seconde modélisation, plus proche d'un pont ferroviaire en briques : plastique gris bleuté foncé, accents gris clair, treillis à membrures et diagonales épaisses et rectilignes, extrémités et piles en assises visibles. Inspiration géométrique seulement : aucun nom, logo, marquage, tenon ni visuel de marque n'est repris.
+Seconde modélisation inspirée de la géométrie d'un pont jouet à treillis traversant à quatre travées : deux grandes poutres latérales en treillis nettement plus hautes que le train, qui roule **dans** le pont ; forme en trapèze (membrure basse sur toute la longueur, membrure haute plus courte, montants d'extrémité inclinés) ; contreventement supérieur ; profilés plats réguliers façon poutres Technic, dont les trous sont suggérés par de petites pastilles sombres. Plastique gris bleuté foncé, appuis gris clair. Inspiration géométrique seulement : aucun nom, logo, marquage, tenon ni visuel de marque n'est repris.
 
 ```sh
 python art/prototypes/bridge/generate.py --style tb assets/models
 ```
 
-**Remplacement direct** : mêmes huit fichiers avec le préfixe `bridge_tb_` (`bridge_tb_span`, `bridge_tb_span_curve_r40`, `bridge_tb_end`, `bridge_tb_pier_foot`, `bridge_tb_pier_storey`, `bridge_tb_pier_element`, `bridge_tb_pier_shim`, `bridge_tb_pier_cap`). Sont strictement identiques : repères et origines, ports et tracés p203, `DECK_PLATES` = 3 (dessous à −0,15, dessus du platelage à 0), section des poutres de |x| = 0,66 à 0,75, sommet à 0,405, quatre panneaux, demi-montants aux ports et motif en V, hauteurs des éléments de pile, règle `compose`, `pier_height` = A − 3 et refus sous 11 plaques. Le générateur applique au style tb toutes les vérifications du style bois (composition, étanchéité, ports, enchaînements droit-droit, courbe-droit, droit-courbe et courbe-courbe à 1e-7, gabarit, hauteurs, empreintes, budgets, relecture) et vérifie en plus que la boîte englobante de chaque élément tb est incluse dans celle de l'élément bois homologue.
+### Forme
 
-| Fichier | Contenu | Triangles |
-|---|---|---|
-| `bridge_tb_span.glb` | platelage et longerons gris foncé ; membrure basse de −0,05 à 0,09, membrure haute de 0,29 à 0,39, couvre-joint gris clair jusqu'à 0,405 (\|x\| de 0,665 à 0,745) ; montants de 0,08 le long de la voie (0,04 aux ports) ; diagonales de 0,10 ; plaques de nœud gris clair sans boulons sur la face extérieure (\|x\| ≤ 0,758) | 628 |
-| `bridge_tb_span_curve_r40.glb` | même section sur la courbe R40 | 1 044 |
-| `bridge_tb_end.glb` | sommier d'une brique (3 plaques, de −0,15 à 0) ; montant d'about de trois assises de 3 plaques (0 à 0,45) sous un couvre-joint gris clair (0,45 à 0,475) ; mur en aile en deux gradins d'une brique ; plaque gris clair sur la face d'about ; z ∈ [0 ; 0,288] | 376 |
-| `bridge_tb_pier_foot.glb` | deux plaques en retrait (0,84 × 0,32 puis 0,79 × 0,27) et une assise de fût | 108 |
-| `bridge_tb_pier_storey.glb` | dix assises de 4 plaques et un bandeau gris clair en haut d'étage | 244 |
-| `bridge_tb_pier_element.glb` | une assise de 4 plaques | 20 |
-| `bridge_tb_pier_shim.glb` | une assise d'1 plaque | 20 |
-| `bridge_tb_pier_cap.glb` | assise de fût, bandeau gris clair, chapiteau de \|x\| ≤ 0,80, \|z\| ≤ 0,28 | 108 |
+- **Un panneau de treillis par rail habillé** (2 unités sur un droit, 1,963 sur une courbe R40) : un pont de 4 droits a 4 panneaux.
+- **Membrure basse** sur toute la longueur, de y = −0,05 à 0,075, |x| de 0,66 à 0,785 ; **membrure haute** de y = 2,07 à 2,195, même largeur. Profilés de 0,125 (1 stud).
+- **Panneau courant** : demi-montant vertical à chaque port (0,0625 le long de la voie, deux panneaux raccordés forment un montant entier de 0,125), deux diagonales en V du nœud haut de chaque port au nœud bas du milieu ; enchaînés, les panneaux donnent un treillis Warren à montants (|\/|\/|).
+- **Panneau d'about** : montant incliné (environ 49° sur un droit) du pied, au port d'about, jusqu'au nœud haut du port de raccord ; suspente verticale au milieu jusque sous le montant incliné ; diagonale du nœud bas du milieu au nœud haut de raccord ; tronçon de membrure haute au nœud de raccord ; appui gris clair sous le pied (y de −0,15 à −0,048, 0,2 le long de la voie).
+- **Pont d'un seul rail** : deux montants inclinés jusqu'à 0,5 des ports, membrure haute de 1,0 entre eux, un montant vertical sous chaque bout et un V vers le milieu, deux appuis.
+- **Contreventement supérieur** : traverse entre les membrures hautes à chaque nœud haut (dessous à y = 2,07, coupée de moitié aux ports de raccord) et croix de Saint-André dans chaque panneau courant et dans le pont d'un seul rail (les panneaux d'about n'ont que la traverse du nœud de raccord).
+- **Tablier** : plaque de |x| ≤ 0,70, de −0,06 à 0 (dessous des traverses), deux longerons en x = ±0,45 et entretoises jusqu'à |x| = 0,775 au milieu de chaque panneau et aux ports de raccord (demi-entretoises), dessous à **−0,15** (`DECK_PLATES` = 3, inchangé).
+- **Pastilles** : pyramides basses sombres (saillie 0,004, côté 0,044) au pas de 0,125 sur la face extérieure des membrures, des montants (demi-pastilles coupées dans le plan des ports), des diagonales et des montants inclinés.
+- **Courbes** : les éléments continus suivent l'arc par segments de corde de 4,5° au plus, comme le style bois ; les diagonales et montants inclinés sont découpés en tronçons de 4,5° au plus, faute de quoi une barre rectiligne sur 11° rentrerait de 0,027 vers la voie côté extérieur (flèche) et la marge de gabarit tomberait sous 0,05.
 
-Gabarit mesuré par le générateur : poutres à 0,660, marge de **0,253** sur le droit et de **0,059** en courbe R40, comme le style bois. Les assises de pile font 4 plaques (une par élément) pour la même raison que les colonnes de supports : la base des éléments vaut 4 + 4k plaques, et un joint tous les 3 plaques ne tomberait pas au même endroit dans un GLB partagé. Chaque assise a un chanfrein supérieur de 0,01 qui dessine le joint ; l'empilement reste régulier quelle que soit la composition. Seule l'extrémité, qui n'est pas empilée, utilise de vraies assises de 3 plaques.
+### Interface d'enchaînement pour le C++
+
+Tous les panneaux se posent **avec la pose du rail habillé** (même repère que `straight.glb` ou `curve_r40.glb` : origine au port 0, y = 0 au dessous des traverses, voie vers −Z, courbe vers +X). Aucune rotation supplémentaire n'est nécessaire, y compris pour un rail posé à l'envers (courbe à gauche).
+
+| Fichier | Rôle | Ports de raccord | Triangles |
+|---|---|---|---|
+| `bridge_tb_span.glb` | panneau courant sur un droit | 0 et 1 | 1 504 |
+| `bridge_tb_span_end.glb` | panneau d'about, montant incliné au **port 0** du rail | 1 | 1 240 |
+| `bridge_tb_span_exit.glb` | panneau d'about, montant incliné au **port 1** du rail | 0 | 1 240 |
+| `bridge_tb_span_single.glb` | pont d'un seul droit, deux montants inclinés | aucun | 1 852 |
+| `bridge_tb_span_curve_r40.glb` | panneau courant sur une courbe R40 | 0 et 1 | 1 952 |
+| `bridge_tb_span_curve_r40_end.glb` | about au port 0 de la courbe | 1 | 1 608 |
+| `bridge_tb_span_curve_r40_exit.glb` | about au port 1 de la courbe | 0 | 1 608 |
+| `bridge_tb_span_curve_r40_single.glb` | pont d'une seule courbe | aucun | 2 236 |
+| `bridge_tb_pier_foot`, `_storey`, `_element`, `_shim`, `_cap` | piles en assises de briques, inchangées (octet pour octet) | — | 108, 244, 20, 20, 108 |
+
+**Règle de choix** pour chaque rail habillé d'un pont (suite connexe de droits et de courbes R40) : un port du rail est « about » s'il n'est pas raccordé à un autre rail habillé du même pont.
+
+- aucun port about → panneau courant ;
+- port 0 seul about → `_end` ; port 1 seul about → `_exit` ;
+- deux ports about (pont d'un seul rail) → `_single`.
+
+Le choix dépend donc des ports du rail, pas du sens de parcours. Sur un droit, `_exit` est exactement `_end` tourné de 180° autour de Y au port 1 (vérifié par le générateur) ; il est fourni pour que la règle soit la même sur les courbes, où ce n'est pas le cas. **`bridge_tb_end.glb` n'existe plus** : le pied du montant incliné et son appui sont dans le panneau d'about, et le chapiteau de pile (|z| ≤ 0,29) porte à la fois le bout du tablier et le rail voisin. Les piles restent posées centrées sur chaque port about, hauteur `pier_height` = A − 3 et règle `compose` inchangées (refus sous 11 plaques).
+
+### Vérifications
+
+Le générateur contrôle pour les huit panneaux : étanchéité et orientation de chaque nœud de matière, aucun débord au-delà des plans des ports, dessus du tablier à y = 0 et dessous à −0,15, demi-montants exactement aux ports de raccord (aucun aux ports about), budget de **2 500 triangles**. Il vérifie les **64 raccords possibles** (8 ports de raccord × 8, droits et courbes, panneaux courants et d'about, raccords sortie-entrée et retournés sortie-sortie ou entrée-entrée) : les sommets des faces de coupe coïncident matière par matière à 1e-7 près. Les diagonales et montants inclinés s'arrêtent à l'intérieur des demi-montants : seuls les éléments extrudés et les demi-pastilles touchent le plan d'un port.
+
+**Gabarit**, mesuré sur des points répartis sur toutes les faces (et non sur les seuls sommets) avec les boîtes englobantes de `loco_diesel`, `wagon_container`, `wagon_open` et du bogie, en même modèle balayé que le style bois :
+
+| Pièce | Largeur libre à l'axe | Gabarit balayé | Marge latérale | Gabarit vertical au-dessus du haut du rail | Marge au-dessus des véhicules |
+|---|---|---|---|---|---|
+| droits (4 variantes) | 0,670 | 0,407 (0,601 avec le balayage de courbe) | 0,263 (0,069) | 1,970 (126 mm) | 0,892 |
+| courbe R40 courante | 0,665 | 0,601 | 0,064 | 1,970 | 0,892 |
+| courbe R40 `_end` / `_exit` | 0,663 | 0,601 | 0,061 | 1,970 | 0,892 |
+| courbe R40 `_single` | 0,667 | 0,601 | 0,065 | 1,970 | 0,892 |
+
+Le haut du matériel roulant est à y = 1,178 (locomotive). Marges exigées : 0,05 en largeur (`VEHICLE_MARGIN`), 0,3 en hauteur (`TB_VERTICAL_MARGIN`). La largeur libre est fixée par la face intérieure des montants (0,67) ; les membrures commencent à 0,66 mais restent sous le haut du rail ou au-dessus du gabarit. Les piles sont contrôlées comme dans le style bois et incluses dans les boîtes englobantes des piles bois.
+
+**Encombrement** : |x| ≤ 0,789 (pastilles comprises), y de −0,15 à 2,195.
 
 | Matière glTF | Couleur | Métal | Rugosité | Usage |
 |---|---|---|---|---|
-| `plastic_dark` | #595d60 | 0 | 0,45 | platelage, longerons, membrures, montants, diagonales, sommier, assises, chapiteau |
-| `plastic_light` | #a0a5a9 | 0 | 0,45 | couvre-joints, plaques de nœud, bandeaux de pile, plaque d'about |
-
-Différences assumées avec le style bois : la membrure basse descend à −0,05 au lieu de −0,03 (toujours au-dessus du dessous du tablier) ; le montant d'about part de y = 0 sur le sommier au lieu de −0,03 ; pas de boulons ni de fleuron au-dessus du capuchon. Toutes les boîtes englobantes restent incluses dans celles du style bois.
+| `plastic_dark` | #595d60 | 0 | 0,45 | membrures, montants, diagonales, contreventement, tablier, longerons, entretoises, piles |
+| `plastic_light` | #a0a5a9 | 0 | 0,45 | appuis des montants inclinés, bandeaux de pile |
+| `plastic_hole` | #383b3e | 0 | 0,6 | pastilles qui suggèrent les trous des profilés |
 
 | Ressource | Valeur |
 |---|---|
-| Origine | modèles originaux TinyTracks produits par `generate.py --style tb` (fonctions `span_tb`, `bridge_end_tb`, `pier_element_tb`, `course_block`, `side_section_tb`) ; inspiration géométrique d'un pont ferroviaire en briques à travées, aucune géométrie, aucun nom ni visuel externe ; tracés p203 importés |
-| Paramètres | constantes communes, plus `TB_CHAMFER`, `TB_BOTTOM_CHORD`, `TB_TOP_CHORD`, `TB_TOP_TILE`, `TB_TILE_IN`, `TB_TILE_OUT`, `TB_POST_DEPTH`, `TB_DIAGONAL_DEPTH`, `TB_NODE_HALF`, `TB_NODE_THICKNESS`, `TB_COURSE`, `TB_PIER_BEVEL` |
+| Origine | modèles originaux TinyTracks produits par `generate.py --style tb` (fonctions `truss_panel`, `truss_single`, `truss_deck`, `top_cross`, classe `TrussBuilder`, `pier_element_tb`, `course_block`) ; inspiration géométrique d'un pont jouet à treillis traversant, aucune géométrie, aucun nom ni visuel externe ; tracés p203 importés |
+| Paramètres | constantes communes, plus `TB_MEMBER`, `TB_GIRDER_OUT`, `TB_POST_IN`, `TB_POST_OUT`, `TB_BOTTOM_CHORD`, `TB_TOP_CHORD`, `TB_TOP_STRUT`, `TB_TOP_BRACE`, `TB_BRACE_WIDTH`, `TB_SINGLE_INSET`, `TB_SHOE_LENGTH`, `TB_HOLE_PITCH`, `TB_HOLE_HALF`, `TB_HOLE_PROTRUSION`, `TB_SPAN_BUDGET`, `TB_VERTICAL_MARGIN`, `RAIL_TOP`, `TB_PIER_BEVEL` |
 | Licence | modèles 3D originaux : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; le script générateur relève de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
 
-Sans `--style`, le générateur produit le style bois, octet pour octet identique aux fichiers versionnés. Le journal du style tb affiche les noms d'éléments communs (`bridge_span`…) ; les fichiers écrits portent bien le préfixe `bridge_tb_`.
+Les assises de pile font 4 plaques (une par élément) pour la même raison que les colonnes de supports : la base des éléments vaut 4 + 4k plaques. Chaque assise a un chanfrein supérieur de 0,01 qui dessine le joint.
+
+Sans `--style`, le générateur produit le style bois, octet pour octet identique aux fichiers versionnés. Deux générations tb successives sont identiques octet pour octet. Le journal du style tb affiche les noms d'éléments sans préfixe (`bridge_span_end`…) ; les fichiers écrits portent bien le préfixe `bridge_tb_`.
 
 ## Reste à faire (P6.F, après P6.C)
 
-- Commande pont ou viaduc sur une sélection de rails en hauteur ; pose des travées sur les droits et les courbes R40, des extrémités aux deux ports libres de la sélection, et des piles de hauteur `A − 3`.
+- Commande pont ou viaduc sur une sélection de rails en hauteur ; pose des travées sur les droits et les courbes R40, des extrémités aux deux ports libres de la sélection (style bois) ou des panneaux `_end`, `_exit` et `_single` selon la règle de choix (style tb), et des piles de hauteur `A − 3`.
 - Supports automatiques P6.E : les supprimer sous les raccords internes du pont et sous les deux ports d'extrémité, où les piles les remplacent. Décider du cas des pièces non habillables (aiguillage, croisement, rampe) dans une sélection.
 - Refuser un pont quand A < 11 plaques, et refuser une pile posée sur une voie inférieure (comme les supports).
 - Recette en jeu : lecture sous le flou et l'éclairage du pipeline, et passage des trains en courbe.

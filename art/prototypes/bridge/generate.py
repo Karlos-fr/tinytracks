@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """@file generate.py
-@brief Produit l'habillage modulaire du pont (P6.F) : travées, extrémité et pile, style bois et laiton ou briques grises (`--style tb`).
+@brief Produit l'habillage modulaire du pont (P6.F) : style bois et laiton (travées, extrémité, pile) ou treillis traversant gris (`--style tb`, panneaux courant, d'about, de sortie et seul).
 
 Repère commun aux travées et à l'extrémité : celui du rail habillé (origine au port
 d'entrée, sur l'axe de la voie, au dessous des traverses ; voie vers -Z ; X à droite ;
@@ -122,37 +122,49 @@ PALETTE = {
     'wood': ('#c9a27e', .0, .7), 'wood_dark': ('#a8784f', .0, .7),
     'brass': ('#d9a957', .8, .35), 'brass_dark': ('#a87a3e', .8, .45),
     'plastic_dark': ('#595d60', .0, .45), 'plastic_light': ('#a0a5a9', .0, .45),
+    'plastic_hole': ('#383b3e', .0, .6),
 }
 """Matières PBR partagées avec les supports, nommées comme dans les GLB (bois et laiton, puis plastique du style tb)."""
 
-# --- Style tb (briques grises) : même interface, seules les formes et matières changent ---
+# --- Style tb : pont à treillis traversant gris (poutres plus hautes que le train) ---
 STYLES = ('wood', 'tb')
-"""Styles disponibles : `wood` (bois et laiton, `bridge_*`) et `tb` (briques grises, `bridge_tb_*`)."""
-TB_CHAMFER = .004
-"""Chanfrein des pièces du style tb : arêtes nettes de brique moulée."""
-TB_BOTTOM_CHORD = (-.05, .09)
-"""Membrure basse tb (y bas, y haut), plus haute que la membrure bois ; dessus sous y = 0,1."""
-TB_TOP_CHORD = (.29, .39)
-"""Membrure haute tb (y bas, y haut)."""
-TB_TOP_TILE = (.39, .405)
-"""Couvre-joint gris clair sur la membrure haute (y bas, y haut) : même sommet que la main courante bois."""
-TB_TILE_IN = .665
-"""Face intérieure du couvre-joint de membrure haute."""
-TB_TILE_OUT = .745
-"""Face extérieure du couvre-joint de membrure haute."""
-TB_POST_DEPTH = .08
-"""Épaisseur tb d'un montant le long de la voie ; coupé de moitié aux raccords."""
-TB_DIAGONAL_DEPTH = .10
-"""Épaisseur horizontale tb des diagonales, mesurée le long de la voie."""
-TB_NODE_HALF = .065
-"""Demi-longueur le long de la voie des plaques de nœud gris clair (sans boulons)."""
-TB_NODE_THICKNESS = .008
-"""Épaisseur des plaques de nœud, collées à la face extérieure des poutres."""
-TB_COURSE = 3 * PLATE
-"""Hauteur d'une assise de brique des extrémités tb : une brique de 3 plaques."""
+"""Styles disponibles : `wood` (bois et laiton, `bridge_*`) et `tb` (treillis traversant gris, `bridge_tb_*`)."""
+TB_MEMBER = .125
+"""Largeur d'un profilé tb façon poutre Technic (1 stud) : membrures, montants, diagonales."""
+TB_GIRDER_OUT = .785
+"""Face extérieure des membrures tb (face intérieure à GIRDER_IN, comme le style bois)."""
+TB_POST_IN = .67
+"""Face intérieure des montants et diagonales tb (en retrait de 0,01 des membrures)."""
+TB_POST_OUT = .775
+"""Face extérieure des montants et diagonales tb."""
+TB_BOTTOM_CHORD = (-.05, .075)
+"""Membrure basse tb (y bas, y haut), au niveau du tablier, à côté des traverses."""
+TB_TOP_CHORD = (2.07, 2.195)
+"""Membrure haute tb (y bas, y haut) : dessous à 1,97 unité (126 mm) au-dessus du haut du rail."""
+TB_TOP_STRUT = (2.07, 2.18)
+"""Traverses hautes entre les membrures (y bas, y haut) : leur dessous fixe le gabarit vertical."""
+TB_TOP_BRACE = (2.085, 2.165)
+"""Croix de Saint-André du contreventement supérieur (y bas, y haut)."""
+TB_BRACE_WIDTH = .08
+"""Largeur des barres de la croix de Saint-André, perpendiculairement à la barre."""
+TB_SINGLE_INSET = .5
+"""Pont d'un seul rail : distance le long de la voie entre un port et la tête du montant incliné."""
+TB_SHOE_LENGTH = .2
+"""Longueur des appuis gris clair sous les pieds des montants inclinés, depuis le port d'about."""
+TB_HOLE_PITCH = .125
+"""Pas des pastilles qui suggèrent les trous des profilés (1 stud)."""
+TB_HOLE_HALF = .022
+"""Demi-côté d'une pastille de trou."""
+TB_HOLE_PROTRUSION = .004
+"""Saillie de la pointe d'une pastille hors de la face du profilé."""
+TB_SPAN_BUDGET = 2500
+"""Budget indicatif de triangles par panneau de treillis tb."""
+TB_VERTICAL_MARGIN = .3
+"""Marge verticale minimale exigée entre le haut des véhicules et le contreventement supérieur."""
+RAIL_TOP = .1
+"""Haut du rail dans le repère du rail habillé (dessus des champignons)."""
 TB_PIER_BEVEL = .01
 """Chanfrein supérieur des assises de pile tb, qui dessine le joint de chaque assise."""
-
 
 def load_p203():
     """Charge le générateur de rails p203 pour réutiliser ses tracés sans les copier.
@@ -415,82 +427,248 @@ def pier_element(name):
     return m
 
 
-def side_section_tb(side, u0, u1, y0, y1):
-    """Section tb d'une poutre du côté `side` (±1), aux arêtes finement chanfreinées."""
-    lo, hi = (u0, u1) if side > 0 else (-u1, -u0)
-    return chamfered(lo, hi, y0, y1, TB_CHAMFER)
+class TrussBuilder:
+    """Place les membres d'un panneau de treillis tb dans le repère du rail habillé.
 
-
-def span_tb(path, length):
-    """Construit une travée du style tb (treillis de briques grises) sur un rail de longueur `length`.
-
-    Même interface que `span` : tablier de -DECK_PLATES plaques à y = 0, poutres entre
-    GIRDER_IN et GIRDER_OUT, sommet à 0,405, éléments continus coupés dans les plans des
-    ports, demi-montants aux ports et diagonales en V symétriques. Membrures et diagonales
-    plus épaisses et rectilignes, couvre-joint et plaques de nœud gris clair, sans boulons.
+    `flip` retourne la station (s -> length - s) : la variante `_exit` est ainsi la
+    variante `_end` construite depuis l'autre port, sur le même tracé et dans la même
+    pose que le rail (droit comme courbe).
     """
-    m = Parts()
-    deck_top = 0.
+
+    def __init__(self, path, length, flip):
+        """Initialise un panneau vide sur le tracé `path` de longueur développée `length`."""
+        self.path = path
+        self.length = length
+        self.flip = flip
+        self.parts = Parts()
+
+    def s(self, station):
+        """Station réelle d'une station exprimée depuis le port d'about."""
+        return self.length - station if self.flip else station
+
+    def at(self, station, u, y):
+        """Point (station depuis le port d'about, décalage latéral u, hauteur y)."""
+        return at(self.path, self.s(station), u, y)
+
+    def sweep(self, role, s0, s1, section):
+        """Extrude une section entre deux stations (dans l'ordre du tracé réel)."""
+        a, b = sorted((self.s(s0), self.s(s1)))
+        self.parts.add(role, sweep(self.path, a, b, section))
+
+    def quad(self, role, side, bottom, top, u0=TB_POST_IN, u1=TB_POST_OUT):
+        """Membre oblique du plan d'une poutre : arête basse et arête haute horizontales.
+
+        `bottom` et `top` valent (station début, station fin, hauteur) ; les arêtes ont la
+        même longueur, le membre est donc un parallélogramme de largeur constante. En
+        courbe, il est découpé en tronçons de 4,5° au plus qui suivent l'arc : un membre
+        rectiligne d'un bout à l'autre rentrerait vers la voie (flèche intérieure).
+        """
+        (b0, b1, yb), (t0, t1, yt) = bottom, top
+        steps = steps_for(self.path, self.s(min(b0, t0)), self.s(max(b1, t1)))
+        for k in range(steps):
+            points = []
+            for f in (k / steps, (k + 1) / steps):
+                for s_low, s_high in ((b0, t0), (b1, t1)):
+                    for u in (u0, u1):
+                        points.append(self.at(s_low + (s_high - s_low) * f, side * u, yb + (yt - yb) * f))
+            self.parts.add(role, hull(points))
+
+    def pad(self, side, station, y, outer, half=None):
+        """Pastille sombre en pyramide basse qui suggère un trou de profilé Technic.
+
+        `outer` choisit la face extérieure (TB_POST_OUT ou face donnée) ; `half` vaut
+        None pour une pastille entière, ou ±1 pour la demi-pastille d'un demi-montant
+        de port, coupée dans le plan du port et tournée vers l'intérieur de la pièce.
+        """
+        face, direction = outer
+        h = TB_HOLE_HALF
+        lo, hi = (-h, h) if half is None else ((0., h) if half > 0 else (-h, 0.))
+        points = [self.at(station + ds, side * (face - direction * .003), y + dy)
+                  for ds in (lo, hi) for dy in (-h, h)]
+        points.append(self.at(station, side * (face + direction * TB_HOLE_PROTRUSION), y))
+        self.parts.add('plastic_hole', hull(points))
+
+    def pads_along(self, side, start, end, face, spacing=TB_HOLE_PITCH, margin=.07):
+        """Pastilles régulières sur l'axe d'un membre de (s, y) `start` à (s, y) `end`."""
+        (s0, y0), (s1, y1) = start, end
+        length = math.hypot(s1 - s0, y1 - y0)
+        count = max(1, int((length - 2 * margin) / spacing) + 1)
+        used = (count - 1) * spacing
+        for k in range(count):
+            t = (length - used) / 2 / length + k * spacing / length
+            self.pad(side, s0 + (s1 - s0) * t, y0 + (y1 - y0) * t, face)
+
+
+def chord_pads(builder, side, s0, s1, y, face):
+    """Pastilles d'une membrure entre deux stations, au pas TB_HOLE_PITCH, jamais sur un port."""
+    count = max(1, round((s1 - s0) / TB_HOLE_PITCH))
+    pitch = (s1 - s0) / count
+    for k in range(count):
+        builder.pad(side, s0 + (k + .5) * pitch, y, face)
+
+
+def truss_panel(path, length, entry, exit_):
+    """Construit un panneau de pont à treillis traversant (style tb) habillant un rail.
+
+    Repère du rail habillé (origine au port d'entrée, y = 0 au dessous des traverses).
+    `entry` et `exit_` indiquent si le port d'entrée ou de sortie est un about du pont :
+    - (False, False) : panneau courant `bridge_tb_span*`, rectangulaire, demi-montants
+      aux deux ports, V de diagonales, membrure haute continue et croix de Saint-André ;
+    - (True, False) : panneau d'about `*_end`, montant incliné depuis le port d'entrée,
+      demi-montant au port de sortie ; (False, True) : `*_exit`, son symétrique ;
+    - (True, True) : pont d'un seul rail `*_single`, deux montants inclinés.
+    Les éléments continus (tablier, longerons, membrures) sont coupés dans les plans des
+    ports ; les diagonales et montants inclinés restent à l'intérieur de la pièce.
+    """
+    if entry and exit_:
+        return truss_single(path, length)
+    b = TrussBuilder(path, length, exit_ and not entry)
+    about = entry or exit_
+    m = b.parts
+    ph = TB_MEMBER / 2
+    lo_y = TB_BOTTOM_CHORD[1] - .01
+    hi_y = TB_TOP_CHORD[0] + .01
+    mid = length / 2
+    truss_deck(b, [] if about else [0.], [length])
+    top_start = 0.
+    for side in (-1, 1):
+        b.sweep('plastic_dark', 0., length, side_section(side, GIRDER_IN, TB_GIRDER_OUT, *TB_BOTTOM_CHORD))
+        chord_pads(b, side, 0., length, sum(TB_BOTTOM_CHORD) / 2, (TB_GIRDER_OUT, 1))
+        ports = [length] if about else [0., length]
+        for port in ports:
+            # Demi-montant de port : deux pièces raccordées forment un montant entier.
+            inward = 1 if port == 0. else -1
+            s0, s1 = sorted((port, port + inward * ph))
+            b.sweep('plastic_dark', s0, s1, side_section(side, TB_POST_IN, TB_POST_OUT, lo_y, hi_y, False))
+            m.posts.append((side,) + tuple(sorted((b.s(s0), b.s(s1)))))
+            for y in hole_heights(lo_y, hi_y):
+                b.pad(side, port, y, (TB_POST_OUT, 1), inward)
+        # Bras du V côté sortie : du nœud haut du port de sortie au nœud bas du milieu.
+        wh = diagonal_run(mid - ph, TB_TOP_CHORD[0] - TB_BOTTOM_CHORD[1])
+        b.quad('plastic_dark', side, (mid - wh / 2, mid + wh / 2, lo_y), (length - ph - wh, length - ph, hi_y))
+        b.pads_along(side, (mid, lo_y), (length - ph - wh / 2, hi_y), (TB_POST_OUT, 1))
+        if about:
+            # Montant d'about incliné : pied au port d'entrée, tête au nœud haut de sortie.
+            top_y = TB_TOP_CHORD[1]
+            foot_y = TB_BOTTOM_CHORD[0]
+            we = diagonal_run(length - ph, top_y - foot_y)
+            b.quad('plastic_dark', side, (0., we, foot_y), (length - ph - we, length - ph, top_y))
+            # Pastilles sur l'axe du montant, hors des membrures qu'il traverse.
+            b.pads_along(side, (we / 2, foot_y), (length - ph - we / 2, top_y), (TB_POST_OUT, 1), margin=.2)
+            top_start = length - ph - we
+            # Suspente du milieu, du nœud bas jusque sous le montant incliné.
+            slope = (top_y - foot_y) / (length - ph - we)
+            meet = foot_y + (mid + ph - we) * slope
+            b.sweep('plastic_dark', mid - ph, mid + ph, side_section(
+                side, TB_POST_IN, TB_POST_OUT, lo_y, meet, False))
+            for y in hole_heights(lo_y, meet - TB_MEMBER):
+                b.pad(side, mid, y, (TB_POST_OUT, 1))
+            # Appui gris clair sous le pied du montant incliné, sur le chapiteau de pile.
+            b.sweep('plastic_light', 0., TB_SHOE_LENGTH, side_section(
+                side, GIRDER_IN, TB_GIRDER_OUT, -DECK_PLATES * PLATE, TB_BOTTOM_CHORD[0] + .002, False))
+        else:
+            b.quad('plastic_dark', side, (mid - wh / 2, mid + wh / 2, lo_y), (ph, ph + wh, hi_y))
+            b.pads_along(side, (mid, lo_y), (ph + wh / 2, hi_y), (TB_POST_OUT, 1))
+        b.sweep('plastic_dark', top_start, length, side_section(side, GIRDER_IN, TB_GIRDER_OUT, *TB_TOP_CHORD))
+        chord_pads(b, side, top_start, length, sum(TB_TOP_CHORD) / 2, (TB_GIRDER_OUT, 1))
+    # Contreventement supérieur : traverse à chaque nœud haut, croix dans le panneau courant.
+    for port in ([length] if about else [0., length]):
+        s0, s1 = sorted((port, port + (ph if port == 0. else -ph)))
+        b.sweep('plastic_dark', s0, s1, rect(-GIRDER_IN - .01, GIRDER_IN + .01, *TB_TOP_STRUT))
+    if not about:
+        top_cross(b, ph, length - ph)
+    return m
+
+
+def truss_single(path, length):
+    """Pont d'un seul rail (`*_single`) : trapèze à deux montants inclinés.
+
+    Membrure haute de TB_SINGLE_INSET à length - TB_SINGLE_INSET, montant vertical sous
+    chaque bout, V de diagonales vers le nœud bas du milieu et croix de Saint-André.
+    """
+    b = TrussBuilder(path, length, False)
+    m = b.parts
+    ph = TB_MEMBER / 2
+    lo_y = TB_BOTTOM_CHORD[1] - .01
+    hi_y = TB_TOP_CHORD[0] + .01
+    mid = length / 2
+    a = TB_SINGLE_INSET
+    truss_deck(b, [], [])
+    top_y = TB_TOP_CHORD[1]
+    foot_y = TB_BOTTOM_CHORD[0]
+    we = diagonal_run(a, top_y - foot_y)
+    for side in (-1, 1):
+        b.sweep('plastic_dark', 0., length, side_section(side, GIRDER_IN, TB_GIRDER_OUT, *TB_BOTTOM_CHORD))
+        chord_pads(b, side, 0., length, sum(TB_BOTTOM_CHORD) / 2, (TB_GIRDER_OUT, 1))
+        b.sweep('plastic_dark', a - we / 2, length - a + we / 2,
+                side_section(side, GIRDER_IN, TB_GIRDER_OUT, *TB_TOP_CHORD))
+        chord_pads(b, side, a - we / 2, length - a + we / 2, sum(TB_TOP_CHORD) / 2, (TB_GIRDER_OUT, 1))
+        wh = diagonal_run(mid - a, TB_TOP_CHORD[0] - TB_BOTTOM_CHORD[1])
+        for node, inward in ((a, 1), (length - a, -1)):
+            b.sweep('plastic_dark', node - ph, node + ph, side_section(side, TB_POST_IN, TB_POST_OUT, lo_y, hi_y, False))
+            for y in hole_heights(lo_y, hi_y):
+                b.pad(side, node, y, (TB_POST_OUT, 1))
+            foot = 0. if inward > 0 else length
+            b.quad('plastic_dark', side, tuple(sorted((foot, foot + inward * we))) + (foot_y,),
+                   tuple(sorted((node + inward * we / 2, node - inward * we / 2))) + (top_y,))
+            b.pads_along(side, (foot + inward * we / 2, foot_y), (node, top_y), (TB_POST_OUT, 1), margin=.2)
+            b.quad('plastic_dark', side, (mid - wh / 2, mid + wh / 2, lo_y),
+                   tuple(sorted((node + inward * ph, node + inward * (ph + wh)))) + (hi_y,))
+            b.pads_along(side, (mid, lo_y), (node + inward * (ph + wh / 2), hi_y), (TB_POST_OUT, 1))
+        for foot in (0., length):
+            inward = 1 if foot == 0. else -1
+            b.sweep('plastic_light', *sorted((foot, foot + inward * TB_SHOE_LENGTH)), side_section(
+                side, GIRDER_IN, TB_GIRDER_OUT, -DECK_PLATES * PLATE, TB_BOTTOM_CHORD[0] + .002, False))
+    for node in (a, length - a):
+        b.sweep('plastic_dark', node - ph, node + ph, rect(-GIRDER_IN - .01, GIRDER_IN + .01, *TB_TOP_STRUT))
+    top_cross(b, a + ph, length - a - ph)
+    return m
+
+
+def diagonal_run(span_length, rise):
+    """Longueur horizontale d'un membre oblique de largeur TB_MEMBER (mesurée perpendiculairement).
+
+    Pour une pente rise / span_length, l'arête horizontale vaut TB_MEMBER / sin(angle).
+    """
+    return TB_MEMBER * math.hypot(span_length, rise) / rise
+
+
+def hole_heights(y0, y1):
+    """Hauteurs des pastilles d'un montant vertical, au pas TB_HOLE_PITCH, centrées."""
+    count = max(1, int((y1 - y0 - .1) / TB_HOLE_PITCH) + 1)
+    first = (y0 + y1) / 2 - (count - 1) * TB_HOLE_PITCH / 2
+    return [first + k * TB_HOLE_PITCH for k in range(count)]
+
+
+def truss_deck(b, half_nodes_start, half_nodes_end):
+    """Tablier tb : plaque de platelage, deux longerons et entretoises sous la voie.
+
+    Les entretoises sont coupées de moitié aux ports de raccord (stations listées),
+    entières au milieu du panneau ; aucune n'est posée sur un port d'about.
+    """
+    length = b.length
     bottom = -DECK_PLATES * PLATE
-    m.add('plastic_dark', sweep(path, 0., length, rect(-DECK_HALF, DECK_HALF, deck_top - DECK_THICKNESS, deck_top)))
+    b.sweep('plastic_dark', 0., length, rect(-GIRDER_IN - .04, GIRDER_IN + .04, -DECK_THICKNESS, 0.))
     for sign in (-1, 1):
         u = sign * STRINGER_U
-        m.add('plastic_dark', sweep(path, 0., length, rect(u - STRINGER_HALF, u + STRINGER_HALF,
-                                                                bottom, deck_top - DECK_THICKNESS + .002)))
-    pitch = length / PANELS
-    nodes = [k * pitch for k in range(PANELS + 1)]
-    for side in (-1, 1):
-        m.add('plastic_dark', sweep(path, 0., length, side_section_tb(side, GIRDER_IN, GIRDER_OUT, *TB_BOTTOM_CHORD)))
-        m.add('plastic_dark', sweep(path, 0., length, side_section_tb(side, GIRDER_IN, GIRDER_OUT, *TB_TOP_CHORD)))
-        m.add('plastic_light', sweep(path, 0., length, side_section(side, TB_TILE_IN, TB_TILE_OUT, *TB_TOP_TILE, False)))
-        for s in nodes:
-            s0 = max(0., s - TB_POST_DEPTH / 2)
-            s1 = min(length, s + TB_POST_DEPTH / 2)
-            m.add('plastic_dark', sweep(path, s0, s1, side_section(
-                side, POST_IN, POST_OUT, TB_BOTTOM_CHORD[1] - .01, TB_TOP_CHORD[0] + .01, False)))
-            m.posts.append((side, s0, s1))
-            for y0, y1 in ((TB_BOTTOM_CHORD[0] + .015, TB_BOTTOM_CHORD[1] + .03),
-                           (TB_TOP_CHORD[0] - .03, TB_TOP_CHORD[1] - .015)):
-                g0 = max(0., s - TB_NODE_HALF)
-                g1 = min(length, s + TB_NODE_HALF)
-                m.add('plastic_light', sweep(path, g0, g1, side_section(
-                    side, GIRDER_OUT - .002, GIRDER_OUT + TB_NODE_THICKNESS, y0, y1, False)))
-        # Diagonales : panneau pair du bas vers le haut, panneau impair du haut vers le bas.
-        lo = TB_BOTTOM_CHORD[1] - .005
-        hi = TB_TOP_CHORD[0] + .005
-        for k in range(PANELS):
-            a, b = nodes[k], nodes[k + 1]
-            ya, yb = (lo, hi) if k % 2 == 0 else (hi, lo)
-            points = []
-            for u in (POST_IN, POST_OUT):
-                for s, y in ((a, ya), (a + TB_DIAGONAL_DEPTH, ya), (b - TB_DIAGONAL_DEPTH, yb), (b, yb)):
-                    points.append(at(path, s, side * u, y))
-            m.add('plastic_dark', hull(points))
-    return m
+        b.sweep('plastic_dark', 0., length, rect(u - STRINGER_HALF, u + STRINGER_HALF, bottom, -DECK_THICKNESS + .002))
+    ph = TB_MEMBER / 2
+    spans = [(port, port + ph) for port in half_nodes_start] + [(port - ph, port) for port in half_nodes_end]
+    spans.append((length / 2 - ph, length / 2 + ph))
+    for s0, s1 in spans:
+        b.sweep('plastic_dark', s0, s1, rect(-TB_GIRDER_OUT + .01, TB_GIRDER_OUT - .01, bottom, -DECK_THICKNESS + .002))
 
 
-def bridge_end_tb():
-    """Construit l'extrémité du style tb, dans le même repère et la même enveloppe que `bridge_end`.
-
-    Sommier d'une brique (3 plaques) sous la pièce voisine, montant d'about de trois
-    assises de 3 plaques sous un couvre-joint gris clair, mur en aile en deux gradins.
-    """
-    path = P203.straight
-    m = Parts()
-    bottom = -DECK_PLATES * PLATE
-    m.add('plastic_dark', sweep(path, -END_WING, 0., chamfered(-SILL_HALF, SILL_HALF, bottom, 0., TB_CHAMFER)))
-    m.add('plastic_light', sweep(path, -END_WING - .008, -END_WING + .002, rect(-.3, .3, bottom + .03, -.03)))
-    for side in (-1, 1):
-        for k in range(3):
-            m.add('plastic_dark', sweep(path, -END_POST_DEPTH, 0., side_section_tb(
-                side, GIRDER_IN - .005, GIRDER_OUT + .005, k * TB_COURSE, (k + 1) * TB_COURSE)))
-        m.add('plastic_light', sweep(path, -END_POST_DEPTH - .01, .0, side_section_tb(
-            side, GIRDER_IN - .015, GIRDER_OUT + .015, 3 * TB_COURSE, END_CAP[1])))
-        # Mur en aile : deux gradins d'une brique, le plus haut contre le montant.
-        for k, s0 in enumerate((-END_WING, -(END_WING + END_POST_DEPTH) / 2)):
-            m.add('plastic_dark', sweep(path, s0, -END_POST_DEPTH, side_section_tb(
-                side, POST_IN, POST_OUT, k * TB_COURSE, (k + 1) * TB_COURSE)))
-    return m
+def top_cross(b, s0, s1):
+    """Croix de Saint-André entre les deux membrures hautes, de la station s0 à s1."""
+    run = TB_BRACE_WIDTH * math.hypot(s1 - s0, 2 * GIRDER_IN) / (2 * GIRDER_IN)
+    y0, y1 = TB_TOP_BRACE
+    for sign in (-1, 1):
+        points = []
+        for y in (y0, y1):
+            points += [b.at(s0, -sign * (GIRDER_IN + .01), y), b.at(s0 + run, -sign * (GIRDER_IN + .01), y),
+                       b.at(s1 - run, sign * (GIRDER_IN + .01), y), b.at(s1, sign * (GIRDER_IN + .01), y)]
+        b.parts.add('plastic_dark', hull(points))
 
 
 def course_block(center, half, bevel):
@@ -737,21 +915,209 @@ def export(scene, path):
     assert np.allclose(reloaded.bounds, bounds, atol=1e-6), f'{path.name} : relecture'
 
 
-def verify_envelopes(outputs, straight_length, curve_path, curve_length):
-    """Vérifie que chaque élément tb tient dans la boîte englobante de son homologue bois.
+def verify_pier_envelopes(outputs):
+    """Vérifie que chaque élément de pile tb tient dans la boîte englobante de son homologue bois.
 
-    Les poses, ports et altitudes étant communs, un élément tb n'occupe ainsi jamais plus
-    de place que l'élément bois qu'il remplace (à 1e-9 près).
+    Les piles des deux styles se posent de la même façon : un élément tb n'occupe ainsi
+    jamais plus de place que l'élément bois qu'il remplace (à 1e-9 près).
     """
-    wood = {'bridge_span': span(P203.straight, straight_length).scene(),
-            'bridge_span_curve_r40': span(curve_path, curve_length).scene(),
-            'bridge_end': bridge_end().scene()}
-    wood.update({name: pier_element(name).scene() for name in PIER_PLATES})
     for name, scene in outputs:
         low, high = scene.bounds
-        ref_low, ref_high = wood[name].bounds
-        assert np.all(low >= ref_low - 1e-9) and np.all(high <= ref_high + 1e-9),             f'{name} : {low}..{high} hors de {ref_low}..{ref_high}'
-    print(f'enveloppes tb incluses dans les enveloppes bois : {len(outputs)} éléments', flush=True)
+        ref_low, ref_high = pier_element(name).scene().bounds
+        assert np.all(low >= ref_low - 1e-9) and np.all(high <= ref_high + 1e-9), \
+            f'{name} : {low}..{high} hors de {ref_low}..{ref_high}'
+    print(f'enveloppes des piles tb incluses dans les enveloppes bois : {len(outputs)} éléments', flush=True)
+
+
+TB_VARIANTS = {'': (False, False), '_end': (True, False), '_exit': (False, True), '_single': (True, True)}
+"""Variantes de panneau tb : suffixe du GLB -> (port d'entrée about, port de sortie about)."""
+
+
+def connecting_ports(suffix):
+    """Ports (0 = entrée, 1 = sortie) d'une variante qui se raccordent à un autre panneau."""
+    entry, exit_ = TB_VARIANTS[suffix]
+    return [k for k, about in ((0, entry), (1, exit_)) if not about]
+
+
+def verify_span_tb(model, scene, path, length, name, suffix):
+    """Contrôle tablier, ports, demi-montants des ports de raccord et budget d'un panneau tb."""
+    verify_watertight(scene, name)
+    vertices = np.concatenate([g.vertices for g in scene.geometry.values()])
+    _, _, t0 = basis(path, 0.)
+    p1, _, t1 = basis(path, length)
+    assert np.all(vertices @ t0 >= -1e-9), f'{name} : débord au port d entrée'
+    assert np.all((vertices - p1) @ t1 <= 1e-9), f'{name} : débord au port de sortie'
+    deck = scene.geometry['plastic_dark'].vertices
+    assert abs(deck[:, 1][np.abs(deck[:, 1]) < .02].max()) < 1e-12, f'{name} : dessus du tablier'
+    assert abs(vertices[:, 1].min() + DECK_PLATES * PLATE) < 1e-12, f'{name} : dessous du tablier'
+    half = TB_MEMBER / 2
+    for side in (-1, 1):
+        posts = sorted((round(s0, 9), round(s1, 9)) for sd, s0, s1 in model.posts if sd == side)
+        expected = sorted((round(s0, 9), round(s1, 9)) for k in connecting_ports(suffix)
+                          for s0, s1 in [(0., half) if k == 0 else (length - half, length)])
+        assert posts == expected, f'{name} : montants {posts}'
+    count = triangles(scene)
+    assert count < TB_SPAN_BUDGET, f'{name} : {count} triangles'
+    return count
+
+
+def join_pose(first_path, first_length, first_port, second_path, second_length, second_port):
+    """Pose de la seconde pièce pour que son port `second_port` (0 ou 1) touche le port `first_port` de la première.
+
+    Un port de sortie raccordé à un port d'entrée garde le sens de la voie ; deux ports de
+    même nature (pièce retournée, par exemple une courbe posée à gauche) imposent un
+    demi-tour de la seconde pièce autour de Y.
+    """
+    first = port_pose(first_path, first_length * first_port)
+    second = port_pose(second_path, second_length * second_port)
+    if first_port == second_port:
+        first = first @ tm.transformations.rotation_matrix(math.pi, [0, 1, 0])
+    return first @ np.linalg.inv(second)
+
+
+def verify_chain_tb(pieces):
+    """Vérifie toutes les paires de ports de raccord entre panneaux tb (droits et courbes, toutes variantes).
+
+    Les faces de coupe des deux pièces doivent coïncider, matière par matière, à 1e-7 près.
+    @return Nombre de raccords vérifiés.
+    """
+    checked = 0
+    empty = np.zeros((0, 3))
+    for name_a, (scene_a, path_a, length_a, suffix_a) in pieces.items():
+        for port_a in connecting_ports(suffix_a):
+            p, _, t = basis(path_a, length_a * port_a)
+            section_a = plane_section(scene_a, p, t)
+            for name_b, (scene_b, path_b, length_b, suffix_b) in pieces.items():
+                for port_b in connecting_ports(suffix_b):
+                    pose = join_pose(path_a, length_a, port_a, path_b, length_b, port_b)
+                    section_b = plane_section(scene_b, p, t, pose)
+                    # Une matière absente d'une pièce (appuis des variantes d'about) compte pour vide.
+                    for role in sorted(section_a.keys() | section_b.keys()):
+                        assert same_points(section_a.get(role, empty), section_b.get(role, empty)), \
+                            f'{name_a}:{port_a} -> {name_b}:{port_b} : sections {role} différentes'
+                    assert sum(len(v) for v in section_a.values()) > 0
+                    checked += 1
+    return checked
+
+
+def sample_surface(scene, divisions=6):
+    """Points déterministes sur toutes les faces (grille barycentrique), sommets compris.
+
+    Sur une courbe, une barre rectiligne entre deux nœuds rentre vers l'axe entre ses
+    extrémités : le contrôle du gabarit porte donc sur les faces et non sur les seuls sommets.
+    """
+    weights = [(i / divisions, j / divisions) for i in range(divisions + 1) for j in range(divisions + 1 - i)]
+    weights = np.array([(a, b, 1. - a - b) for a, b in weights])
+    out = []
+    for mesh in scene.geometry.values():
+        tri = mesh.vertices[mesh.faces]
+        out.append(np.einsum('kw,fwc->fkc', weights, tri).reshape(-1, 3))
+    return np.concatenate(out)
+
+
+def verify_clearance_tb(scene, vehicles, top, radius, sweep_radius=None):
+    """Vérifie le gabarit du treillis traversant en largeur et en hauteur.
+
+    Largeur : sous le contreventement supérieur et au-dessus du haut du rail, aucun point
+    du pont ne doit approcher l'axe à moins du gabarit balayé (même modèle que
+    `verify_clearance`) plus VEHICLE_MARGIN. Hauteur : au-dessus de ce gabarit balayé,
+    le premier point du pont doit dépasser le haut des véhicules `top` de TB_VERTICAL_MARGIN.
+    `radius` est le rayon du tracé de la pièce (0 pour un droit) ; `sweep_radius`, s'il
+    est donné, remplace le rayon du gabarit balayé (droit voisin d'une courbe).
+    @return (poutres à l'axe, gabarit balayé, marge latérale, gabarit vertical au-dessus
+    du haut du rail, marge au-dessus des véhicules).
+    """
+    points = sample_surface(scene)
+    if radius:
+        lateral = np.abs(np.hypot(points[:, 0] - radius, points[:, 2]) - radius)
+    else:
+        lateral = np.abs(points[:, 0])
+    swept = radius if sweep_radius is None else sweep_radius
+    worst = 0.
+    for _, body, half_length, centre, bogie, bogie_length in vehicles:
+        if swept:
+            envelope = max(body + max(centre ** 2, half_length ** 2 - centre ** 2) / (2 * swept),
+                           bogie + bogie_length ** 2 / (2 * swept))
+        else:
+            envelope = max(body, bogie)
+        worst = max(worst, envelope)
+    side = (points[:, 1] > RAIL_TOP) & (points[:, 1] < TB_TOP_STRUT[0] - 1e-9)
+    clear = lateral[side].min()
+    margin = clear - worst
+    assert margin >= VEHICLE_MARGIN, f'marge latérale {margin}'
+    above = (lateral < worst + VEHICLE_MARGIN) & (points[:, 1] > RAIL_TOP)
+    overhead = points[above, 1].min()
+    vertical = overhead - top
+    assert vertical >= TB_VERTICAL_MARGIN, f'marge verticale {vertical}'
+    return clear, worst, margin, overhead - RAIL_TOP, vertical
+
+
+def vehicle_top(models_dir):
+    """Haut du matériel roulant (caisses et bogie), en unités au-dessus du dessous des traverses."""
+    names = ('loco_diesel', 'wagon_container', 'wagon_open', 'bogie')
+    return max(tm.load(models_dir / f'{name}.glb', force='scene').bounds[1][1] for name in names)
+
+
+def same_cloud(a, b):
+    """Vrai si deux nuages de sommets sont identiques à 1e-6 près (comparaison après tri)."""
+    if a.shape != b.shape:
+        return False
+    ordered = [v[np.lexsort(np.round(v, 6).T[::-1])] for v in (a, b)]
+    return bool(np.allclose(ordered[0], ordered[1], atol=2e-6))
+
+
+def verify_pier(scene, name):
+    """Contrôle étanchéité, hauteur, empreinte et budget d'un élément de pile."""
+    verify_watertight(scene, name)
+    low, high = scene.bounds
+    h = PIER_PLATES[name] * PLATE
+    assert abs(low[1]) < 1e-12 and abs(high[1] - h) < 1e-12, f'{name} : {low[1]}..{high[1]}'
+    assert np.all(np.abs(np.r_[low[[0, 2]], high[[0, 2]]]) <= [FOOT_HALF_X, FOOT_HALF_Z] * 2)
+    count = triangles(scene)
+    assert count < PART_BUDGET
+    print(f'{name} {count} triangles', flush=True)
+
+
+def main_tb(args, straight_length, curve_path, curve_length, radius):
+    """Construit, contrôle et exporte le style tb : panneaux de treillis traversant et piles."""
+    vehicles = vehicle_boxes(args.vehicles)
+    top = vehicle_top(args.vehicles)
+    outputs = []
+    pieces = {}
+    for kind, path, length, rad in (('bridge_span', P203.straight, straight_length, 0.),
+                                    ('bridge_span_curve_r40', curve_path, curve_length, radius)):
+        for suffix, (entry, exit_) in TB_VARIANTS.items():
+            name = kind + suffix
+            model = truss_panel(path, length, entry, exit_)
+            scene = model.scene()
+            count = verify_span_tb(model, scene, path, length, name, suffix)
+            clear, envelope, margin, gauge, vertical = verify_clearance_tb(scene, vehicles, top, rad)
+            line = (f'{name} {count} triangles ; poutres à {clear:.3f}, gabarit {envelope:.3f}, '
+                    f'marge {margin:.3f} ; gabarit vertical {gauge:.3f} au-dessus du rail, '
+                    f'marge {vertical:.3f} au-dessus des véhicules (haut {top:.3f})')
+            if not rad:
+                # Un droit voisin d'une courbe voit aussi le gabarit balayé en courbe.
+                _, curved, curved_margin, _, _ = verify_clearance_tb(scene, vehicles, top, 0., radius)
+                line += f' ; gabarit de courbe {curved:.3f}, marge {curved_margin:.3f}'
+            print(line, flush=True)
+            pieces[name] = (scene, path, length, suffix)
+            outputs.append((name, scene))
+    # La variante de sortie d'un droit est la variante d'about tournée de 180° au port de sortie.
+    turn = port_pose(P203.straight, straight_length) @ tm.transformations.rotation_matrix(math.pi, [0, 1, 0])
+    end_scene, exit_scene = pieces['bridge_span_end'][0], pieces['bridge_span_exit'][0]
+    for role in end_scene.geometry:
+        moved = tm.transformations.transform_points(end_scene.geometry[role].vertices, turn)
+        assert same_cloud(moved, exit_scene.geometry[role].vertices), f'_exit droit : {role}'
+    checked = verify_chain_tb(pieces)
+    print(f'raccords tb : {checked} paires de ports identiques (droits, courbes, about, retournements)', flush=True)
+    piers = []
+    for name in PIER_PLATES:
+        scene = pier_element_tb(name).scene()
+        verify_pier(scene, name)
+        piers.append((name, scene))
+    verify_pier_envelopes(piers)
+    for name, scene in outputs + piers:
+        export(scene, args.output / f'{output_name(name, args.style)}.glb')
 
 
 def main():
@@ -762,12 +1128,8 @@ def main():
     parser.add_argument('--vehicles', type=Path, default=ROOT / 'assets/models',
                         help='Dossier des GLB du matériel roulant pour le contrôle de gabarit')
     parser.add_argument('--style', choices=STYLES, default='wood',
-                        help='wood : bois et laiton (bridge_*) ; tb : briques grises (bridge_tb_*)')
+                        help='wood : bois et laiton (bridge_*) ; tb : treillis traversant gris (bridge_tb_*)')
     args = parser.parse_args()
-    tb = args.style == 'tb'
-    build_span = span_tb if tb else span
-    post_depth = TB_POST_DEPTH if tb else POST_DEPTH
-    deck_role = 'plastic_dark' if tb else 'wood'
     args.output.mkdir(parents=True, exist_ok=True)
     catalogue = P203.load_catalog(args.catalog)
     pieces = {p['id']: p for p in catalogue['pieces']}
@@ -785,21 +1147,22 @@ def main():
     worst = verify_composition()
     print(f'composition des piles {MIN_PIER_PLATES}..{MAX_PLATES} plaques : OK, '
           f'au plus {worst} éléments', flush=True)
+    if args.style == 'tb':
+        main_tb(args, straight_length, curve_path, curve_length, radius)
+        return
     vehicles = vehicle_boxes(args.vehicles)
 
-    straight_model = build_span(P203.straight, straight_length)
+    straight_model = span(P203.straight, straight_length)
     straight_scene = straight_model.scene()
-    count = verify_span(straight_model, straight_scene, P203.straight, straight_length, 'bridge_span',
-                        post_depth, deck_role)
+    count = verify_span(straight_model, straight_scene, P203.straight, straight_length, 'bridge_span')
     joint = verify_chain(straight_scene, P203.straight, straight_length, straight_scene, 'droit-droit')
     clear, envelope, margin = verify_clearance(straight_scene, vehicles, 0.)
     print(f'bridge_span {count} triangles ; raccord {joint} sommets identiques ; '
           f'poutres à {clear:.3f}, gabarit {envelope:.3f}, marge {margin:.3f}', flush=True)
 
-    curve_model = build_span(curve_path, curve_length)
+    curve_model = span(curve_path, curve_length)
     curve_scene = curve_model.scene()
-    count = verify_span(curve_model, curve_scene, curve_path, curve_length, 'bridge_span_curve_r40',
-                        post_depth, deck_role)
+    count = verify_span(curve_model, curve_scene, curve_path, curve_length, 'bridge_span_curve_r40')
     joint = verify_chain(curve_scene, curve_path, curve_length, straight_scene, 'courbe-droit')
     joint += verify_chain(straight_scene, P203.straight, straight_length, curve_scene, 'droit-courbe')
     joint += verify_chain(curve_scene, curve_path, curve_length, curve_scene, 'courbe-courbe')
@@ -807,7 +1170,7 @@ def main():
     print(f'bridge_span_curve_r40 {count} triangles ; raccords {joint} sommets identiques ; '
           f'poutres à {clear:.3f}, gabarit en courbe {envelope:.3f}, marge {margin:.3f}', flush=True)
 
-    end_scene = (bridge_end_tb() if tb else bridge_end()).scene()
+    end_scene = bridge_end().scene()
     verify_watertight(end_scene, 'bridge_end')
     # L'extrémité reste hors du pont : z >= 0 (stations négatives) dans le repère du port.
     assert end_scene.bounds[0][2] >= -1e-9
@@ -819,18 +1182,9 @@ def main():
     outputs = [('bridge_span', straight_scene), ('bridge_span_curve_r40', curve_scene),
                ('bridge_end', end_scene)]
     for name in PIER_PLATES:
-        scene = (pier_element_tb(name) if tb else pier_element(name)).scene()
-        verify_watertight(scene, name)
-        low, high = scene.bounds
-        h = PIER_PLATES[name] * PLATE
-        assert abs(low[1]) < 1e-12 and abs(high[1] - h) < 1e-12, f'{name} : {low[1]}..{high[1]}'
-        assert np.all(np.abs(np.r_[low[[0, 2]], high[[0, 2]]]) <= [FOOT_HALF_X, FOOT_HALF_Z] * 2)
-        count = triangles(scene)
-        assert count < PART_BUDGET
-        print(f'{name} {count} triangles', flush=True)
+        scene = pier_element(name).scene()
+        verify_pier(scene, name)
         outputs.append((name, scene))
-    if tb:
-        verify_envelopes(outputs, straight_length, curve_path, curve_length)
     for name, scene in outputs:
         export(scene, args.output / f'{output_name(name, args.style)}.glb')
 
