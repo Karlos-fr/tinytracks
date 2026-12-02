@@ -173,8 +173,18 @@ bool EditorController::tap(std::optional<core::Vec3> ground) {
  * @return Aucun (void).
  */
 void EditorController::cancel() noexcept {
-    activePiece_.reset();
+    releasePiece();
     selectedRail_.reset();
+}
+
+/**
+ * @brief Repose la pièce tenue en main (type actif, aperçu, aimantation), sans toucher à
+ *        la sélection.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::releasePiece() noexcept {
+    activePiece_.reset();
     preview_.reset();
     candidate_.reset();
     nearbyPorts_.clear();

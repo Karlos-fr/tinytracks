@@ -121,6 +121,11 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
             "overlap shown as refused preview");
     require(editor.tap(overlapping) && editor.rails().size() == 1, "refused preview not placed");
 
+    // Reposer la pièce en main garde la sélection, contrairement à l'annulation.
+    editor.releasePiece();
+    require(!editor.activePiece() && !editor.preview() && editor.selectedRail() == placed.id,
+            "releasing the held piece keeps the selection");
+    editor.selectPiece(0);
     editor.cancel();
     require(!editor.activePiece() && !editor.preview() && !editor.selectedRail(),
             "cancel returns to selection mode");

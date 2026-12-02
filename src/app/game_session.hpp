@@ -282,8 +282,16 @@ private:
      */
     bool applyEditorControls(const ui::ToolbarActions &controls,
                              const platform::InputActions &actions, core::Viewport viewport) {
+        // Recliquer sur la pièce tenue, ou replier la barre d'outils, repose la pièce en main.
         if (controls.piece) {
-            editor_.selectPiece(*controls.piece);
+            if (editor_.activePiece() == *controls.piece) {
+                editor_.releasePiece();
+            } else {
+                editor_.selectPiece(*controls.piece);
+            }
+        }
+        if (controls.toggled && !toolbar_.isOpen()) {
+            editor_.releasePiece();
         }
         // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés. Sur un
         // aperçu aimanté, ces commandes font défiler les variantes de raccord du port visé.

@@ -199,6 +199,20 @@ void checkToolbarInSession() {
         static_cast<void>(pointerFrame(session, raw, layout.tiles[0].center(), false, 1.0 / 60.0));
     }
     require(renderer.last.tooltip == "Droit", "piece tooltip uses the catalogue name");
+    // Recliquer sur la pièce tenue la repose.
+    clickAt(session, raw, layout.tiles[1].center());
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
+    require(!renderer.last.toolbar.tiles[1].active && !renderer.last.preview,
+            "clicking the held piece again releases it");
+    // Replier la barre d'outils repose aussi la pièce tenue.
+    clickAt(session, raw, layout.tiles[0].center());
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
+    require(renderer.last.preview && renderer.last.preview->type.value == "rail.straight",
+            "straight held again");
+    clickAt(session, raw, layout.buttonCenter);
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
+    require(!renderer.last.preview && !renderer.last.toolbar.tiles[0].active,
+            "folding the toolbar releases the held piece");
 }
 } // namespace
 

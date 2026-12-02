@@ -107,6 +107,14 @@ public:
     void cancel() noexcept;
 
     /**
+     * @brief Repose la pièce tenue en main (type actif, aperçu, aimantation), sans toucher à
+     *        la sélection.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void releasePiece() noexcept;
+
+    /**
      * @brief Expose les rails posés dans leur ordre de pose.
      * @param none Aucun paramètre.
      * @return Vue valable jusqu'à la prochaine modification du circuit.
