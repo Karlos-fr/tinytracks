@@ -163,6 +163,18 @@ inline constexpr double kWinkGlow{0.7};
 inline constexpr double kGhostGlow{0.35};
 /** @brief Gonflement relatif maximal d'une pièce copiée au sommet d'un éclat. */
 inline constexpr double kWinkScale{0.05};
+/** @brief Durée d'apparition ou de disparition de la mise en évidence d'un levier survolé. */
+inline constexpr double kLeverHoverSeconds{0.12};
+/** @brief Durée du refus d'un levier (tremblement et lueur rose terre), en secondes. */
+inline constexpr double kLeverRefusalSeconds{0.45};
+/** @brief Amplitude du tremblement d'un levier refusé, en fraction de la course des lames. */
+inline constexpr double kLeverWiggleAmount{0.14};
+/** @brief Nombre d'à-coups du levier refusé pendant sa durée. */
+inline constexpr double kLeverWiggleCycles{3.0};
+/** @brief Rayon minimal de la zone de clic d'un levier à l'écran, en pixels logiques. */
+inline constexpr double kLeverMinPickPixels{20.0};
+/** @brief Rayon du disque miel qui signale un levier survolé, en unités du monde. */
+inline constexpr double kLeverCueRadius{0.26};
 
 /** @brief Voile brun chaud posé sur le jeu derrière le menu Options (opacité maximale). */
 inline constexpr Rgba kVeil{58, 44, 32, 120};

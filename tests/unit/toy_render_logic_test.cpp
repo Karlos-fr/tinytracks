@@ -1,13 +1,15 @@
 /**
  * @file toy_render_logic_test.cpp
  * @brief Recette sans GPU de la logique du rendu « jouet » : ambiances, qualité, cadrage de la
- *        carte d'ombre aligné sur les texels, normales plates et facteurs de matière glTF.
+ *        carte d'ombre aligné sur les texels, normales plates, facteurs de matière glTF et
+ *        mélange des deux poses des aiguillages.
  */
 #include "rendering/camera.hpp"
 #include "rendering/flat_normals.hpp"
 #include "rendering/material_factors.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "rendering/toy_look.hpp"
+#include "rendering/vertex_blend.hpp"
 #include "require_value.hpp"
 
 #include <nlohmann/json.hpp>
@@ -22,6 +24,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -445,6 +448,85 @@ void checkExportedNormals(const std::filesystem::path &models) {
     }
 }
 
+/**
+ * @brief Vérifie le mélange des poses : détection des maillages mobiles, interpolation des
+ *        positions et normales renormalisées, bornes et tailles incohérentes.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkVertexBlend() {
+    using namespace tinytracks::rendering;
+    const std::vector<float> from{0.0F, 0.0F, 0.0F, 1.0F, 2.0F, 3.0F};
+    const std::vector<float> to{1.0F, 0.0F, -1.0F, 1.0F, 2.0F, 3.0F};
+    require(posesDiffer(from, to) && !posesDiffer(from, from), "mobile mesh detection");
+    require(!posesDiffer(from, std::vector<float>{0.0F}), "size mismatch is not a mobile mesh");
+    std::vector<float> out(6);
+    require(blendPositions(from, to, 0.25, out) && near(out[0], 0.25) && near(out[2], -0.25) &&
+                near(out[4], 2.0),
+            "positions interpolated");
+    require(blendPositions(from, to, 3.0, out) && near(out[0], 1.0), "blend clamped to 1");
+    require(blendPositions(from, to, -1.0, out) && near(out[0], 0.0), "blend clamped to 0");
+    std::vector<float> wrong(3);
+    require(!blendPositions(from, to, 0.5, wrong), "size mismatch refused");
+    const std::vector<float> up{0.0F, 1.0F, 0.0F, 1.0F, 0.0F, 0.0F};
+    const std::vector<float> side{1.0F, 0.0F, 0.0F, -1.0F, 0.0F, 0.0F};
+    require(blendNormals(up, side, 0.5, out), "normals interpolated");
+    require(near(out[0], std::sqrt(0.5), 1e-6) && near(out[1], std::sqrt(0.5), 1e-6),
+            "blended normal renormalised");
+    require(near(out[3], 1.0) || near(out[3], -1.0), "opposite normals keep a unit normal");
+    require(blendNormals(up, side, 0.0, out) && near(out[1], 1.0), "normal at the first pose");
+}
+
+/**
+ * @brief Vérifie que les deux poses statiques de chaque aiguillage ont la même structure
+ *        (mêmes maillages, mêmes nombres de sommets et d'indices), condition du mélange.
+ * @param models Dossier assets/models contenant les GLB versionnés.
+ * @return Aucun (void).
+ */
+void checkTurnoutPoses(const std::filesystem::path &models) {
+    for (const auto *hand : {"left", "right"}) {
+        const std::string stem = std::string("turnout_r40_") + hand;
+        const auto straight = readGlbJson(models / (stem + ".glb"));
+        const auto diverging = readGlbJson(models / (stem + "_diverging.glb"));
+        const auto &meshesA = straight.at("meshes");
+        const auto &meshesB = diverging.at("meshes");
+        require(meshesA.size() == meshesB.size(), "same mesh count in both poses");
+        std::size_t moving = 0;
+        for (std::size_t index = 0; index < meshesA.size(); ++index) {
+            const auto &primitivesA = meshesA.at(index).at("primitives");
+            const auto &primitivesB = meshesB.at(index).at("primitives");
+            require(primitivesA.size() == primitivesB.size(), "same primitives");
+            for (std::size_t primitive = 0; primitive < primitivesA.size(); ++primitive) {
+                const auto &a = primitivesA.at(primitive);
+                const auto &b = primitivesB.at(primitive);
+                const auto count = [](const nlohmann::json &document, const nlohmann::json &item,
+                                      const char *attribute) {
+                    const auto accessor =
+                        attribute == nullptr
+                            ? item.at("indices").get<std::size_t>()
+                            : item.at("attributes").at(attribute).get<std::size_t>();
+                    return document.at("accessors").at(accessor).at("count").get<std::size_t>();
+                };
+                require(count(straight, a, "POSITION") == count(diverging, b, "POSITION") &&
+                            count(straight, a, nullptr) == count(diverging, b, nullptr),
+                        "same vertex and index counts in both poses");
+                const auto bounds = [](const nlohmann::json &document, const nlohmann::json &item) {
+                    const auto &accessor =
+                        document.at("accessors")
+                            .at(item.at("attributes").at("POSITION").get<std::size_t>());
+                    return std::pair{accessor.at("min"), accessor.at("max")};
+                };
+                if (bounds(straight, a) != bounds(diverging, b)) {
+                    ++moving;
+                }
+            }
+        }
+        // Lames, tringle et levier : au moins trois maillages bougent (une lame peut garder sa
+        // boîte englobante), le reste de la pièce est identique.
+        require(moving >= 3 && moving <= 4, "only the mechanism differs between the poses");
+    }
+}
+
 } // namespace
 
 /**
@@ -465,6 +547,8 @@ int main(int argc, char **argv) {
         checkFlatNormals();
         checkMaterialFactors(argv[1]);
         checkExportedNormals(argv[1]);
+        checkVertexBlend();
+        checkTurnoutPoses(argv[1]);
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -237,32 +237,80 @@ Matrix placement(Vector3 position, float angleDegrees, Vector3 scale) noexcept {
 }
 
 /**
+ * @brief Choisit le modèle à dessiner pour une pièce : statique, ou aiguillage posé entre ses
+ *        deux positions.
+ * @param frame Image contenant la pose des aiguillages.
+ * @param models Cache des modèles statiques (voie directe sous l'identifiant du type, voie
+ *        déviée sous l'identifiant suivi de kDivergingModelSuffix).
+ * @param animator Copies de travail des aiguillages, posées à la demande.
+ * @param rail Pièce à dessiner.
+ * @param posed Vrai pour une pièce posée ou soulevée dont l'état est connu ; faux pour un aperçu
+ *        ou un fantôme de collage, toujours en voie directe.
+ * @return Modèle valable jusqu'au prochain appel, ou nullptr si le type n'est pas chargé.
+ */
+const Model *railModel(const tinytracks::rendering::RenderFrame &frame,
+                       const tinytracks::rendering::ResourceCache &models,
+                       tinytracks::rendering::TurnoutAnimator &animator,
+                       const tinytracks::railway::PlacedRail &rail, bool posed) {
+    using tinytracks::rendering::RaylibModel;
+    constexpr double kRestTolerance{1e-4};
+    const auto *resource = dynamic_cast<const RaylibModel *>(models.get(rail.type.value));
+    if (resource == nullptr) {
+        return nullptr;
+    }
+    if (!posed) {
+        return &resource->model();
+    }
+    const auto view =
+        std::ranges::find(frame.turnouts, rail.id, &tinytracks::rendering::TurnoutView::rail);
+    if (view == frame.turnouts.end() || view->blend <= kRestTolerance) {
+        return &resource->model();
+    }
+    if (view->blend < 1.0 - kRestTolerance) {
+        if (const Model *animated = animator.pose(rail.type.value, view->blend)) {
+            return animated;
+        }
+    }
+    // Voie déviée au repos, ou repli sans animation : la pose statique la plus proche.
+    if (view->blend >= 0.5) {
+        const auto *diverging = dynamic_cast<const RaylibModel *>(models.get(
+            rail.type.value + std::string(tinytracks::rendering::kDivergingModelSuffix)));
+        if (diverging != nullptr) {
+            return &diverging->model();
+        }
+    }
+    return &resource->model();
+}
+
+/**
  * @brief Dessine les instances ferroviaires, leurs rebonds de pose et l'aperçu animé.
  * @param frame Image contenant instances, sélection, rebonds, secousses et aperçu.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
  * @return Aucun (void).
  */
 void drawRails(const tinytracks::rendering::RenderFrame &frame,
                const tinytracks::rendering::ResourceCache &models,
+               tinytracks::rendering::TurnoutAnimator &animator,
                tinytracks::rendering::ToyPipeline &painter) {
     using tinytracks::rendering::DrawStyle;
     // Dessine un modèle au pivot (x, z), tourné de angleDegrees et mis à l'échelle autour du
     // centre (centerX, centerZ) : le modèle a son origine au pivot, d'où le décalage du pivot.
-    const auto drawRail = [&models, &painter](const tinytracks::railway::PlacedRail &rail,
-                                              Color tint, float angleDegrees, double x, double z,
-                                              double scale, double centerX, double centerZ,
-                                              DrawStyle style) {
-        const auto *resource =
-            dynamic_cast<const tinytracks::rendering::RaylibModel *>(models.get(rail.type.value));
-        if (resource == nullptr) {
+    // Un aiguillage posé est dessiné à la pose de son mécanisme ; l'aperçu reste en voie directe.
+    const auto drawRail = [&frame, &models, &animator, &painter](
+                              const tinytracks::railway::PlacedRail &rail, Color tint,
+                              float angleDegrees, double x, double z, double scale, double centerX,
+                              double centerZ, DrawStyle style, bool posed = true) {
+        const Model *model = railModel(frame, models, animator, rail, posed);
+        if (model == nullptr) {
             return;
         }
         const Vector3 position{static_cast<float>(centerX + (x - centerX) * scale), 0.0F,
                                static_cast<float>(centerZ + (z - centerZ) * scale)};
         const auto factor = static_cast<float>(scale);
-        painter.drawModel(resource->model(),
-                          placement(position, angleDegrees, {factor, factor, factor}), tint, style);
+        painter.drawModel(*model, placement(position, angleDegrees, {factor, factor, factor}), tint,
+                          style);
     };
     namespace theme = tinytracks::ui::theme;
     // Pulsation lente et légère : le miel de la sélection respire vers le miel pâle.
@@ -333,7 +381,7 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
                                       : toColor(tinytracks::ui::theme::kRose, 0.75),
                  -static_cast<float>(frame.previewAngle * 180.0 / std::numbers::pi), frame.previewX,
                  frame.previewZ, frame.previewScale, frame.previewX + frame.previewCenterOffsetX,
-                 frame.previewZ + frame.previewCenterOffsetZ, DrawStyle::LitNoCast);
+                 frame.previewZ + frame.previewCenterOffsetZ, DrawStyle::LitNoCast, false);
     }
 }
 
@@ -341,6 +389,7 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
  * @brief Dessine une passe des pièces en main, soulevées et agrandies autour de leur centre.
  * @param frame Image contenant les pièces soulevées, leur hauteur et leur échelle.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle.
  * @param tint Teinte multipliée à la couleur de base des modèles.
  * @param style Éclairée sans ombre portée, ou plate pour une passe additive.
@@ -348,13 +397,14 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
  */
 void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
                     const tinytracks::rendering::ResourceCache &models,
+                    tinytracks::rendering::TurnoutAnimator &animator,
                     tinytracks::rendering::ToyPipeline &painter, Color tint,
                     tinytracks::rendering::DrawStyle style) {
     const double scale = frame.liftScale;
     for (const auto &lifted : frame.liftedRails) {
-        const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
-            models.get(lifted.rail.type.value));
-        if (resource == nullptr) {
+        // Un aiguillage déplacé garde sa position ; le fantôme d'un collage part en voie directe.
+        const Model *model = railModel(frame, models, animator, lifted.rail, !frame.liftGhost);
+        if (model == nullptr) {
             continue;
         }
         const Vector3 position{
@@ -362,7 +412,7 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
             static_cast<float>(frame.liftHeight),
             static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
         const auto factor = static_cast<float>(scale);
-        painter.drawModel(resource->model(),
+        painter.drawModel(*model,
                           placement(position,
                                     -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
                                     {factor, factor, factor}),
@@ -375,11 +425,13 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
  *        agrandies autour du centre du groupe.
  * @param frame Image contenant les pièces soulevées et leur hauteur.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle.
  * @return Aucun (void).
  */
 void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
                      const tinytracks::rendering::ResourceCache &models,
+                     tinytracks::rendering::TurnoutAnimator &animator,
                      tinytracks::rendering::ToyPipeline &painter) {
     namespace theme = tinytracks::ui::theme;
     using tinytracks::rendering::DrawStyle;
@@ -430,12 +482,12 @@ void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
     if (frame.liftGhost) {
         tint = toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostAlpha);
     }
-    drawLiftedPass(frame, models, painter, tint, DrawStyle::LitNoCast);
+    drawLiftedPass(frame, models, animator, painter, tint, DrawStyle::LitNoCast);
     // Un fantôme reçoit une seconde passe additive de sa teinte : il paraît clair et léger au
     // lieu d'assombrir le bois des traverses.
     if (frame.liftGhost) {
         BeginBlendMode(BLEND_ADDITIVE);
-        drawLiftedPass(frame, models, painter,
+        drawLiftedPass(frame, models, animator, painter,
                        toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostGlow),
                        DrawStyle::Flat);
         EndBlendMode();
@@ -505,6 +557,31 @@ void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
             drawGroundDisc(hint.x, hint.z, 0.06F, radius * 0.45F,
                            toColor(theme::kCreamLight, 0.85));
         }
+    }
+    // Leviers d'aiguillage : anneau miel au survol, rose terre lors d'un refus. L'anneau entoure
+    // le boîtier sans le recouvrir.
+    for (const auto &turnout : frame.turnouts) {
+        const double amount = std::max(turnout.hover, turnout.refusal);
+        if (amount <= 0.0) {
+            continue;
+        }
+        const auto cue = turnout.refusal > 0.0 ? mixColor(theme::kHoney, theme::kRose,
+                                                          std::min(1.0, turnout.refusal * 2.0))
+                                               : toColor(theme::kHoney);
+        const double breathe = 1.0 + 0.06 * wave * turnout.hover;
+        const auto radius = static_cast<float>(theme::kLeverCueRadius * breathe);
+        const Vector3 center{static_cast<float>(turnout.leverX), 0.07F,
+                             static_cast<float>(turnout.leverZ)};
+        const Color ring{cue.r, cue.g, cue.b,
+                         static_cast<unsigned char>(std::lround(230.0 * amount))};
+        for (int line = 0; line < 4; ++line) {
+            DrawCircle3D(center, radius - 0.011F * static_cast<float>(line), {1.0F, 0.0F, 0.0F},
+                         90.0F, ring);
+        }
+        const Color halo{cue.r, cue.g, cue.b,
+                         static_cast<unsigned char>(std::lround(70.0 * amount))};
+        DrawCircle3D(center, radius + 0.03F, {1.0F, 0.0F, 0.0F}, 90.0F, halo);
+        DrawCircle3D(center, radius + 0.045F, {1.0F, 0.0F, 0.0F}, 90.0F, halo);
     }
     for (const auto &pulse : frame.placementPulses) {
         if (!pulse.ring) {
@@ -643,6 +720,7 @@ void drawConstructionGrid(double halfExtent, float alpha) {
  * @param frame Données de l'image.
  * @param prototype Modèle GPU optionnel du décor de référence.
  * @param models Cache des modèles ferroviaires indexés par leur type.
+ * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine les modèles.
  * @param shadowPass Vrai pendant la passe d'ombre.
  * @param gridAlpha Opacité de la grille de construction, de 0 à 1.
@@ -650,6 +728,7 @@ void drawConstructionGrid(double halfExtent, float alpha) {
  */
 void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Model *prototype,
                       const tinytracks::rendering::ResourceCache &models,
+                      tinytracks::rendering::TurnoutAnimator &animator,
                       tinytracks::rendering::ToyPipeline &painter, bool shadowPass,
                       float gridAlpha) {
     // Sauge du plateau provisoire : sous le soleil doré et l'étalonnage chaud, une base un peu
@@ -666,9 +745,9 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
             }
             drawConstructionGrid(frame.boardHalfExtent, lit ? gridAlpha : 1.0F);
         }
-        drawRails(frame, models, painter);
+        drawRails(frame, models, animator, painter);
         if (!shadowPass) {
-            drawLiftedRails(frame, models, painter);
+            drawLiftedRails(frame, models, animator, painter);
             drawPlacementCues(frame);
         }
         drawRollingStock(frame, models, painter);
@@ -1677,10 +1756,42 @@ bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
             }
             railModelIds_.push_back(piece.id);
             pieceIds_.push_back(piece.id);
+            if (!piece.divergingModelPath.empty() && !loadTurnoutPose(piece.id, root, piece)) {
+                releaseRailModels();
+                return false;
+            }
         }
     } catch (const std::exception &) {
         releaseRailModels();
         return false;
+    }
+    return true;
+}
+
+/**
+ * @brief Charge la voie déviée d'un aiguillage et prépare l'animation de son mécanisme.
+ * @param id Identifiant du type, dont la voie directe est déjà dans le cache.
+ * @param root Répertoire de l'exécutable et de ses assets.
+ * @param piece Définition d'aiguillage du catalogue.
+ * @return Vrai si la voie déviée est chargée ; une animation impossible n'est qu'un avertissement
+ *         (les poses statiques restent disponibles).
+ */
+bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesystem::path &root,
+                                     const railway::CatalogPiece &piece) {
+    const auto path = root / piece.divergingModelPath;
+    const std::string key = id + std::string(kDivergingModelSuffix);
+    std::error_code fileError;
+    if (!std::filesystem::is_regular_file(path, fileError) ||
+        !models_.acquire(key, path.string())) {
+        return false;
+    }
+    railModelIds_.push_back(key);
+    const auto *straight = dynamic_cast<const RaylibModel *>(models_.get(id));
+    const auto *diverging = dynamic_cast<const RaylibModel *>(models_.get(key));
+    if (straight == nullptr || diverging == nullptr ||
+        !turnouts_.add(id, straight->model(), diverging->model(),
+                       (root / piece.modelPath).string())) {
+        TraceLog(LOG_WARNING, "TinyTracks: animation de l'aiguillage %s indisponible", id.c_str());
     }
     return true;
 }
@@ -1713,6 +1824,7 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
  * @return Aucun (void).
  */
 void RaylibRenderer::releaseRailModels() noexcept {
+    turnouts_.release();
     for (const auto &id : railModelIds_) {
         models_.release(id);
     }
@@ -2150,11 +2262,11 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     const auto contacts = collectContactShadows(frame, bodyBounds_, toRaylib(frame.camera.target));
     pipeline_.beginFrame(width, height, camera, frustum, contacts);
     if (pipeline_.beginShadowPass()) {
-        drawWorldContent(frame, prototype, models_, pipeline_, true, gridAlpha_);
+        drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, true, gridAlpha_);
         pipeline_.endShadowPass();
     }
     pipeline_.beginScenePass(toColor(ui::theme::kBackground));
-    drawWorldContent(frame, prototype, models_, pipeline_, false, gridAlpha_);
+    drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }
@@ -2186,7 +2298,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         pipeline_.composite();
     } else {
         BeginMode3D(camera);
-        drawWorldContent(frame, prototype, models_, pipeline_, false, 1.0F);
+        drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, 1.0F);
         EndMode3D();
     }
     // Interface 2D par-dessus le post-traitement : jamais floutée ni étalonnée.

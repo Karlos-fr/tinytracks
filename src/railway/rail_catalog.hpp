@@ -52,6 +52,14 @@ struct RouteFrame {
     double angle{};
 };
 
+/**
+ * @brief Distance latérale entre l'axe de la voie directe et le boîtier de manœuvre, côté
+ *        opposé à la déviation (boîte switch_case de art/prototypes/p203/animate_turnout.py).
+ */
+inline constexpr double kTurnoutLeverSide = 0.49;
+/** @brief Recul du boîtier de manœuvre au-delà de la pointe des lames, le long de la voie. */
+inline constexpr double kTurnoutLeverSetback = 0.06;
+
 /** @brief Tolérance de fermeture des routes sur leurs ports, en unités de monde. */
 inline constexpr double kRouteEndTolerance = 1e-8;
 
@@ -109,6 +117,11 @@ struct CatalogPiece {
     std::string initialState;
     /** @brief Nœuds mobiles du modèle GLB. */
     std::vector<std::string> mobileNodes;
+    /**
+     * @brief Centre local du boîtier de manœuvre d'un aiguillage, au sol ; origine pour une
+     *        pièce fixe. Dérivé de geometry.hand et geometry.toe comme dans animate_turnout.py.
+     */
+    RailPoint lever;
 };
 
 /** @brief Ensemble de pièces valides chargées depuis le JSON. */
@@ -496,6 +509,12 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
                 if (length + expectedZ < -1e-8 || piece.ports.back().id != "diverging") {
                     fail("Invalid turnout diverging route");
                 }
+                const double toe = geometry.at("toe").get<double>();
+                if (!std::isfinite(toe) || toe <= 0 || toe >= length) {
+                    fail("Invalid turnout toe");
+                }
+                // Le boîtier est du côté opposé à la déviation, juste après la pointe des lames.
+                piece.lever = {-handSign * kTurnoutLeverSide, -(toe + kTurnoutLeverSetback)};
             } else if (piece.ports.back().id != "exit") {
                 fail("Invalid curve exit");
             }

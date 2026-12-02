@@ -252,6 +252,15 @@ const Model &RaylibModel::model() const noexcept {
 }
 
 /**
+ * @brief Donne accès en écriture au modèle, pour l'animation par mélange de sommets.
+ * @param none Aucun paramètre.
+ * @return Référence non propriétaire au modèle Raylib.
+ */
+Model &RaylibModel::editableModel() noexcept {
+    return model_;
+}
+
+/**
  * @brief Abandonne les handles GPU perdus et libère les allocations CPU.
  * @param none Aucun paramètre.
  * @return Aucun (void).

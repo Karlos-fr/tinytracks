@@ -93,6 +93,25 @@ struct RailShake {
     double offsetZ{};
 };
 
+/** @brief Aiguillage posé : pose de son mécanisme et repères de son levier. */
+struct TurnoutView {
+    /** @brief Instance d'aiguillage. */
+    core::InstanceId rail;
+    /**
+     * @brief Pose affichée des lames, de la tringle et du levier : 0 voie directe, 1 voie
+     *        déviée ; tremblement de refus compris, jamais au-delà des butées.
+     */
+    double blend{};
+    /** @brief Abscisse du boîtier de manœuvre, en unités du monde. */
+    double leverX{};
+    /** @brief Ordonnée Z du boîtier de manœuvre, en unités du monde. */
+    double leverZ{};
+    /** @brief Mise en évidence miel du levier survolé, de 0 à 1. */
+    double hover{};
+    /** @brief Lueur rose terre d'une bascule refusée, de 0 à 1. */
+    double refusal{};
+};
+
 /** @brief Données en lecture seule nécessaires à une image du socle. */
 struct RenderFrame {
     /** @brief Scène à présenter pour cette session. */
@@ -193,6 +212,11 @@ struct RenderFrame {
     std::string_view speedUnit;
     /** @brief Libellé traduit de la pastille de marche arrière. */
     std::string_view reverseLabel;
+    /**
+     * @brief Aiguillages posés et pose de leur mécanisme ; un aiguillage absent est dessiné en
+     *        voie directe (aperçu, fantôme de collage, vignettes).
+     */
+    std::span<const TurnoutView> turnouts;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

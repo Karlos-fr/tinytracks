@@ -10,12 +10,14 @@
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_network.hpp"
 #include "railway/route_geometry.hpp"
+#include "railway/turnout_board.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -57,6 +59,11 @@ inline constexpr std::string_view kLocomotiveModelId = "loco_diesel";
 inline constexpr std::string_view kBogieModelId = "bogie";
 /** @brief Identifiant du modèle d'essieu monté, origine au centre de l'axe. */
 inline constexpr std::string_view kWheelsetModelId = "wheelset";
+/**
+ * @brief Marge de sécurité autour des tampons pendant laquelle un aiguillage reste verrouillé,
+ *        en unités ; s'y ajoute la distance parcourue pendant une transition des lames.
+ */
+inline constexpr double kTurnoutClearance = 0.5;
 
 /** @brief Position sur la voie : une route d'un rail posé, un sens et une distance. */
 struct TrackCursor {
@@ -68,6 +75,14 @@ struct TrackCursor {
     railway::TravelDirection direction{railway::TravelDirection::Forward};
     /** @brief Distance depuis le début de la route dans ce sens, comme pour sampleRoute. */
     double distance{};
+};
+
+/** @brief Route d'une pièce occupée par un train. */
+struct OccupiedRoute {
+    /** @brief Instance de rail parcourue. */
+    core::InstanceId rail;
+    /** @brief Indice de la route dans les routes de la pièce du catalogue. */
+    std::size_t route{};
 };
 
 /** @brief Route et rail résolus depuis un curseur, pointeurs non propriétaires. */
@@ -139,21 +154,28 @@ enum class TrainPlacementError : std::uint8_t {
 /**
  * @brief Avance un curseur le long de la voie, d'une route à la suivante.
  *
- * Au bout d'une route, le voisin est cherché par les arêtes externes du graphe. À l'entrée d'un
- * aiguillage, la route retenue est celle de l'état initial de la pièce : les aiguillages restent
- * figés sur cet état jusqu'à leur commande (P6.A). Un delta négatif recule : le curseur est
- * inversé, avancé, puis ré-inversé.
+ * Au bout d'une route, le voisin est cherché par les arêtes externes du graphe. En entrant
+ * par un port d'où partent plusieurs routes (pointe d'un aiguillage), une route déjà parcourue
+ * par le train (held) est prioritaire : la pièce qu'il occupe garde sa branche jusqu'à ce qu'il
+ * l'ait quittée. Sinon la route retenue est celle de la position commandée. En talon, un seul
+ * chemin touche le port d'arrivée : il est suivi quelle que soit la position, qui n'est jamais
+ * modifiée par le train. Un delta négatif recule : le curseur est inversé, avancé, puis
+ * ré-inversé.
  * @param cursor Curseur modifié seulement en cas de succès.
  * @param delta Distance signée, finie, en unités de monde.
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, non propriétaire ; nullptr pour l'état initial du
+ *        catalogue.
+ * @param held Routes occupées par le train, prioritaires sur la position commandée.
  * @return Distance parcourue et état de blocage, ou absence si le curseur n'est plus valide.
  */
-[[nodiscard]] std::optional<AdvanceResult> advanceCursor(TrackCursor &cursor, double delta,
-                                                         const railway::RailCatalog &catalog,
-                                                         const railway::PlacedRailList &rails,
-                                                         const railway::RailNetwork &network);
+[[nodiscard]] std::optional<AdvanceResult>
+advanceCursor(TrackCursor &cursor, double delta, const railway::RailCatalog &catalog,
+              const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+              const railway::TurnoutBoard *turnouts = nullptr,
+              std::span<const OccupiedRoute> held = std::span<const OccupiedRoute>());
 
 /**
  * @brief Calcule la position et la direction monde d'un curseur.
@@ -170,6 +192,9 @@ enum class TrainPlacementError : std::uint8_t {
  * @brief Locomotive qui suit la voie à partir du curseur de son centre.
  *
  * L'avant de la locomotive est du côté du sens du curseur ; une vitesse négative la fait reculer.
+ * Elle mémorise les routes qu'elle couvre, d'un tampon à l'autre : sur un aiguillage pris en
+ * talon par la branche non commandée, ou sur lequel elle a été posée, chaque partie du train
+ * reste sur la même branche jusqu'à ce qu'il ait quitté la pièce, sans modifier l'aiguillage.
  */
 class Train {
 public:
@@ -179,11 +204,13 @@ public:
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
      * @return Locomotive posée, ou motif du refus.
      */
     [[nodiscard]] static std::expected<Train, TrainPlacementError>
     placeOnRail(core::InstanceId rail, const railway::RailCatalog &catalog,
-                const railway::PlacedRailList &rails, const railway::RailNetwork &network);
+                const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+                const railway::TurnoutBoard *turnouts = nullptr);
 
     /**
      * @brief Augmente la vitesse de consigne d'un pas, dans la limite de la vitesse maximale.
@@ -212,47 +239,85 @@ public:
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
      * @return Faux si la voie sous la locomotive n'existe plus : elle doit être retirée.
      */
     [[nodiscard]] bool step(double dt, const railway::RailCatalog &catalog,
                             const railway::PlacedRailList &rails,
-                            const railway::RailNetwork &network);
+                            const railway::RailNetwork &network,
+                            const railway::TurnoutBoard *turnouts = nullptr);
 
     /**
      * @brief Calcule les poses monde de la caisse et des bogies.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
      * @return Poses, ou absence si un bogie n'est plus sur la voie.
      */
     [[nodiscard]] std::optional<TrainPlacement>
     placement(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
-              const railway::RailNetwork &network) const;
+              const railway::RailNetwork &network,
+              const railway::TurnoutBoard *turnouts = nullptr) const;
 
     /**
      * @brief Produit les sept pièces à dessiner : caisse, deux bogies, quatre essieux montés.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
      * @return Pièces dans cet ordre, ou absence si un bogie n'est plus sur la voie.
      */
     [[nodiscard]] std::optional<std::array<core::VehicleInstance, kTrainPartCount>>
     vehicleInstances(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
-                     const railway::RailNetwork &network) const;
+                     const railway::RailNetwork &network,
+                     const railway::TurnoutBoard *turnouts = nullptr) const;
 
     /**
      * @brief Énumère les rails qui portent la locomotive, de l'arrière vers l'avant.
      *
      * La voie est parcourue par petits pas d'un tampon à l'autre ; chaque rail traversé est
-     * retenu une seule fois. L'éditeur s'en sert pour refuser de soulever ces pièces.
+     * retenu une seule fois. L'éditeur s'en sert pour refuser de soulever ces pièces, la
+     * simulation pour refuser de basculer un aiguillage sous le train.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @param behind Marge ajoutée derrière le tampon arrière, en unités, positive ou nulle.
+     * @param ahead Marge ajoutée devant le tampon avant, en unités, positive ou nulle.
      * @return Identifiants sans doublon ; au moins le rail du curseur s'il existe encore.
      */
     [[nodiscard]] std::vector<core::InstanceId>
     occupiedRails(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
-                  const railway::RailNetwork &network) const;
+                  const railway::RailNetwork &network,
+                  const railway::TurnoutBoard *turnouts = nullptr, double behind = 0.0,
+                  double ahead = 0.0) const;
+
+    /**
+     * @brief Énumère les routes parcourues par la locomotive, de l'arrière vers l'avant.
+     *
+     * Même parcours qu'occupiedRails, mais chaque paire (rail, route) est retenue : la
+     * simulation compare la route empruntée sur un aiguillage à sa position commandée.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @param behind Marge ajoutée derrière le tampon arrière, en unités, positive ou nulle.
+     * @param ahead Marge ajoutée devant le tampon avant, en unités, positive ou nulle.
+     * @return Routes sans doublon ; vide si le curseur n'est plus valide.
+     */
+    [[nodiscard]] std::vector<OccupiedRoute> occupiedRoutes(const railway::RailCatalog &catalog,
+                                                            const railway::PlacedRailList &rails,
+                                                            const railway::RailNetwork &network,
+                                                            const railway::TurnoutBoard *turnouts,
+                                                            double behind, double ahead) const;
+
+    /**
+     * @brief Expose les routes couvertes par la locomotive à la fin du dernier pas.
+     * @param none Aucun paramètre.
+     * @return Routes sans doublon, de l'arrière vers l'avant.
+     */
+    [[nodiscard]] std::span<const OccupiedRoute> heldRoutes() const noexcept;
 
     /**
      * @brief Retourne la vitesse actuelle.
@@ -293,12 +358,15 @@ private:
     /**
      * @brief Construit une locomotive immobile à la position donnée.
      * @param cursor Curseur du centre.
+     * @param held Routes couvertes par la locomotive à cette position.
      * @return Aucun (constructeur).
      */
-    explicit Train(TrackCursor cursor) noexcept;
+    Train(TrackCursor cursor, std::vector<OccupiedRoute> held) noexcept;
 
     /** @brief Curseur du centre de la locomotive. */
     TrackCursor cursor_;
+    /** @brief Routes couvertes d'un tampon à l'autre, prioritaires pour le routage. */
+    std::vector<OccupiedRoute> held_;
     /** @brief Vitesse actuelle signée, en unités par seconde. */
     double speed_{};
     /** @brief Vitesse de consigne signée, en unités par seconde. */

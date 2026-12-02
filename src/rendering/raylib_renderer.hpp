@@ -5,12 +5,15 @@
 #pragma once
 
 #include "platform/common/services.hpp"
+#include "railway/rail_catalog.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/toy_look.hpp"
 #include "rendering/toy_pipeline.hpp"
+#include "rendering/turnout_animator.hpp"
 #include "settings/key_bindings.hpp"
 
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
@@ -153,6 +156,17 @@ private:
     bool loadRailModels(std::string_view applicationDirectory);
 
     /**
+     * @brief Charge la voie déviée d'un aiguillage et prépare l'animation de son mécanisme.
+     * @param id Identifiant du type, dont la voie directe est déjà dans le cache.
+     * @param root Répertoire de l'exécutable et de ses assets.
+     * @param piece Définition d'aiguillage du catalogue.
+     * @return Vrai si la voie déviée est chargée ; une animation impossible n'est qu'un
+     *         avertissement (les poses statiques restent disponibles).
+     */
+    bool loadTurnoutPose(const std::string &id, const std::filesystem::path &root,
+                         const railway::CatalogPiece &piece);
+
+    /**
      * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
      * @return Vrai si les trois modèles sont chargés ; sinon le cache ferroviaire est libéré.
@@ -237,6 +251,8 @@ private:
     bool prototypeReady_{};
     /** @brief Identifiants catalogue des modèles ferroviaires détenus par le cache. */
     std::vector<std::string> railModelIds_;
+    /** @brief Copies de travail des aiguillages, posées entre leurs deux positions. */
+    TurnoutAnimator turnouts_;
     /** @brief Identifiants catalogue des pièces de voie, dont on rend les vignettes. */
     std::vector<std::string> pieceIds_;
     /** @brief Police de l'interface, valide si fontReady_ est vrai. */

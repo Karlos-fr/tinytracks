@@ -15,6 +15,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -43,6 +44,22 @@ std::string preferredLocale() {
         return "en";
     }
 #endif
+}
+
+/**
+ * @brief Lit le circuit de développement demandé par TINYTRACKS_DEMO_CIRCUIT.
+ *
+ * La valeur turnouts charge l'ovale de recette des aiguillages (P6.A) ; toute autre valeur, ou
+ * son absence, garde la boucle de présentation par défaut.
+ * @param none Aucun paramètre.
+ * @return Circuit à charger au démarrage.
+ */
+tinytracks::railway::DemoLayout preferredDemoLayout() {
+    const char *value = std::getenv("TINYTRACKS_DEMO_CIRCUIT");
+    if (value != nullptr && std::string_view(value) == "turnouts") {
+        return tinytracks::railway::DemoLayout::Turnouts;
+    }
+    return tinytracks::railway::DemoLayout::Crossings;
 }
 
 #ifdef __EMSCRIPTEN__
@@ -140,6 +157,7 @@ int runApplication(rendering::SceneKind scene) {
 #ifdef __EMSCRIPTEN__
     auto session = std::make_unique<WebSession>(scene);
     session->game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
+    session->game.setDemoLayout(preferredDemoLayout());
     if (!session->renderer.open() ||
         !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
@@ -155,6 +173,7 @@ int runApplication(rendering::SceneKind scene) {
     }
     GameSession game(renderer, scene);
     game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
+    game.setDemoLayout(preferredDemoLayout());
     if (!game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }

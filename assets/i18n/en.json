@@ -8,6 +8,7 @@
     "ui.status.trains.other": "{count} trains",
     "ui.speedometer.unit": "km/h",
     "ui.speedometer.reverse": "R",
+    "ui.turnout.occupied": "A train is on the turnout: wait until it has cleared.",
     "rail.straight": "Straight",
     "rail.curve_r40": "Curve R40",
     "rail.turnout_r40_left": "Left turnout",

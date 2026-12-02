@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 /** @brief État logique du jeu avancé indépendamment du rendu. */
 namespace tinytracks::simulation {
@@ -53,27 +54,43 @@ const railway::PortReference *findNeighbour(const railway::RailNetwork &network,
 /**
  * @brief Choisit la route empruntée en entrant dans une pièce par un port.
  *
- * Plusieurs routes partent du port d'entrée d'un aiguillage : celle de l'état initial est
- * retenue, les aiguillages ne pouvant pas encore être commandés (P6.A).
+ * Plusieurs routes partent de la pointe d'un aiguillage : une route déjà couverte par le train
+ * est prioritaire, sinon celle de l'état demandé est retenue. En talon, une seule route touche
+ * le port : elle est suivie quel que soit l'état.
  * @param piece Pièce franchie.
+ * @param rail Instance franchie, pour reconnaître les routes couvertes par le train.
  * @param port Identifiant du port d'entrée.
+ * @param state État de l'aiguillage, ou chaîne vide pour une pièce fixe.
+ * @param held Routes couvertes par le train.
  * @return Curseur à la distance zéro de la route retenue, instance non renseignée ; absence si
  *         aucune route ne touche ce port.
  */
-std::optional<TrackCursor> enterPiece(const railway::CatalogPiece &piece, std::string_view port) {
+std::optional<TrackCursor> enterPiece(const railway::CatalogPiece &piece, core::InstanceId rail,
+                                      std::string_view port, std::string_view state,
+                                      std::span<const OccupiedRoute> held) {
+    std::optional<std::size_t> first;
     std::optional<std::size_t> chosen;
     for (std::size_t index = 0; index < piece.routes.size(); ++index) {
         const auto &route = piece.routes[index];
         if (route.from != port && route.to != port) {
             continue;
         }
-        if (!chosen) {
-            chosen = index;
-        }
-        if (piece.initialState.empty() || route.state == piece.initialState) {
+        const auto same = [&](const OccupiedRoute &known) {
+            return known.rail == rail && known.route == index;
+        };
+        if (std::ranges::any_of(held, same)) {
             chosen = index;
             break;
         }
+        if (!first) {
+            first = index;
+        }
+        if (!chosen && (state.empty() || route.state == state)) {
+            chosen = index;
+        }
+    }
+    if (!chosen) {
+        chosen = first;
     }
     if (!chosen) {
         return std::nullopt;
@@ -90,12 +107,14 @@ std::optional<TrackCursor> enterPiece(const railway::CatalogPiece &piece, std::s
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+ * @param held Routes couvertes par le train, prioritaires sur la position commandée.
  * @return Bilan de l'avance, ou absence si une route traversée est invalide.
  */
-std::optional<AdvanceResult> advanceForward(TrackCursor &cursor, double delta,
-                                            const railway::RailCatalog &catalog,
-                                            const railway::PlacedRailList &rails,
-                                            const railway::RailNetwork &network) {
+std::optional<AdvanceResult>
+advanceForward(TrackCursor &cursor, double delta, const railway::RailCatalog &catalog,
+               const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+               const railway::TurnoutBoard *turnouts, std::span<const OccupiedRoute> held) {
     AdvanceResult result;
     double remaining = delta;
     for (std::size_t pieces = 0; pieces < kMaxPiecesPerAdvance; ++pieces) {
@@ -126,7 +145,10 @@ std::optional<AdvanceResult> advanceForward(TrackCursor &cursor, double delta,
         if (neighbourPiece == nullptr) {
             return std::nullopt;
         }
-        auto entered = enterPiece(*neighbourPiece, neighbour->port);
+        const std::string_view state = turnouts == nullptr
+                                           ? std::string_view{neighbourPiece->initialState}
+                                           : turnouts->routeState(neighbour->rail, *neighbourPiece);
+        auto entered = enterPiece(*neighbourPiece, neighbour->rail, neighbour->port, state, held);
         if (!entered) {
             return std::nullopt;
         }
@@ -190,18 +212,21 @@ std::optional<TrackCursor> reverseCursor(const TrackCursor &cursor,
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, non propriétaire ; nullptr pour l'état initial du
+ *        catalogue.
+ * @param held Routes occupées par le train, prioritaires sur la position commandée.
  * @return Distance parcourue et état de blocage, ou absence si le curseur n'est plus valide.
  */
-std::optional<AdvanceResult> advanceCursor(TrackCursor &cursor, double delta,
-                                           const railway::RailCatalog &catalog,
-                                           const railway::PlacedRailList &rails,
-                                           const railway::RailNetwork &network) {
+std::optional<AdvanceResult>
+advanceCursor(TrackCursor &cursor, double delta, const railway::RailCatalog &catalog,
+              const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+              const railway::TurnoutBoard *turnouts, std::span<const OccupiedRoute> held) {
     if (!std::isfinite(delta)) {
         return std::nullopt;
     }
     if (delta >= 0.0) {
         TrackCursor work = cursor;
-        const auto result = advanceForward(work, delta, catalog, rails, network);
+        const auto result = advanceForward(work, delta, catalog, rails, network, turnouts, held);
         if (result) {
             cursor = work;
         }
@@ -211,7 +236,7 @@ std::optional<AdvanceResult> advanceCursor(TrackCursor &cursor, double delta,
     if (!work) {
         return std::nullopt;
     }
-    const auto result = advanceForward(*work, -delta, catalog, rails, network);
+    const auto result = advanceForward(*work, -delta, catalog, rails, network, turnouts, held);
     if (!result) {
         return std::nullopt;
     }
@@ -248,9 +273,11 @@ std::optional<WorldPose> sampleCursor(const TrackCursor &cursor,
 /**
  * @brief Construit une locomotive immobile à la position donnée.
  * @param cursor Curseur du centre.
+ * @param held Routes couvertes par la locomotive à cette position.
  * @return Aucun (constructeur).
  */
-Train::Train(TrackCursor cursor) noexcept : cursor_(cursor) {
+Train::Train(TrackCursor cursor, std::vector<OccupiedRoute> held) noexcept
+    : cursor_(cursor), held_(std::move(held)) {
 }
 
 /**
@@ -259,28 +286,33 @@ Train::Train(TrackCursor cursor) noexcept : cursor_(cursor) {
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
  * @return Locomotive posée, ou motif du refus.
  */
-std::expected<Train, TrainPlacementError> Train::placeOnRail(core::InstanceId rail,
-                                                             const railway::RailCatalog &catalog,
-                                                             const railway::PlacedRailList &rails,
-                                                             const railway::RailNetwork &network) {
+std::expected<Train, TrainPlacementError>
+Train::placeOnRail(core::InstanceId rail, const railway::RailCatalog &catalog,
+                   const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+                   const railway::TurnoutBoard *turnouts) {
     TrackCursor cursor{rail, 0, railway::TravelDirection::Forward, 0.0};
     const auto resolved = resolveCursor(cursor, catalog, rails);
     if (!resolved) {
         return std::unexpected(TrainPlacementError::UnknownRail);
     }
     // L'arrière de la locomotive est au début de la route ; l'avant doit encore tenir ensuite.
-    const auto center = advanceCursor(cursor, kTrainHalfLength, catalog, rails, network);
+    const auto center = advanceCursor(cursor, kTrainHalfLength, catalog, rails, network, turnouts);
     if (!center || center->blocked) {
         return std::unexpected(TrainPlacementError::TrackTooShort);
     }
     TrackCursor front = cursor;
-    const auto ahead = advanceCursor(front, kTrainHalfLength, catalog, rails, network);
+    const auto ahead = advanceCursor(front, kTrainHalfLength, catalog, rails, network, turnouts);
     if (!ahead || ahead->blocked) {
         return std::unexpected(TrainPlacementError::TrackTooShort);
     }
-    return Train(cursor);
+    // Les routes couvertes sont celles du parcours qui vient de poser le train : posé sur une
+    // branche non commandée d'un aiguillage, il y reste jusqu'à l'avoir quitté.
+    Train train(cursor, {});
+    train.held_ = train.occupiedRoutes(catalog, rails, network, turnouts, 0.0, 0.0);
+    return train;
 }
 
 /**
@@ -316,12 +348,14 @@ void Train::stop() noexcept {
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
  * @return Faux si la voie sous la locomotive n'existe plus : elle doit être retirée.
  */
 bool Train::step(double dt, const railway::RailCatalog &catalog,
-                 const railway::PlacedRailList &rails, const railway::RailNetwork &network) {
+                 const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+                 const railway::TurnoutBoard *turnouts) {
     if (!std::isfinite(dt) || dt < 0.0) {
-        return placement(catalog, rails, network).has_value();
+        return placement(catalog, rails, network, turnouts).has_value();
     }
     const double maxChange = kTrainAcceleration * dt;
     speed_ += std::clamp(targetSpeed_ - speed_, -maxChange, maxChange);
@@ -330,8 +364,8 @@ bool Train::step(double dt, const railway::RailCatalog &catalog,
     // L'extrémité qui mène (avant en marche avant, arrière en marche arrière) est sondée à
     // demi-longueur plus déplacement : si la voie s'y interrompt, le train s'arrête au bout.
     TrackCursor probe = cursor_;
-    const auto probed =
-        advanceCursor(probe, sign * (kTrainHalfLength + std::abs(move)), catalog, rails, network);
+    const auto probed = advanceCursor(probe, sign * (kTrainHalfLength + std::abs(move)), catalog,
+                                      rails, network, turnouts, held_);
     if (!probed) {
         return false;
     }
@@ -342,7 +376,8 @@ bool Train::step(double dt, const railway::RailCatalog &catalog,
         targetSpeed_ = 0.0;
     }
     if (allowed > 0.0) {
-        const auto moved = advanceCursor(cursor_, sign * allowed, catalog, rails, network);
+        const auto moved =
+            advanceCursor(cursor_, sign * allowed, catalog, rails, network, turnouts, held_);
         if (!moved) {
             return false;
         }
@@ -353,7 +388,12 @@ bool Train::step(double dt, const railway::RailCatalog &catalog,
         }
     }
     // Un bogie hors voie (rail retiré sous l'arrière, par exemple) rend la locomotive invalide.
-    return placement(catalog, rails, network).has_value();
+    if (!placement(catalog, rails, network, turnouts)) {
+        return false;
+    }
+    // Les routes couvertes suivent le train : une pièce quittée par le tampon arrière est oubliée.
+    held_ = occupiedRoutes(catalog, rails, network, turnouts, 0.0, 0.0);
+    return true;
 }
 
 /**
@@ -361,15 +401,19 @@ bool Train::step(double dt, const railway::RailCatalog &catalog,
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
  * @return Poses, ou absence si un bogie n'est plus sur la voie.
  */
 std::optional<TrainPlacement> Train::placement(const railway::RailCatalog &catalog,
                                                const railway::PlacedRailList &rails,
-                                               const railway::RailNetwork &network) const {
+                                               const railway::RailNetwork &network,
+                                               const railway::TurnoutBoard *turnouts) const {
     TrackCursor front = cursor_;
     TrackCursor rear = cursor_;
-    const auto frontMove = advanceCursor(front, kTrainBogieOffset, catalog, rails, network);
-    const auto rearMove = advanceCursor(rear, -kTrainBogieOffset, catalog, rails, network);
+    const auto frontMove =
+        advanceCursor(front, kTrainBogieOffset, catalog, rails, network, turnouts, held_);
+    const auto rearMove =
+        advanceCursor(rear, -kTrainBogieOffset, catalog, rails, network, turnouts, held_);
     if (!frontMove || !rearMove || frontMove->blocked || rearMove->blocked) {
         return std::nullopt;
     }
@@ -394,12 +438,14 @@ std::optional<TrainPlacement> Train::placement(const railway::RailCatalog &catal
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
  * @return Pièces dans cet ordre, ou absence si un bogie n'est plus sur la voie.
  */
 std::optional<std::array<core::VehicleInstance, kTrainPartCount>>
 Train::vehicleInstances(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
-                        const railway::RailNetwork &network) const {
-    const auto poses = placement(catalog, rails, network);
+                        const railway::RailNetwork &network,
+                        const railway::TurnoutBoard *turnouts) const {
+    const auto poses = placement(catalog, rails, network, turnouts);
     if (!poses) {
         return std::nullopt;
     }
@@ -429,42 +475,96 @@ Train::vehicleInstances(const railway::RailCatalog &catalog, const railway::Plac
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
  * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+ * @param behind Marge ajoutée derrière le tampon arrière, en unités, positive ou nulle.
+ * @param ahead Marge ajoutée devant le tampon avant, en unités, positive ou nulle.
  * @return Identifiants sans doublon ; au moins le rail du curseur s'il existe encore.
  */
 std::vector<core::InstanceId> Train::occupiedRails(const railway::RailCatalog &catalog,
                                                    const railway::PlacedRailList &rails,
-                                                   const railway::RailNetwork &network) const {
+                                                   const railway::RailNetwork &network,
+                                                   const railway::TurnoutBoard *turnouts,
+                                                   double behind, double ahead) const {
+    std::vector<core::InstanceId> result;
+    if (!resolveCursor(cursor_, catalog, rails)) {
+        return result;
+    }
+    for (const auto &route : occupiedRoutes(catalog, rails, network, turnouts, behind, ahead)) {
+        if (std::ranges::find(result, route.rail) == result.end()) {
+            result.push_back(route.rail);
+        }
+    }
+    if (std::ranges::find(result, cursor_.rail) == result.end()) {
+        result.push_back(cursor_.rail);
+    }
+    return result;
+}
+
+/**
+ * @brief Énumère les routes parcourues par la locomotive, de l'arrière vers l'avant.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+ * @param behind Marge ajoutée derrière le tampon arrière, en unités, positive ou nulle.
+ * @param ahead Marge ajoutée devant le tampon avant, en unités, positive ou nulle.
+ * @return Routes sans doublon ; vide si le curseur n'est plus valide.
+ */
+std::vector<OccupiedRoute> Train::occupiedRoutes(const railway::RailCatalog &catalog,
+                                                 const railway::PlacedRailList &rails,
+                                                 const railway::RailNetwork &network,
+                                                 const railway::TurnoutBoard *turnouts,
+                                                 double behind, double ahead) const {
     // Pas de parcours nettement plus court que la plus petite pièce : aucun rail n'est sauté.
     constexpr double kProbeStep{0.1};
-    std::vector<core::InstanceId> result;
-    const auto remember = [&result](core::InstanceId id) {
-        if (std::ranges::find(result, id) == result.end()) {
-            result.push_back(id);
+    std::vector<OccupiedRoute> result;
+    const auto remember = [&result](const TrackCursor &probe) {
+        const auto same = [&probe](const OccupiedRoute &known) {
+            return known.rail == probe.rail && known.route == probe.route;
+        };
+        if (std::ranges::find_if(result, same) == result.end()) {
+            result.push_back({probe.rail, probe.route});
         }
     };
     if (!resolveCursor(cursor_, catalog, rails)) {
         return result;
     }
+    const double rearReach =
+        kTrainHalfLength + (std::isfinite(behind) ? std::max(0.0, behind) : 0.0);
+    const double frontReach =
+        kTrainHalfLength + (std::isfinite(ahead) ? std::max(0.0, ahead) : 0.0);
     TrackCursor probe = cursor_;
-    const auto back = advanceCursor(probe, -kTrainHalfLength, catalog, rails, network);
+    const auto back = advanceCursor(probe, -rearReach, catalog, rails, network, turnouts, held_);
     if (!back) {
-        remember(cursor_.rail);
+        remember(cursor_);
         return result;
     }
-    remember(probe.rail);
+    remember(probe);
     double covered = 0.0;
-    const double length = back->traveled + kTrainHalfLength;
+    const double length = back->traveled + frontReach;
     while (covered < length) {
-        const auto moved =
-            advanceCursor(probe, std::min(kProbeStep, length - covered), catalog, rails, network);
+        const auto moved = advanceCursor(probe, std::min(kProbeStep, length - covered), catalog,
+                                         rails, network, turnouts, held_);
         if (!moved || moved->blocked || moved->traveled <= 0.0) {
+            if (moved && moved->traveled > 0.0) {
+                remember(probe);
+            }
             break;
         }
         covered += moved->traveled;
-        remember(probe.rail);
+        remember(probe);
     }
-    remember(cursor_.rail);
+    remember(cursor_);
     return result;
+}
+
+/**
+ * @brief Expose les routes couvertes par la locomotive à la fin du dernier pas.
+ * @param none Aucun paramètre.
+ * @return Routes sans doublon, de l'arrière vers l'avant.
+ */
+std::span<const OccupiedRoute> Train::heldRoutes() const noexcept {
+    return held_;
 }
 
 /**

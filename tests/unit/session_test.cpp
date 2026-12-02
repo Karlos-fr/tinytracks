@@ -1,8 +1,8 @@
 /**
  * @file session_test.cpp
  * @brief Recette sans GPU de la localisation, de la barre d'outils, de la session de jeu, des
- *        gestes de sélection, de déplacement et de copier-coller, et du menu Options branché
- *        (Échap, modalité, réglages appliqués, sauvegardés et relus).
+ *        gestes de sélection, de déplacement et de copier-coller, du menu Options branché
+ *        (Échap, modalité, réglages appliqués, sauvegardés et relus) et du levier des aiguillages.
  */
 #include "app/game_session.hpp"
 #include "require_value.hpp"
@@ -924,6 +924,92 @@ void checkOptionsInSession() {
 }
 
 /**
+ * @brief Vérifie dans la session le levier des aiguillages de l'ovale de recette : survol, clic
+ *        bref qui bascule sans sélectionner, clic ailleurs sur la pièce qui la sélectionne, et
+ *        clic ignoré pendant la transition.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkTurnoutLeverInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    const auto catalog = railway::parseRailCatalog(source);
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLayout(railway::DemoLayout::Turnouts);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session with the turnout oval");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {10.0, 590.0}, false), "first frame");
+    require(renderer.last.turnouts.size() == 2, "two turnouts described to the renderer");
+    const auto first = renderer.last.turnouts.front();
+    require(first.blend == 0.0 && first.hover == 0.0, "turnout starts straight, not hovered");
+    const auto turnoutRail =
+        std::ranges::find(renderer.last.rails, first.rail, &railway::PlacedRail::id);
+    require(turnoutRail != renderer.last.rails.end(), "turnout rail drawn");
+    const auto &definition =
+        *std::ranges::find(catalog.pieces, turnoutRail->type.value, &railway::CatalogPiece::id);
+    rendering::CameraController camera;
+    camera.setTargetBounds(world::FlatBoard::kHalfExtent);
+    const core::Viewport viewport{800.0, 600.0};
+    const auto leverPixel = testing::requireValue(
+        camera.projectGround({first.leverX, 0.0, first.leverZ}, viewport), "lever on screen");
+    const auto center = railway::footprintCenter(definition, turnoutRail->pose);
+    const auto centerPixel = testing::requireValue(
+        camera.projectGround({center.x, 0.0, center.z}, viewport), "turnout on screen");
+    require(std::hypot(leverPixel.x - centerPixel.x, leverPixel.y - centerPixel.y) > 30.0,
+            "lever and piece centre are distinct targets");
+    const auto blendOf = [&renderer](core::InstanceId rail) {
+        const auto found =
+            std::ranges::find(renderer.last.turnouts, rail, &rendering::TurnoutView::rail);
+        return found == renderer.last.turnouts.end() ? -1.0 : found->blend;
+    };
+    // Survol : le levier s'illumine en douceur.
+    static_cast<void>(pointerFrame(session, raw, leverPixel, false, 0.2));
+    const auto hovered =
+        std::ranges::find(renderer.last.turnouts, first.rail, &rendering::TurnoutView::rail);
+    require(hovered != renderer.last.turnouts.end() && hovered->hover > 0.5,
+            "hovered lever is highlighted");
+    // Clic bref sur le levier : bascule, aucune sélection.
+    clickAt(session, raw, leverPixel);
+    require(renderer.last.selection.empty() && !renderer.last.selectedGround,
+            "lever click neither selects the piece nor leaves a picking marker");
+    static_cast<void>(pointerFrame(session, raw, leverPixel, false, 0.1));
+    const double midway = blendOf(first.rail);
+    require(midway > 0.0 && midway < 1.0, "blades are moving");
+    // Un second clic pendant la transition est ignoré, avec un tremblement rose terre.
+    clickAt(session, raw, leverPixel);
+    const auto refused =
+        std::ranges::find(renderer.last.turnouts, first.rail, &rendering::TurnoutView::rail);
+    require(refused != renderer.last.turnouts.end() && refused->refusal > 0.0,
+            "click during the transition is refused visibly");
+    for (int index = 0; index < 5; ++index) {
+        static_cast<void>(pointerFrame(session, raw, {10.0, 590.0}, false, 0.1));
+    }
+    require(blendOf(first.rail) == 1.0, "turnout settles on the diverging route");
+    const auto settled =
+        std::ranges::find(renderer.last.turnouts, first.rail, &rendering::TurnoutView::rail);
+    require(settled != renderer.last.turnouts.end() && settled->hover == 0.0 &&
+                settled->refusal == 0.0,
+            "highlight fades once the pointer leaves the lever");
+    // Clic sur le corps de la pièce : sélection, sans bascule.
+    clickAt(session, raw, centerPixel);
+    require(renderer.last.selection.size() == 1 && renderer.last.selection.front() == first.rail,
+            "click on the piece selects it");
+    static_cast<void>(pointerFrame(session, raw, {10.0, 590.0}, false, 0.3));
+    require(blendOf(first.rail) == 1.0, "selection leaves the turnout alone");
+    // Maj + clic sur le levier : la sélection reste prioritaire (ajout ou retrait).
+    raw.fine = true;
+    clickAt(session, raw, leverPixel);
+    raw.fine = false;
+    static_cast<void>(pointerFrame(session, raw, {10.0, 590.0}, false, 0.3));
+    require(blendOf(first.rail) == 1.0, "shift-click on the lever edits the selection only");
+}
+
+/**
  * @brief Vérifie la lecture au démarrage, l'écriture à la fermeture du menu et de la session,
  *        et le repli avec message sur un fichier illisible.
  * @param none Aucun paramètre.
@@ -1006,11 +1092,12 @@ int main(int argc, char **argv) {
         checkToolbarInSession();
         checkSelectionGestures(argv[1]);
         checkClipboardInSession(argv[1]);
+        checkTurnoutLeverInSession(argv[1]);
         checkRenderPreferences();
         checkOptionsInSession();
         checkSettingsPersistence();
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
-                     "copy-paste, options menu and settings: PASS\n";
+                     "copy-paste, turnout lever, options menu and settings: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

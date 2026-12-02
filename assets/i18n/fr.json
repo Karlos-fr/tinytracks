@@ -8,6 +8,7 @@
     "ui.status.trains.other": "{count} trains",
     "ui.speedometer.unit": "km/h",
     "ui.speedometer.reverse": "AR",
+    "ui.turnout.occupied": "Un train passe sur l'aiguillage : attendez qu'il soit dégagé.",
     "rail.straight": "Droit",
     "rail.curve_r40": "Courbe R40",
     "rail.turnout_r40_left": "Aiguillage gauche",

@@ -9,10 +9,14 @@
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_network.hpp"
+#include "railway/turnout_board.hpp"
 #include "simulation/train.hpp"
 
+#include <cmath>
 #include <cstdint>
+#include <expected>
 #include <optional>
+#include <vector>
 
 /** @brief État logique du jeu avancé indépendamment du rendu. */
 namespace tinytracks::simulation {
@@ -22,7 +26,9 @@ namespace tinytracks::simulation {
  *
  * Seul endroit où le temps logique progresse : l'orchestrateur lui transmet le nombre de pas
  * calculé par l'horloge, jamais un delta réel. Elle possède la locomotive, retirée dès que sa
- * voie disparaît ; la session la repose.
+ * voie disparaît ; la session la repose. Elle possède aussi les positions des aiguillages, dont
+ * les transitions avancent au même pas ; seul le joueur les commande : un train pris en talon par
+ * la branche non commandée passe par sa branche sans modifier l'aiguillage.
  */
 class Simulation {
 public:
@@ -34,6 +40,7 @@ public:
     void reset() noexcept {
         ticks_ = 0;
         train_.reset();
+        turnouts_.clear();
     }
 
     /**
@@ -46,9 +53,47 @@ public:
     void step(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
               const railway::RailNetwork &network) {
         ++ticks_;
-        if (train_ && !train_->step(core::FrameClock::kStepSeconds, catalog, rails, network)) {
+        turnouts_.retain(rails);
+        turnouts_.advance(core::FrameClock::kStepSeconds);
+        if (train_ &&
+            !train_->step(core::FrameClock::kStepSeconds, catalog, rails, network, &turnouts_)) {
             train_.reset();
         }
+    }
+
+    /**
+     * @brief Bascule un aiguillage à la demande du joueur, sauf sous le train ou en transition.
+     *
+     * L'aiguillage est réputé occupé s'il porte une partie du train (tampons et bogies compris),
+     * s'il est à moins de kTurnoutClearance d'un tampon, ou si l'extrémité qui mène pourrait
+     * l'atteindre avant la fin de la transition des lames.
+     * @param rail Instance visée.
+     * @param catalog Catalogue des pièces du circuit.
+     * @param rails Rails posés du circuit.
+     * @param network Graphe des raccords du circuit.
+     * @return Nouvelle position commandée, ou motif typé du refus sans aucun effet.
+     */
+    [[nodiscard]] std::expected<railway::TurnoutPosition, railway::TurnoutSwitchError>
+    toggleTurnout(core::InstanceId rail, const railway::RailCatalog &catalog,
+                  const railway::PlacedRailList &rails, const railway::RailNetwork &network) {
+        std::vector<core::InstanceId> occupied;
+        if (train_) {
+            const double speed = train_->speed();
+            const double reach = std::abs(speed) * railway::kTurnoutTransitionSeconds;
+            const double ahead = kTurnoutClearance + (speed > 0.0 ? reach : 0.0);
+            const double behind = kTurnoutClearance + (speed < 0.0 ? reach : 0.0);
+            occupied = train_->occupiedRails(catalog, rails, network, &turnouts_, behind, ahead);
+        }
+        return turnouts_.toggle(rail, catalog, rails, occupied);
+    }
+
+    /**
+     * @brief Expose les positions et transitions des aiguillages.
+     * @param none Aucun paramètre.
+     * @return Référence valable jusqu'à la prochaine modification de la simulation.
+     */
+    [[nodiscard]] const railway::TurnoutBoard &turnouts() const noexcept {
+        return turnouts_;
     }
 
     /**
@@ -63,7 +108,7 @@ public:
      */
     bool placeTrain(core::InstanceId rail, const railway::RailCatalog &catalog,
                     const railway::PlacedRailList &rails, const railway::RailNetwork &network) {
-        auto placed = Train::placeOnRail(rail, catalog, rails, network);
+        auto placed = Train::placeOnRail(rail, catalog, rails, network, &turnouts_);
         if (!placed) {
             return false;
         }
@@ -127,6 +172,8 @@ private:
     std::uint64_t ticks_{};
     /** @brief Locomotive posée sur la voie, absente après un retrait. */
     std::optional<Train> train_;
+    /** @brief Positions commandées et transitions des aiguillages posés. */
+    railway::TurnoutBoard turnouts_;
 };
 
 } // namespace tinytracks::simulation

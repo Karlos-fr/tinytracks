@@ -12,6 +12,7 @@
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
 #include "railway/demo_circuit.hpp"
+#include "railway/turnout_board.hpp"
 #include "rendering/renderer.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
@@ -77,6 +78,21 @@ struct ShakeTimer {
     double elapsed{};
 };
 
+/** @brief Repères animés du levier d'un aiguillage : survol et refus. */
+struct LeverCue {
+    /** @brief Aiguillage concerné. */
+    core::InstanceId rail;
+    /** @brief Mise en évidence du survol, de 0 à 1, qui suit le pointeur en douceur. */
+    double hover{};
+    /** @brief Temps écoulé depuis le dernier refus, en secondes, ou absence sans refus. */
+    std::optional<double> refusal;
+    /**
+     * @brief Vrai si le refus fait trembler le levier : seulement au repos, un mécanisme encore
+     *        en mouvement n'est pas secoué en plus.
+     */
+    bool shake{};
+};
+
 /**
  * @brief Session de jeu indépendante du lanceur natif ou Web.
  *
@@ -94,6 +110,15 @@ public:
     explicit GameSession(rendering::IRenderer &renderer,
                          rendering::SceneKind scene = rendering::SceneKind::Board) noexcept
         : renderer_(renderer), scene_(scene) {
+    }
+
+    /**
+     * @brief Choisit le circuit chargé par le prochain init (développement et recette).
+     * @param layout Boucle de présentation par défaut, ou ovale de recette des aiguillages.
+     * @return Aucun (void).
+     */
+    void setDemoLayout(railway::DemoLayout layout) noexcept {
+        demoLayout_ = layout;
     }
 
     /**
@@ -142,6 +167,9 @@ public:
         winkTimer_.reset();
         winkRails_.clear();
         winks_.clear();
+        hoveredLever_.reset();
+        leverCues_.clear();
+        turnoutViews_.clear();
         return true;
     }
 
@@ -221,6 +249,7 @@ public:
         updateShakes(seconds);
         updateLiftMotion(seconds);
         updateWinks(seconds);
+        updateLeverCues(seconds);
         draw(batch->interpolation);
         return true;
     }
@@ -512,8 +541,11 @@ private:
         }
         try {
             auto catalog = railway::parseRailCatalog(*source);
-            // Circuit de démonstration : boucle fermée à trois croisements, pour l'essai du train.
-            auto showcase = railway::makeDemoCircuit(catalog);
+            // Circuit de démonstration : boucle fermée à trois croisements, pour l'essai du train ;
+            // l'ovale des aiguillages n'est chargé que sur demande de développement.
+            auto showcase = demoLayout_ == railway::DemoLayout::Turnouts
+                                ? railway::makeTurnoutDemoCircuit(catalog)
+                                : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
             return false;
@@ -588,8 +620,8 @@ private:
         if (!train) {
             return;
         }
-        const auto parts =
-            train->vehicleInstances(editor_.catalog(), editor_.railList(), editor_.network());
+        const auto parts = train->vehicleInstances(editor_.catalog(), editor_.railList(),
+                                                   editor_.network(), &simulation_.turnouts());
         if (parts) {
             vehicles_ = *parts;
             vehicleCount_ = vehicles_.size();
@@ -677,6 +709,10 @@ private:
         if (editor_.pasting() && ground) {
             editor_.updateMove({ground->x, ground->z});
         }
+        hoveredLever_.reset();
+        if (!controls.consumed && !actions.touch && leverCommandAvailable()) {
+            hoveredLever_ = leverUnder(actions.pointer, viewport);
+        }
         if (!controls.consumed) {
             camera_.pan(actions.pan, viewport);
             camera_.orbit(actions.orbit);
@@ -688,6 +724,11 @@ private:
                     editor_.updateMove({target->x, target->z});
                 }
                 finishPaste();
+            } else if (actions.tap && !actions.fine && leverCommandAvailable() &&
+                       toggleLeverAt(actions.pointer, viewport)) {
+                // Clic bref sur un levier : l'aiguillage bascule au lieu d'être sélectionné. Le
+                // marqueur de picking s'efface : l'anneau du levier suffit à montrer la cible.
+                selected_.reset();
             } else if (actions.tap) {
                 // Le point touché est relu après le mouvement de caméra de cette image.
                 selected_ = camera_.pickGround(actions.pointer, viewport);
@@ -851,7 +892,148 @@ private:
         if (!train) {
             return {};
         }
-        return train->occupiedRails(editor_.catalog(), editor_.railList(), editor_.network());
+        return train->occupiedRails(editor_.catalog(), editor_.railList(), editor_.network(),
+                                    &simulation_.turnouts());
+    }
+
+    /**
+     * @brief Indique si un clic peut commander un levier : rien en main, aucun outil actif.
+     * @param none Aucun paramètre.
+     * @return Vrai sans pièce de la palette, collage, déplacement ni geste de glissement.
+     */
+    [[nodiscard]] bool leverCommandAvailable() const noexcept {
+        return !editor_.activePiece() && !editor_.pasting() && !editor_.moving() &&
+               gesture_ != PointerGesture::Move && gesture_ != PointerGesture::Box;
+    }
+
+    /**
+     * @brief Recherche le levier d'aiguillage sous le pointeur.
+     *
+     * La zone de clic vaut kTurnoutLeverPickRadius autour du boîtier, agrandie si besoin pour
+     * couvrir au moins kLeverMinPickPixels à l'écran quand la caméra est éloignée.
+     * @param pointer Position du pointeur, en pixels logiques.
+     * @param viewport Dimensions de la surface.
+     * @return Aiguillage dont le levier est visé, ou absence.
+     */
+    [[nodiscard]] std::optional<core::InstanceId> leverUnder(core::Vec2 pointer,
+                                                             core::Viewport viewport) const {
+        const auto ground = camera_.pickGround(pointer, viewport);
+        if (!ground) {
+            return std::nullopt;
+        }
+        double radius = railway::kTurnoutLeverPickRadius;
+        const auto aside =
+            camera_.pickGround({pointer.x + ui::theme::kLeverMinPickPixels, pointer.y}, viewport);
+        if (aside) {
+            radius = std::max(radius, std::hypot(aside->x - ground->x, aside->z - ground->z));
+        }
+        return railway::turnoutLeverAt(editor_.catalog(), editor_.railList(),
+                                       {ground->x, ground->z}, radius);
+    }
+
+    /**
+     * @brief Bascule l'aiguillage dont le levier est sous le pointeur.
+     *
+     * Un refus (train sur l'aiguillage ou lames encore en mouvement) fait trembler le levier
+     * dans une lueur rose terre ; sous un train, un message bref explique pourquoi.
+     * @param pointer Position du pointeur, en pixels logiques.
+     * @param viewport Dimensions de la surface.
+     * @return Vrai si un levier était visé (le clic est alors consommé, accepté ou non).
+     */
+    bool toggleLeverAt(core::Vec2 pointer, core::Viewport viewport) {
+        const auto lever = leverUnder(pointer, viewport);
+        if (!lever) {
+            return false;
+        }
+        const auto switched = simulation_.toggleTurnout(*lever, editor_.catalog(),
+                                                        editor_.railList(), editor_.network());
+        if (!switched) {
+            auto &cue = leverCue(*lever);
+            cue.refusal = 0.0;
+            cue.shake = !simulation_.turnouts().moving(*lever);
+            if (switched.error() == railway::TurnoutSwitchError::Occupied) {
+                showToast("ui.turnout.occupied");
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @brief Retourne les repères du levier d'un aiguillage, créés au besoin.
+     * @param rail Aiguillage concerné.
+     * @return Référence valable jusqu'à la prochaine modification de leverCues_.
+     */
+    LeverCue &leverCue(core::InstanceId rail) {
+        const auto found = std::ranges::find(leverCues_, rail, &LeverCue::rail);
+        if (found != leverCues_.end()) {
+            return *found;
+        }
+        return leverCues_.emplace_back(LeverCue{rail, 0.0, std::nullopt, false});
+    }
+
+    /**
+     * @brief Fait avancer le survol et les refus des leviers, puis prépare la vue des aiguillages.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateLeverCues(double seconds) {
+        const double elapsed = std::isfinite(seconds) && seconds > 0.0
+                                   ? std::min(seconds, ui::kMaxAnimationStep)
+                                   : 0.0;
+        if (hoveredLever_) {
+            static_cast<void>(leverCue(*hoveredLever_));
+        }
+        for (auto &cue : leverCues_) {
+            const double target = hoveredLever_ && *hoveredLever_ == cue.rail ? 1.0 : 0.0;
+            const double step = elapsed / ui::theme::kLeverHoverSeconds;
+            cue.hover = target > cue.hover ? std::min(target, cue.hover + step)
+                                           : std::max(target, cue.hover - step);
+            if (cue.refusal) {
+                *cue.refusal += elapsed;
+                if (*cue.refusal >= ui::theme::kLeverRefusalSeconds) {
+                    cue.refusal.reset();
+                }
+            }
+        }
+        std::erase_if(leverCues_, [this](const LeverCue &cue) {
+            const bool hovered = hoveredLever_ && *hoveredLever_ == cue.rail;
+            return (cue.hover <= 0.0 && !cue.refusal && !hovered) ||
+                   editor_.railList().find(cue.rail) == nullptr;
+        });
+        turnoutViews_.clear();
+        const auto &board = simulation_.turnouts();
+        for (const auto &rail : editor_.rails()) {
+            const auto piece = std::ranges::find(editor_.catalog().pieces, rail.type.value,
+                                                 &railway::CatalogPiece::id);
+            if (piece == editor_.catalog().pieces.end()) {
+                continue;
+            }
+            const auto lever = railway::turnoutLeverPoint(*piece, rail.pose);
+            if (!lever) {
+                continue;
+            }
+            rendering::TurnoutView view{rail.id, board.blend(rail.id), lever->x, lever->z, 0.0,
+                                        0.0};
+            const auto cue = std::ranges::find(leverCues_, rail.id, &LeverCue::rail);
+            if (cue != leverCues_.end()) {
+                view.hover = cue->hover;
+                if (cue->refusal) {
+                    const double progress = *cue->refusal / ui::theme::kLeverRefusalSeconds;
+                    view.refusal = 1.0 - progress;
+                    // À-coups du levier vers l'autre position, qui reviennent toujours contre la
+                    // butée : le mécanisme « résiste » sans jamais la dépasser.
+                    if (cue->shake) {
+                        const double wiggle =
+                            ui::theme::kLeverWiggleAmount * (1.0 - progress) *
+                            std::abs(std::sin(std::numbers::pi * ui::theme::kLeverWiggleCycles *
+                                              progress));
+                        view.blend = std::clamp(
+                            view.blend < 0.5 ? view.blend + wiggle : view.blend - wiggle, 0.0, 1.0);
+                    }
+                }
+            }
+            turnoutViews_.push_back(view);
+        }
     }
 
     /**
@@ -1453,7 +1635,8 @@ private:
                         speedometer_.view().alpha > 0.0 ? &speedometer_.view() : nullptr,
                         speedText_,
                         catalogs_.text(ui::kSpeedUnitKey),
-                        catalogs_.text(ui::kReverseLabelKey)});
+                        catalogs_.text(ui::kReverseLabelKey),
+                        turnoutViews_});
     }
 
     /**
@@ -1635,6 +1818,14 @@ private:
     std::string_view toastKey_;
     /** @brief Temps d'affichage restant du message bref, en secondes. */
     double toastSeconds_{};
+    /** @brief Circuit chargé par init : boucle par défaut ou ovale de recette des aiguillages. */
+    railway::DemoLayout demoLayout_{railway::DemoLayout::Crossings};
+    /** @brief Aiguillage dont le levier est survolé à cette image, ou absence. */
+    std::optional<core::InstanceId> hoveredLever_;
+    /** @brief Repères animés (survol, refus) des leviers concernés. */
+    std::vector<LeverCue> leverCues_;
+    /** @brief Vue des aiguillages de l'image courante, transmise au renderer. */
+    std::vector<rendering::TurnoutView> turnoutViews_;
 };
 
 } // namespace tinytracks::app

@@ -55,6 +55,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/turnout_board.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/platform/common/keyboard_bindings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/key_bindings.cpp"
@@ -74,7 +75,8 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/flat_normals.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
-    "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp")
+    "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/vertex_blend.cpp")
 target_include_directories(tinytracks_render_logic PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_render_logic PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_render_logic PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -227,6 +229,13 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_train_tests)
     add_test(NAME tinytracks_train_tests COMMAND tinytracks_train_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Aiguillages (P6.A) : bascule, refus, talonnage, routage, conservation de l'état et levier.
+    add_executable(tinytracks_turnout_tests "${PROJECT_SOURCE_DIR}/tests/unit/turnout_test.cpp")
+    target_link_libraries(tinytracks_turnout_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_turnout_tests)
+    add_test(NAME tinytracks_turnout_tests COMMAND tinytracks_turnout_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
@@ -303,7 +312,8 @@ if(TINYTRACKS_BUILD_APP)
         "${PROJECT_SOURCE_DIR}/src/rendering/gl_extensions.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/raylib_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/raylib_model.cpp"
-        "${PROJECT_SOURCE_DIR}/src/rendering/toy_pipeline.cpp")
+        "${PROJECT_SOURCE_DIR}/src/rendering/toy_pipeline.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/turnout_animator.cpp")
     target_include_directories(tinytracks_render PUBLIC "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(tinytracks_render PUBLIC tinytracks_render_logic tinytracks_core)
     target_link_libraries(tinytracks_render PRIVATE raylib nlohmann_json::nlohmann_json)

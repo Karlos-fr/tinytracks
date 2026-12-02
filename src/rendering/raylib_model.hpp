@@ -62,6 +62,16 @@ public:
     [[nodiscard]] const Model &model() const noexcept;
 
     /**
+     * @brief Donne accès en écriture au modèle, pour l'animation par mélange de sommets.
+     *
+     * Réservé à un modèle possédé par son seul utilisateur (copie de travail d'un aiguillage),
+     * jamais à une ressource partagée du cache.
+     * @param none Aucun paramètre.
+     * @return Référence non propriétaire au modèle Raylib.
+     */
+    [[nodiscard]] Model &editableModel() noexcept;
+
+    /**
      * @brief Libère uniquement les allocations CPU après destruction du contexte GPU.
      * @param none Aucun paramètre.
      * @return Aucun (void).

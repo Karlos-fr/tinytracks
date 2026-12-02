@@ -123,6 +123,22 @@ struct Builder {
     }
 
     /**
+     * @brief Positionne en monde un port de la dernière pièce posée.
+     * @param type Identifiant de la dernière pièce posée.
+     * @param id Identifiant local du port.
+     * @return Port absolu, ou absence si la pièce, le port ou la pose sont invalides.
+     */
+    [[nodiscard]] std::optional<tinytracks::railway::RailPort> lastPort(std::string_view type,
+                                                                        std::string_view id) const {
+        const auto *piece = findPiece(catalog, type);
+        const auto *port = piece == nullptr ? nullptr : findPort(*piece, id);
+        if (port == nullptr || rails.size() == 0) {
+            return std::nullopt;
+        }
+        return tinytracks::railway::positionPort(port->geometry, rails.rails().back().pose);
+    }
+
+    /**
      * @brief Traverse une pièce déjà posée dont un port rencontre le port ouvert.
      * @param none Aucun paramètre.
      * @return Absence de valeur en cas de succès, sinon motif d'échec.
@@ -205,6 +221,61 @@ std::expected<PlacedRailList, DemoCircuitError> makeDemoCircuit(const RailCatalo
                            : positionPort(straight->ports.front().geometry, first.pose);
     if (!start || !portsMeet(*start, builder.open)) {
         return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    return std::move(builder.rails);
+}
+
+/**
+ * @brief Construit l'ovale de recette des aiguillages : un aiguillage gauche et un droit, chacun
+ *        avec une voie en impasse.
+ * @param catalog Catalogue validé contenant droits, courbes R40 et les deux aiguillages.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeTurnoutDemoCircuit(const RailCatalog &catalog) {
+    // Port virtuel de départ : extrémité ouest de la ligne nord, sortie vers l'est (cap 8).
+    Builder builder{catalog, {}, {{-8.0, -5.0}, 0, 8, catalog.gauge}};
+    std::optional<DemoCircuitError> error;
+    const auto repeat = [&builder, &error](int count, std::string_view type, std::string_view join,
+                                           std::string_view out) {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, join, out);
+        }
+    };
+    repeat(3, "rail.straight", "entry", "exit");
+    repeat(1, "rail.turnout_r40_left", "entry", "straight");
+    const auto northSpur = builder.lastPort("rail.turnout_r40_left", "diverging");
+    repeat(3, "rail.straight", "entry", "exit");
+    repeat(8, "rail.curve_r40", "entry", "exit");
+    repeat(2, "rail.straight", "entry", "exit");
+    repeat(1, "rail.turnout_r40_right", "straight", "entry");
+    const auto southSpur = builder.lastPort("rail.turnout_r40_right", "diverging");
+    repeat(4, "rail.straight", "entry", "exit");
+    repeat(8, "rail.curve_r40", "entry", "exit");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    const auto &first = builder.rails.rails().front();
+    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto start = straight == nullptr
+                           ? std::nullopt
+                           : positionPort(straight->ports.front().geometry, first.pose);
+    if (!start || !portsMeet(*start, builder.open)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    if (!northSpur || !southSpur) {
+        return std::unexpected(DemoCircuitError::MissingPiece);
+    }
+    // Voie déviée nord : elle part vers le nord-est, une courbe à droite la redresse vers l'est.
+    builder.open = *northSpur;
+    repeat(1, "rail.curve_r40", "entry", "exit");
+    repeat(3, "rail.straight", "entry", "exit");
+    // Voie déviée sud : l'aiguillage pris en talon la lance vers l'est-sud-est ; une courbe à
+    // gauche (raccordée par sa sortie) la redresse vers l'est.
+    builder.open = *southSpur;
+    repeat(1, "rail.curve_r40", "exit", "entry");
+    repeat(3, "rail.straight", "entry", "exit");
+    if (error) {
+        return std::unexpected(*error);
     }
     return std::move(builder.rails);
 }
