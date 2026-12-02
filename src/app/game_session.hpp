@@ -9,7 +9,7 @@
 #include "editor/editor_controller.hpp"
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
-#include "railway/catalog_showcase.hpp"
+#include "railway/demo_circuit.hpp"
 #include "rendering/renderer.hpp"
 #include "simulation/simulation.hpp"
 #include "world/flat_board.hpp"
@@ -169,7 +169,8 @@ private:
         }
         try {
             auto catalog = railway::parseRailCatalog(*source);
-            auto showcase = railway::makeCatalogShowcase(catalog);
+            // Circuit de démonstration : boucle fermée à trois croisements, pour l'essai du train.
+            auto showcase = railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
             return false;

@@ -124,6 +124,8 @@ Jalon : décision explicite du propriétaire sur la direction visuelle obtenue a
 - [ ] P6.A — Clic sur aiguillage, deux états stables et transition animée des lames, tringle et levier ; refuser la bascule sous la locomotive et l'entrée pendant la transition. Vérifier les deux sens et les deux branches dans le jeu.
 - [ ] P6.B — Circuit de démonstration accessible ; cinq minutes de circulation continue, deux branches, marche arrière et extrémité ouverte. Premier wagon seulement après fonctionnement de la locomotive.
 
+  **Avancement du 2 décembre 2026 (non coché)** — À la demande du propriétaire, le jeu démarre sur un circuit d'essai reproduisant sa photo de circuit réel : boucle fermée de 75 pièces (32 droits, 40 courbes R40, 3 croisements) qui se recoupe trois fois, construite par `railway/demo_circuit` et vérifiée par `tinytracks_demo_circuit_tests` (composition, 78 raccords sans extrémité libre, plus de deux tours de train sans arrêt). Restent pour P6.B : deux branches, marche arrière et extrémité ouverte dans le même circuit, et la recette des cinq minutes.
+
 **Jalon prioritaire : premier jeu réellement jouable** sous Windows.
 
 ### Phase 7 — Confort

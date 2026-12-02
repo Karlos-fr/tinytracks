@@ -50,6 +50,7 @@ endfunction()
 add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/catalog_showcase.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/demo_circuit.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
@@ -153,6 +154,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_route_geometry_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_route_geometry_tests)
     add_test(NAME tinytracks_route_geometry_tests COMMAND tinytracks_route_geometry_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    add_executable(tinytracks_demo_circuit_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/demo_circuit_test.cpp")
+    target_link_libraries(tinytracks_demo_circuit_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_demo_circuit_tests)
+    add_test(NAME tinytracks_demo_circuit_tests COMMAND tinytracks_demo_circuit_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     add_executable(tinytracks_editor_controller_tests
