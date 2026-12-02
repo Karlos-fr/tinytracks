@@ -30,12 +30,12 @@ La qualité des modèles V4 reste un objectif : traverses qui suivent les courbe
 | Plateforme | Rôle | Chaîne disponible sur le poste |
 |---|---|---|
 | Windows | Poste de jeu quotidien, recette manuelle du ressenti | MSVC 2022 Build Tools |
-| Linux | Recette automatisée, dont l'interface sous Xvfb | Ubuntu sous WSL2 |
-| Android | Vérification à chaque jalon | SDK et NDK Android |
-| Web | Vérification à chaque jalon | Emscripten (emsdk) |
+| Linux | Vérification ultérieure (recette automatisée, interface sous Xvfb) | Ubuntu sous WSL2 |
+| Android | Vérification ultérieure, au choix du propriétaire | SDK et NDK Android |
+| Web | Vérification ultérieure, au choix du propriétaire | Emscripten (emsdk) |
 
-- **Chaque tâche** : contrôle AGENTS.md, tests métier, build et CTest sous Windows ; recette Linux lorsque la tâche est graphique et qu'un test X11 la couvre.
-- **Chaque jalon** : matrice des quatre plateformes, au minimum build, lancement et affichage de la scène ; plus une session de jeu du propriétaire sous Windows, qui juge le ressenti (agréable, lisible, apaisant). Une plateforme non vérifiée est signalée comme telle.
+- **Chaque tâche** (décision du propriétaire du 2 décembre 2026) : contrôle AGENTS.md, tests métier, build et CTest sous Windows, lancement du jeu sous Windows lorsque la tâche est graphique. Linux, Android et Web ne sont pas recettés à chaque tâche ; chaque recette indique les plateformes non vérifiées.
+- **Matrice des quatre plateformes** : exécutée ultérieurement, au moment choisi par le propriétaire, et au plus tard en phase 9. Session de jeu du propriétaire sous Windows à chaque jalon pour juger le ressenti (agréable, lisible, apaisant).
 - La recette complète de chaque portage (stockage, cycle de vie Android, tactile, performances) reste en phase 9.
 
 ## 4. Reprise des travaux existants
@@ -89,7 +89,9 @@ L'ancienne P2.E (variantes du catalogue) est réduite à l'aiguillage gauche et 
 - [x] P3.B — Découper `GameSession` : contrôleur d'édition (palette, aperçu, pose, sélection, suppression) et emplacement de la simulation à pas fixe dans `src/simulation/`, avec un orchestrateur réduit. Comportement inchangé. Recette : tests existants, nouveaux tests du contrôleur d'édition, recette souris Linux.
 
   **Recette du 2 décembre 2026** — `editor::EditorController` possède catalogue, circuit et graphe, et applique palette, rotation, aperçu, pose, sélection, suppression et annulation ; `simulation::Simulation` reçoit les pas fixes de l'horloge ; `GameSession` ne fait plus que répartir l'image entre ces modules, la caméra et le menu. Le nouveau test `tinytracks_editor_controller_tests` couvre index de palette invalide, rotation, aperçu libre, capturé, hors plateau ou refusé pour chevauchement, pose, sélection, suppression, annulation, aimantation sur le circuit de présentation et reconstruction du graphe après pose et retrait. Contrôle documentaire : 62 fichiers, 0 violation. Linux, chroot Ubuntu 24.04 sous WSL2 : `tools/recipe_linux.py --quality` (GCC 14.2, clang-format et clang-tidy LLVM 20.1.2 bloquants) passe **23/23 CTest**, dont la recette souris X11 complète de l'éditeur depuis deux répertoires. Windows MSVC 2022 : **17/18 CTest**, seul `tinytracks_core_tests` n'est pas lancé à cause de l'échec de liaison Catch2 antérieur (P3.C) ; un dépassement de délai isolé de `tinytracks_link_probe` juste après une nouvelle liaison de l'exécutable ne s'est pas reproduit sur deux exécutions suivantes. Le build Debug du cœur sous ASan/UBSan et le lancement interactif sous Windows n'ont pas été exécutés.
-- [ ] P3.C — Rétablir la matrice : build Windows natif (MSVC) avec CTest entièrement vert, dont la liaison Catch2 de `tinytracks_core_tests`, et lancement du jeu ; build Android (APK lancé sur émulateur ou appareil) ; build Web (page lancée dans un navigateur) ; Linux sous WSL2. Documenter les commandes réellement exécutées dans `docs/BUILD.md`. Recette : plateau et rails affichés sur les quatre plateformes, écarts consignés.
+- [x] P3.C — Rétablir la matrice : build Windows natif (MSVC) avec CTest entièrement vert, dont la liaison Catch2 de `tinytracks_core_tests`, et lancement du jeu ; build Android (APK lancé sur émulateur ou appareil) ; build Web (page lancée dans un navigateur) ; Linux sous WSL2. Documenter les commandes réellement exécutées dans `docs/BUILD.md`. Recette : plateau et rails affichés sur les quatre plateformes, écarts consignés.
+
+  **Recette du 2 décembre 2026** — Les dix GLB sont désormais versionnés dans `assets/models/` et distribués avec `assets/` par tous les builds ; les générateurs de `art/` ne servent plus au build, seulement au contrôle Linux d'identité binaire. Corrections : Catch2 compilé en C++23 sous MSVC (liaison de `tinytracks_core_tests`), jeu Android lié à `GLESv3`, `tools/build_local.py` résout `gradle.bat`. **Windows** MSVC 2022 : **19/19 CTest**, dont le cache GPU ; le jeu affiche plateau, menu et rails, lancé depuis son dossier et depuis `C:\Windows` (captures vérifiées). **Linux**, chroot Ubuntu 24.04 sous WSL2 : `tools/recipe_linux.py --quality` passe **23/23 CTest**, dont la recette souris X11 et l'identité binaire des GLB versionnés avec une génération fraîche. **Web**, emsdk 7.0.0 et Chrome 158 local : plateau, menu et rails affichés, WebGL2 actif, aucune erreur console (capture vérifiée) ; interactions et IndexedDB réel non vérifiés. **Android**, émulateur API 37 : l'APK se construit et contient les dix GLB, mais le jeu se ferme au démarrage car le renderer cherche les GLB sur le système de fichiers alors qu'Android ne les expose que par l'`AAssetManager` ; correction reportée en P9.A avec la recette Android, conformément à la décision de recetter uniquement Windows. Formatage non vérifiable sous Windows, vérifié par la recette Linux.
 
 Jalon : même jeu qu'en P2.D sur les quatre plateformes, avec un code prêt à recevoir la simulation.
 
@@ -99,21 +101,21 @@ Jalon : même jeu qu'en P2.D sur les quatre plateformes, avec un code prêt à r
 - [ ] P4.B — Position, tangente et longueur sur les routes du kit : droite, arc, composition d'aiguillage. Continuité et sens inverse vérifiés.
 - [ ] P4.C — Une locomotive visible posée sur la voie : démarrage, arrêt, vitesse en unités/s, marche arrière ; suit la route et s'arrête aux extrémités libres.
 
-Jalon : une locomotive tourne sur un ovale construit à la souris ; matrice quatre plateformes et session de jeu sous Windows.
+Jalon : une locomotive tourne sur un ovale construit à la souris ; session de jeu sous Windows.
 
 ### Phase 5 — Essai de rendu
 
 - [ ] P5.A — Rendu façon jouet : éclairage chaud, ombres douces, palette, matériaux plastique, flou de maquette si utile. Shaders compatibles WebGL2 dès l'écriture.
 - [ ] P5.B — Ressenti des interactions : animations de pose avec rebond, emboîtement, retour visuel de la sélection, accélération et freinage doux de la locomotive.
 
-Jalon : décision explicite du propriétaire sur la direction visuelle obtenue avec Raylib (poursuivre ou ajuster), captures sur les quatre plateformes et mesure du FPS sur chacune.
+Jalon : décision explicite du propriétaire sur la direction visuelle obtenue avec Raylib (poursuivre ou ajuster), captures et mesure du FPS sous Windows ; les shaders restent écrits compatibles WebGL2.
 
 ### Phase 6 — Aiguillages et circuit de démonstration
 
 - [ ] P6.A — Clic sur aiguillage, deux états stables et transition animée des lames, tringle et levier ; refuser la bascule sous la locomotive et l'entrée pendant la transition. Vérifier les deux sens et les deux branches dans le jeu.
 - [ ] P6.B — Circuit de démonstration accessible ; cinq minutes de circulation continue, deux branches, marche arrière et extrémité ouverte. Premier wagon seulement après fonctionnement de la locomotive.
 
-**Jalon prioritaire : premier jeu réellement jouable** sur les quatre plateformes.
+**Jalon prioritaire : premier jeu réellement jouable** sous Windows.
 
 ### Phase 7 — Confort
 
@@ -129,7 +131,7 @@ Jalon : décision explicite du propriétaire sur la direction visuelle obtenue a
 
 ### Phase 9 — Distribution et évolutions
 
-- [ ] P9.A — Recette complète de chaque plateforme (stockage, cycle de vie Android, tactile, performances mesurées) et optimisation des seuls goulots constatés.
+- [ ] P9.A — Recette complète de chaque plateforme (stockage, cycle de vie Android, tactile, performances mesurées) et optimisation des seuls goulots constatés. Inclut le chargement des assets Android par l'`AAssetManager`, écart constaté en P3.C.
 - [ ] P9.B — Paquets distribuables avec assets pour Windows, Linux, Android et Web.
 - [ ] P9.C — Étendre selon les besoins : catalogue multi-rayons, S, croisements, communications, ponts et rampes fonctionnels, plusieurs trains, signalisation et automatismes. Index spatial uniquement si les mesures l'exigent.
 
@@ -139,4 +141,4 @@ Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métie
 
 Correspondance avec le plan du 1er décembre : P2.E → P4.A (réduite) ; P3.A/P3.B → P4.B/P4.C ; P3.C/P3.D → P6.A/P6.B ; P4.A/P4.B → P7.A/P7.B ; P4.C → P8.A ; P5.A/P5.B/P5.C → P8.B/P8.C/P8.D et, pour le rendu et le ressenti, P5.A/P5.B ; P6.A/P6.B/P6.C → P9.A/P9.B/P9.C. Les éléments reportés ne sont ni cochés ni perdus.
 
-La prochaine étape est P3.C.
+La prochaine étape est P4.A.

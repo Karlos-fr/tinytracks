@@ -1,6 +1,21 @@
 # Compilation et recette locale
 
-**Priorité actuelle : Linux natif.** Les commandes Windows, Android et Web sont conservées pour les portages ultérieurs, sans obligation de les exécuter à chaque modification.
+**Priorité actuelle : Windows natif.** Chaque tâche est recettée sous Windows (MSVC). Les commandes Linux, Android et Web restent valables ; ces plateformes sont revérifiées ultérieurement, au choix du propriétaire.
+
+## Modèles GLB versionnés
+
+Les modèles 3D sont des fichiers du dépôt dans `assets/models/` (rails V4 et dioramas Pastel/Twilight). Chaque build les distribue avec le reste de `assets/` : copie à côté de l'exécutable sous Windows et Linux, assets de l'APK sous Android, `--embed-file` sous le Web. Aucune dépendance Python de génération n'est nécessaire pour compiler.
+
+Les générateurs de `art/prototypes/` (p008, p203) sont des outils d'atelier, à relancer uniquement lorsqu'un modèle ou le catalogue change, avec les versions épinglées de `tools/requirements-linux-assets.txt` :
+
+```sh
+python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catalog.json --no-render
+python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json --radius 40
+python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json --radius 104
+python art/prototypes/p008/prototype.py assets/models --glb-only
+```
+
+Sous Linux natif, lorsque ces dépendances sont installées, CTest régénère les modèles dans le dossier de build et `tinytracks_rail_models` / `tinytracks_p008_models` échouent si les fichiers versionnés ne correspondent plus octet pour octet à leurs sources.
 
 ## Prérequis communs
 
@@ -45,6 +60,8 @@ python tools/build_local.py android
 adb shell am start -n org.tinytracks.game/android.app.NativeActivity
 ```
 
+**Limite connue (P3.C, 2 décembre 2026) :** l'APK contient les dix GLB, mais le jeu se ferme au démarrage avec « catalogue GLB ferroviaire indisponible ». Sur Android, `GetApplicationDirectory()` vaut `/` et les assets ne sont lisibles qu'à travers l'`AAssetManager`, alors que le renderer vérifie leur présence par le système de fichiers. Correction reportée avec la recette Android.
+
 Le correctif ES3 de P0.07 est appliqué au checkout téléchargé. Pour un checkout local fourni par -PraylibDir, respecter exactement le commit retenu et appliquer préalablement ce correctif. Ne pas mélanger les builds des sondes P0 avec celui du jeu.
 
 ## WebAssembly
@@ -67,6 +84,17 @@ Ouvrir http://localhost:8000/tinytracks.html dans un navigateur WebGL2. Le fichi
 - La scène de phase 1 utilise des primitives 3D : tester le pan, le zoom, l'orbite, le recentrage et le picking hors du panneau. Vérifier souris et tactile, pause/reprise et restauration du contexte.
 
 ## État de recette
+
+### Matrice des quatre plateformes (P3.C, 2 décembre 2026)
+
+| Plateforme | Chaîne | Commandes | Résultat |
+|---|---|---|---|
+| Windows | MSVC 2022 Build Tools (`vcvars64.bat`), Ninja | `cmake -S . -B build/p3c-windows-debug`, `cmake --build`, `ctest` puis lancement de `tinytracks.exe` depuis son dossier et depuis `C:\Windows` | 19/19 CTest, dont le cache GPU ; plateau, menu et rails affichés dans les deux cas |
+| Linux | Chroot Ubuntu 24.04 sous WSL2, `CC=gcc-14 CXX=g++-14`, LLVM 20.1.2 | `tools/recipe_linux.py --quality --raylib-prebuilt … --json-source … --catch2-source …` | Voir la recette P3.C du plan |
+| Android | Gradle 9.8.2, JDK 25, AGP 9.4.1, NDK 30.0.16248370, émulateur API 37 x86_64 (arm64 traduit) | `python tools/build_local.py android`, `adb install -r`, `adb shell am start -n org.tinytracks.game/android.app.NativeActivity` | APK construit avec les dix GLB ; fermeture au démarrage (limite connue ci-dessus) |
+| Web | emsdk 7.0.0, Chrome 158 local | `python tools/build_local.py web`, `python -m http.server`, page `tinytracks.html` | Plateau, menu et rails affichés ; WebGL2 actif, aucune erreur console |
+
+Sous MSVC, Catch2 est compilé en C++23 comme les tests ; sinon sa détection de `std::string_view` diffère et `tinytracks_core_tests` échoue à la liaison. Le jeu Android est lié à `GLESv3`, exigé par Raylib en ES3. `tools/build_local.py` résout `gradle.bat` sous Windows.
 
 Les tests autonomes C++ et le module de vérification des traductions ont été exécutés. Le build CMake Release et la scène Raylib ont été exécutés sous Linux avec le paquet officiel précompilé (voir recette ci-dessous). Les autres plateformes restent à recetter. Le stockage Android/Web, le chargement des GLB artistiques et la restauration GPU réelle restent à compléter. Le plan de réalisation fait foi pour les tâches ouvertes.
 
@@ -171,7 +199,7 @@ python3 -m pip install -r tools/requirements-linux-assets.txt
 python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 ```
 
-Le build Linux n'a pas besoin de VTK pour compiler les modèles GLB. Le générateur P0.08 possède un mode `--glb-only` utilisant numpy, scipy et trimesh ; les références ferroviaires V4 ajoutent Shapely pour les traverses coudées. Le mode artistique avec rendus PNG conserve VTK/Pillow. CMake génère deux dioramas et huit fichiers ferroviaires, puis les copie automatiquement vers `build/.../assets/models/`. **Aucune archive ni copie manuelle n'est requise.** Le renderer charge les quatre poses statiques indiquées par `assets/rail_catalog.json` ; les deux poses déviées et les deux GLB animés sont déjà distribués pour les tâches suivantes.
+Le build Linux n'a pas besoin de VTK pour compiler les modèles GLB. Le générateur P0.08 possède un mode `--glb-only` utilisant numpy, scipy et trimesh ; les références ferroviaires V4 ajoutent Shapely pour les traverses coudées. Le mode artistique avec rendus PNG conserve VTK/Pillow. Depuis P3.C, les GLB sont versionnés dans `assets/models/` et distribués avec `assets/` ; sous Linux, CMake régénère deux dioramas et huit fichiers ferroviaires dans le dossier de build uniquement pour vérifier qu'ils sont identiques aux fichiers versionnés. **Aucune archive ni copie manuelle n'est requise.** Le renderer charge les quatre poses statiques indiquées par `assets/rail_catalog.json` ; les deux poses déviées et les deux GLB animés sont déjà distribués pour les tâches suivantes.
 
 Pour utiliser l'archive officielle Raylib précompilée à la place du build source (utile sur une machine sans en-têtes de développement X11), indiquer le dossier avec `--raylib-prebuilt`. Les deux autres options servent uniquement au travail hors ligne :
 
@@ -194,7 +222,7 @@ Le binaire `build/phase1-linux/tinytracks` se lance depuis n'importe quel réper
 
 ### Intégration du catalogue ferroviaire V4 (P2.B)
 
-`tinytracks_rail_assets` exécute les générateurs versionnés de `art/prototypes/p203/` à partir du catalogue JSON partagé. `tinytracks_rail_models` valide les huit conteneurs GLB, l'absence de ressources externes, les clips attendus et l'identité binaire des copies distribuées. La scène normale assemble droit, courbe, R40 et R104 par leurs ports réels ; le renderer résout chaque modèle par son identifiant de type et applique la pose quantifiée.
+`tinytracks_rail_assets` exécute les générateurs versionnés de `art/prototypes/p203/` à partir du catalogue JSON partagé. `tinytracks_rail_models` valide les huit conteneurs GLB, l'absence de ressources externes, les clips attendus et, depuis P3.C, l'identité binaire entre cette génération fraîche et les fichiers versionnés distribués. La scène normale assemble droit, courbe, R40 et R104 par leurs ports réels ; le renderer résout chaque modèle par son identifiant de type et applique la pose quantifiée.
 
 Recette Linux du 1er décembre 2026 : génération effective sans VTK, build Release GCC 14.2 avec clang-format/clang-tidy LLVM 20.1.2, **21/21 CTest** sous Xvfb/Mesa. La capture de la vraie fenêtre montre les quatre modèles, les angles et les trois raccords ; elle a été inspectée visuellement. Le cœur Debug passe **15/15 CTest** sous Clang 20.1.2 avec ASan, UBSan et détection de fuites.
 

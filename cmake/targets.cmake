@@ -1,9 +1,9 @@
 # @file targets.cmake
-# @brief Sépare les composants du jeu et fixe les dépendances de P1.02.
+# @brief SÃ©pare les composants du jeu et fixe les dÃ©pendances de P1.02.
 
-option(TINYTRACKS_BUILD_CORE "Compiler le cœur indépendant du GPU" OFF)
+option(TINYTRACKS_BUILD_CORE "Compiler le cÅ“ur indÃ©pendant du GPU" OFF)
 option(TINYTRACKS_BUILD_APP "Compiler le socle applicatif et Raylib" OFF)
-option(TINYTRACKS_LINUX_UI_TEST "Activer la recette graphique X11 isolée sous Linux" OFF)
+option(TINYTRACKS_LINUX_UI_TEST "Activer la recette graphique X11 isolÃ©e sous Linux" OFF)
 if(TINYTRACKS_LINUX_UI_TEST AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT TINYTRACKS_BUILD_APP OR NOT TINYTRACKS_BUILD_TESTS OR CMAKE_CROSSCOMPILING))
     message(FATAL_ERROR "La recette UI exige un build Linux natif avec application et tests.")
 endif()
@@ -13,7 +13,7 @@ if(TINYTRACKS_BUILD_APP AND (TINYTRACKS_SCENE_PROBE OR TINYTRACKS_GRAPHICS_PROBE
     message(FATAL_ERROR "Utiliser des dossiers de build distincts pour le jeu et les sondes P0.")
 endif()
 if(TINYTRACKS_BUILD_TESTS AND (ANDROID OR EMSCRIPTEN))
-    message(FATAL_ERROR "Les tests Catch2 sont exécutés sur une chaîne native distincte.")
+    message(FATAL_ERROR "Les tests Catch2 sont exÃ©cutÃ©s sur une chaÃ®ne native distincte.")
 endif()
 if(NOT (TINYTRACKS_BUILD_CORE OR TINYTRACKS_BUILD_APP OR TINYTRACKS_BUILD_TESTS))
     return()
@@ -23,9 +23,9 @@ enable_language(CXX)
 include(FetchContent)
 include("${PROJECT_SOURCE_DIR}/cmake/quality.cmake")
 
-# Versions épinglées au commit exact, pas à une branche ou un tag mutable.
-set(JSON_BuildTests OFF CACHE BOOL "Tests propres à nlohmann/json" FORCE)
-set(JSON_Install OFF CACHE BOOL "Installation propre à nlohmann/json" FORCE)
+# Versions Ã©pinglÃ©es au commit exact, pas Ã  une branche ou un tag mutable.
+set(JSON_BuildTests OFF CACHE BOOL "Tests propres Ã  nlohmann/json" FORCE)
+set(JSON_Install OFF CACHE BOOL "Installation propre Ã  nlohmann/json" FORCE)
 FetchContent_Declare(tinytracks_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
     GIT_TAG 55f93686c01528224f448c19128836e7df245f72 # v3.12.0
@@ -33,7 +33,7 @@ FetchContent_Declare(tinytracks_json
 )
 FetchContent_MakeAvailable(tinytracks_json)
 
-# @brief Applique le standard et le contrôle documentaire à une cible propre.
+# @brief Applique le standard et le contrÃ´le documentaire Ã  une cible propre.
 # @param target Nom de la cible CMake.
 # @return Aucun (void).
 function(tinytracks_configure_target target)
@@ -60,7 +60,7 @@ set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 tinytracks_configure_target(tinytracks_core)
 
 if(TINYTRACKS_BUILD_TESTS)
-    set(CATCH_BUILD_TESTING OFF CACHE BOOL "Tests propres à Catch2" FORCE)
+    set(CATCH_BUILD_TESTING OFF CACHE BOOL "Tests propres Ã  Catch2" FORCE)
     set(CATCH_INSTALL_DOCS OFF CACHE BOOL "Documentation Catch2" FORCE)
     set(CATCH_INSTALL_EXTRAS OFF CACHE BOOL "Extras Catch2" FORCE)
     FetchContent_Declare(tinytracks_catch2
@@ -69,7 +69,16 @@ if(TINYTRACKS_BUILD_TESTS)
         UPDATE_DISCONNECTED TRUE
     )
     FetchContent_MakeAvailable(tinytracks_catch2)
-    # Les en-têtes de Catch2 sont tiers, y compris quand son checkout se trouve sous src/.
+    if(MSVC)
+        # Catch2 n'exige que C++14 et MSVC n'ajoute alors aucun /std : la bibliothÃ¨que est compilÃ©e
+        # sans StringMaker<std::string_view>, que les tests (C++23) rÃ©fÃ©rencent. MÃªme standard
+        # des deux cÃ´tÃ©s pour que la dÃ©tection de string_view soit identique.
+        set_target_properties(Catch2 Catch2WithMain PROPERTIES
+            CXX_STANDARD 23
+            CXX_STANDARD_REQUIRED YES
+            CXX_EXTENSIONS NO)
+    endif()
+    # Les en-tÃªtes de Catch2 sont tiers, y compris quand son checkout se trouve sous src/.
     get_target_property(catch2Includes Catch2 INTERFACE_INCLUDE_DIRECTORIES)
     set_property(TARGET Catch2 APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
         "${catch2Includes}")
@@ -157,7 +166,7 @@ if(TINYTRACKS_BUILD_APP)
         find_package(Git REQUIRED)
         set(TINYTRACKS_RAYLIB_COMMIT dbc56a87da87d973a9c5baa4e7438a9d20121d28)
         set(BUILD_EXAMPLES OFF CACHE BOOL "Exemples Raylib" FORCE)
-        set(BUILD_SHARED_LIBS OFF CACHE BOOL "Bibliothèques statiques" FORCE)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "BibliothÃ¨ques statiques" FORCE)
         if(ANDROID)
             set(PLATFORM Android)
             set(GRAPHICS GRAPHICS_API_OPENGL_ES3)
@@ -176,8 +185,8 @@ if(TINYTRACKS_BUILD_APP)
             set(PLATFORM Desktop)
             set(GRAPHICS GRAPHICS_API_OPENGL_33)
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-                set(GLFW_BUILD_X11 ON CACHE BOOL "Backend X11 validé en P0" FORCE)
-                set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Backend non recetté en P0" FORCE)
+                set(GLFW_BUILD_X11 ON CACHE BOOL "Backend X11 validÃ© en P0" FORCE)
+                set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Backend non recettÃ© en P0" FORCE)
             endif()
             set(raylibPatchCommand "")
         endif()
@@ -187,7 +196,7 @@ if(TINYTRACKS_BUILD_APP)
             UPDATE_DISCONNECTED TRUE
             PATCH_COMMAND ${raylibPatchCommand}
         )
-        # Un override local FetchContent doit être le même commit, corrigé sur Android.
+        # Un override local FetchContent doit Ãªtre le mÃªme commit, corrigÃ© sur Android.
         if(FETCHCONTENT_SOURCE_DIR_TINYTRACKS_RAYLIB)
             execute_process(
                 COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD
@@ -197,7 +206,7 @@ if(TINYTRACKS_BUILD_APP)
                 OUTPUT_STRIP_TRAILING_WHITESPACE
             )
             if(NOT raylibHeadResult EQUAL 0 OR NOT raylibHead STREQUAL TINYTRACKS_RAYLIB_COMMIT)
-                message(FATAL_ERROR "Le checkout local de Raylib doit être au commit ${TINYTRACKS_RAYLIB_COMMIT}.")
+                message(FATAL_ERROR "Le checkout local de Raylib doit Ãªtre au commit ${TINYTRACKS_RAYLIB_COMMIT}.")
             endif()
             if(ANDROID)
                 execute_process(
@@ -251,11 +260,18 @@ if(TINYTRACKS_BUILD_APP)
             target_link_options(tinytracks PRIVATE "SHELL:--shell-file \"${webShell}\"")
         endif()
     endif()
-    # Prototype P0.08 : le build Linux régénère ses GLB sans VTK ni écran.
+    if(ANDROID)
+        # Raylib ES3 appelle glVertexAttribDivisor, exportÃ© uniquement par libGLESv3.
+        target_link_libraries(tinytracks PRIVATE GLESv3)
+    endif()
+    # Les GLB sont versionnÃ©s dans assets/models et distribuÃ©s avec assets/ sur toutes les
+    # plateformes. Sous Linux natif, les gÃ©nÃ©rateurs de art/ sont rejouÃ©s dans le dossier de build
+    # uniquement pour vÃ©rifier que les fichiers versionnÃ©s correspondent toujours Ã  leurs sources.
+    # Prototype P0.08 : contrÃ´le de reproductibilitÃ© des GLB Pastel et Twilight.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
-        option(TINYTRACKS_P008_ASSETS "Générer et distribuer les modèles originaux P0.08" ON)
+        option(TINYTRACKS_P008_ASSETS "VÃ©rifier les GLB P0.08 contre une gÃ©nÃ©ration fraÃ®che" ON)
     else()
-        option(TINYTRACKS_P008_ASSETS "Générer et distribuer les modèles originaux P0.08" OFF)
+        option(TINYTRACKS_P008_ASSETS "VÃ©rifier les GLB P0.08 contre une gÃ©nÃ©ration fraÃ®che" OFF)
     endif()
     if(TINYTRACKS_P008_ASSETS)
         execute_process(
@@ -264,7 +280,7 @@ if(TINYTRACKS_BUILD_APP)
         )
         if(NOT tinytracksP008Dependencies EQUAL 0)
             message(FATAL_ERROR
-                "Modèles P0.08 : installer les versions épinglées de tools/requirements-linux-assets.txt.")
+                "ModÃ¨les P0.08 : installer les versions Ã©pinglÃ©es de tools/requirements-linux-assets.txt.")
         endif()
         set(tinytracksP008Output "${CMAKE_CURRENT_BINARY_DIR}/generated/p008")
         add_custom_command(
@@ -273,17 +289,16 @@ if(TINYTRACKS_BUILD_APP)
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p008/prototype.py"
                 "${tinytracksP008Output}" --glb-only
             DEPENDS "${PROJECT_SOURCE_DIR}/art/prototypes/p008/prototype.py"
-            COMMENT "Génération reproductible des modèles GLB Pastel et Twilight (sans VTK)"
+            COMMENT "GÃ©nÃ©ration reproductible des modÃ¨les GLB Pastel et Twilight (sans VTK)"
             VERBATIM)
-        add_custom_target(tinytracks_p008_assets
+        add_custom_target(tinytracks_p008_assets ALL
             DEPENDS "${tinytracksP008Output}/pastel.glb" "${tinytracksP008Output}/twilight.glb")
-        add_dependencies(tinytracks tinytracks_p008_assets)
     endif()
-    # Petit catalogue P2.B : le build Linux régénère les GLB V4 depuis leurs sources.
+    # Petit catalogue P2.B : contrÃ´le de reproductibilitÃ© des GLB V4 depuis le catalogue partagÃ©.
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
-        option(TINYTRACKS_RAIL_ASSETS "Générer et distribuer les modèles ferroviaires V4" ON)
+        option(TINYTRACKS_RAIL_ASSETS "VÃ©rifier les GLB ferroviaires V4 contre une gÃ©nÃ©ration fraÃ®che" ON)
     else()
-        option(TINYTRACKS_RAIL_ASSETS "Générer et distribuer les modèles ferroviaires V4" OFF)
+        option(TINYTRACKS_RAIL_ASSETS "VÃ©rifier les GLB ferroviaires V4 contre une gÃ©nÃ©ration fraÃ®che" OFF)
     endif()
     if(TINYTRACKS_RAIL_ASSETS)
         execute_process(
@@ -292,7 +307,7 @@ if(TINYTRACKS_BUILD_APP)
         )
         if(NOT tinytracksRailDependencies EQUAL 0)
             message(FATAL_ERROR
-                "Modèles ferroviaires : installer les versions épinglées de tools/requirements-linux-assets.txt.")
+                "ModÃ¨les ferroviaires : installer les versions Ã©pinglÃ©es de tools/requirements-linux-assets.txt.")
         endif()
         set(tinytracksRailOutput "${CMAKE_CURRENT_BINARY_DIR}/generated/rails")
         set(tinytracksRailFiles
@@ -317,10 +332,9 @@ if(TINYTRACKS_BUILD_APP)
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/catalog_source.py"
                 "${TINYTRACKS_RAIL_VALIDATOR}"
-            COMMENT "Génération reproductible des huit GLB ferroviaires V4"
+            COMMENT "GÃ©nÃ©ration reproductible des huit GLB ferroviaires V4"
             VERBATIM)
-        add_custom_target(tinytracks_rail_assets DEPENDS ${tinytracksRailOutputs})
-        add_dependencies(tinytracks tinytracks_rail_assets)
+        add_custom_target(tinytracks_rail_assets ALL DEPENDS ${tinytracksRailOutputs})
     endif()
     file(GLOB_RECURSE tinytracksAssets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
     if(EMSCRIPTEN)
@@ -339,24 +353,6 @@ if(TINYTRACKS_BUILD_APP)
             COMMAND "${CMAKE_COMMAND}" -E copy_directory
                 "${PROJECT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:tinytracks>/assets"
             VERBATIM)
-        if(TINYTRACKS_P008_ASSETS)
-            foreach(model IN ITEMS pastel twilight)
-                add_custom_command(TARGET tinytracks POST_BUILD
-                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                        "${tinytracksP008Output}/${model}.glb"
-                        "$<TARGET_FILE_DIR:tinytracks>/assets/models/${model}.glb"
-                    VERBATIM)
-            endforeach()
-        endif()
-        if(TINYTRACKS_RAIL_ASSETS)
-            foreach(model IN LISTS tinytracksRailFiles)
-                add_custom_command(TARGET tinytracks POST_BUILD
-                    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-                        "${tinytracksRailOutput}/${model}"
-                        "$<TARGET_FILE_DIR:tinytracks>/assets/models/${model}"
-                    VERBATIM)
-            endforeach()
-        endif()
     endif()
     target_link_libraries(tinytracks PRIVATE tinytracks_app)
     tinytracks_configure_target(tinytracks)
@@ -370,7 +366,7 @@ if(TINYTRACKS_BUILD_APP)
                 RESULT_VARIABLE tinytracksUiDependencies
             )
             if(NOT tinytracksUiDependencies EQUAL 0)
-                message(FATAL_ERROR "Installer les dépendances de recette UI : Pillow et python-xlib.")
+                message(FATAL_ERROR "Installer les dÃ©pendances de recette UI : Pillow et python-xlib.")
             endif()
             add_test(NAME tinytracks_linux_ui
                 COMMAND "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a "${Python3_EXECUTABLE}"
@@ -404,35 +400,28 @@ if(TINYTRACKS_BUILD_APP)
                 "${PROJECT_SOURCE_DIR}/tests/integration/model_cache_test.cpp")
             target_link_libraries(tinytracks_model_cache_test PRIVATE tinytracks_render raylib)
             tinytracks_configure_target(tinytracks_model_cache_test)
-            set(TINYTRACKS_PROTOTYPE_DIR "" CACHE PATH "Dossier des GLB Pastel et Twilight de P0.08")
-            if(TINYTRACKS_P008_ASSETS)
-                add_dependencies(tinytracks_model_cache_test tinytracks_p008_assets)
+            set(TINYTRACKS_PROTOTYPE_DIR "" CACHE PATH
+                "Autre dossier des GLB Pastel et Twilight de P0.08 (vide : assets/models)")
+            set(tinytracksPrototypeDir "${TINYTRACKS_PROTOTYPE_DIR}")
+            if(NOT tinytracksPrototypeDir)
+                set(tinytracksPrototypeDir "${PROJECT_SOURCE_DIR}/assets/models")
             endif()
             set(tinytracksGpuTestRunner "")
             if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 find_program(TINYTRACKS_XVFB_RUN_EXECUTABLE NAMES xvfb-run REQUIRED)
                 set(tinytracksGpuTestRunner "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a)
             endif()
-            if(TINYTRACKS_PROTOTYPE_DIR)
-                foreach(model IN ITEMS pastel twilight)
-                    if(NOT EXISTS "${TINYTRACKS_PROTOTYPE_DIR}/${model}.glb")
-                        message(FATAL_ERROR "Prototype GLB absent : ${model}.glb")
-                    endif()
-                endforeach()
-                add_test(NAME tinytracks_model_cache_test COMMAND ${tinytracksGpuTestRunner}
-                    "$<TARGET_FILE:tinytracks_model_cache_test>"
-                    "${TINYTRACKS_PROTOTYPE_DIR}/pastel.glb"
-                    "${TINYTRACKS_PROTOTYPE_DIR}/twilight.glb"
-                    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
-                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
-            elseif(TINYTRACKS_P008_ASSETS)
-                add_test(NAME tinytracks_model_cache_test COMMAND ${tinytracksGpuTestRunner}
-                    "$<TARGET_FILE:tinytracks_model_cache_test>"
-                    "${tinytracksP008Output}/pastel.glb"
-                    "${tinytracksP008Output}/twilight.glb"
-                    "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
-                set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
-            endif()
+            foreach(model IN ITEMS pastel twilight)
+                if(NOT EXISTS "${tinytracksPrototypeDir}/${model}.glb")
+                    message(FATAL_ERROR "Prototype GLB absent : ${model}.glb")
+                endif()
+            endforeach()
+            add_test(NAME tinytracks_model_cache_test COMMAND ${tinytracksGpuTestRunner}
+                "$<TARGET_FILE:tinytracks_model_cache_test>"
+                "${tinytracksPrototypeDir}/pastel.glb"
+                "${tinytracksPrototypeDir}/twilight.glb"
+                "${CMAKE_CURRENT_BINARY_DIR}/fixtures/p008-render")
+            set_tests_properties(tinytracks_model_cache_test PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
             set(TINYTRACKS_TURNOUT_REFERENCE_DIR "" CACHE PATH "Dossier des deux poses R104 de P2.03b")
             if(TINYTRACKS_TURNOUT_REFERENCE_DIR)
                 foreach(pose IN ITEMS direct devie)

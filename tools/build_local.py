@@ -5,6 +5,7 @@
 
 import argparse
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -61,7 +62,9 @@ def main():
         for command in recipe:
             print(shlex.join(command), flush=True)
             if not args.dry_run:
-                subprocess.run(command, cwd=ROOT, check=True)
+                # Sous Windows, gradle est un script .bat que subprocess ne résout pas seul.
+                executable = shutil.which(command[0]) or command[0]
+                subprocess.run([executable, *command[1:]], cwd=ROOT, check=True)
         for pattern in artifacts:
             if args.dry_run:
                 print(f'Attendu : {pattern}')
