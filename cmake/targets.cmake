@@ -61,7 +61,8 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/settings/settings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/settings_store.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp")
+    "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -134,6 +135,12 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_options_menu_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_options_menu_tests)
     add_test(NAME tinytracks_options_menu_tests COMMAND tinytracks_options_menu_tests)
+
+    add_executable(tinytracks_speedometer_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/speedometer_test.cpp")
+    target_link_libraries(tinytracks_speedometer_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_speedometer_tests)
+    add_test(NAME tinytracks_speedometer_tests COMMAND tinytracks_speedometer_tests)
 
     add_executable(tinytracks_platform_tests "${PROJECT_SOURCE_DIR}/tests/unit/platform_services_test.cpp")
     target_link_libraries(tinytracks_platform_tests PRIVATE tinytracks_core)

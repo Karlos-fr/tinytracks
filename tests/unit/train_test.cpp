@@ -253,10 +253,10 @@ void checkCircle(const railway::RailCatalog &catalog) {
     const auto start = centerPose(train, track);
     require(std::abs(std::hypot(start.x - center.x, start.z - center.z) - 5.0) < kTolerance,
             "placed train is not on the circle");
-    for (int index = 0; index < 6; ++index) {
+    for (int index = 0; index < 20; ++index) {
         train.accelerate();
     }
-    require(train.targetSpeed() == simulation::kTrainMaxSpeed, "target speed is 3");
+    require(train.targetSpeed() == simulation::kTrainMaxSpeed, "target speed is the maximum");
     double odometerAtSteady = 0.0;
     constexpr int kSteps = 4000;
     constexpr int kSteadyFrom = 200;
@@ -390,7 +390,8 @@ void checkLine(const railway::RailCatalog &catalog) {
     // Marche arrière : le roulis décroît, puis l'arrière touche l'autre bout.
     train.decelerate();
     train.decelerate();
-    for (int step = 0; step < 30; ++step) {
+    // Recul bref : le roulis doit rester à moins d'un demi-tour pour que son signe se lise.
+    for (int step = 0; step < 10; ++step) {
         stepTrain(train, track);
     }
     require(train.speed() < 0.0, "train does not reverse");
@@ -460,10 +461,16 @@ void checkCommands(const railway::RailCatalog &catalog) {
     for (int index = 0; index < 6; ++index) {
         sim.accelerateTrain();
     }
-    for (int step = 0; step < 60; ++step) {
+    // Une demi-seconde : le train accélère encore (six crans dépassent ce qu'elle permet
+    // d'atteindre) et l'arrière reste sur le premier rail, retiré plus bas.
+    constexpr int kSimSteps = 30;
+    static_assert(6.0 * simulation::kTrainSpeedStep > simulation::kTrainAcceleration * 0.5);
+    for (int step = 0; step < kSimSteps; ++step) {
         sim.step(track.catalog, track.rails, track.network);
     }
-    require(sim.ticks() == 60 && std::abs(sim.train()->speed() - 1.5) < 1e-9,
+    require(sim.ticks() == kSimSteps &&
+                std::abs(sim.train()->speed() - simulation::kTrainAcceleration * kSimSteps * kDt) <
+                    1e-9,
             "simulation advances the train by fixed steps");
     sim.stopTrain();
     sim.decelerateTrain();

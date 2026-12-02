@@ -1,6 +1,7 @@
 /**
  * @file raylib_renderer.cpp
- * @brief Dessine le plateau en rendu « jouet », la barre d'outils animée et ses vignettes.
+ * @brief Dessine le plateau en rendu « jouet », la barre d'outils animée, ses vignettes et le
+ *        compteur de vitesse.
  */
 #include "raylib_renderer.hpp"
 
@@ -1418,6 +1419,182 @@ void drawToast(const tinytracks::rendering::RenderFrame &frame, const Font &font
                    toColor(theme::kTextBrown, frame.toastAlpha), TextAlign::Center);
 }
 
+/**
+ * @brief Point du cadran à un angle et un rayon donnés.
+ * @param center Centre du cadran, en pixels.
+ * @param angle Angle en radians : 0 en haut, positif dans le sens horaire.
+ * @param radius Distance au centre, en pixels.
+ * @return Position à l'écran.
+ */
+Vector2 dialPoint(Vector2 center, double angle, float radius) noexcept {
+    return {center.x + radius * static_cast<float>(std::sin(angle)),
+            center.y - radius * static_cast<float>(std::cos(angle))};
+}
+
+/**
+ * @brief Convertit un angle de cadran en degrés Raylib (0 vers la droite, sens horaire).
+ * @param angle Angle en radians : 0 en haut, positif dans le sens horaire.
+ * @return Angle en degrés attendu par DrawRing.
+ */
+float ringDegrees(double angle) noexcept {
+    return static_cast<float>(angle * 180.0 / std::numbers::pi - 90.0);
+}
+
+/**
+ * @brief Dessine un trait aux extrémités arrondies, comme une graduation de jouet.
+ * @param from Première extrémité.
+ * @param to Seconde extrémité.
+ * @param thickness Épaisseur en pixels.
+ * @param color Couleur du trait.
+ * @return Aucun (void).
+ */
+void drawRoundedLine(Vector2 from, Vector2 to, float thickness, Color color) {
+    DrawLineEx(from, to, thickness, color);
+    DrawCircleV(from, thickness * 0.5F, color);
+    DrawCircleV(to, thickness * 0.5F, color);
+}
+
+/**
+ * @brief Dessine un texte centré sur un point.
+ * @param font Police de l'interface.
+ * @param text Texte UTF-8, rien n'est dessiné s'il est vide.
+ * @param center Centre du texte, en pixels.
+ * @param size Taille en pixels.
+ * @param color Couleur du texte.
+ * @return Aucun (void).
+ */
+void drawCenteredText(const Font &font, const std::string &text, Vector2 center, float size,
+                      Color color) {
+    if (text.empty() || color.a == 0) {
+        return;
+    }
+    const Vector2 measured = MeasureTextEx(font, text.c_str(), size, 0.0F);
+    DrawTextEx(font, text.c_str(),
+               {std::round(center.x - measured.x * 0.5F), std::round(center.y - measured.y * 0.5F)},
+               size, 0.0F, color);
+}
+
+/**
+ * @brief Dessine le compteur de vitesse façon manomètre de locomotive jouet.
+ *
+ * Lunette en laiton, cadran crème, zone de marche avant sauge et de marche arrière rose terre,
+ * graduations arrondies (une par cran), repère miel de la consigne, aiguille rouge brique sur
+ * son moyeu, chiffre en Fredoka et pastille traduite de marche arrière.
+ * @param frame Image contenant la vue du compteur et ses textes traduits.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée ; sinon les textes sont omis.
+ * @return Aucun (void).
+ */
+void drawSpeedometer(const tinytracks::rendering::RenderFrame &frame, const Font &font,
+                     bool fontReady) {
+    namespace theme = tinytracks::ui::theme;
+    namespace ui = tinytracks::ui;
+    if (frame.speedometer == nullptr) {
+        return;
+    }
+    const auto &view = *frame.speedometer;
+    const auto &layout = view.layout;
+    if (!layout.visible || view.alpha <= 0.0 || view.scale <= 0.0) {
+        return;
+    }
+    const double alpha = view.alpha;
+    const auto scale = static_cast<float>(layout.scale * view.scale);
+    const Vector2 center{static_cast<float>(layout.center.x), static_cast<float>(layout.center.y)};
+    const auto radius = static_cast<float>(layout.radius * view.scale);
+    const double wobble = view.wobble;
+
+    drawSoftCircleShadow(center, radius, scale, alpha);
+    DrawCircleV(center, radius, toColor(theme::kBrass, alpha));
+    // Reflet de la lunette en haut à gauche, puis gorge foncée et cadran crème.
+    DrawRing(center, radius * 0.9F, radius * 0.985F, 195.0F, 285.0F, 24,
+             toColor({255, 228, 170, 255}, alpha * 0.8));
+    DrawCircleV(center, radius * 0.9F, toColor(theme::kBrassDark, alpha));
+    const float face = radius * 0.85F;
+    DrawCircleV(center, face, toColor(theme::kCreamLight, alpha));
+    for (const double rivet : {0.25, 0.75, 1.25, 1.75}) {
+        const Vector2 at = dialPoint(center, rivet * std::numbers::pi, radius * 0.945F);
+        DrawCircleV(at, 1.9F * scale, toColor(theme::kBrassDark, alpha));
+        DrawCircleV({at.x - 0.5F * scale, at.y - 0.5F * scale}, 0.8F * scale,
+                    toColor(theme::kCreamLight, alpha * 0.8));
+    }
+
+    // Zones colorées : sauge en marche avant, rose terre en marche arrière.
+    const double sweep = ui::kDialHalfSweep;
+    DrawRing(center, face * 0.8F, face * 0.9F, ringDegrees(wobble), ringDegrees(sweep + wobble), 32,
+             toColor(theme::kSage, alpha * 0.75));
+    DrawRing(center, face * 0.8F, face * 0.9F, ringDegrees(-sweep + wobble), ringDegrees(wobble),
+             32, toColor(theme::kRose, alpha * 0.75));
+
+    // Graduations arrondies : une par cran, plus longues tous les deux crans et au zéro.
+    const int ticks = std::max(1, view.ticksPerSide);
+    for (int index = -ticks; index <= ticks; ++index) {
+        const double angle = sweep * index / ticks + wobble;
+        const bool zero = index == 0;
+        const bool major = zero || index % 2 == 0;
+        const float outer = face * 0.9F;
+        const float inner = face * (zero ? 0.62F : (major ? 0.7F : 0.78F));
+        const float thickness = (zero ? 3.2F : (major ? 2.6F : 1.7F)) * scale;
+        drawRoundedLine(dialPoint(center, angle, inner),
+                        dialPoint(center, angle, outer - thickness), thickness,
+                        toColor(theme::kTextBrown, alpha * (major ? 0.9 : 0.6)));
+    }
+
+    // Repère miel de la consigne, sur le pourtour : l'aiguille le rejoint en douceur.
+    const double marker = view.targetAngle + wobble;
+    constexpr double kMarkerHalf = 0.09;
+    fillTriangle(dialPoint(center, marker, face * 0.74F),
+                 dialPoint(center, marker - kMarkerHalf, face * 0.99F),
+                 dialPoint(center, marker + kMarkerHalf, face * 0.99F),
+                 toColor(theme::kHoney, alpha));
+
+    if (fontReady) {
+        drawCenteredText(font, std::string(frame.speedText), {center.x, center.y + face * 0.4F},
+                         uiTextSize(22.0, scale), toColor(theme::kTextBrown, alpha));
+        drawCenteredText(font, std::string(frame.speedUnit), {center.x, center.y + face * 0.67F},
+                         uiTextSize(11.0, scale), toColor(theme::kTextBrown, alpha * 0.8));
+    }
+
+    // Aiguille rouge brique : ombre décalée, lame effilée, contrepoids et moyeu en laiton.
+    const double needle = view.needleAngle + wobble;
+    const Vector2 tip = dialPoint(center, needle, face * 0.86F);
+    const Vector2 tail = dialPoint(center, needle + std::numbers::pi, face * 0.2F);
+    const Vector2 left = dialPoint(center, needle - std::numbers::pi * 0.5, 3.0F * scale);
+    const Vector2 right = dialPoint(center, needle + std::numbers::pi * 0.5, 3.0F * scale);
+    const Vector2 shadow{1.5F * scale, 2.0F * scale};
+    const Color shadowColor = toColor(theme::kShadow, alpha * 0.9);
+    fillTriangle(Vector2Add(left, shadow), Vector2Add(right, shadow), Vector2Add(tip, shadow),
+                 shadowColor);
+    drawRoundedLine(Vector2Add(tail, shadow), Vector2Add(center, shadow), 4.0F * scale,
+                    shadowColor);
+    const Color brick = toColor(theme::kBrick, alpha);
+    fillTriangle(left, right, tip, brick);
+    drawRoundedLine(tail, center, 4.0F * scale, brick);
+    DrawCircleV(center, 6.5F * scale, toColor(theme::kBrass, alpha));
+    DrawCircleV(center, 3.2F * scale, toColor(theme::kBrassDark, alpha));
+    DrawCircleV({center.x - 1.8F * scale, center.y - 1.8F * scale}, 1.5F * scale,
+                toColor(theme::kCreamLight, alpha * 0.9));
+
+    // Pastille de marche arrière, qui saute sur la lunette en bas à gauche.
+    if (fontReady && view.reverseAlpha > 0.0 && !frame.reverseLabel.empty()) {
+        const double pop = ui::easeOutBack(view.reverseAlpha);
+        const std::string label(frame.reverseLabel);
+        const float size = uiTextSize(13.0, scale);
+        const Vector2 measured = MeasureTextEx(font, label.c_str(), size, 0.0F);
+        const float height = (measured.y + 4.0F * scale) * static_cast<float>(pop);
+        const float width =
+            std::max(height, (measured.x + 12.0F * scale) * static_cast<float>(pop));
+        const Vector2 at = dialPoint(center, -0.75 * std::numbers::pi, radius * 0.98F);
+        const double pillAlpha = alpha * std::min(1.0, view.reverseAlpha * 2.0);
+        const Rectangle pill = centeredRect(at, width, height);
+        drawSoftShadow(pill, height * 0.5F, scale * 0.7F, pillAlpha);
+        fillRounded(pill, height * 0.5F, toColor(theme::kRose, pillAlpha));
+        if (pop > 0.6) {
+            drawCenteredText(font, label, at, size * static_cast<float>(std::min(pop, 1.1)),
+                             toColor(theme::kCreamLight, pillAlpha));
+        }
+    }
+}
+
 /** @brief Cadrage d'une vignette : caméra orthographique ajustée à la boîte d'une pièce. */
 struct ThumbnailShot {
     /** @brief Caméra orthographique dont fovy est la hauteur visible, en unités du monde. */
@@ -2019,6 +2196,8 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
     }
     drawSelectionBox(frame);
     drawToolbar(frame, thumbnails_);
+    // Sous le menu Options : son voile le couvre pendant que le cadran s'efface.
+    drawSpeedometer(frame, font_, fontReady_);
     if (fontReady_) {
         drawTooltip(frame, font_);
         // Le menu Options passe par-dessus tout le jeu, le message de stockage par-dessus lui.

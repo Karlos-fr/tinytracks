@@ -6,6 +6,8 @@
     "ui.toolbar.paste": "Paste ({key})",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",
+    "ui.speedometer.unit": "km/h",
+    "ui.speedometer.reverse": "R",
     "rail.straight": "Straight",
     "rail.curve_r40": "Curve R40",
     "rail.turnout_r40_left": "Left turnout",

@@ -18,6 +18,7 @@
 #include "settings/settings_store.hpp"
 #include "simulation/simulation.hpp"
 #include "ui/options_menu.hpp"
+#include "ui/speedometer.hpp"
 #include "ui/theme.hpp"
 #include "ui/toolbar.hpp"
 #include "ui/tween.hpp"
@@ -211,6 +212,7 @@ public:
         }
         saveSettingsIfNeeded();
         updateToast(seconds);
+        updateSpeedometer(viewport, seconds);
         camera_.update(seconds);
         updatePreviewAngle(seconds);
         updatePreviewMotion(seconds);
@@ -552,6 +554,27 @@ private:
         if (actions.trainStop) {
             simulation_.stopTrain();
         }
+    }
+
+    /**
+     * @brief Anime le compteur de vitesse d'après la locomotive et compose son chiffre.
+     *
+     * Le cadran s'efface pendant que le menu Options est visible et se range sans locomotive.
+     * @param viewport Dimensions de la surface, en pixels logiques.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateSpeedometer(core::Viewport viewport, double seconds) {
+        const auto &train = simulation_.train();
+        ui::SpeedometerInput input{};
+        input.present = train.has_value();
+        input.speed = train ? train->speed() : 0.0;
+        input.targetSpeed = train ? train->targetSpeed() : 0.0;
+        input.maxSpeed = simulation::kTrainMaxSpeed;
+        input.speedStep = simulation::kTrainSpeedStep;
+        input.hidden = options_.isVisible();
+        const auto &view = speedometer_.update(input, viewport, seconds);
+        speedText_ = std::to_string(view.displaySpeed);
     }
 
     /**
@@ -1426,7 +1449,11 @@ private:
                         options,
                         options != nullptr ? &optionsText_ : nullptr,
                         toastKey_.empty() ? std::string_view{} : catalogs_.text(toastKey_),
-                        toastAlpha()});
+                        toastAlpha(),
+                        speedometer_.view().alpha > 0.0 ? &speedometer_.view() : nullptr,
+                        speedText_,
+                        catalogs_.text(ui::kSpeedUnitKey),
+                        catalogs_.text(ui::kReverseLabelKey)});
     }
 
     /**
@@ -1600,6 +1627,10 @@ private:
     settings::KeyGlyphProvider keyGlyphs_;
     /** @brief Texte de l'info-bulle de l'image courante. */
     std::string tooltipText_;
+    /** @brief Compteur de vitesse : aiguille, sens et rebonds. */
+    ui::SpeedometerController speedometer_;
+    /** @brief Chiffre de vitesse de l'image courante, en km/h « jouet ». */
+    std::string speedText_;
     /** @brief Clé de traduction du message bref en cours, vide sans message. */
     std::string_view toastKey_;
     /** @brief Temps d'affichage restant du message bref, en secondes. */

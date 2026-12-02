@@ -22,12 +22,21 @@
 /** @brief État logique du jeu avancé indépendamment du rendu. */
 namespace tinytracks::simulation {
 
-/** @brief Accélération de la locomotive, en unités par seconde carrée. */
-inline constexpr double kTrainAcceleration = 1.5;
-/** @brief Vitesse maximale, en avant comme en arrière, en unités par seconde. */
-inline constexpr double kTrainMaxSpeed = 3.0;
-/** @brief Pas de la vitesse de consigne à chaque commande accélérer ou ralentir. */
-inline constexpr double kTrainSpeedStep = 0.5;
+/**
+ * @brief Accélération de la locomotive, en unités par seconde carrée : de l'arrêt à la vitesse
+ *        maximale en 8 / 3, soit environ 2,7 s.
+ */
+inline constexpr double kTrainAcceleration = 3.0;
+/**
+ * @brief Vitesse maximale, en avant comme en arrière, en unités par seconde.
+ *
+ * Une unité vaut 64 mm : 8 u/s font environ 0,51 m/s, la vitesse mesurée d'un train LEGO 9V
+ * alimenté sous 5 V (vitesse moyenne) sur un ovale de 3,43 m ; un moteur Power Functions va
+ * environ 35 % plus vite. Référence fournie par le propriétaire du projet pour P4.G.
+ */
+inline constexpr double kTrainMaxSpeed = 8.0;
+/** @brief Pas de la vitesse de consigne à chaque commande accélérer ou ralentir (8 crans). */
+inline constexpr double kTrainSpeedStep = 1.0;
 /** @brief Demi-longueur de la locomotive hors tampons, en unités. */
 inline constexpr double kTrainHalfLength = 1.75;
 /** @brief Distance entre le centre de la locomotive et le pivot de chaque bogie. */

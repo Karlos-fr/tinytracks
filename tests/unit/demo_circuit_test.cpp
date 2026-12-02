@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
         auto train = requireValue(
             simulation::Train::placeOnRail(rails.rails().front().id, catalog, rails, network),
             "train placement");
-        for (int press = 0; press < 6; ++press) {
+        for (int press = 0; press < 20; ++press) {
             train.accelerate();
         }
         const double dt = 1.0 / 60.0;

@@ -9,6 +9,7 @@
 #include "rendering/camera.hpp"
 #include "rendering/toy_look.hpp"
 #include "ui/options_menu.hpp"
+#include "ui/speedometer.hpp"
 #include "ui/toolbar.hpp"
 
 #include <array>
@@ -181,6 +182,17 @@ struct RenderFrame {
     std::string_view toast;
     /** @brief Opacité du message bref, de 0 à 1. */
     double toastAlpha{};
+    /**
+     * @brief Vue du compteur de vitesse, non propriétaire, ou nullptr s'il est rangé ; valable
+     *        pendant l'appel à draw.
+     */
+    const ui::SpeedometerView *speedometer{};
+    /** @brief Chiffre de vitesse mis en forme (km/h « jouet »), ou vide. */
+    std::string_view speedText;
+    /** @brief Unité traduite affichée sous le chiffre de vitesse. */
+    std::string_view speedUnit;
+    /** @brief Libellé traduit de la pastille de marche arrière. */
+    std::string_view reverseLabel;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

@@ -45,6 +45,12 @@ inline constexpr Rgba kRose{229, 138, 123, 255};
 inline constexpr Rgba kDisabled{74, 63, 53, 80};
 /** @brief Ombre portée brune translucide. */
 inline constexpr Rgba kShadow{60, 45, 30, 55};
+/** @brief Laiton miel (#D9A957) de la lunette du compteur de vitesse. */
+inline constexpr Rgba kBrass{217, 169, 87, 255};
+/** @brief Laiton foncé (#A87A3E) des reliefs, rivets et graduations du compteur. */
+inline constexpr Rgba kBrassDark{168, 122, 62, 255};
+/** @brief Rouge brique (#C2553F) de l'aiguille du compteur. */
+inline constexpr Rgba kBrick{194, 85, 63, 255};
 
 /** @brief Hauteur de fenêtre, en pixels, pour laquelle l'échelle de l'interface vaut 1. */
 inline constexpr double kReferenceHeight{600.0};
