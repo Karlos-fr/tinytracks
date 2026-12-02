@@ -13,11 +13,12 @@ Modèles originaux dont la **géométrie** suit le système de rails de jouet LE
 | `rail.turnout_r40_left` / `_right` | voie directe 4 unités (32 studs) ; branche : approche 0,3, arc R40 de 22,5°, alignement final ; sortie déviée à ±1,1206 unité | `turnout_r40_<sens>.glb`, `_diverging.glb`, `_animated.glb` |
 | `rail.crossing_90` | deux voies de 2 unités se coupant en leur milieu | `crossing_90.glb` |
 
-- **Demi-traverses** : les traverses sont réparties régulièrement (pas cible 0,28) et celles des extrémités sont coupées au raccord ; deux pièces raccordées forment une seule traverse.
+- **Demi-traverses** : les traverses sont réparties régulièrement (pas cible 0,5 unité, soit 4 studs) et celles des extrémités sont coupées au raccord ; deux pièces raccordées forment une seule traverse. Le droit compte ainsi 4 intervalles, comme le droit LEGO.
 - **Aiguillage gauche** : symétrie exacte de l'aiguillage droit par rapport à la voie directe (maillages, ports, animation).
 - **Évitement** : un aiguillage suivi d'une courbe R40 inverse ramène une voie parallèle à 1,5012 unité (12 studs) de la voie directe.
-- **Croisement** : voie principale continue, rails de la voie croisée interrompus au droit des rails principaux (ornière de 0,08), plaque centrale à la place des traverses communes.
-- **Écartement et section** : écartement de 0,36 unité, traverses de 0,6 unité. Valeurs de conception conservées de la version précédente, faute de mesure sourcée de l'écartement LEGO ; à confirmer par mesure sur une pièce réelle.
+- **Croisement** : voie principale continue, rails de la voie croisée interrompus au droit des rails principaux (vide de 0,14 unité : tête du rail et deux ornières de 3 mm), plaque centrale à la place des traverses communes.
+- **Section de voie (P4.A2)** : écartement de 40 mm entre axes des rails, soit 5 studs et 0,625 unité ; traverses de 64 mm (8 studs, 1 unité) espacées de 32 mm (4 studs). Sources : page « Track Geometry » et schéma des cotes de L-Gauge (l-gauge.org), fichiers LDraw officiels 53401 et 53400 (library.ldraw.org). Le profil du rail (tête de 0,036 unité, soit environ 2,3 mm) est conservé ; la largeur des traverses reste à confirmer, LDraw nommant la pièce « 6 studs wide » alors que le schéma L-Gauge indique 64 mm.
+- **Cœur des aiguillages** : avec cet écartement, le rail intérieur de la branche croise la voie directe dans l'alignement qui suit l'arc ; `frog_position` de `tools/validate_rail_catalog.py`, partagé par le générateur, traite les deux cas.
 
 ## Reproduction
 

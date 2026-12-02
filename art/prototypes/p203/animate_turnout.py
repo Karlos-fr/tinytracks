@@ -13,7 +13,7 @@ import trimesh as tm
 from shapely import LineString, Point, Polygon, box as rectangle, constrained_delaunay_triangles
 
 from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, half_station, port, straight, sweep
-from catalog_source import load_catalog, verify_export_ports
+from catalog_source import load_catalog, validator, verify_export_ports
 import generate as rail_generator
 
 RADIUS = 6.5
@@ -58,9 +58,8 @@ def configure(piece, defaults):
     FROG_HALF=params['frog_half']
     END=LEAD+RADIUS*ANGLE+TAIL
     LENGTH=params['main_length']
-    CROSS_ANGLE=math.acos((RADIUS-G)/(RADIUS+G))
-    CROSS=LEAD+RADIUS*CROSS_ANGLE
-    FROG_Z=LEAD+(RADIUS+G)*math.sin(CROSS_ANGLE)
+    # Même calcul que le validateur : croisement dans l'arc ou dans l'alignement final.
+    CROSS,FROG_Z=validator().frog_position(RADIUS,ANGLE,LEAD,G)
     assert TOE < HEEL < min(CROSS,FROG_Z)-FROG_HALF
     assert abs(LENGTH+BRANCH(END)[1])<1e-8
     assert abs(TOP-.1)<1e-10
@@ -209,7 +208,7 @@ def sleeper_layout():
                 assert abs((edge.bounds[1]+edge.bounds[3])/2+d)<1e-9
     for index in (1,2):
         stations = sorted(row[index] for row in rows if row[index] is not None)
-        assert len(stations)>=2 and np.all(np.diff(stations)>.15) and np.all(np.diff(stations)<.4), 'Espacement incohérent'
+        assert len(stations)>=2 and np.all(np.diff(stations)>spacing*.5) and np.all(np.diff(stations)<spacing*1.45), 'Espacement incohérent'
     return rows
 
 

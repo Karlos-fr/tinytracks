@@ -37,13 +37,32 @@ def point(value, context):
     return value
 
 
+def frog_position(radius, angle, lead, half_gauge):
+    """Situe le croisement du rail intérieur de la branche avec le rail droit voisin.
+
+    Le rail intérieur de la branche (rayon radius + half_gauge) coupe le rail droit
+    (x = half_gauge) soit dans l'arc, soit, pour un écartement large, dans
+    l'alignement droit qui suit l'arc.
+    @return Abscisse curviligne du croisement sur l'axe de la branche et distance
+    du croisement à l'entrée, mesurée le long de la voie directe.
+    """
+    cosine = (radius - half_gauge) / (radius + half_gauge)
+    if math.acos(cosine) <= angle:
+        cross_angle = math.acos(cosine)
+        return lead + radius * cross_angle, lead + (radius + half_gauge) * math.sin(cross_angle)
+    # Croisement dans l'alignement : x(axe) - half_gauge·cos(angle) = half_gauge.
+    extra = (half_gauge * (1 + math.cos(angle)) - radius * (1 - math.cos(angle))) / math.sin(angle)
+    return (lead + radius * angle + extra,
+            lead + radius * math.sin(angle) + extra * math.cos(angle) + half_gauge * math.sin(angle))
+
+
 def validate(data):
     """Valide les définitions et recalcule les sorties depuis la géométrie."""
     require(type(data) is dict and data.get("schema_version") == 1, "Version de schéma inconnue")
     require(data.get("units") == {"distance": "world_unit", "angle": "heading_step_11_25deg",
                                  "gauge": "milli_world_unit"}, "Unités incohérentes")
     defaults = data.get("defaults")
-    require(type(defaults) is dict and defaults.get("gauge") == 360, "Jauge absente")
+    require(type(defaults) is dict and defaults.get("gauge") == 625, "Jauge absente")
     for key in ("sleeper_width", "sleeper_spacing", "sleeper_thickness", "rail_top"):
         require(type(defaults.get(key)) in (int, float) and 0 < defaults[key] < 2,
                 f"Paramètre {key} invalide")
@@ -133,12 +152,11 @@ def validate(data):
                 require(all(type(v) in (float, int) and math.isfinite(v) and v > 0
                             for v in (toe, heel, frog_half)) and toe < heel,
                         f"{name} : paramètres des lames ou du cœur invalides")
-                gauge = defaults["gauge"] / 2000
-                cross_angle = math.acos((r - gauge) / (r + gauge))
-                crossing = lead + r * cross_angle
-                frog_z = lead + (r + gauge) * math.sin(cross_angle)
+                crossing, frog_z = frog_position(r, angle, lead, defaults["gauge"] / 2000)
                 require(heel + frog_half < min(crossing, frog_z),
                         f"{name} : lames trop longues pour le cœur")
+                require(frog_z + frog_half < length and crossing + frog_half < lead + r * angle + tail,
+                        f"{name} : cœur hors de la pièce")
                 direct = ids.get("straight")
                 require(direct and direct["heading"] == 0 and
                         math.dist(direct["point"], [0, -length]) < 1e-8,

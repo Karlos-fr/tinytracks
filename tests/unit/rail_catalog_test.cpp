@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         require(catalog.pieces.size() == 5, "expected five kit pieces");
-        require(catalog.gauge == 360 && catalog.sleeperWidth == .6, "wrong dimensions");
+        require(catalog.gauge == 625 && catalog.sleeperWidth == 1.0, "wrong dimensions");
         for (const std::size_t index : {2U, 3U}) {
             const auto &turnout = catalog.pieces[index];
             require(turnout.ports.size() == 3 && turnout.routes.size() == 2 &&

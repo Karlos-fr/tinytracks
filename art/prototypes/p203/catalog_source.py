@@ -8,13 +8,19 @@ import math
 from pathlib import Path
 
 
-def load_catalog(path):
-    """Charge le catalogue après validation par le même module que le build."""
-    path=Path(path).resolve()
+def validator():
+    """Charge le module de validation partagé avec le build, sans le copier."""
     tool=Path(__file__).resolve().parents[3]/'tools/validate_rail_catalog.py'
     spec=importlib.util.spec_from_file_location('tinytracks_rail_validator',tool)
     module=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def load_catalog(path):
+    """Charge le catalogue après validation par le même module que le build."""
+    path=Path(path).resolve()
+    module=validator()
     data=json.loads(path.read_text(encoding='utf-8'),object_pairs_hook=module.reject_duplicates)
     module.validate(data)
     return data

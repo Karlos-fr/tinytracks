@@ -13,10 +13,10 @@ import numpy as np
 import trimesh as tm
 from shapely import Polygon, constrained_delaunay_triangles
 
-GAUGE = .36
-WIDTH = .60
+GAUGE = .625
+WIDTH = 1.0
 TIE_THICKNESS = .125
-TIE_SPACING = .28
+TIE_SPACING = .5
 TIE_MARGIN = .075
 TOP = .10
 PALETTE = {
@@ -183,7 +183,7 @@ def crossing(name,length):
     """Crée un croisement à 90° : voie principale continue, voie croisée interrompue.
 
     Les rails de la voie croisée s'arrêtent de part et d'autre des rails principaux
-    (ornière de 0,08 unité). Une plaque centrale remplace les traverses dans la
+    (ornières de 3 mm, soit 0,047 unité). Une plaque centrale remplace les traverses dans la
     zone commune pour éviter deux planches superposées.
     """
     half=length/2
@@ -198,7 +198,7 @@ def crossing(name,length):
     m.add('tie',box((0.,.021,-half),(WIDTH,.042,WIDTH),0.))
     for o in (-g,g):
         m.rail(straight,0,length,o)
-    gap=.08
+    gap=.14  # tête du rail principal (0,048) et deux ornières LEGO de 3 mm (0,047)
     cuts=[0.,half-g-gap/2,half-g+gap/2,half+g-gap/2,half+g+gap/2,length]
     for o in (-g,g):
         for start,end in zip(cuts[0::2],cuts[1::2]):
