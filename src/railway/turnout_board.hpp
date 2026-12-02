@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "core/geometry.hpp"
 #include "core/identifiers.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
@@ -118,6 +119,22 @@ struct TurnoutState {
 [[nodiscard]] std::optional<core::InstanceId>
 turnoutLeverAt(const RailCatalog &catalog, const PlacedRailList &rails, RailPoint point,
                double radius = kTurnoutLeverPickRadius);
+
+/**
+ * @brief Recherche le levier d'aiguillage visé par un rayon de pointeur, chacun à sa hauteur.
+ *
+ * Le rayon est intersecté avec le plan de l'altitude de chaque aiguillage : le levier d'un
+ * aiguillage posé en hauteur est trouvé là où il apparaît à l'écran. À distance égale, le levier
+ * le plus haut (le plus proche de la caméra) l'emporte, puis le dernier posé.
+ * @param catalog Catalogue des pièces.
+ * @param rails Rails posés.
+ * @param ray Rayon de visée du pointeur.
+ * @param radius Rayon de la zone de clic autour de chaque levier, en unités du monde.
+ * @return Aiguillage dont le levier est le plus proche à moins de radius, ou absence.
+ */
+[[nodiscard]] std::optional<core::InstanceId>
+turnoutLeverAlong(const RailCatalog &catalog, const PlacedRailList &rails, const core::Ray &ray,
+                  double radius = kTurnoutLeverPickRadius);
 
 /**
  * @brief Positions commandées des aiguillages posés et transitions de leurs lames.

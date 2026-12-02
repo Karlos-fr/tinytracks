@@ -191,6 +191,45 @@ public:
     }
 
     /**
+     * @brief Construit le rayon de visée orthographique d'un pixel.
+     *
+     * Tous les rayons d'une caméra orthographique sont parallèles : l'origine est le point du sol
+     * donné par pickGround, la direction va de l'observateur vers sa cible. Intersecté avec le
+     * plan d'une voie en hauteur, il donne le point réellement sous le pointeur à cette altitude.
+     * @param pixel Position dans le viewport.
+     * @param viewport Dimensions du viewport en pixels logiques.
+     * @return Rayon, ou aucune valeur hors viewport ou en cas d'entrée invalide.
+     */
+    [[nodiscard]] std::optional<core::Ray> pickRay(core::Vec2 pixel,
+                                                   core::Viewport viewport) const noexcept {
+        const auto ground = pickGround(pixel, viewport);
+        if (!ground) {
+            return std::nullopt;
+        }
+        return core::Ray{*ground, viewDirection()};
+    }
+
+    /**
+     * @brief Projette un point du monde, à sa hauteur, dans le viewport.
+     *
+     * Le point est d'abord ramené le long du rayon de visée jusqu'au sol, puis projeté comme un
+     * point du sol : une voie en hauteur apparaît ainsi plus près de l'observateur.
+     * @param point Point du monde en unités du monde.
+     * @param viewport Dimensions du viewport en pixels logiques.
+     * @return Position en pixels logiques, éventuellement hors du viewport, ou absence en cas
+     *         d'entrée invalide.
+     */
+    [[nodiscard]] std::optional<core::Vec2> projectPoint(core::Vec3 point,
+                                                         core::Viewport viewport) const noexcept {
+        if (!std::isfinite(point.y)) {
+            return std::nullopt;
+        }
+        const auto direction = viewDirection();
+        const double t = point.y / direction.y;
+        return projectGround({point.x - t * direction.x, 0.0, point.z - t * direction.z}, viewport);
+    }
+
+    /**
      * @brief Projette un point du sol (plan Y=0) dans le viewport : inverse de pickGround.
      * @param ground Point du sol en unités du monde ; sa hauteur est ignorée.
      * @param viewport Dimensions du viewport en pixels logiques.
@@ -224,6 +263,16 @@ public:
     }
 
 private:
+    /**
+     * @brief Calcule la direction de visée unitaire, de l'observateur vers la cible affichée.
+     * @param none Aucun paramètre.
+     * @return Vecteur unitaire descendant (composante y = -sin(pitch_)).
+     */
+    [[nodiscard]] core::Vec3 viewDirection() const noexcept {
+        const double horizontal = std::cos(pitch_);
+        return {-horizontal * std::sin(yaw_), -std::sin(pitch_), -horizontal * std::cos(yaw_)};
+    }
+
     /** @brief Hauteur visible minimale (zoom le plus proche), en unités du monde. */
     static constexpr double kMinSize{2.0};
     /** @brief Hauteur visible maximale (zoom le plus éloigné), en unités du monde. */

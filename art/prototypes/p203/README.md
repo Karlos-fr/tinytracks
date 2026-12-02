@@ -21,6 +21,22 @@ Modèles originaux dont la **géométrie** suit le système de rails de jouet LE
 - **Section de voie (P4.A2)** : écartement de 40 mm entre axes des rails, soit 5 studs et 0,625 unité ; traverses de 64 mm (8 studs, 1 unité), épaisses de 16 mm le long de la voie (2 studs, 0,25 unité), espacées de 32 mm (4 studs) ; les demi-traverses d'extrémité font 8 mm. Sources : page « Track Geometry » et schéma des cotes de L-Gauge (l-gauge.org), fichiers LDraw officiels 53401 et 53400 (library.ldraw.org). Le profil du rail (tête de 0,036 unité, soit environ 2,3 mm) est conservé ; la longueur de 64 mm et l'épaisseur de 16 mm des traverses sont confirmées par les sous-pièces LDraw 53401s01 et 53401s02 (le « 6 studs wide » du nom LDraw désigne les six rangées de tenons). Les tenons des traverses ne sont pas modélisés.
 - **Cœur des aiguillages** : avec cet écartement, le rail intérieur de la branche croise la voie directe dans l'alignement qui suit l'arc ; `frog_position` de `tools/validate_rail_catalog.py`, partagé par le générateur, traite les deux cas.
 
+## Rampe P6.D (2 décembre 2026)
+
+| Ressource | Valeur |
+|---|---|
+| Identifiant | `rail.ramp` |
+| Fichier | `assets/models/ramp.glb` (908 triangles ; matières `tie`, `chair`, `rail`) |
+| Origine | modèle original TinyTracks, produit par `generate.py` comme les autres pièces du catalogue (fonctions `ramp_rise`, `ramp`, `cut_convex`, `cut_rail`, `verify_ramp`) ; aucune géométrie externe |
+| Paramètres | lus dans `assets/rail_catalog.json` : longueur en plan `geometry.length` = 2 unités (16 studs), montée `routes[0].rise_plates` = 4 plaques (égale à `altitude_plates` du port `exit`) de `PLATE_HEIGHT` = 0,05 unité (constante du validateur partagé `tools/validate_rail_catalog.py`), soit 0,2 unité et une pente de 10 % ; section de voie lue dans `defaults`, comme le droit |
+| Licence | modèle 3D original : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; le script générateur relève de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
+
+- **Repère** : identique à `rail.straight`. Port de départ (`entry`, bas) à l'origine, haut des rails à y = 0,1 ; la voie part vers -Z et le port d'arrivée (`exit`, haut) est en (0, -2) au sol, haut des rails à y = 0,3. Y vers le haut. Une rampe retournée sert de descente.
+- **Inclinaison** : la voie d'un droit de longueur développée √(2² + 0,2²) ≈ 2,00998 est tournée de atan(0,1) ≈ 5,71° autour du haut des rails au départ. Traverses et patins sont perpendiculaires à la pente, les rails la suivent ; le profil vertical est linéaire. Les traverses sont avancées le long de la pente pour que le milieu de leur épaisseur tombe à l'aplomb de z = 0, -0,5, -1, -1,5, -2, comme sur le droit.
+- **Raccords** : rails, demi-traverses et demi-patins d'extrémité sont coupés par les plans verticaux z = 0 et z = -2. Deux rampes successives reforment exactement une traverse et ses patins (faces de coupe identiques, sans rainure). À la jonction avec un droit, la traverse est coudée ; la face coupée de la rampe est à 0,0003 unité sous le dessus de la demi-traverse du droit et descend à y = -0,0005 au pied (cisaillement de la coupe verticale), et la section du rail coupée verticalement diffère de celle du droit d'au plus 0,0003 unité au patin. Le haut des rails coïncide exactement aux deux ports. Contrairement au droit, la face de coupe des demi-traverses de la rampe n'est pas chanfreinée.
+- **Sans supports** : la rampe ne porte pas de colonnes ; elles seront ajoutées automatiquement (P6.E).
+- **Catalogue** : `rail.ramp` est un droit (`family` = `straight`) dont la route monte de l'entrée vers la sortie. Le générateur reconnaît une rampe à son dénivelé non nul (`ramp_rise`) et la produit dans sa boucle principale ; les ports exportés sont comparés au catalogue en plan **et en altitude** (`verify_export_ports` de `catalog_source.py`, relative au port d'entrée).
+
 ## Reproduction
 
 Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` :
@@ -30,9 +46,11 @@ python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catal
 python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json
 ```
 
+Pour la rampe, `generate.py` vérifie en plus la hauteur exacte des rails aux deux ports, la pente mesurée (10 %) et l'absence de débord au-delà des plans des ports. Régénération du 2 décembre 2026 après l'entrée de `rail.ramp` au catalogue : les dix GLB produits sont identiques octet pour octet à ceux du dépôt, `ramp.glb` compris.
+
 Les GLB exportent leurs normales : traverses et patins (matières `tie` et `chair`) ont des sommets propres à chaque face, donc un ombrage plat à arêtes vives ; rails et lames gardent des normales lissées le long des courbes.
 
-`generate.py` produit droit, courbe et croisement ; `animate_turnout.py` produit tous les aiguillages du catalogue (ou un seul avec `--piece rail.turnout_r40_left`). Les deux scripts vérifient l'étanchéité des maillages et la conformité des ports au catalogue. Sans `--no-render`, `generate.py` produit aussi des aperçus VTK.
+`generate.py` produit droit, rampe, courbe et croisement ; `animate_turnout.py` produit tous les aiguillages du catalogue (ou un seul avec `--piece rail.turnout_r40_left`). Les deux scripts vérifient l'étanchéité des maillages et la conformité des ports au catalogue. Sans `--no-render`, `generate.py` produit aussi des aperçus VTK.
 
 ## Historique
 

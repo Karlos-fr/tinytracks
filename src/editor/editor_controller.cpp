@@ -117,6 +117,15 @@ bool EditorController::removeSelected() {
  * @return Aucun (void).
  */
 void EditorController::updatePreview(std::optional<core::Vec3> ground) {
+    aimPreview(ground ? std::optional<core::Ray>{core::verticalRay(*ground)} : std::nullopt);
+}
+
+/**
+ * @brief Recalcule l'aperçu de pose d'après le rayon de visée du pointeur.
+ * @param pointer Rayon de visée, absent si le pointeur est capturé par l'UI.
+ * @return Aucun (void).
+ */
+void EditorController::aimPreview(std::optional<core::Ray> pointer) {
     // Pendant un déplacement, aucune pièce n'est en main et les ports signalés sont ceux du
     // groupe : ils ne doivent pas être effacés.
     if (moveScene_) {
@@ -125,6 +134,7 @@ void EditorController::updatePreview(std::optional<core::Vec3> ground) {
     preview_.reset();
     candidate_.reset();
     nearbyPorts_.clear();
+    const auto ground = pointer ? core::pointAtHeight(*pointer, 0.0) : std::nullopt;
     if (!activePiece_ || !ground || !world::FlatBoard::contains(*ground)) {
         resetMagnet();
         return;
@@ -135,13 +145,13 @@ void EditorController::updatePreview(std::optional<core::Vec3> ground) {
         return;
     }
     core::TypeId type{std::string(kPalettePieces[*activePiece_])};
-    const railway::RailPoint pointer{ground->x, ground->z};
-    nearbyPorts_ = railway::findFreePorts(catalog_, rails_, network_, pointer, kFreePortHintRadius);
-    if (applyMagnet(type, pointer)) {
+    nearbyPorts_ =
+        railway::findFreePortsAlong(catalog_, rails_, network_, *pointer, kFreePortHintRadius);
+    if (applyMagnet(type, *pointer)) {
         return;
     }
-    // Pose libre, avec l'aimantation fine de repli de preparePlacement. Un aperçu refusé reste
-    // affiché à la pose demandée pour que le joueur voie le conflit.
+    // Pose libre au plateau, avec l'aimantation fine de repli de preparePlacement. Un aperçu
+    // refusé reste affiché à la pose demandée pour que le joueur voie le conflit.
     preview_ = railway::PlacedRail{{}, std::move(type), *desired};
     const auto prepared = railway::preparePlacement(catalog_, rails_, preview_->type, *desired);
     if (prepared) {
@@ -157,14 +167,30 @@ void EditorController::updatePreview(std::optional<core::Vec3> ground) {
  * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
  */
 bool EditorController::tap(std::optional<core::Vec3> ground, bool toggle) {
+    return tapAlong(ground ? std::optional<core::Ray>{core::verticalRay(*ground)} : std::nullopt,
+                    toggle);
+}
+
+/**
+ * @brief Applique un tap visé par un rayon : pose de l'aperçu, ou sélection de la pièce la
+ *        plus proche de la caméra le long du rayon.
+ * @param pointer Rayon de visée, absent hors du plateau visible.
+ * @param toggle Vrai pour ajouter ou retirer la pièce touchée de la sélection.
+ * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
+ */
+bool EditorController::tapAlong(std::optional<core::Ray> pointer, bool toggle) {
     if (moveScene_) {
         return true;
     }
     if (!activePiece_) {
-        if (!ground) {
+        if (!pointer) {
             return true;
         }
-        const auto hit = railAt({ground->x, ground->z});
+        const auto touched = railAlong(*pointer);
+        std::optional<core::InstanceId> hit;
+        if (touched) {
+            hit = touched->rail;
+        }
         if (!toggle) {
             selection_.clear();
             if (hit) {
@@ -231,6 +257,15 @@ std::optional<core::InstanceId> EditorController::railAt(railway::RailPoint poin
 }
 
 /**
+ * @brief Recherche la pièce posée visée par un rayon, à la hauteur de sa voie.
+ * @param pointer Rayon de visée du pointeur.
+ * @return Pièce la plus proche de la caméra et point touché, ou absence.
+ */
+std::optional<railway::RailHit> EditorController::railAlong(const core::Ray &pointer) const {
+    return railway::pickRail(catalog_, rails_, pointer);
+}
+
+/**
  * @brief Soulève la sélection pour la déplacer, à partir d'un point saisi sur une pièce.
  * @param grab Point du sol saisi, sur une pièce, en unités du monde.
  * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
@@ -246,8 +281,43 @@ EditorController::beginMove(railway::RailPoint grab, std::span<const core::Insta
     if (!hit) {
         return std::unexpected(MoveRefusal{MoveError::NoRail, {}});
     }
-    if (!isSelected(*hit)) {
-        selection_.assign(1, *hit);
+    // Le pointeur est suivi au sol : c'est le contrat historique de cette commande.
+    return beginMoveOn(*hit, grab, 0.0, locked);
+}
+
+/**
+ * @brief Soulève la sélection à partir de la pièce visée par un rayon.
+ * @param pointer Rayon de visée de l'appui.
+ * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
+ * @return Succès (le glissement commence) ou motif du refus.
+ */
+std::expected<void, MoveRefusal>
+EditorController::beginMoveAlong(const core::Ray &pointer,
+                                 std::span<const core::InstanceId> locked) {
+    cancelMove();
+    if (activePiece_) {
+        return std::unexpected(MoveRefusal{MoveError::PlacementMode, {}});
+    }
+    const auto hit = railAlong(pointer);
+    if (!hit) {
+        return std::unexpected(MoveRefusal{MoveError::NoRail, {}});
+    }
+    return beginMoveOn(hit->rail, {hit->point.x, hit->point.z}, hit->point.y, locked);
+}
+
+/**
+ * @brief Soulève la sélection à partir d'une pièce déjà identifiée.
+ * @param hit Pièce saisie.
+ * @param grab Point saisi sur cette pièce, en unités du monde.
+ * @param height Hauteur du plan dans lequel le pointeur sera suivi, en unités du monde.
+ * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
+ * @return Succès (le glissement commence) ou motif du refus.
+ */
+std::expected<void, MoveRefusal>
+EditorController::beginMoveOn(core::InstanceId hit, railway::RailPoint grab, double height,
+                              std::span<const core::InstanceId> locked) {
+    if (!isSelected(hit)) {
+        selection_.assign(1, hit);
     }
     MoveRefusal refusal{MoveError::CarriesTrain, {}};
     for (const auto id : selection_) {
@@ -265,6 +335,7 @@ EditorController::beginMove(railway::RailPoint grab, std::span<const core::Insta
     moveScene_ = std::move(*scene);
     moveGroup_ = moveScene_->group;
     moveGrab_ = grab;
+    moveHeight_ = height;
     moveRotation_ = 0;
     updateMove(grab);
     return {};
@@ -316,6 +387,21 @@ void EditorController::updateMove(railway::RailPoint pointer) {
     }
     moveGroup_ = *moved;
     moveAllowed_ = railway::groupPlacementValid(catalog_, *moveScene_, moveGroup_);
+}
+
+/**
+ * @brief Fait suivre au groupe en main le point visé dans le plan du point saisi.
+ * @param pointer Rayon de visée du pointeur.
+ * @return Aucun (void).
+ */
+void EditorController::updateMoveAlong(const core::Ray &pointer) {
+    if (!moveScene_) {
+        return;
+    }
+    const auto aimed = core::pointAtHeight(pointer, moveHeight_);
+    if (aimed) {
+        updateMove({aimed->x, aimed->z});
+    }
 }
 
 /**
@@ -375,6 +461,7 @@ void EditorController::cancelMove() noexcept {
     moveScene_.reset();
     moveGroup_.clear();
     moveRotation_ = 0;
+    moveHeight_ = 0.0;
     moveAllowed_ = false;
     moveSnap_.reset();
     pasting_ = false;
@@ -437,8 +524,13 @@ bool EditorController::beginPaste(railway::RailPoint pointer) {
     releasePiece();
     moveScene_ = std::move(*scene);
     moveGroup_ = moveScene_->group;
-    // Le modèle est centré sur l'origine du monde : ce point suit le pointeur.
+    // Le modèle est centré sur l'origine du monde : ce point suit le pointeur, dans le plan de
+    // la pièce la plus basse du groupe (le collage garde les altitudes copiées).
     moveGrab_ = {};
+    moveHeight_ = railway::plateHeight(static_cast<double>(
+        std::ranges::min(moveScene_->group, {}, [](const railway::PlacedRail &rail) {
+            return rail.pose.altitude;
+        }).pose.altitude));
     moveRotation_ = 0;
     pasting_ = true;
     updateMove(pointer);
@@ -770,10 +862,10 @@ bool EditorController::cycleMagnetVariant() {
 /**
  * @brief Tente d'aimanter l'aperçu sur le port libre le plus proche du pointeur.
  * @param type Type de la pièce active.
- * @param point Point du sol sous le pointeur, en unités du monde.
+ * @param pointer Rayon de visée du pointeur, intersecté au plan du port visé.
  * @return Vrai si une variante valide est affichée ; faux laisse le port visé oublié.
  */
-bool EditorController::applyMagnet(const core::TypeId &type, railway::RailPoint point) {
+bool EditorController::applyMagnet(const core::TypeId &type, const core::Ray &pointer) {
     if (nearbyPorts_.empty() || nearbyPorts_.front().distance > railway::kMagnetRadius) {
         resetMagnet();
         return false;
@@ -787,7 +879,9 @@ bool EditorController::applyMagnet(const core::TypeId &type, railway::RailPoint 
     }
     magnetTarget_ = target;
     magnetOptions_ = railway::magnetOptions(catalog_, rails_, network_, type, target);
-    if (magnetOptions_.empty()) {
+    const auto aimed = core::pointAtHeight(
+        pointer, railway::plateHeight(static_cast<double>(target.geometry.altitude)));
+    if (magnetOptions_.empty() || !aimed) {
         resetMagnet();
         return false;
     }
@@ -797,19 +891,11 @@ bool EditorController::applyMagnet(const core::TypeId &type, railway::RailPoint 
     if (chosen != magnetOptions_.end()) {
         magnetIndex_ = static_cast<std::size_t>(chosen - magnetOptions_.begin());
     } else {
-        // Variante par défaut : la pièce part du côté du pointeur. Une variante choisie devenue
-        // invalide est oubliée.
+        // Variante par défaut : la pièce part du côté du pointeur, une rampe suit l'élan de la
+        // voie visée. Une variante choisie devenue invalide est oubliée.
         chosenVariant_.reset();
-        magnetIndex_ = 0;
-        double best = std::numeric_limits<double>::infinity();
-        for (std::size_t index = 0; index < magnetOptions_.size(); ++index) {
-            const auto center = magnetOptions_[index].center;
-            const double distance = std::hypot(center.x - point.x, center.z - point.z);
-            if (distance < best) {
-                best = distance;
-                magnetIndex_ = index;
-            }
-        }
+        magnetIndex_ = railway::defaultMagnetVariant(catalog_, rails_, type, magnetOptions_, target,
+                                                     {aimed->x, aimed->z});
     }
     const auto &option = magnetOptions_[magnetIndex_];
     preview_ = railway::PlacedRail{{}, type, option.placement.pose};

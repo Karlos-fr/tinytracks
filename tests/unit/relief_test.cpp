@@ -128,6 +128,10 @@ void expectRejected(const nlohmann::json &document,
 void checkCatalog(const std::string &source) {
     const auto real = railway::parseRailCatalog(source);
     for (const auto &definition : real.pieces) {
+        // La rampe livrée en P6.D est vérifiée par tinytracks_ramp_tests.
+        if (definition.id == "rail.ramp") {
+            continue;
+        }
         for (const auto &port : definition.ports) {
             require(port.geometry.altitude == 0, "shipped piece with a raised port");
         }

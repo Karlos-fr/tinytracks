@@ -255,6 +255,11 @@ private:
     TurnoutAnimator turnouts_;
     /** @brief Identifiants catalogue des pièces de voie, dont on rend les vignettes. */
     std::vector<std::string> pieceIds_;
+    /**
+     * @brief Identifiants des pièces en pente (une route au moins a un dénivelé) : leur vignette
+     *        est prise de profil pour que la montée se lise.
+     */
+    std::vector<std::string> slopedPieceIds_;
     /** @brief Police de l'interface, valide si fontReady_ est vrai. */
     Font font_{};
     /** @brief Vrai si font_ a été chargée et doit être libérée. */

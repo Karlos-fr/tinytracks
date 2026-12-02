@@ -21,6 +21,11 @@ enum class DemoLayout : std::uint8_t {
     Turnouts,
     /** @brief Ovale posé à un étage au-dessus d'une ligne au sol, réservé au développement. */
     Storey,
+    /**
+     * @brief Boucle qui monte d'un étage par dix rampes, enjambe une voie au sol et redescend,
+     *        réservée au développement.
+     */
+    Ramp,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -82,5 +87,22 @@ makeTurnoutDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeStoreyDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le circuit de recette de la rampe (P6.D) : une boucle qui monte d'un étage,
+ *        passe au-dessus d'une voie au sol puis redescend.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=ramp) ; les supports viendront en
+ * P6.E (la section en hauteur flotte encore). Ligne nord en Z = -5, cap à l'est, depuis X = -24 :
+ * 10 rampes montantes (40 plaques, un étage), 4 droits en hauteur de X = -4 à 4, 10 rampes
+ * retournées qui redescendent jusqu'à X = 24 ; demi-cercle est de 8 courbes R40 ; ligne sud de
+ * 24 droits au sol en Z = 5 ; demi-cercle ouest. Une voie en impasse de 6 droits au sol, en X = 0
+ * de Z = -11 à Z = 1, passe sous la section en hauteur. Le premier rail est la première rampe,
+ * où la locomotive est posée. Le tracé occupe X de -29 à 29 et Z de -11 à 10 environ.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeRampDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

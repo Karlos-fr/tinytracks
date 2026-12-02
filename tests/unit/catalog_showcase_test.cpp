@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -111,7 +112,11 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         auto catalog = tinytracks::railway::parseRailCatalog(source);
         checkShowcase(catalog);
-        catalog.pieces.pop_back();
+        // Retire une pièce de la présentation (la rampe, dernière du catalogue, n'en fait pas
+        // partie).
+        std::erase_if(catalog.pieces, [](const tinytracks::railway::CatalogPiece &piece) {
+            return piece.id == "rail.crossing_90";
+        });
         require(tinytracks::railway::makeCatalogShowcase(catalog).error() ==
                     tinytracks::railway::CatalogShowcaseError::MissingPiece,
                 "incomplete catalog accepted");

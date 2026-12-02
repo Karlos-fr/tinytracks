@@ -50,6 +50,9 @@ inline constexpr bool kOfferPseudoLocale{false};
 inline constexpr bool kOfferPseudoLocale{true};
 #endif
 
+static_assert(editor::kPalettePieces.size() == ui::kPieceTileCount,
+              "une tuile de la barre par pièce de la palette");
+
 /** @brief Durée d'affichage d'un message de stockage des réglages, fondus compris, en s. */
 inline constexpr double kToastSeconds{4.5};
 
@@ -114,7 +117,8 @@ public:
 
     /**
      * @brief Choisit le circuit chargé par le prochain init (développement et recette).
-     * @param layout Boucle de présentation par défaut, ou ovale de recette des aiguillages.
+     * @param layout Boucle de présentation par défaut, ou circuit de recette de développement
+     *        (aiguillages, étage, rampe).
      * @return Aucun (void).
      */
     void setDemoLayout(railway::DemoLayout layout) noexcept {
@@ -542,12 +546,14 @@ private:
         try {
             auto catalog = railway::parseRailCatalog(*source);
             // Circuit de démonstration : boucle fermée à trois croisements, pour l'essai du train ;
-            // l'ovale des aiguillages et l'ovale à un étage ne sont chargés que sur demande de
-            // développement.
+            // l'ovale des aiguillages, l'ovale à un étage et la boucle des rampes ne sont chargés
+            // que sur demande de développement.
             auto showcase = demoLayout_ == railway::DemoLayout::Turnouts
                                 ? railway::makeTurnoutDemoCircuit(catalog)
                             : demoLayout_ == railway::DemoLayout::Storey
                                 ? railway::makeStoreyDemoCircuit(catalog)
+                            : demoLayout_ == railway::DemoLayout::Ramp
+                                ? railway::makeRampDemoCircuit(catalog)
                                 : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
@@ -705,12 +711,13 @@ private:
             !editor_.removeSelected()) {
             return false;
         }
-        // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau.
-        const auto ground =
-            controls.consumed ? std::nullopt : camera_.pickGround(actions.pointer, viewport);
-        editor_.updatePreview(ground);
-        if (editor_.pasting() && ground) {
-            editor_.updateMove({ground->x, ground->z});
+        // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau. Le
+        // rayon de visée trouve les ports et les pièces en hauteur là où ils apparaissent.
+        const auto pointer =
+            controls.consumed ? std::nullopt : camera_.pickRay(actions.pointer, viewport);
+        editor_.aimPreview(pointer);
+        if (editor_.pasting() && pointer) {
+            editor_.updateMoveAlong(*pointer);
         }
         hoveredLever_.reset();
         if (!controls.consumed && !actions.touch && leverCommandAvailable()) {
@@ -722,9 +729,9 @@ private:
             camera_.zoomAt(actions.zoom, actions.pointer, viewport);
             if (actions.tap && editor_.pasting()) {
                 // Le point visé est relu après le mouvement de caméra de cette image.
-                const auto target = camera_.pickGround(actions.pointer, viewport);
+                const auto target = camera_.pickRay(actions.pointer, viewport);
                 if (target) {
-                    editor_.updateMove({target->x, target->z});
+                    editor_.updateMoveAlong(*target);
                 }
                 finishPaste();
             } else if (actions.tap && !actions.fine && leverCommandAvailable() &&
@@ -733,11 +740,18 @@ private:
                 // marqueur de picking s'efface : l'anneau du levier suffit à montrer la cible.
                 selected_.reset();
             } else if (actions.tap) {
-                // Le point touché est relu après le mouvement de caméra de cette image.
-                selected_ = camera_.pickGround(actions.pointer, viewport);
+                // Le point touché est relu après le mouvement de caméra de cette image ; le
+                // marqueur se pose sur la voie touchée, à sa hauteur, sinon au sol.
+                const auto target = camera_.pickRay(actions.pointer, viewport);
+                selected_ = target ? core::pointAtHeight(*target, 0.0) : std::nullopt;
+                if (target && !editor_.activePiece()) {
+                    if (const auto hit = editor_.railAlong(*target)) {
+                        selected_ = hit->point;
+                    }
+                }
                 const auto magnet = editor_.magnetPort();
                 const auto railCount = editor_.rails().size();
-                if (!editor_.tap(selected_, actions.fine)) {
+                if (!editor_.tapAlong(target, actions.fine)) {
                     return false;
                 }
                 if (editor_.rails().size() > railCount && !editor_.selection().empty()) {
@@ -910,28 +924,29 @@ private:
     }
 
     /**
-     * @brief Recherche le levier d'aiguillage sous le pointeur.
+     * @brief Recherche le levier d'aiguillage sous le pointeur, chacun à la hauteur de sa voie.
      *
      * La zone de clic vaut kTurnoutLeverPickRadius autour du boîtier, agrandie si besoin pour
-     * couvrir au moins kLeverMinPickPixels à l'écran quand la caméra est éloignée.
+     * couvrir au moins kLeverMinPickPixels à l'écran quand la caméra est éloignée (l'écart au sol
+     * entre deux pixels voisins est le même à toutes les hauteurs en vue orthographique).
      * @param pointer Position du pointeur, en pixels logiques.
      * @param viewport Dimensions de la surface.
      * @return Aiguillage dont le levier est visé, ou absence.
      */
     [[nodiscard]] std::optional<core::InstanceId> leverUnder(core::Vec2 pointer,
                                                              core::Viewport viewport) const {
-        const auto ground = camera_.pickGround(pointer, viewport);
-        if (!ground) {
+        const auto ray = camera_.pickRay(pointer, viewport);
+        if (!ray) {
             return std::nullopt;
         }
         double radius = railway::kTurnoutLeverPickRadius;
         const auto aside =
             camera_.pickGround({pointer.x + ui::theme::kLeverMinPickPixels, pointer.y}, viewport);
         if (aside) {
-            radius = std::max(radius, std::hypot(aside->x - ground->x, aside->z - ground->z));
+            radius =
+                std::max(radius, std::hypot(aside->x - ray->origin.x, aside->z - ray->origin.z));
         }
-        return railway::turnoutLeverAt(editor_.catalog(), editor_.railList(),
-                                       {ground->x, ground->z}, radius);
+        return railway::turnoutLeverAlong(editor_.catalog(), editor_.railList(), *ray, radius);
     }
 
     /**
@@ -1064,19 +1079,16 @@ private:
             gesture_ = PointerGesture::Pending;
             gestureStart_ = actions.pointer;
             gestureAdditive_ = actions.fine;
-            gestureGround_.reset();
-            const auto ground = camera_.pickGround(actions.pointer, viewport);
-            if (ground) {
-                gestureGround_ = railway::RailPoint{ground->x, ground->z};
-            }
-            gestureOnRail_ = gestureGround_ && editor_.railAt(*gestureGround_).has_value();
+            // L'appui vise la pièce la plus proche de la caméra le long du rayon, même en hauteur.
+            gestureRay_ = camera_.pickRay(actions.pointer, viewport);
+            gestureOnRail_ = gestureRay_ && editor_.railAlong(*gestureRay_).has_value();
         }
         if (gesture_ == PointerGesture::Pending && actions.down &&
             std::hypot(actions.pointer.x - gestureStart_.x, actions.pointer.y - gestureStart_.y) >
                 kDragThreshold) {
-            if (gestureOnRail_ && gestureGround_) {
+            if (gestureOnRail_ && gestureRay_) {
                 const auto locked = lockedRails();
-                const auto started = editor_.beginMove(*gestureGround_, locked);
+                const auto started = editor_.beginMoveAlong(*gestureRay_, locked);
                 if (started) {
                     gesture_ = PointerGesture::Move;
                     startLift();
@@ -1091,9 +1103,10 @@ private:
             }
         }
         if (gesture_ == PointerGesture::Move && actions.down) {
-            const auto ground = camera_.pickGround(actions.pointer, viewport);
-            if (ground) {
-                editor_.updateMove({ground->x, ground->z});
+            // Le groupe suit le pointeur dans le plan de la voie saisie : il reste sous le curseur.
+            const auto ray = camera_.pickRay(actions.pointer, viewport);
+            if (ray) {
+                editor_.updateMoveAlong(*ray);
             }
         }
         if (gesture_ == PointerGesture::Box) {
@@ -1118,8 +1131,8 @@ private:
     }
 
     /**
-     * @brief Sélectionne les pièces dont le centre d'empreinte, projeté à l'écran, est dans un
-     *        rectangle.
+     * @brief Sélectionne les pièces dont le centre d'empreinte, projeté à l'écran à la hauteur
+     *        de sa voie, est dans un rectangle.
      * @param box Rectangle en pixels logiques.
      * @param viewport Dimensions de la surface.
      * @return Aucun (void).
@@ -1128,7 +1141,8 @@ private:
         std::vector<core::InstanceId> inside;
         for (const auto &rail : editor_.rails()) {
             const auto center = railCenter(rail);
-            const auto pixel = camera_.projectGround({center.x, 0.0, center.z}, viewport);
+            const auto pixel =
+                camera_.projectPoint({center.x, railHeight(rail, center), center.z}, viewport);
             if (pixel && pixel->x >= box.x && pixel->x <= box.x + box.width && pixel->y >= box.y &&
                 pixel->y <= box.y + box.height) {
                 inside.push_back(rail.id);
@@ -1465,6 +1479,23 @@ private:
     }
 
     /**
+     * @brief Calcule la hauteur de la voie d'une pièce posée à l'aplomb d'un point.
+     * @param rail Instance dont le type figure dans le catalogue.
+     * @param point Point X/Z en unités du monde.
+     * @return Hauteur Y en unités du monde ; celle de l'altitude de la pose si le type est
+     *         inconnu.
+     */
+    [[nodiscard]] double railHeight(const railway::PlacedRail &rail,
+                                    railway::RailPoint point) const {
+        const auto &pieces = editor_.catalog().pieces;
+        const auto found = std::ranges::find(pieces, rail.type.value, &railway::CatalogPiece::id);
+        if (found == pieces.end()) {
+            return railway::plateHeight(static_cast<double>(rail.pose.altitude));
+        }
+        return railway::trackHeightAt(*found, rail.pose, point);
+    }
+
+    /**
      * @brief Construit la clé d'aimantation de l'aperçu : port visé et variante affichée.
      * @param none Aucun paramètre.
      * @return Clé vide en pose libre ; change dès que le port ou la variante change.
@@ -1603,7 +1634,6 @@ private:
             options = &options_.view();
             ui::composeOptionsMenuText(*options, catalogs_, keyGlyphs_, optionsText_);
         }
-        const auto &pieces = editor::kPalettePieces;
         renderer_.draw({scene_,
                         world::FlatBoard::kHalfExtent,
                         editor_.rails(),
@@ -1612,7 +1642,7 @@ private:
                         editor_.selection(),
                         camera_.view(),
                         view,
-                        {pieces[0], pieces[1], pieces[2], pieces[3], pieces[4]},
+                        editor::kPalettePieces,
                         tooltipText_,
                         selected_,
                         simulation_.ticks(),
@@ -1711,7 +1741,8 @@ private:
     /** @brief Catalogues générés et intégrés au programme. */
     i18n::Catalogs catalogs_{
         {.english = i18n::kEnglish, .french = i18n::kFrench, .pseudo = i18n::kPseudo}};
-    /** @brief Point du sol touché au dernier tap, affiché comme marqueur de picking. */
+    /** @brief Point touché au dernier tap (sur la voie visée, sinon au sol), affiché comme
+     *         marqueur de picking. */
     std::optional<core::Vec3> selected_;
     /** @brief Pièces de la locomotive à dessiner, valides sur les vehicleCount_ premières. */
     std::array<core::VehicleInstance, simulation::kTrainPartCount> vehicles_{};
@@ -1747,8 +1778,8 @@ private:
     PointerGesture gesture_{PointerGesture::None};
     /** @brief Position écran de l'appui qui a commencé le geste, en pixels logiques. */
     core::Vec2 gestureStart_{};
-    /** @brief Point du sol sous l'appui, absent hors du plateau visible. */
-    std::optional<railway::RailPoint> gestureGround_;
+    /** @brief Rayon de visée de l'appui, absent hors du plateau visible. */
+    std::optional<core::Ray> gestureRay_;
     /** @brief Vrai si l'appui a commencé sur une pièce (glissement) plutôt que sur le sol. */
     bool gestureOnRail_{};
     /** @brief Vrai si Maj était maintenu à l'appui : le rectangle ajoute à la sélection. */

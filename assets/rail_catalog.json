@@ -566,6 +566,67 @@
                 ]
             ],
             "mobile_nodes": []
+        },
+        {
+            "id": "rail.ramp",
+            "family": "straight",
+            "name_key": "rail.ramp",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/ramp.glb",
+            "thumbnail": "assets/thumbnails/ramp.png",
+            "geometry": {
+                "length": 2
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0,
+                        -2
+                    ],
+                    "heading": 0,
+                    "altitude_plates": 4
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always",
+                    "rise_plates": 4
+                }
+            ],
+            "footprint": [
+                [
+                    0.5,
+                    -1.99
+                ],
+                [
+                    -0.5,
+                    -1.99
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ]
+            ],
+            "mobile_nodes": []
         }
     ]
 }

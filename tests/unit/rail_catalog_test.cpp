@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 5, "expected five kit pieces");
+        require(catalog.pieces.size() == 6, "expected six kit pieces");
         require(catalog.gauge == 625 && catalog.sleeperWidth == 1.0, "wrong dimensions");
         for (const std::size_t index : {2U, 3U}) {
             const auto &turnout = catalog.pieces[index];
@@ -77,7 +77,18 @@ int main(int argc, char **argv) {
         require(crossing.family == "crossing" && crossing.ports.size() == 4 &&
                     crossing.routes.size() == 2 && crossing.mobileNodes.empty(),
                 "crossing contract");
+        // Rampe P6.D : droit de 2 unités dont la sortie est 4 plaques plus haut (10 %).
+        const auto &ramp = catalog.pieces[5];
+        require(ramp.id == "rail.ramp" && ramp.family == "straight" &&
+                    ramp.modelPath == "assets/models/ramp.glb" && ramp.ports.size() == 2 &&
+                    ramp.ports[0].geometry.altitude == 0 && ramp.ports[1].geometry.altitude == 4 &&
+                    ramp.routes.size() == 1 && ramp.routes[0].risePlates == 4 &&
+                    ramp.ports[1].geometry.point.z == catalog.pieces[0].ports[1].geometry.point.z,
+                "ramp contract");
         auto json = nlohmann::json::parse(source);
+        json["pieces"][5]["routes"][0]["rise_plates"] = 3;
+        mustReject(json, "ramp rise differing from its ports accepted");
+        json = nlohmann::json::parse(source);
         json["pieces"][0]["model"] = "../outside.glb";
         mustReject(json, "path traversal accepted");
         json = nlohmann::json::parse(source);

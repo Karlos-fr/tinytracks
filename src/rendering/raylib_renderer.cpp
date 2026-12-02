@@ -297,8 +297,9 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
     using tinytracks::rendering::DrawStyle;
     // Dessine un modèle au pivot (x, z), tourné de angleDegrees et mis à l'échelle autour du
     // centre (centerX, centerZ) : le modèle a son origine au pivot, d'où le décalage du pivot.
-    // Sa hauteur est l'altitude de sa pose, en plaques converties en unités de monde ; aucune
-    // pièce du catalogue n'est encore en pente, le modèle n'est donc pas incliné.
+    // Sa hauteur est l'altitude de sa pose, en plaques converties en unités de monde. Une rampe
+    // est inclinée dans son propre modèle (haut des rails sur le profil linéaire de sa route,
+    // port bas au pivot) : elle est dessinée sans rotation supplémentaire.
     // Un aiguillage posé est dessiné à la pose de son mécanisme ; l'aperçu reste en voie directe.
     const auto drawRail = [&frame, &models, &animator, &painter](
                               const tinytracks::railway::PlacedRail &rail, Color tint,
@@ -795,8 +796,9 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
         }
     }
     if (frame.selectedGround && !shadowPass) {
+        // Le marqueur flotte juste au-dessus du point touché : au sol, ou sur une voie en hauteur.
         auto marker = toRaylib(*frame.selectedGround);
-        marker.y = 0.035F;
+        marker.y += 0.035F;
         DrawCircle3D(marker, 0.24F, {1.0F, 0.0F, 0.0F}, 90.0F, ORANGE);
     }
 }
@@ -1770,6 +1772,11 @@ bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
             }
             railModelIds_.push_back(piece.id);
             pieceIds_.push_back(piece.id);
+            if (std::ranges::any_of(piece.routes, [](const railway::CatalogRoute &route) {
+                    return route.risePlates != 0;
+                })) {
+                slopedPieceIds_.push_back(piece.id);
+            }
             if (!piece.divergingModelPath.empty() && !loadTurnoutPose(piece.id, root, piece)) {
                 releaseRailModels();
                 return false;
@@ -1844,6 +1851,7 @@ void RaylibRenderer::releaseRailModels() noexcept {
     }
     railModelIds_.clear();
     pieceIds_.clear();
+    slopedPieceIds_.clear();
     bodyBounds_.clear();
 }
 
@@ -1895,6 +1903,10 @@ bool RaylibRenderer::renderThumbnails() {
     constexpr float kPitch = 0.95F;
     // Décalage d'azimut appliqué au meilleur cadrage, en radians.
     constexpr float kYawOffset = 12.0F * DEG2RAD;
+    // Vue de profil des pièces en pente : observateur à l'est de la voie (qui monte vers -Z),
+    // tourné de 25 degrés vers son pied, et plus bas que les autres vignettes.
+    constexpr float kSlopedYaw = 65.0F * DEG2RAD;
+    constexpr float kSlopedPitch = 0.42F;
     for (const auto &id : pieceIds_) {
         const auto *resource = dynamic_cast<const RaylibModel *>(models_.get(id));
         if (resource == nullptr) {
@@ -1914,7 +1926,11 @@ bool RaylibRenderer::renderThumbnails() {
                 bestSize = size;
             }
         }
-        const Camera3D camera = frameBox(box, bestYaw + kYawOffset, kPitch).camera;
+        // Une pièce en pente est vue de profil, un peu de face et de plus bas : sa montée se lit
+        // d'un coup d'œil et la distingue du droit.
+        const bool sloped = std::ranges::find(slopedPieceIds_, id) != slopedPieceIds_.end();
+        const Camera3D camera = sloped ? frameBox(box, kSlopedYaw, kSlopedPitch).camera
+                                       : frameBox(box, bestYaw + kYawOffset, kPitch).camera;
         const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
         if (!IsRenderTextureValid(texture)) {
             return false;

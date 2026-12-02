@@ -27,12 +27,19 @@ def load_catalog(path):
 
 
 def verify_export_ports(piece, ports):
-    """Compare les positions et tangentes des axes exportés au contrat JSON."""
+    """Compare les positions, altitudes et tangentes des axes exportés au contrat JSON.
+
+    L'altitude d'un port (altitude_plates, en plaques) est mesurée par rapport au port d'entrée :
+    la hauteur exportée doit en différer de altitude_plates × PLATE_HEIGHT.
+    """
     expected=piece['ports']
     assert len(ports)==len(expected), f"{piece['id']}: nombre de ports incorrect"
+    plate=validator().PLATE_HEIGHT
     for actual, ref in zip(ports,expected):
         position=actual['position']
         assert math.dist((position[0],position[2]),ref['point'])<1e-8, f"{piece['id']}: position de port"
+        rise=position[1]-ports[0]['position'][1]
+        assert abs(rise-ref.get('altitude_plates',0)*plate)<1e-12, f"{piece['id']}: altitude de port"
         angle=ref['heading']*math.pi/16
         tangent=actual['tangent']
         assert math.dist((tangent[0],tangent[2]),(math.sin(angle),-math.cos(angle)))<1e-8, f"{piece['id']}: tangente"

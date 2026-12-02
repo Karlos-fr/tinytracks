@@ -14,6 +14,7 @@
     "rail.turnout_r40_left": "Aiguillage gauche",
     "rail.turnout_r40_right": "Aiguillage droit",
     "rail.crossing_90": "Croisement 90°",
+    "rail.ramp": "Rampe (10 %)",
     "ui.options.title": "Options",
     "ui.options.close": "Fermer",
     "ui.options.load_failed": "Vos réglages étaient illisibles : les valeurs douillettes par défaut sont de retour.",

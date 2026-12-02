@@ -1,6 +1,7 @@
 /**
  * @file demo_circuit.cpp
- * @brief Construit pièce par pièce la boucle de démonstration à trois croisements.
+ * @brief Construit pièce par pièce la boucle de démonstration à trois croisements et les
+ *        circuits de recette de développement (aiguillages, étage, rampe).
  */
 #include "railway/demo_circuit.hpp"
 
@@ -314,6 +315,50 @@ std::expected<PlacedRailList, DemoCircuitError> makeStoreyDemoCircuit(const Rail
     // Ligne au sol, du sud vers le nord (cap 0), sous les lignes nord et sud de l'ovale.
     builder.open = {{-1.0, 9.0}, kMinAltitudePlates, 0, catalog.gauge};
     repeat(9, "rail.straight");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    return std::move(builder.rails);
+}
+
+/**
+ * @brief Construit le circuit de recette de la rampe (P6.D) : une boucle qui monte d'un étage,
+ *        passe au-dessus d'une voie au sol puis redescend.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeRampDemoCircuit(const RailCatalog &catalog) {
+    // Rampes par étage : 10 pièces de 4 plaques.
+    constexpr int kRampsPerStorey{10};
+    // Port virtuel de départ : pied de la montée, au sol, sortie vers l'est (cap 8).
+    Builder builder{catalog, {}, {{-24.0, -5.0}, kMinAltitudePlates, 8, catalog.gauge}};
+    std::optional<DemoCircuitError> error;
+    const auto repeat = [&builder, &error](int count, std::string_view type, std::string_view join,
+                                           std::string_view out) {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, join, out);
+        }
+    };
+    // Montée : chaque rampe est accrochée par son port bas ; descente : par son port haut.
+    repeat(kRampsPerStorey, "rail.ramp", "entry", "exit");
+    repeat(4, "rail.straight", "entry", "exit");
+    repeat(kRampsPerStorey, "rail.ramp", "exit", "entry");
+    repeat(8, "rail.curve_r40", "entry", "exit");
+    repeat(24, "rail.straight", "entry", "exit");
+    repeat(8, "rail.curve_r40", "entry", "exit");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    const auto &first = builder.rails.rails().front();
+    const auto *ramp = findPiece(catalog, "rail.ramp");
+    const auto start =
+        ramp == nullptr ? std::nullopt : positionPort(ramp->ports.front().geometry, first.pose);
+    if (!start || !portsMeet(*start, builder.open)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    // Voie au sol en impasse, du nord vers le sud (cap 16), sous la section en hauteur.
+    builder.open = {{0.0, -11.0}, kMinAltitudePlates, 16, catalog.gauge};
+    repeat(6, "rail.straight", "entry", "exit");
     if (error) {
         return std::unexpected(*error);
     }

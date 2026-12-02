@@ -233,7 +233,8 @@ void checkSession() {
     require(renderer.last.toolbar.layout.visible && !renderer.last.toolbar.open,
             "toolbar button visible, bar folded");
     require(renderer.last.pieceModels[0] == "rail.straight" &&
-                renderer.last.pieceModels[4] == "rail.crossing_90",
+                renderer.last.pieceModels[1] == "rail.ramp" &&
+                renderer.last.pieceModels[5] == "rail.crossing_90",
             "tiles name their catalogue models");
     const auto layout = renderer.last.toolbar.layout;
     clickAt(session, raw, layout.buttonCenter);
@@ -284,13 +285,13 @@ void checkToolbarInSession() {
     }
     require(renderer.last.toolbar.contentAlpha == 1.0, "bar unfolds with real frame time");
     // Glisser depuis une tuile vers le monde n'active pas la pièce et ne touche pas le plateau.
-    static_cast<void>(pointerFrame(session, raw, layout.tiles[2].center(), true));
+    static_cast<void>(pointerFrame(session, raw, layout.tiles[3].center(), true));
     static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, true));
     static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
-    require(!renderer.last.toolbar.tiles[2].active && !renderer.last.selectedGround,
+    require(!renderer.last.toolbar.tiles[3].active && !renderer.last.selectedGround,
             "drag-off neither picks nor taps");
-    clickAt(session, raw, layout.tiles[1].center());
-    require(renderer.last.toolbar.tiles[1].active && !renderer.last.preview,
+    clickAt(session, raw, layout.tiles[2].center());
+    require(renderer.last.toolbar.tiles[2].active && !renderer.last.preview,
             "tile picks the curve without previewing under the bar");
     static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
     require(renderer.last.preview && renderer.last.preview->type.value == "rail.curve_r40",
@@ -310,9 +311,9 @@ void checkToolbarInSession() {
     }
     require(renderer.last.tooltip == "Droit", "piece tooltip uses the catalogue name");
     // Recliquer sur la pièce tenue la repose.
-    clickAt(session, raw, layout.tiles[1].center());
+    clickAt(session, raw, layout.tiles[2].center());
     static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
-    require(!renderer.last.toolbar.tiles[1].active && !renderer.last.preview,
+    require(!renderer.last.toolbar.tiles[2].active && !renderer.last.preview,
             "clicking the held piece again releases it");
     // Replier la barre d'outils repose aussi la pièce tenue.
     clickAt(session, raw, layout.tiles[0].center());

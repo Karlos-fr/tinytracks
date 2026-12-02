@@ -364,7 +364,7 @@ void checkCurveVariants(const tinytracks::railway::RailCatalog &catalog) {
     const auto left = expectedSnap(catalog, "rail.curve_r40", "exit", exit);
     editor::EditorController editor;
     require(editor.load(catalog, std::move(list)), "straight load");
-    editor.selectPiece(1);
+    editor.selectPiece(2);
 
     // Pointeur à droite du port : la courbe part vers la droite, et inversement.
     editor.updatePreview(core::Vec3{exit.point.x + 0.5, 0.0, exit.point.z - 0.6});
@@ -904,7 +904,7 @@ void checkCopyPaste(const tinytracks::railway::RailCatalog &catalog) {
     require(std::hypot(sum.x, sum.z) < 1e-5, "relative poses centred on the group");
 
     const auto heading = editor.placementHeading();
-    editor.selectPiece(2);
+    editor.selectPiece(3);
     require(editor.beginPaste({30.0, 30.0}) && editor.pasting() && !editor.moving() &&
                 !editor.activePiece() && !editor.preview(),
             "paste takes the ghost in hand and releases the palette piece");

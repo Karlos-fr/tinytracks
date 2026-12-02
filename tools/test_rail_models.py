@@ -57,15 +57,15 @@ def verify(catalog_path, generated, distributed):
         if piece['family'] == 'turnout':
             expected.append((Path(piece['diverging_model']).name, False))
             expected.append((Path(piece['animated_model']).name, True))
-    if static_count != 4 or len(expected) != 8:
-        raise ValueError('Le petit catalogue doit produire quatre poses statiques et huit GLB')
+    if static_count != 6 or len(expected) != 10:
+        raise ValueError('Le petit catalogue doit produire six poses statiques et dix GLB')
     for filename, animated in expected:
         source_hash = inspect(generated / filename, animated)
         copied_hash = inspect(distributed / filename, animated)
         if source_hash != copied_hash:
             raise ValueError(f'{filename}: copie distribuée différente')
         print(f'{filename}: sha256={source_hash}')
-    print('PASS: quatre références V4 et huit GLB générés puis distribués')
+    print('PASS: six références V4 et dix GLB générés puis distribués')
 
 
 def main():

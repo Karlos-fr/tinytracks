@@ -4,10 +4,12 @@
  */
 #pragma once
 
+#include "core/geometry.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_network.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -88,6 +90,25 @@ struct MagnetOption {
                                                   double radius);
 
 /**
+ * @brief Énumère les ports sans raccord externe proches du pointeur, chacun mesuré à sa hauteur.
+ *
+ * Le rayon de visée est intersecté avec le plan horizontal de chaque port (altitude en plaques
+ * convertie par plateHeight) : un port posé en hauteur est trouvé là où il apparaît à l'écran,
+ * et non à l'aplomb du point du sol visé. Avec core::verticalRay, le résultat est celui de la
+ * version qui prend un point du sol.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param rails Liste actuelle des rails posés.
+ * @param network Graphe reconstruit depuis cette même liste.
+ * @param ray Rayon de visée du pointeur.
+ * @param radius Rayon de recherche en unités du monde, mesuré dans le plan de chaque port.
+ * @return Ports libres triés par distance croissante, puis par ordre de pose et de catalogue.
+ */
+[[nodiscard]] std::vector<FreePort> findFreePortsAlong(const RailCatalog &catalog,
+                                                       const PlacedRailList &rails,
+                                                       const RailNetwork &network,
+                                                       const core::Ray &ray, double radius);
+
+/**
  * @brief Énumère les raccords valides d'un type de pièce sur un port libre.
  *
  * Chaque port de la pièce est aligné sur le port libre par snapRailPose. Sont écartées les poses
@@ -107,6 +128,49 @@ struct MagnetOption {
 [[nodiscard]] std::vector<MagnetOption>
 magnetOptions(const RailCatalog &catalog, const PlacedRailList &rails, const RailNetwork &network,
               const core::TypeId &type, const FreePort &target);
+
+/**
+ * @brief Écart de distance au pointeur en deçà duquel deux variantes d'aimantation sont jugées à
+ *        égalité, en unités du monde ; la règle de pente les départage alors.
+ */
+inline constexpr double kVariantTieDistance{0.05};
+
+/**
+ * @brief Indique dans quel sens une pièce en pente accrochée à un port libre devrait aller.
+ *
+ * Règle cosy de P6.D : le joueur prolonge une voie, la pente suit son élan. Si la route de la
+ * pièce visée monte vers le port (haut d'une rampe montante), on continue de monter ; si elle
+ * descend vers le port (bas d'une rampe), on continue de descendre. Sur une pièce à plat, on
+ * redescend vers le plateau depuis une voie en hauteur, et l'on monte depuis le sol.
+ * @param catalog Catalogue partagé contenant les routes.
+ * @param rails Liste actuelle des rails posés.
+ * @param target Port libre visé.
+ * @return +1 pour monter, -1 pour descendre.
+ */
+[[nodiscard]] int preferredClimb(const RailCatalog &catalog, const PlacedRailList &rails,
+                                 const FreePort &target);
+
+/**
+ * @brief Choisit la variante d'aimantation proposée d'abord, avant tout choix du joueur.
+ *
+ * La variante dont la pièce part du côté du pointeur l'emporte (centre d'empreinte le plus
+ * proche). Les variantes à moins de kVariantTieDistance de la meilleure sont à égalité : c'est le
+ * cas d'une rampe, dont la montée (accrochée par son port bas) et la descente (accrochée par son
+ * port haut) occupent la même empreinte. Parmi elles, celle qui monte ou descend dans le sens de
+ * preferredClimb est choisie ; à défaut, la plus proche.
+ * @param catalog Catalogue partagé contenant ports et routes.
+ * @param rails Liste actuelle des rails posés.
+ * @param type Type de la pièce active.
+ * @param options Variantes valides du port visé, dans l'ordre de magnetOptions.
+ * @param target Port libre visé.
+ * @param pointer Point visé dans le plan du port, en unités du monde.
+ * @return Index dans options ; zéro pour une liste vide.
+ */
+[[nodiscard]] std::size_t defaultMagnetVariant(const RailCatalog &catalog,
+                                               const PlacedRailList &rails,
+                                               const core::TypeId &type,
+                                               std::span<const MagnetOption> options,
+                                               const FreePort &target, RailPoint pointer);
 
 /**
  * @brief Valide une pose et l'aimante au port libre compatible le plus proche.
@@ -132,7 +196,10 @@ preparePlacement(const RailCatalog &catalog, const PlacedRailList &rails, const 
 
 /**
  * @brief Recherche le rail le plus haut dont l'empreinte contient un point du plateau ; à
- *        altitude égale, le dernier posé.
+ *        hauteur égale, le dernier posé.
+ *
+ * La hauteur comparée est celle de la voie à l'aplomb du point, pente comprise : c'est
+ * pickRail avec un rayon vertical.
  * @param catalog Catalogue partagé contenant les empreintes locales.
  * @param rails Liste actuelle des rails posés.
  * @param point Point X/Z en unités du monde.
@@ -140,6 +207,40 @@ preparePlacement(const RailCatalog &catalog, const PlacedRailList &rails, const 
  */
 [[nodiscard]] std::optional<core::InstanceId>
 findRailAt(const RailCatalog &catalog, const PlacedRailList &rails, RailPoint point);
+
+/** @brief Pièce posée touchée par un rayon de visée. */
+struct RailHit {
+    /** @brief Instance touchée. */
+    core::InstanceId rail;
+    /** @brief Point touché, à la hauteur de la voie, en unités du monde. */
+    core::Vec3 point;
+};
+
+/**
+ * @brief Recherche la pièce posée la plus proche de la caméra le long d'un rayon de visée.
+ *
+ * Chaque pièce est testée dans le plan de sa voie : altitude de sa pose pour une pièce plate ;
+ * pour une pièce en pente, hauteur de la route la plus proche du point visé, obtenue par
+ * quelques itérations de point fixe (la pente reste faible devant l'inclinaison de la caméra).
+ * La pièce touchée la plus haute est la plus proche de l'observateur ; à hauteur égale, la
+ * dernière posée l'emporte. Avec core::verticalRay, le résultat est celui de findRailAt.
+ * @param catalog Catalogue partagé contenant empreintes et routes.
+ * @param rails Liste actuelle des rails posés.
+ * @param ray Rayon de visée du pointeur.
+ * @return Pièce touchée et point touché, ou absence.
+ */
+[[nodiscard]] std::optional<RailHit> pickRail(const RailCatalog &catalog,
+                                              const PlacedRailList &rails, const core::Ray &ray);
+
+/**
+ * @brief Calcule la hauteur de la voie d'une pièce posée à l'aplomb d'un point.
+ * @param piece Définition validée.
+ * @param pose Pose valide de l'instance.
+ * @param point Point X/Z en unités du monde.
+ * @return Hauteur Y de l'axe de voie en unités du monde : altitude de la pose pour une pièce
+ *         plate, altitude de l'échantillon de route le plus proche pour une pièce en pente.
+ */
+[[nodiscard]] double trackHeightAt(const CatalogPiece &piece, RailPose pose, RailPoint point);
 
 /** @brief Port d'une pièce immobile pendant le déplacement d'un groupe. */
 struct StaticPort {

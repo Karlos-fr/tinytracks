@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """@file generate.py
-@brief Produit les rails droits, courbes et croisements du kit et leurs aperçus 3D.
+@brief Produit les rails droits, rampes, courbes et croisements du kit et leurs aperçus 3D.
 """
 import argparse
 import json
 import math
 from pathlib import Path
 
-from catalog_source import load_catalog, verify_export_ports
+from catalog_source import load_catalog, validator, verify_export_ports
 
 import numpy as np
 import trimesh as tm
@@ -230,6 +230,112 @@ def crossing(name,length):
                        port(across,0,-1),port(across,length,1)]}
 
 
+# Hauteur d'une plaque (0,05 unité, 3,2 mm), lue dans le validateur partagé avec le build ;
+# longueur et montée des rampes viennent du catalogue (geometry.length, routes[].rise_plates).
+PLATE_HEIGHT = validator().PLATE_HEIGHT
+
+
+def inclination(rise, length):
+    """Retourne la rotation qui incline la voie nord autour de l'axe X.
+
+    Le pivot est le haut des rails au port de départ (0, TOP, 0) : la direction -Z
+    devient (0, sin θ, -cos θ) et le haut des rails passe exactement par les deux ports.
+    """
+    return tm.transformations.rotation_matrix(math.atan2(rise,length),[1,0,0],[0,TOP,0])
+
+
+def cut_convex(mesh, length):
+    """Coupe un maillage convexe par les plans verticaux des ports z = 0 et z = -length.
+
+    Le résultat reste convexe et étanche : enveloppe des sommets conservés et des
+    intersections des arêtes avec les plans. La face de coupe est plane et verticale.
+    """
+    points=mesh.vertices
+    if points[:,2].max()<=1e-12 and points[:,2].min()>=-length-1e-12:
+        return mesh
+    for origin,normal in ((0.,-1.),(-length,1.)):
+        signed=(points[:,2]-origin)*normal
+        kept=[points[signed>=0]]
+        edges=tm.convex.convex_hull(points).edges_unique
+        a,b=signed[edges[:,0]],signed[edges[:,1]]
+        crossing=edges[(a*b)<0]
+        if len(crossing):
+            pa,pb=points[crossing[:,0]],points[crossing[:,1]]
+            ta=signed[crossing[:,0]]/(signed[crossing[:,0]]-signed[crossing[:,1]])
+            hit=pa+(pb-pa)*ta[:,None]
+            hit[:,2]=origin
+            kept.append(hit)
+        points=np.concatenate(kept)
+    return tm.convex.convex_hull(points)
+
+
+def cut_rail(mesh, rise, length):
+    """Ramène les sections extrêmes d'une file de rail inclinée sur les plans des ports.
+
+    Chaque sommet des deux anneaux extrêmes glisse le long de la pente jusqu'au plan
+    vertical du port : le rail reste une extrusion exacte, coupée verticalement.
+    """
+    count=len(PROFILE)
+    assert len(mesh.vertices)==2*count, 'Rail droit attendu : deux anneaux de section'
+    slope=np.array([0.,rise,-length])/math.hypot(rise,length)
+    vertices=mesh.vertices.copy()
+    for ring,plane in ((slice(0,count),0.),(slice(count,2*count),-length)):
+        vertices[ring]+=slope*((plane-vertices[ring,2])/slope[2])[:,None]
+        vertices[ring,2]=plane
+    mesh=tm.Trimesh(vertices=vertices,faces=mesh.faces,process=False)
+    mesh.fix_normals()
+    return mesh
+
+
+def ramp(name, length, rise):
+    """Crée un droit incliné, port de départ en bas, montant de rise vers -Z.
+
+    La voie d'un droit de longueur développée √(length² + rise²) est tournée autour du
+    haut des rails au départ : traverses perpendiculaires à la pente, rails suivant la
+    pente. Les traverses sont avancées le long de la pente pour que le milieu de leur
+    épaisseur tombe à l'aplomb des mêmes abscisses que celles du droit (pas de 0,5 en
+    plan). Les éléments d'extrémité (traverses, patins, rails) sont coupés par les plans
+    verticaux des ports : deux rampes successives reforment exactement une traverse.
+    """
+    developed=math.hypot(length,rise)
+    grade=rise/length
+    turn=inclination(rise,length)
+    # Hauteur, sous le haut des rails, du milieu des traverses (centre de box à y = 0,021).
+    shift=(.021-TOP)*grade
+    m=Model()
+    for s,_ in tie_stations(developed):
+        m.tie(straight,s+shift)
+    for o in (-GAUGE/2,GAUGE/2):
+        m.rail(straight,0,developed,o)
+    for (role,_),meshes in m.parts.items():
+        for i,mesh in enumerate(meshes):
+            mesh=mesh.copy(); mesh.apply_transform(turn)
+            meshes[i]=cut_rail(mesh,rise,length) if role=='rail' else cut_convex(mesh,length)
+    ports=[port(straight,0,-1),port(straight,length,1)]
+    ports[1]['position'][1]+=rise
+    return m,{'id':name,'length':length,'rise':rise,'grade':grade,'radius':None,'angle_deg':None,
+              'ports':ports}
+
+
+def verify_ramp(scene, rise, length):
+    """Contrôle pente, hauteur des rails aux ports et coupe verticale des extrémités."""
+    rails=[g for g in scene.geometry.values() if g.visual.material.name=='rail']
+    vertices=np.concatenate([g.vertices for g in rails])
+    for plane,top in ((0.,TOP),(-length,TOP+rise)):
+        face=vertices[np.abs(vertices[:,2]-plane)<1e-12]
+        assert len(face)==2*len(PROFILE), 'Section de rail absente du plan du port'
+        assert abs(face[:,1].max()-top)<1e-12, f'Haut des rails au port z={plane}'
+    assert np.all(vertices[:,2]<=1e-12) and np.all(vertices[:,2]>=-length-1e-12)
+    for g in scene.geometry.values():
+        assert g.bounds[1][2]<=1e-12 and g.bounds[0][2]>=-length-1e-12, 'Débord au-delà des ports'
+    # Pente mesurée sur le dessus des champignons (sommets du profil à y = TOP).
+    heads=vertices[np.abs(vertices[:,1]-(TOP-vertices[:,2]*rise/length))<1e-9]
+    assert len(heads)>=8
+    slope=np.polyfit(-heads[:,2],heads[:,1],1)[0]
+    assert abs(slope-rise/length)<1e-12, f'Pente {slope}'
+    return slope
+
+
 def render(scene,path,top=False):
     """Rend le véritable maillage à haute résolution avec VTK et suréchantillonnage."""
     import vtk
@@ -269,6 +375,18 @@ def render(scene,path,top=False):
     image=Image.open(path).convert('RGB');image.resize((1600,1100),Image.Resampling.LANCZOS).save(path)
 
 
+def ramp_rise(piece):
+    """Retourne la montée de la route d'un droit, en unités du monde (0 pour un droit à plat).
+
+    Une rampe est un droit du catalogue dont la route monte de rise_plates plaques de l'entrée
+    (port bas) vers la sortie (port haut) ; la descente est la même pièce retournée.
+    """
+    plates=[route.get('rise_plates',0) for route in piece['routes']]
+    assert len(set(plates))==1, f"{piece['id']}: routes de dénivelés différents"
+    assert plates[0]>=0, f"{piece['id']}: une rampe monte de l'entrée vers la sortie"
+    return plates[0]*PLATE_HEIGHT
+
+
 def main():
     """Exporte les références fixes à partir du catalogue partagé."""
     parser=argparse.ArgumentParser(description=__doc__)
@@ -293,8 +411,11 @@ def main():
         if family not in ('straight','curve','crossing'):
             continue
         geometry=piece['geometry']
+        rise=ramp_rise(piece) if family=='straight' else 0.
         if family=='crossing':
             model,desc=crossing(piece['id'],geometry['length'])
+        elif rise:
+            model,desc=ramp(piece['id'],geometry['length'],rise)
         elif family=='straight':
             length=geometry['length']
             path=straight
@@ -305,12 +426,14 @@ def main():
             radians=math.radians(angle)
             length=radius*radians
             path=lambda station, r=radius, a=radians: curve(station,r,a)
-        if family!='crossing':
+        if family!='crossing' and not rise:
             model,desc=plain(piece['id'],path,length,radius,angle)
         verify_export_ports(piece,desc['ports'])
         scene=model.scene()
         name=piece['id'].removeprefix('rail.')
         assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
+        if rise:
+            desc['grade']=verify_ramp(scene,rise,geometry['length'])
         desc['triangles']=sum(len(m.faces) for m in scene.geometry.values())
         desc['bounds']=scene.bounds.tolist()
         facet(scene).export(args.output/Path(piece['model']).name,include_normals=True)

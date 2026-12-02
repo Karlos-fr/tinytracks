@@ -140,7 +140,10 @@ struct RenderFrame {
     std::array<std::string_view, ui::kPieceTileCount> pieceModels;
     /** @brief Texte traduit de l'info-bulle désignée par toolbar.tooltipTarget. */
     std::string_view tooltip;
-    /** @brief Position sélectionnée au sol, sans modification du monde. */
+    /**
+     * @brief Point touché au dernier tap, sur la voie visée (à sa hauteur) ou au sol, sans
+     *        modification du monde.
+     */
     std::optional<core::Vec3> selectedGround;
     /** @brief Nombre de pas fixes exécutés depuis le démarrage. */
     std::uint64_t simulationTicks{};

@@ -51,7 +51,7 @@ struct Rect {
 };
 
 /** @brief Nombre de tuiles de pièces, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kPieceTileCount{5};
+inline constexpr std::size_t kPieceTileCount{6};
 /** @brief Index de la tuile « Tourner ». */
 inline constexpr std::size_t kRotateTile{kPieceTileCount};
 /** @brief Index de la tuile « Supprimer ». */
@@ -80,7 +80,7 @@ enum class ToolKind : std::uint8_t {
 /**
  * @brief Donne la nature d'une tuile d'après sa position dans la barre.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
- * @return Pièce pour les cinq premières, puis Tourner, Supprimer, Copier et Coller.
+ * @return Pièce pour les kPieceTileCount premières, puis Tourner, Supprimer, Copier et Coller.
  */
 [[nodiscard]] constexpr ToolKind toolKind(std::size_t tile) noexcept {
     if (tile < kPieceTileCount) {
@@ -112,7 +112,7 @@ struct ToolbarLayout {
     Rect panel{};
     /** @brief Largeur du panneau replié, égale à sa hauteur (disque autour du bouton). */
     double collapsedWidth{};
-    /** @brief Tuiles au repos : cinq pièces, Tourner, Supprimer, Copier puis Coller. */
+    /** @brief Tuiles au repos : six pièces, Tourner, Supprimer, Copier puis Coller. */
     std::array<Rect, kToolTileCount> tiles{};
     /** @brief Trait vertical séparant les pièces des commandes. */
     Rect separator{};
@@ -389,6 +389,19 @@ public:
     }
 
 private:
+    /**
+     * @brief Construit les ressorts des tuiles au repos (échelle 1, vitesse nulle).
+     * @param none Aucun paramètre.
+     * @return Un ressort par tuile de la barre.
+     */
+    [[nodiscard]] static constexpr std::array<SpringState, kToolTileCount> restingTiles() noexcept {
+        std::array<SpringState, kToolTileCount> tiles{};
+        for (auto &tile : tiles) {
+            tile = SpringState{1.0, 0.0};
+        }
+        return tiles;
+    }
+
     /** @brief Nature de l'élément sous le pointeur. */
     enum class HitKind : std::uint8_t {
         /** @brief Hors de l'interface. */
@@ -629,10 +642,7 @@ private:
     /** @brief Ressort de l'échelle du bouton rond. */
     SpringState button_{1.0, 0.0};
     /** @brief Ressorts de l'échelle des tuiles. */
-    std::array<SpringState, kToolTileCount> tiles_{
-        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0},
-        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0},
-        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0}};
+    std::array<SpringState, kToolTileCount> tiles_{restingTiles()};
     /** @brief Phase de la respiration de la tuile active, en secondes dans [0, période[. */
     double breathSeconds_{};
     /** @brief Vue calculée lors du dernier update. */

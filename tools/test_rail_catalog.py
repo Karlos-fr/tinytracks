@@ -20,7 +20,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 5
+    assert validate(data) == 6
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -61,6 +61,11 @@ def main():
                    d["pieces"][2]["routes"][0].update(rise_plates=4)),
         lambda d: (d["pieces"][4]["ports"][1].update(altitude_plates=1),
                    d["pieces"][4]["routes"][0].update(rise_plates=1)),
+        # Rampe livrée (P6.D) : montée sans port cohérent, port haut sans dénivelé, pente trop forte.
+        lambda d: d["pieces"][5]["routes"][0].update(rise_plates=3),
+        lambda d: d["pieces"][5]["ports"][1].update(altitude_plates=0),
+        lambda d: (d["pieces"][5]["ports"][1].update(altitude_plates=11),
+                   d["pieces"][5]["routes"][0].update(rise_plates=11)),
     ]
     for index, mutate in enumerate(cases):
         sample = copy.deepcopy(data)
@@ -70,17 +75,26 @@ def main():
         except ValueError:
             continue
         raise AssertionError(f"Mutation {index} acceptée à tort")
-    # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée ; aucune pièce livrée
-    # n'a de dénivelé.
+    # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 5
+    assert validate(sample) == 6
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 5
-    assert all(port.get("altitude_plates", 0) == 0 for piece in data["pieces"] for port in piece["ports"])
-    assert all(route.get("rise_plates", 0) == 0 for piece in data["pieces"] for route in piece["routes"])
-    print(f"Catalogue : 5 définitions valides, rampe de test acceptée, {len(cases)} mutations rejetées")
+    assert validate(descending) == 6
+    # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
+    # même tracé en plan, mêmes ports et même empreinte que rail.straight.
+    ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
+    straight = data["pieces"][0]
+    assert ramp_piece["family"] == "straight" and ramp_piece["geometry"] == straight["geometry"]
+    assert ramp_piece["footprint"] == straight["footprint"]
+    assert [(p["id"], p["point"], p["heading"], p.get("altitude_plates", 0)) for p in ramp_piece["ports"]] ==         [("entry", [0, 0], 16, 0), ("exit", [0, -2], 0, 4)]
+    assert [r.get("rise_plates", 0) for r in ramp_piece["routes"]] == [4]
+    flat = [piece for piece in data["pieces"] if piece["id"] != "rail.ramp"]
+    assert all(port.get("altitude_plates", 0) == 0 for piece in flat for port in piece["ports"])
+    assert all(route.get("rise_plates", 0) == 0 for piece in flat for route in piece["routes"])
+    print(f"Catalogue : 6 définitions valides dont la rampe, rampe de test acceptée, "
+          f"{len(cases)} mutations rejetées")
     return 0
 
 

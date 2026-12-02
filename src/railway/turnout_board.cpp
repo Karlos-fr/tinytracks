@@ -147,6 +147,49 @@ std::optional<core::InstanceId> turnoutLeverAt(const RailCatalog &catalog,
 }
 
 /**
+ * @brief Recherche le levier d'aiguillage visé par un rayon de pointeur, chacun à sa hauteur.
+ * @param catalog Catalogue des pièces.
+ * @param rails Rails posés.
+ * @param ray Rayon de visée du pointeur.
+ * @param radius Rayon de la zone de clic autour de chaque levier, en unités du monde.
+ * @return Aiguillage dont le levier est le plus proche à moins de radius, ou absence.
+ */
+std::optional<core::InstanceId> turnoutLeverAlong(const RailCatalog &catalog,
+                                                  const PlacedRailList &rails, const core::Ray &ray,
+                                                  double radius) {
+    const auto ground = core::pointAtHeight(ray, 0.0);
+    if (!ground || !bounded({ground->x, ground->z}, kPoseLimit) || !std::isfinite(radius) ||
+        radius <= 0.0) {
+        return std::nullopt;
+    }
+    std::optional<core::InstanceId> best;
+    double bestDistance = radius;
+    Plates bestAltitude = kMinAltitudePlates;
+    for (const auto &rail : rails.rails()) {
+        const auto *piece = findPiece(catalog, rail.type.value);
+        if (piece == nullptr) {
+            continue;
+        }
+        const auto lever = turnoutLeverPoint(*piece, rail.pose);
+        const auto aimed =
+            core::pointAtHeight(ray, plateHeight(static_cast<double>(rail.pose.altitude)));
+        if (!lever || !aimed) {
+            continue;
+        }
+        const double distance = std::hypot(lever->x - aimed->x, lever->z - aimed->z);
+        const bool closer = distance < bestDistance - 1e-9;
+        const bool tie = std::abs(distance - bestDistance) <= 1e-9 &&
+                         (!best || rail.pose.altitude >= bestAltitude);
+        if (distance <= radius && (closer || tie)) {
+            best = rail.id;
+            bestDistance = distance;
+            bestAltitude = rail.pose.altitude;
+        }
+    }
+    return best;
+}
+
+/**
  * @brief Retourne la position commandée d'une instance.
  * @param rail Instance posée.
  * @return Position commandée ; voie directe pour une instance inconnue ou fixe.

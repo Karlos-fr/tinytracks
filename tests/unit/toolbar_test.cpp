@@ -128,7 +128,8 @@ void checkLayout() {
     require(near(base.tiles[0].x, 84.0) && near(base.tiles[0].width, theme::kTileSize) &&
                 near(base.tiles[1].x - base.tiles[0].x, theme::kTileSize + theme::kTileGap),
             "square tiles spaced by the theme gap");
-    require(base.separator.x > base.tiles[4].x + base.tiles[4].width &&
+    require(base.separator.x > base.tiles[tinytracks::ui::kPieceTileCount - 1].x +
+                                   base.tiles[tinytracks::ui::kPieceTileCount - 1].width &&
                 base.tiles[tinytracks::ui::kRotateTile].x > base.separator.x + base.separator.width,
             "separator between pieces and commands");
     using tinytracks::ui::kCopyTile;
@@ -166,9 +167,9 @@ void checkLayout() {
     require(narrow.visible && narrow.scale < 1.0 &&
                 narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
             "narrow window shrinks the bar to fit");
-    // Juste assez large à l'échelle 1 : la barre de neuf tuiles tient au pixel près.
+    // Juste assez large à l'échelle 1 : la barre de dix tuiles tient au pixel près.
     const auto snug = makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin, 600.0});
-    require(near(snug.scale, 1.0, 1e-9), "nine tiles fit exactly in their needed width");
+    require(near(snug.scale, 1.0, 1e-9), "ten tiles fit exactly in their needed width");
     const auto tight =
         makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin - 50.0, 600.0});
     require(tight.scale < 1.0 && tight.panel.x + tight.panel.width <=

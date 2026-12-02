@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
@@ -597,6 +598,51 @@ std::vector<FreePort> findFreePorts(const RailCatalog &catalog, const PlacedRail
 }
 
 /**
+ * @brief Énumère les ports sans raccord externe proches du pointeur, chacun mesuré à sa hauteur.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param rails Liste actuelle des rails posés.
+ * @param network Graphe reconstruit depuis cette même liste.
+ * @param ray Rayon de visée du pointeur.
+ * @param radius Rayon de recherche en unités du monde, mesuré dans le plan de chaque port.
+ * @return Ports libres triés par distance croissante, puis par ordre de pose et de catalogue.
+ */
+std::vector<FreePort> findFreePortsAlong(const RailCatalog &catalog, const PlacedRailList &rails,
+                                         const RailNetwork &network, const core::Ray &ray,
+                                         double radius) {
+    std::vector<FreePort> result;
+    const auto ground = core::pointAtHeight(ray, 0.0);
+    if (!ground || !bounded({ground->x, ground->z}, kPoseLimit) || !std::isfinite(radius) ||
+        radius < 0.0) {
+        return result;
+    }
+    for (const auto &rail : rails.rails()) {
+        const auto *piece = findPiece(catalog, rail.type.value);
+        if (piece == nullptr) {
+            continue;
+        }
+        for (const auto &port : piece->ports) {
+            const auto geometry = positionPort(port.geometry, rail.pose);
+            if (!geometry) {
+                continue;
+            }
+            const auto aimed =
+                core::pointAtHeight(ray, plateHeight(static_cast<double>(geometry->altitude)));
+            if (!aimed) {
+                continue;
+            }
+            const double distance =
+                std::hypot(geometry->point.x - aimed->x, geometry->point.z - aimed->z);
+            if (distance <= radius && !externallyLinked(network, rail.id, port.id)) {
+                result.push_back({{rail.id, port.id}, *geometry, distance});
+            }
+        }
+    }
+    // Tri stable : à distance égale, l'ordre de pose puis celui du catalogue départagent.
+    std::ranges::stable_sort(result, {}, &FreePort::distance);
+    return result;
+}
+
+/**
  * @brief Énumère les raccords valides d'un type de pièce sur un port libre.
  * @param catalog Catalogue partagé contenant ports et empreintes.
  * @param rails Liste actuelle des rails posés.
@@ -679,6 +725,84 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
             {local.id, {*pose, target.reference.rail}, footprintCenter(*piece, *pose)});
     }
     return result;
+}
+
+/**
+ * @brief Indique dans quel sens une pièce en pente accrochée à un port libre devrait aller.
+ * @param catalog Catalogue partagé contenant les routes.
+ * @param rails Liste actuelle des rails posés.
+ * @param target Port libre visé.
+ * @return +1 pour monter, -1 pour descendre.
+ */
+int preferredClimb(const RailCatalog &catalog, const PlacedRailList &rails,
+                   const FreePort &target) {
+    const auto *owner = rails.find(target.reference.rail);
+    const auto *piece = owner == nullptr ? nullptr : findPiece(catalog, owner->type.value);
+    if (piece != nullptr) {
+        for (const auto &route : piece->routes) {
+            // Dénivelé parcouru en arrivant sur le port visé par cette route.
+            Plates towardPort = 0;
+            if (route.to == target.reference.port) {
+                towardPort = route.risePlates;
+            } else if (route.from == target.reference.port) {
+                towardPort = -route.risePlates;
+            }
+            if (towardPort != 0) {
+                return towardPort > 0 ? 1 : -1;
+            }
+        }
+    }
+    return target.geometry.altitude > kMinAltitudePlates ? -1 : 1;
+}
+
+/**
+ * @brief Choisit la variante d'aimantation proposée d'abord, avant tout choix du joueur.
+ * @param catalog Catalogue partagé contenant ports et routes.
+ * @param rails Liste actuelle des rails posés.
+ * @param type Type de la pièce active.
+ * @param options Variantes valides du port visé, dans l'ordre de magnetOptions.
+ * @param target Port libre visé.
+ * @param pointer Point visé dans le plan du port, en unités du monde.
+ * @return Index dans options ; zéro pour une liste vide.
+ */
+std::size_t defaultMagnetVariant(const RailCatalog &catalog, const PlacedRailList &rails,
+                                 const core::TypeId &type, std::span<const MagnetOption> options,
+                                 const FreePort &target, RailPoint pointer) {
+    if (options.empty()) {
+        return 0;
+    }
+    std::vector<double> distances;
+    distances.reserve(options.size());
+    std::size_t nearest = 0;
+    for (std::size_t index = 0; index < options.size(); ++index) {
+        const auto center = options[index].center;
+        distances.push_back(std::hypot(center.x - pointer.x, center.z - pointer.z));
+        if (distances[index] < distances[nearest]) {
+            nearest = index;
+        }
+    }
+    const auto *piece = findPiece(catalog, type.value);
+    if (piece == nullptr || flatPiece(*piece)) {
+        return nearest;
+    }
+    const int wanted = preferredClimb(catalog, rails, target);
+    for (std::size_t index = 0; index < options.size(); ++index) {
+        if (distances[index] > distances[nearest] + kVariantTieDistance) {
+            continue;
+        }
+        // Sens de la variante : altitude de ses ports par rapport au port visé.
+        std::int64_t climb = 0;
+        for (const auto &port : piece->ports) {
+            const auto placed = positionPort(port.geometry, options[index].placement.pose);
+            if (placed) {
+                climb += std::int64_t(placed->altitude) - target.geometry.altitude;
+            }
+        }
+        if ((climb > 0 && wanted > 0) || (climb < 0 && wanted < 0)) {
+            return index;
+        }
+    }
+    return nearest;
 }
 
 /**
@@ -768,7 +892,7 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
 
 /**
  * @brief Recherche le rail le plus haut dont l'empreinte contient un point du plateau ; à
- *        altitude égale, le dernier posé.
+ *        hauteur de voie égale, le dernier posé.
  * @param catalog Catalogue partagé contenant les empreintes locales.
  * @param rails Liste actuelle des rails posés.
  * @param point Point X/Z en unités du monde.
@@ -776,16 +900,83 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
  */
 std::optional<core::InstanceId> findRailAt(const RailCatalog &catalog, const PlacedRailList &rails,
                                            RailPoint point) {
-    std::optional<core::InstanceId> found;
-    Plates highest = kMinAltitudePlates;
+    if (!std::isfinite(point.x) || !std::isfinite(point.z)) {
+        return std::nullopt;
+    }
+    const auto hit = pickRail(catalog, rails, core::verticalRay({point.x, 0.0, point.z}));
+    if (!hit) {
+        return std::nullopt;
+    }
+    return hit->rail;
+}
+
+/**
+ * @brief Calcule la hauteur de la voie d'une pièce posée à l'aplomb d'un point.
+ * @param piece Définition validée.
+ * @param pose Pose valide de l'instance.
+ * @param point Point X/Z en unités du monde.
+ * @return Hauteur Y de l'axe de voie en unités du monde.
+ */
+double trackHeightAt(const CatalogPiece &piece, RailPose pose, RailPoint point) {
+    const double base = plateHeight(static_cast<double>(pose.altitude));
+    if (flatPiece(piece)) {
+        return base;
+    }
+    double best = std::numeric_limits<double>::infinity();
+    double height = base;
+    for (const auto &route : piece.routes) {
+        const double length = routeLength(route);
+        const auto count =
+            std::max<std::size_t>(1, static_cast<std::size_t>(std::ceil(length / kStackProbeStep)));
+        for (std::size_t index = 0; index <= count; ++index) {
+            const double distance =
+                length * static_cast<double>(index) / static_cast<double>(count);
+            const auto sample = sampleRouteWorld(route, pose, distance, TravelDirection::Forward);
+            if (!sample) {
+                continue;
+            }
+            const double gap = std::hypot(sample->point.x - point.x, sample->point.z - point.z);
+            if (gap < best) {
+                best = gap;
+                height = plateHeight(sample->altitude);
+            }
+        }
+    }
+    return height;
+}
+
+/**
+ * @brief Recherche la pièce posée la plus proche de la caméra le long d'un rayon de visée.
+ * @param catalog Catalogue partagé contenant empreintes et routes.
+ * @param rails Liste actuelle des rails posés.
+ * @param ray Rayon de visée du pointeur.
+ * @return Pièce touchée et point touché, ou absence.
+ */
+std::optional<RailHit> pickRail(const RailCatalog &catalog, const PlacedRailList &rails,
+                                const core::Ray &ray) {
+    // Itérations de point fixe sur une pente : l'écart est multiplié à chaque pas par la pente
+    // (au plus 25 %) fois le décalage horizontal par unité de hauteur du rayon (cotangente de
+    // l'inclinaison, au plus 2,1) ; six pas suffisent largement.
+    constexpr int kSlopeIterations{6};
+    std::optional<RailHit> found;
     for (auto rail = rails.rails().rbegin(); rail != rails.rails().rend(); ++rail) {
         const auto *piece = findPiece(catalog, rail->type.value);
-        // Parcours du plus récent au plus ancien : seule une pièce strictement plus haute
-        // remplace la précédente, le plus récent l'emporte à altitude égale.
-        if (piece && contains(worldPolygon(*piece, rail->pose), point) &&
-            (!found || rail->pose.altitude > highest)) {
-            found = rail->id;
-            highest = rail->pose.altitude;
+        if (piece == nullptr) {
+            continue;
+        }
+        auto point =
+            core::pointAtHeight(ray, plateHeight(static_cast<double>(rail->pose.altitude)));
+        if (point && !flatPiece(*piece)) {
+            for (int step = 0; step < kSlopeIterations && point; ++step) {
+                point = core::pointAtHeight(
+                    ray, trackHeightAt(*piece, rail->pose, {point->x, point->z}));
+            }
+        }
+        // Parcours du plus récent au plus ancien : seule une pièce strictement plus haute (plus
+        // proche de la caméra) remplace la précédente, la plus récente l'emporte à égalité.
+        if (point && contains(worldPolygon(*piece, rail->pose), {point->x, point->z}) &&
+            (!found || point->y > found->point.y + 1e-9)) {
+            found = RailHit{rail->id, *point};
         }
     }
     return found;
