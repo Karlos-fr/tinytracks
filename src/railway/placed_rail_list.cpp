@@ -64,7 +64,7 @@ std::expected<core::InstanceId, RailPlacementError> PlacedRailList::add(core::Ty
         return std::unexpected(RailPlacementError::IdExhausted);
     }
     const auto id = nextId_;
-    rails_.push_back({id, std::move(type), pose});
+    rails_.push_back({id, std::move(type), pose, false});
     nextId_.value = id.value == std::numeric_limits<std::uint64_t>::max() ? 0 : id.value + 1;
     return id;
 }
@@ -92,6 +92,7 @@ PlacedRailList::addRails(std::span<const PlacedRail> pieces) {
             nextId_ = savedNextId;
             return std::unexpected(id.error());
         }
+        rails_.back().bridged = piece.bridged;
         ids.push_back(*id);
     }
     return ids;
@@ -151,6 +152,27 @@ PlacedRailList::moveRails(std::span<const PlacedRail> moved) {
         }
     }
     rails_ = std::move(next);
+    return {};
+}
+
+/**
+ * @brief Pose ou retire atomiquement le drapeau « pont » d'un ensemble d'instances.
+ * @param ids Instances concernées ; les doublons sont permis.
+ * @param bridged Nouvel état du drapeau.
+ * @return Succès, ou NotFound sans effet.
+ */
+std::expected<void, RailPlacementError>
+PlacedRailList::setBridged(std::span<const core::InstanceId> ids, bool bridged) {
+    for (const auto id : ids) {
+        if (find(id) == nullptr) {
+            return std::unexpected(RailPlacementError::NotFound);
+        }
+    }
+    for (auto &rail : rails_) {
+        if (std::ranges::find(ids, rail.id) != ids.end()) {
+            rail.bridged = bridged;
+        }
+    }
     return {};
 }
 

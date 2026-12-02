@@ -7,6 +7,7 @@
 
 #include "core/geometry.hpp"
 #include "core/identifiers.hpp"
+#include "railway/bridges.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_editor.hpp"
@@ -64,6 +65,18 @@ enum class MoveOutcome : std::uint8_t {
     Broken,
 };
 
+/** @brief Issue d'une commande pont ou viaduc acceptée. */
+struct BridgeToggle {
+    /** @brief Vrai si les rails ont été habillés en pont, faux s'ils sont revenus au viaduc. */
+    bool bridged{};
+    /** @brief Rails dont le drapeau a changé, dans l'ordre de la sélection. */
+    std::vector<core::InstanceId> changed;
+    /** @brief Rails sélectionnés ignorés car inéligibles (rampe, aiguillage, trop bas...). */
+    std::vector<core::InstanceId> skipped;
+    /** @brief Motif d'inéligibilité du premier rail ignoré, absent si aucun ne l'est. */
+    std::optional<railway::BridgeError> skippedReason;
+};
+
 /**
  * @brief Possède le circuit en cours d'édition et applique les commandes du joueur.
  *
@@ -117,10 +130,50 @@ public:
 
     /**
      * @brief Supprime toutes les pièces sélectionnées et vide la sélection.
+     *
+     * Une suppression qui couperait une portée de pont là où la nouvelle pile tomberait sur une
+     * voie inférieure est refusée sans rien changer (removalRefused devient vrai et la sélection
+     * reste).
      * @param none Aucun paramètre.
      * @return Faux uniquement si le graphe devient incohérent après la suppression.
      */
     [[nodiscard]] bool removeSelected();
+
+    /**
+     * @brief Indique si la dernière suppression a été refusée à cause d'une pile de pont.
+     * @param none Aucun paramètre.
+     * @return Vrai jusqu'à la prochaine suppression.
+     */
+    [[nodiscard]] bool removalRefused() const noexcept;
+
+    /**
+     * @brief Énumère les rails sélectionnés éligibles au pont (droits et courbes R40 à plat, à
+     *        au moins kMinBridgeAltitudePlates).
+     * @param none Aucun paramètre.
+     * @return Identifiants dans l'ordre de la sélection.
+     */
+    [[nodiscard]] std::vector<core::InstanceId> bridgeCandidates() const;
+
+    /**
+     * @brief Indique si la commande pont ou viaduc peut agir sur la sélection.
+     * @param none Aucun paramètre.
+     * @return Vrai si la sélection contient au moins un rail éligible.
+     */
+    [[nodiscard]] bool bridgeAvailable() const;
+
+    /**
+     * @brief Applique la commande pont ou viaduc à la sélection.
+     *
+     * Les rails éligibles de la sélection deviennent un pont ; s'ils sont tous déjà pontés, ils
+     * reviennent au viaduc sur supports. Les rails inéligibles sont ignorés (BridgeToggle::skipped).
+     * Le changement est refusé en bloc si aucun rail n'est éligible (motif du premier), si une
+     * voie passe au-dessus sans la place d'un pont (Clearance), si une pile tomberait sur une
+     * voie (PierConflict) ou si, au retour au viaduc, un support tomberait sur une voie
+     * (SupportConflict). La longueur d'une portée n'est pas limitée.
+     * @param none Aucun paramètre.
+     * @return Changement appliqué, ou motif du refus sans modification.
+     */
+    [[nodiscard]] std::expected<BridgeToggle, railway::BridgeError> toggleBridge();
 
     /**
      * @brief Recalcule l'aperçu de pose sous le pointeur.
@@ -358,12 +411,21 @@ public:
     [[nodiscard]] const railway::RailNetwork &network() const noexcept;
 
     /**
-     * @brief Expose les supports automatiques du circuit courant (un par raccord en hauteur).
+     * @brief Expose les supports automatiques du circuit courant (un par raccord en hauteur, sauf
+     *        sous les ports des rails pontés).
      * @param none Aucun paramètre.
      * @return Supports recalculés avec le graphe, valables jusqu'à la prochaine modification du
      *         circuit ; leurs index owners désignent les pièces de rails().
      */
     [[nodiscard]] std::span<const railway::SupportSite> supports() const noexcept;
+
+    /**
+     * @brief Expose l'habillage des ponts du circuit courant : travées, ports d'about et piles.
+     * @param none Aucun paramètre.
+     * @return Habillage recalculé avec le graphe, valable jusqu'à la prochaine modification du
+     *         circuit ; ses index désignent les pièces de rails().
+     */
+    [[nodiscard]] const railway::BridgeLayout &bridges() const noexcept;
 
     /**
      * @brief Expose l'aperçu courant, valide ou refusé.
@@ -545,8 +607,13 @@ private:
     railway::PlacedRailList rails_;
     /** @brief Routes internes et raccords externes reconstruits après chaque édition. */
     railway::RailNetwork network_;
-    /** @brief Supports automatiques recalculés avec le graphe après chaque édition. */
-    std::vector<railway::SupportSite> supports_;
+    /**
+     * @brief Ponts et supports automatiques restants, recalculés avec le graphe après chaque
+     *        édition.
+     */
+    railway::BridgeLayout bridges_;
+    /** @brief Vrai si la dernière suppression a été refusée à cause d'une pile de pont. */
+    bool removalRefused_{};
     /** @brief Type actif dans la palette, ou absence en mode sélection. */
     std::optional<std::size_t> activePiece_;
     /** @brief Pièces sélectionnées, sans doublon, dans leur ordre d'ajout. */

@@ -52,7 +52,8 @@ void EditorController::clear() noexcept {
     catalog_ = {};
     rails_ = {};
     network_ = {};
-    supports_.clear();
+    bridges_ = {};
+    removalRefused_ = false;
     cancel();
     placementHeading_ = 0;
     // Le presse-papiers dépend du catalogue : il est vidé avec lui.
@@ -104,12 +105,128 @@ void EditorController::rotateFine() {
  */
 bool EditorController::removeSelected() {
     cancelMove();
+    removalRefused_ = false;
+    // Couper une portée crée une pile à chaque nouveau port d'about : elle ne doit tomber sur
+    // aucune voie restante (les piles sont contrôlées contre toutes les pièces).
+    std::vector<railway::PlacedRail> remaining;
+    for (const auto &rail : rails_.rails()) {
+        if (!isSelected(rail.id)) {
+            remaining.push_back(rail);
+        }
+    }
+    if (remaining.size() != rails_.size() &&
+        !railway::checkBridgeChange(catalog_, remaining, {}).has_value()) {
+        removalRefused_ = true;
+        return true;
+    }
     bool removed = false;
     for (const auto id : selection_) {
         removed = rails_.remove(id).has_value() || removed;
     }
     selection_.clear();
     return !removed || refreshNetwork();
+}
+
+/**
+ * @brief Indique si la dernière suppression a été refusée à cause d'une pile de pont.
+ * @param none Aucun paramètre.
+ * @return Vrai jusqu'à la prochaine suppression.
+ */
+bool EditorController::removalRefused() const noexcept {
+    return removalRefused_;
+}
+
+/**
+ * @brief Énumère les rails sélectionnés éligibles au pont.
+ * @param none Aucun paramètre.
+ * @return Identifiants dans l'ordre de la sélection.
+ */
+std::vector<core::InstanceId> EditorController::bridgeCandidates() const {
+    std::vector<core::InstanceId> result;
+    for (const auto id : selection_) {
+        const auto *rail = rails_.find(id);
+        if (rail == nullptr) {
+            continue;
+        }
+        const auto piece =
+            std::ranges::find(catalog_.pieces, rail->type.value, &railway::CatalogPiece::id);
+        if (piece != catalog_.pieces.end() &&
+            railway::bridgeEligibility(*piece, rail->pose).has_value()) {
+            result.push_back(id);
+        }
+    }
+    return result;
+}
+
+/**
+ * @brief Indique si la commande pont ou viaduc peut agir sur la sélection.
+ * @param none Aucun paramètre.
+ * @return Vrai si la sélection contient au moins un rail éligible.
+ */
+bool EditorController::bridgeAvailable() const {
+    return !bridgeCandidates().empty();
+}
+
+/**
+ * @brief Applique la commande pont ou viaduc à la sélection.
+ * @param none Aucun paramètre.
+ * @return Changement appliqué, ou motif du refus sans modification.
+ */
+std::expected<BridgeToggle, railway::BridgeError> EditorController::toggleBridge() {
+    if (selection_.empty()) {
+        return std::unexpected(railway::BridgeError::EmptySelection);
+    }
+    BridgeToggle toggle;
+    std::vector<core::InstanceId> eligible;
+    for (const auto id : selection_) {
+        const auto *rail = rails_.find(id);
+        if (rail == nullptr) {
+            continue;
+        }
+        const auto piece =
+            std::ranges::find(catalog_.pieces, rail->type.value, &railway::CatalogPiece::id);
+        const auto kind = piece == catalog_.pieces.end()
+                              ? std::expected<railway::BridgeDeckKind, railway::BridgeError>(
+                                    std::unexpected(railway::BridgeError::UnsupportedPiece))
+                              : railway::bridgeEligibility(*piece, rail->pose);
+        if (kind) {
+            eligible.push_back(id);
+        } else {
+            toggle.skipped.push_back(id);
+            if (!toggle.skippedReason) {
+                toggle.skippedReason = kind.error();
+            }
+        }
+    }
+    if (eligible.empty()) {
+        return std::unexpected(toggle.skippedReason.value_or(railway::BridgeError::EmptySelection));
+    }
+    // Tous déjà pontés : retour au viaduc ; sinon, toute la sélection éligible devient un pont.
+    const bool allBridged = std::ranges::all_of(
+        eligible, [this](core::InstanceId id) { return rails_.find(id)->bridged; });
+    toggle.bridged = !allBridged;
+    std::vector<railway::PlacedRail> fixed;
+    std::vector<railway::PlacedRail> changed;
+    for (const auto &rail : rails_.rails()) {
+        const bool concerned = std::ranges::find(eligible, rail.id) != eligible.end();
+        if (concerned && rail.bridged != toggle.bridged) {
+            auto next = rail;
+            next.bridged = toggle.bridged;
+            changed.push_back(next);
+            toggle.changed.push_back(rail.id);
+        } else {
+            fixed.push_back(rail);
+        }
+    }
+    if (const auto checked = railway::checkBridgeChange(catalog_, fixed, changed); !checked) {
+        return std::unexpected(checked.error());
+    }
+    if (!rails_.setBridged(toggle.changed, toggle.bridged)) {
+        return std::unexpected(railway::BridgeError::EmptySelection);
+    }
+    // Le drapeau ne change pas les raccords : le graphe reste valide, seul l'habillage change.
+    static_cast<void>(refreshNetwork());
+    return toggle;
 }
 
 /**
@@ -153,7 +270,7 @@ void EditorController::aimPreview(std::optional<core::Ray> pointer) {
     }
     // Pose libre au plateau, avec l'aimantation fine de repli de preparePlacement. Un aperçu
     // refusé reste affiché à la pose demandée pour que le joueur voie le conflit.
-    preview_ = railway::PlacedRail{{}, std::move(type), *desired};
+    preview_ = railway::PlacedRail{{}, std::move(type), *desired, false};
     const auto prepared = railway::preparePlacement(catalog_, rails_, preview_->type, *desired);
     if (prepared) {
         preview_->pose = prepared->pose;
@@ -668,7 +785,16 @@ const railway::RailNetwork &EditorController::network() const noexcept {
  * @return Supports valables jusqu'à la prochaine modification du circuit.
  */
 std::span<const railway::SupportSite> EditorController::supports() const noexcept {
-    return supports_;
+    return bridges_.supports;
+}
+
+/**
+ * @brief Expose l'habillage des ponts du circuit courant.
+ * @param none Aucun paramètre.
+ * @return Habillage valable jusqu'à la prochaine modification du circuit.
+ */
+const railway::BridgeLayout &EditorController::bridges() const noexcept {
+    return bridges_;
 }
 
 /**
@@ -908,7 +1034,7 @@ bool EditorController::applyMagnet(const core::TypeId &type, const core::Ray &po
                                                      {aimed->x, aimed->z});
     }
     const auto &option = magnetOptions_[magnetIndex_];
-    preview_ = railway::PlacedRail{{}, type, option.placement.pose};
+    preview_ = railway::PlacedRail{{}, type, option.placement.pose, false};
     candidate_ = option.placement;
     return true;
 }
@@ -924,7 +1050,7 @@ bool EditorController::refreshNetwork() {
         return false;
     }
     network_ = std::move(*network);
-    supports_ = railway::computeSupports(catalog_, rails_.rails());
+    bridges_ = railway::computeBridgeLayout(catalog_, rails_.rails());
     return true;
 }
 

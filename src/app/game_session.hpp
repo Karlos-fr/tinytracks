@@ -230,9 +230,10 @@ public:
             actions.pointer = kNowhere;
         }
         const bool hasSelection = !editor_.selection().empty();
-        const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
-                                               !editor_.clipboard().empty(), editor_.pasting()},
-                                              actions, viewport, seconds);
+        const auto controls = toolbar_.update(
+            {editor_.activePiece(), hasSelection, hasSelection, !editor_.clipboard().empty(),
+             editor_.pasting(), hasSelection && editor_.bridgeAvailable(), hasSelection},
+            actions, viewport, seconds);
         if (!modal) {
             if (actions.recenter) {
                 camera_.recenter();
@@ -554,6 +555,8 @@ private:
                                 ? railway::makeStoreyDemoCircuit(catalog)
                             : demoLayout_ == railway::DemoLayout::Ramp
                                 ? railway::makeRampDemoCircuit(catalog)
+                            : demoLayout_ == railway::DemoLayout::Bridge
+                                ? railway::makeBridgeDemoCircuit(catalog)
                                 : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
@@ -656,6 +659,8 @@ private:
             return "ui.toolbar.rotate";
         case ui::ToolKind::Delete:
             return "ui.toolbar.delete";
+        case ui::ToolKind::Bridge:
+            return "ui.toolbar.bridge";
         case ui::ToolKind::Copy:
             return "ui.toolbar.copy";
         case ui::ToolKind::Paste:
@@ -707,9 +712,20 @@ private:
                 editor_.rotate();
             }
         }
-        if (!editor_.moving() && !editor_.pasting() && (controls.remove || actions.remove) &&
-            !editor_.removeSelected()) {
-            return false;
+        if (!editor_.moving() && !editor_.pasting() && (controls.remove || actions.remove)) {
+            if (!editor_.removeSelected()) {
+                return false;
+            }
+            if (editor_.removalRefused()) {
+                // Couper le pont ici poserait une pile sur une voie : refus doux.
+                for (const auto id : editor_.selection()) {
+                    startShake(id);
+                }
+                showToast("ui.bridge.pier_blocked");
+            }
+        }
+        if (controls.bridge && !editor_.moving() && !editor_.pasting()) {
+            applyBridgeCommand();
         }
         // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau. Le
         // rayon de visée trouve les ports et les pièces en hauteur là où ils apparaissent.
@@ -781,6 +797,65 @@ private:
             }
         }
         return true;
+    }
+
+    /**
+     * @brief Donne la clé du message bref qui explique un refus de la commande pont ou viaduc.
+     * @param error Motif du refus ou de l'inéligibilité.
+     * @return Clé de traduction stable.
+     */
+    [[nodiscard]] static std::string_view bridgeMessageKey(railway::BridgeError error) noexcept {
+        switch (error) {
+        case railway::BridgeError::TooLow:
+            return "ui.bridge.too_low";
+        case railway::BridgeError::Sloped:
+            return "ui.bridge.sloped";
+        case railway::BridgeError::PierConflict:
+            return "ui.bridge.pier_blocked";
+        case railway::BridgeError::SupportConflict:
+            return "ui.bridge.support_blocked";
+        case railway::BridgeError::Clearance:
+            return "ui.bridge.clearance";
+        case railway::BridgeError::EmptySelection:
+        case railway::BridgeError::UnsupportedPiece:
+            break;
+        }
+        return "ui.bridge.unsupported";
+    }
+
+    /**
+     * @brief Applique la commande pont ou viaduc à la sélection.
+     *
+     * Accepté : les rails changés rebondissent (un seul anneau) ; les rails ignorés tremblent
+     * dans une lueur rose terre avec un message bref. Refusé : les rails concernés tremblent et
+     * le message explique pourquoi.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void applyBridgeCommand() {
+        const auto toggled = editor_.toggleBridge();
+        if (!toggled) {
+            auto shaken = editor_.bridgeCandidates();
+            if (shaken.empty()) {
+                shaken.assign(editor_.selection().begin(), editor_.selection().end());
+            }
+            for (const auto id : shaken) {
+                startShake(id);
+            }
+            showToast(bridgeMessageKey(toggled.error()));
+            return;
+        }
+        bool first = true;
+        for (const auto id : toggled->changed) {
+            startPlacementPulse(id, std::nullopt, first);
+            first = false;
+        }
+        if (!toggled->skipped.empty()) {
+            for (const auto id : toggled->skipped) {
+                startShake(id);
+            }
+            showToast("ui.bridge.skipped");
+        }
     }
 
     /**
@@ -1237,6 +1312,8 @@ private:
         }
         const auto count = static_cast<double>(std::max<std::size_t>(liftOrigin_.size(), 1));
         liftOriginCenter_ = {sum.x / count, sum.z / count};
+        // Travées du groupe en main : ses ports d'about sont ceux du groupe seul, rigide.
+        liftDecks_ = railway::computeBridgeLayout(editor_.catalog(), liftOrigin_).decks;
     }
 
     /**
@@ -1247,6 +1324,7 @@ private:
     void clearLift() noexcept {
         liftOrigin_.clear();
         lifted_.clear();
+        liftDecks_.clear();
         liftReturning_ = false;
         liftGlide_ = false;
         liftSnapKey_.clear();
@@ -1421,7 +1499,8 @@ private:
         };
         for (const auto &timer : shakeTimers_) {
             const double offset = offsetAt(timer.elapsed);
-            shakes_.push_back({timer.rail, right.x * offset, right.z * offset});
+            const double glow = 1.0 - timer.elapsed / ui::theme::kShakeSeconds;
+            shakes_.push_back({timer.rail, right.x * offset, right.z * offset, glow * glow});
         }
         ghostShakeOffset_ = {};
         if (ghostShake_) {
@@ -1680,7 +1759,15 @@ private:
                         supportsInView_ ? std::span<const railway::SupportSite>(visibleSupports_)
                                         : editor_.supports(),
                         previewSupports_,
-                        settings_.structureStyle});
+                        settings_.structureStyle,
+                        supportsInView_
+                            ? std::span<const railway::BridgeDeck>(visibleDecks_)
+                            : std::span<const railway::BridgeDeck>(editor_.bridges().decks),
+                        supportsInView_
+                            ? std::span<const railway::BridgeAbutment>(visibleAbutments_)
+                            : std::span<const railway::BridgeAbutment>(editor_.bridges().abutments),
+                        liftDecks_,
+                        bridgeHints_});
     }
 
     /**
@@ -1690,15 +1777,42 @@ private:
      * Un groupe déplacé ne porte plus ses raccords : les supports dont tous les ports lui
      * appartiennent sont masqués tant qu'il est en main (un support partagé avec une pièce
      * immobile reste). Les supports du groupe en main ne sont pas dessinés. L'aperçu reçoit un
-     * support sous chacun de ses ports en hauteur, sauf là où un support existe déjà.
+     * support sous chacun de ses ports en hauteur, sauf là où un support ou une pile existe
+     * déjà. Les travées, extrémités et piles des rails pontés soulevés sont masquées de même ;
+     * le survol de la tuile Pont / viaduc surligne les rails que la commande changerait.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void updateSupportViews() {
         const auto supports = editor_.supports();
+        const auto &bridges = editor_.bridges();
         const auto rails = editor_.rails();
         supportsInView_ = !lifted_.empty() && !liftGhost_;
         visibleSupports_.clear();
+        visibleDecks_.clear();
+        visibleAbutments_.clear();
+        bridgeHints_.clear();
+        const auto &bridgeTile = toolbar_.view().tiles[ui::kBridgeTile];
+        if (bridgeTile.hovered && bridgeTile.enabled) {
+            bridgeHints_ = editor_.bridgeCandidates();
+        }
+        const auto liftedId = [this](core::InstanceId id) {
+            return std::ranges::any_of(lifted_, [id](const rendering::LiftedRail &lifted) {
+                return lifted.rail.id == id;
+            });
+        };
+        if (supportsInView_) {
+            for (const auto &deck : bridges.decks) {
+                if (!liftedId(deck.id)) {
+                    visibleDecks_.push_back(deck);
+                }
+            }
+            for (const auto &abutment : bridges.abutments) {
+                if (!liftedId(abutment.id)) {
+                    visibleAbutments_.push_back(abutment);
+                }
+            }
+        }
         if (supportsInView_) {
             for (const auto &site : supports) {
                 const bool anchored = std::ranges::any_of(site.owners, [this,
@@ -1731,14 +1845,23 @@ private:
                 continue;
             }
             const bool existing =
-                std::ranges::any_of(supports, [&placed](const railway::SupportSite &site) {
-                    return site.height == placed->altitude &&
-                           std::hypot(site.point.x - placed->point.x,
-                                      site.point.z - placed->point.z) <= railway::kJoinTolerance;
-                });
+                std::ranges::any_of(supports,
+                                    [&placed](const railway::SupportSite &site) {
+                                        return site.height == placed->altitude &&
+                                               std::hypot(site.point.x - placed->point.x,
+                                                          site.point.z - placed->point.z) <=
+                                                   railway::kJoinTolerance;
+                                    }) ||
+                std::ranges::any_of(bridges.abutments,
+                                    [&placed](const railway::BridgeAbutment &abutment) {
+                                        return abutment.altitude == placed->altitude &&
+                                               std::hypot(abutment.point.x - placed->point.x,
+                                                          abutment.point.z - placed->point.z) <=
+                                                   railway::kJoinTolerance;
+                                    });
             if (!existing) {
                 previewSupports_.push_back(
-                    {port.geometry.point, placed->altitude, port.geometry.heading, {}, {}});
+                    {port.geometry.point, placed->altitude, port.geometry.heading, {}, {}, {}});
             }
         }
     }
@@ -1765,6 +1888,7 @@ private:
             case ui::ToolKind::Paste:
                 action = settings::Action::Paste;
                 break;
+            case ui::ToolKind::Bridge:
             case ui::ToolKind::Piece:
                 break;
             }
@@ -1937,6 +2061,14 @@ private:
     std::vector<railway::SupportSite> visibleSupports_;
     /** @brief Supports de l'aperçu, dans le repère de sa pièce, à l'image courante. */
     std::vector<railway::SupportSite> previewSupports_;
+    /** @brief Travées du circuit sans celles du groupe soulevé, à l'image courante. */
+    std::vector<railway::BridgeDeck> visibleDecks_;
+    /** @brief Ports d'about du circuit sans ceux du groupe soulevé, à l'image courante. */
+    std::vector<railway::BridgeAbutment> visibleAbutments_;
+    /** @brief Travées du groupe en main, calculées sur ce seul groupe (index de liftOrigin_). */
+    std::vector<railway::BridgeDeck> liftDecks_;
+    /** @brief Rails que la commande pont ou viaduc changerait, pendant le survol de sa tuile. */
+    std::vector<core::InstanceId> bridgeHints_;
 };
 
 } // namespace tinytracks::app

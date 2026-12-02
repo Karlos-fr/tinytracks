@@ -167,10 +167,11 @@ std::vector<SupportSite> computeSupports(const RailCatalog &catalog,
         if (!siteOf[root]) {
             siteOf[root] = sites.size();
             const auto &geometry = ports[root].geometry;
-            sites.push_back({geometry.point, geometry.altitude, geometry.heading, {}, {}});
+            sites.push_back({geometry.point, geometry.altitude, geometry.heading, {}, {}, {}});
         }
         auto &site = sites[*siteOf[root]];
         site.ports.push_back(ports[index].reference);
+        site.portOwners.push_back(ports[index].owner);
         if (std::ranges::find(site.owners, ports[index].owner) == site.owners.end()) {
             site.owners.push_back(ports[index].owner);
         }

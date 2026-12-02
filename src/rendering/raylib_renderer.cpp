@@ -6,6 +6,7 @@
 #include "raylib_renderer.hpp"
 
 #include "platform/common/keyboard_bindings.hpp"
+#include "railway/bridges.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
 #include "rendering/shadow_fit.hpp"
@@ -89,6 +90,12 @@ constexpr float kEasingRate = 6.0F;
 
 /** @brief Opacité du halo miel additif des pièces sélectionnées, de 0 à 1. */
 constexpr double kSelectionGlow = 0.22;
+
+/** @brief Intensité maximale du halo sauge des rails que la commande pont changerait. */
+constexpr double kBridgeHintGlow = 0.45;
+
+/** @brief Intensité maximale de la lueur rose terre d'une pièce qui refuse une commande. */
+constexpr double kRefusalGlow = 0.55;
 
 /** @brief Force du flou de maquette pendant la construction, pour un aperçu lisible. */
 constexpr float kBuildingTiltStrength = 0.4F;
@@ -284,18 +291,48 @@ const Model *railModel(const tinytracks::rendering::RenderFrame &frame,
 }
 
 /**
- * @brief Dessine les instances ferroviaires, leurs rebonds de pose et l'aperçu animé.
+ * @brief Donne le modèle de travée ou de panneau d'un rail ponté.
+ * @param bridges Modèles du pont du style actif.
+ * @param deck Rail ponté, son gabarit et ses ports d'about.
+ * @return Modèle à dessiner avec la pose du rail, ou nullptr s'il manque.
+ */
+const Model *deckModel(const tinytracks::rendering::BridgeModels &bridges,
+                       const tinytracks::railway::BridgeDeck &deck) {
+    const auto kind = static_cast<std::size_t>(deck.kind);
+    const auto panel = static_cast<std::size_t>(
+        tinytracks::railway::trussPanel(deck.entryAbutment, deck.exitAbutment));
+    return kind < bridges.decks.size() && panel < bridges.decks[kind].size()
+               ? bridges.decks[kind][panel]
+               : nullptr;
+}
+
+/**
+ * @brief Dessine les instances ferroviaires, leurs travées de pont, leurs rebonds de pose et
+ *        l'aperçu animé.
+ *
+ * La travée (ou le panneau à treillis) d'un rail ponté se pose exactement avec la pose du rail :
+ * elle suit ses rebonds, secousses, clins d'œil et sa surbrillance de sélection.
  * @param frame Image contenant instances, sélection, rebonds, secousses et aperçu.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
  * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
+ * @param bridges Modèles du pont du style actif.
  * @return Aucun (void).
  */
 void drawRails(const tinytracks::rendering::RenderFrame &frame,
                const tinytracks::rendering::ResourceCache &models,
                tinytracks::rendering::TurnoutAnimator &animator,
-               tinytracks::rendering::ToyPipeline &painter) {
+               tinytracks::rendering::ToyPipeline &painter,
+               const tinytracks::rendering::BridgeModels &bridges) {
     using tinytracks::rendering::DrawStyle;
+    // Travée de chaque rail, par index dans frame.rails (les travées sont dans l'ordre de la
+    // liste, mais l'index est vérifié contre l'identifiant).
+    std::vector<const Model *> decks(frame.rails.size(), nullptr);
+    for (const auto &deck : frame.bridgeDecks) {
+        if (deck.rail < frame.rails.size() && frame.rails[deck.rail].id == deck.id) {
+            decks[deck.rail] = deckModel(bridges, deck);
+        }
+    }
     // Dessine un modèle au pivot (x, z), tourné de angleDegrees et mis à l'échelle autour du
     // centre (centerX, centerZ) : le modèle a son origine au pivot, d'où le décalage du pivot.
     // Sa hauteur est l'altitude de sa pose, en plaques converties en unités de monde. Une rampe
@@ -318,13 +355,32 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
         painter.drawModel(*model, placement(position, angleDegrees, {factor, factor, factor}), tint,
                           style);
     };
+    // Rail et éventuelle travée, avec la même transformation.
+    const auto drawDressed =
+        [&drawRail, &painter](const tinytracks::railway::PlacedRail &rail, const Model *deck,
+                              Color tint, float angleDegrees, double x, double z, double scale,
+                              double centerX, double centerZ, DrawStyle style) {
+            drawRail(rail, tint, angleDegrees, x, z, scale, centerX, centerZ, style);
+            if (deck == nullptr) {
+                return;
+            }
+            const Vector3 position{
+                static_cast<float>(centerX + (x - centerX) * scale),
+                static_cast<float>(tinytracks::railway::plateHeight(rail.pose.altitude)),
+                static_cast<float>(centerZ + (z - centerZ) * scale)};
+            const auto factor = static_cast<float>(scale);
+            painter.drawModel(*deck, placement(position, angleDegrees, {factor, factor, factor}),
+                              tint, style);
+        };
     namespace theme = tinytracks::ui::theme;
     // Pulsation lente et légère : le miel de la sélection respire vers le miel pâle.
     const double wave = 0.5 + 0.5 * std::sin(2.0 * std::numbers::pi * theme::kSelectionPulseHz *
                                              frame.animationSeconds);
     const Color selected =
         mixColor(theme::kHoney, theme::kHoneyLight, theme::kSelectionPulseAmount * wave);
-    for (const auto &rail : frame.rails) {
+    for (std::size_t railIndex = 0; railIndex < frame.rails.size(); ++railIndex) {
+        const auto &rail = frame.rails[railIndex];
+        const Model *deck = decks[railIndex];
         // Une pièce soulevée est dessinée plus loin, à sa pose animée.
         const auto liftedId = [](const tinytracks::rendering::LiftedRail &lifted) {
             return lifted.rail.id;
@@ -357,24 +413,38 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
             // additive miel, sans éclairage, qui illumine la pièce (une teinte multiplicative ne
             // peut qu'assombrir).
             const double scale = 1.0 + theme::kWinkScale * wink->amount;
-            drawRail(rail, chosen ? selected : WHITE, angle, x, z, scale, wink->centerX,
-                     wink->centerZ, DrawStyle::GroundLit);
+            drawDressed(rail, deck, chosen ? selected : WHITE, angle, x, z, scale, wink->centerX,
+                        wink->centerZ, DrawStyle::GroundLit);
             BeginBlendMode(BLEND_ADDITIVE);
-            drawRail(rail, toColor(theme::kHoney, theme::kWinkGlow * wink->amount), angle, x, z,
-                     scale, wink->centerX, wink->centerZ, DrawStyle::Flat);
+            drawDressed(rail, deck, toColor(theme::kHoney, theme::kWinkGlow * wink->amount), angle,
+                        x, z, scale, wink->centerX, wink->centerZ, DrawStyle::Flat);
             EndBlendMode();
             continue;
         }
-        drawRail(rail, chosen ? selected : WHITE, angle, x, z, bouncing ? pulse->scale : 1.0,
-                 bouncing ? pulse->centerX : x, bouncing ? pulse->centerZ : z,
-                 DrawStyle::GroundLit);
-        if (chosen) {
-            // Léger halo miel additif et pulsant : la sélection reste lumineuse sous l'éclairage
-            // stylisé, où la seule teinte multiplicative la rendrait brun foncé.
+        const double scale = bouncing ? pulse->scale : 1.0;
+        const double centerX = bouncing ? pulse->centerX : x;
+        const double centerZ = bouncing ? pulse->centerZ : z;
+        // Un seul halo additif par pièce, par priorité : rose terre d'un refus qui s'éteint avec
+        // la secousse, sauge des rails que la commande pont ou viaduc changerait, miel pulsant
+        // de la sélection (la seule teinte multiplicative la rendrait brun foncé sous
+        // l'éclairage stylisé). Sous un halo rose ou sauge, la pièce garde sa couleur propre.
+        const bool hinted =
+            std::ranges::find(frame.bridgeHints, rail.id) != frame.bridgeHints.end();
+        const double refusal = shake != frame.shakes.end() ? shake->glow : 0.0;
+        const bool honey = chosen && !hinted && refusal <= 0.0;
+        drawDressed(rail, deck, honey ? selected : WHITE, angle, x, z, scale, centerX, centerZ,
+                    DrawStyle::GroundLit);
+        std::optional<Color> halo;
+        if (refusal > 0.0) {
+            halo = toColor(theme::kRose, kRefusalGlow * refusal);
+        } else if (hinted) {
+            halo = toColor(theme::kSage, kBridgeHintGlow * (0.6 + 0.4 * wave));
+        } else if (chosen) {
+            halo = toColor(theme::kHoney, kSelectionGlow * (0.6 + 0.4 * wave));
+        }
+        if (halo) {
             BeginBlendMode(BLEND_ADDITIVE);
-            drawRail(rail, toColor(theme::kHoney, kSelectionGlow * (0.6 + 0.4 * wave)), angle, x, z,
-                     bouncing ? pulse->scale : 1.0, bouncing ? pulse->centerX : x,
-                     bouncing ? pulse->centerZ : z, DrawStyle::Flat);
+            drawDressed(rail, deck, *halo, angle, x, z, scale, centerX, centerZ, DrawStyle::Flat);
             EndBlendMode();
         }
     }
@@ -476,6 +546,51 @@ void drawSupports(const tinytracks::rendering::RenderFrame &frame,
 }
 
 /**
+ * @brief Dessine les piles et les extrémités des ports d'about des ponts.
+ *
+ * La pile est centrée sur le port, orientée selon son cap, pied au plateau ; ses éléments
+ * suivent composePier(pierHeight(A)). L'extrémité en bois a son repère au port, pont vers -Z :
+ * elle est tournée pour que son +Z local suive la tangente sortante du port (cap - 16).
+ * Le treillis n'a pas d'extrémité (models.end est nul) : son montant incliné est dans le panneau.
+ * @param frame Image contenant les ports d'about à habiller.
+ * @param bridges Modèles du pont du style actif.
+ * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
+ * @return Aucun (void).
+ */
+void drawBridgeAbutments(const tinytracks::rendering::RenderFrame &frame,
+                         const tinytracks::rendering::BridgeModels &bridges,
+                         tinytracks::rendering::ToyPipeline &painter) {
+    using tinytracks::rendering::DrawStyle;
+    namespace railway = tinytracks::railway;
+    constexpr double kStepDegrees = 360.0 / railway::kHeadingCount;
+    for (const auto &abutment : frame.bridgeAbutments) {
+        const auto x = static_cast<float>(abutment.point.x);
+        const auto z = static_cast<float>(abutment.point.z);
+        const auto pierAngle = -static_cast<float>(abutment.heading * kStepDegrees);
+        for (const auto &layer : railway::composePier(railway::pierHeight(abutment.altitude))) {
+            const auto index = static_cast<std::size_t>(layer.element);
+            const Model *model = index < bridges.pier.size() ? bridges.pier[index] : nullptr;
+            if (model == nullptr) {
+                continue;
+            }
+            const Vector3 position{x, static_cast<float>(railway::plateHeight(layer.base)), z};
+            painter.drawModel(*model, placement(position, pierAngle, {1.0F, 1.0F, 1.0F}), WHITE,
+                              DrawStyle::GroundLit);
+        }
+        if (bridges.end != nullptr) {
+            const unsigned turn =
+                (abutment.heading + railway::kHeadingCount / 2) % railway::kHeadingCount;
+            const Vector3 position{x, static_cast<float>(railway::plateHeight(abutment.altitude)),
+                                   z};
+            painter.drawModel(
+                *bridges.end,
+                placement(position, -static_cast<float>(turn * kStepDegrees), {1.0F, 1.0F, 1.0F}),
+                WHITE, DrawStyle::GroundLit);
+        }
+    }
+}
+
+/**
  * @brief Dessine une passe des pièces en main, soulevées et agrandies autour de leur centre.
  * @param frame Image contenant les pièces soulevées, leur hauteur et leur échelle.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
@@ -483,15 +598,18 @@ void drawSupports(const tinytracks::rendering::RenderFrame &frame,
  * @param painter Chaîne d'image qui dessine chaque modèle.
  * @param tint Teinte multipliée à la couleur de base des modèles.
  * @param style Éclairée sans ombre portée, ou plate pour une passe additive.
+ * @param bridges Modèles du pont du style actif, pour les travées du groupe en main.
  * @return Aucun (void).
  */
 void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
                     const tinytracks::rendering::ResourceCache &models,
                     tinytracks::rendering::TurnoutAnimator &animator,
                     tinytracks::rendering::ToyPipeline &painter, Color tint,
-                    tinytracks::rendering::DrawStyle style) {
+                    tinytracks::rendering::DrawStyle style,
+                    const tinytracks::rendering::BridgeModels &bridges) {
     const double scale = frame.liftScale;
-    for (const auto &lifted : frame.liftedRails) {
+    for (std::size_t liftedIndex = 0; liftedIndex < frame.liftedRails.size(); ++liftedIndex) {
+        const auto &lifted = frame.liftedRails[liftedIndex];
         // Un aiguillage déplacé garde sa position ; le fantôme d'un collage part en voie directe.
         const Model *model = railModel(frame, models, animator, lifted.rail, !frame.liftGhost);
         if (model == nullptr) {
@@ -504,11 +622,18 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
                                tinytracks::railway::plateHeight(lifted.rail.pose.altitude)),
             static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
         const auto factor = static_cast<float>(scale);
-        painter.drawModel(*model,
-                          placement(position,
-                                    -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
-                                    {factor, factor, factor}),
-                          tint, style);
+        const auto transform =
+            placement(position, -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
+                      {factor, factor, factor});
+        painter.drawModel(*model, transform, tint, style);
+        // Travée d'un rail ponté du groupe : ses ports d'about sont ceux du groupe seul.
+        const auto deck = std::ranges::find(frame.liftedDecks, liftedIndex,
+                                            &tinytracks::railway::BridgeDeck::rail);
+        if (deck != frame.liftedDecks.end()) {
+            if (const Model *dress = deckModel(bridges, *deck)) {
+                painter.drawModel(*dress, transform, tint, style);
+            }
+        }
     }
 }
 
@@ -519,12 +644,14 @@ void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
  * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @param bridges Modèles du pont du style actif, pour les travées du groupe en main.
  * @return Aucun (void).
  */
 void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
                      const tinytracks::rendering::ResourceCache &models,
                      tinytracks::rendering::TurnoutAnimator &animator,
-                     tinytracks::rendering::ToyPipeline &painter) {
+                     tinytracks::rendering::ToyPipeline &painter,
+                     const tinytracks::rendering::BridgeModels &bridges) {
     namespace theme = tinytracks::ui::theme;
     using tinytracks::rendering::DrawStyle;
     if (frame.liftedRails.empty()) {
@@ -574,14 +701,14 @@ void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
     if (frame.liftGhost) {
         tint = toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostAlpha);
     }
-    drawLiftedPass(frame, models, animator, painter, tint, DrawStyle::LitNoCast);
+    drawLiftedPass(frame, models, animator, painter, tint, DrawStyle::LitNoCast, bridges);
     // Un fantôme reçoit une seconde passe additive de sa teinte : il paraît clair et léger au
     // lieu d'assombrir le bois des traverses.
     if (frame.liftGhost) {
         BeginBlendMode(BLEND_ADDITIVE);
         drawLiftedPass(frame, models, animator, painter,
                        toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostGlow),
-                       DrawStyle::Flat);
+                       DrawStyle::Flat, bridges);
         EndBlendMode();
     }
 }
@@ -826,13 +953,15 @@ void drawConstructionGrid(double halfExtent, float alpha) {
  * @param gridAlpha Opacité de la grille de construction, de 0 à 1.
  * @param supportElements Modèles des éléments de support du style actif, dans l'ordre de
  *        SupportElement ; vide ou nul si les supports ne sont pas disponibles.
+ * @param bridges Modèles du pont du style actif (travées, extrémités et piles).
  * @return Aucun (void).
  */
 void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Model *prototype,
                       const tinytracks::rendering::ResourceCache &models,
                       tinytracks::rendering::TurnoutAnimator &animator,
                       tinytracks::rendering::ToyPipeline &painter, bool shadowPass, float gridAlpha,
-                      std::span<const Model *const> supportElements) {
+                      std::span<const Model *const> supportElements,
+                      const tinytracks::rendering::BridgeModels &bridges) {
     // Sauge du plateau provisoire : sous le soleil doré et l'étalonnage chaud, une base un peu
     // plus froide restitue à l'écran la teinte d'avant P5.A au lieu d'un vert-jaune délavé.
     const bool lit = painter.ready();
@@ -847,10 +976,11 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
             }
             drawConstructionGrid(frame.boardHalfExtent, lit ? gridAlpha : 1.0F);
         }
-        drawRails(frame, models, animator, painter);
+        drawRails(frame, models, animator, painter, bridges);
         drawSupports(frame, supportElements, painter, shadowPass);
+        drawBridgeAbutments(frame, bridges, painter);
         if (!shadowPass) {
-            drawLiftedRails(frame, models, animator, painter);
+            drawLiftedRails(frame, models, animator, painter, bridges);
             drawPlacementCues(frame);
         }
         drawRollingStock(frame, models, painter);
@@ -1014,6 +1144,37 @@ void drawCopyIcon(Vector2 center, float size, Color color, Color background) {
 }
 
 /**
+ * @brief Dessine l'icône Pont / viaduc : une poutre en treillis trapézoïdale sur son tablier,
+ *        portée par deux piles.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @return Aucun (void).
+ */
+void drawBridgeIcon(Vector2 center, float size, Color color) {
+    const float bar = 2.4F * size;
+    const auto at = [center, size](float x, float y) {
+        return Vector2{center.x + x * size, center.y + y * size};
+    };
+    // Tablier et deux piles trapues.
+    fillRounded(centeredRect(at(0.0F, 4.0F), 32.0F * size, 3.6F * size), 1.6F * size, color);
+    for (const float side : {-10.0F, 10.0F}) {
+        fillRounded(centeredRect(at(side, 10.5F), 4.6F * size, 10.0F * size), 1.4F * size, color);
+    }
+    // Treillis : montants inclinés, membrure haute et V de Warren.
+    const std::array<Vector2, 7> nodes{at(-15.0F, 3.0F), at(-8.0F, -8.0F), at(-4.0F, 3.0F),
+                                       at(0.0F, -8.0F),  at(4.0F, 3.0F),   at(8.0F, -8.0F),
+                                       at(15.0F, 3.0F)};
+    for (std::size_t index = 0; index + 1 < nodes.size(); ++index) {
+        DrawLineEx(nodes[index], nodes[index + 1], bar, color);
+    }
+    DrawLineEx(nodes[1], nodes[5], bar, color);
+    for (const auto &node : nodes) {
+        DrawCircleV(node, bar * 0.5F, color);
+    }
+}
+
+/**
  * @brief Dessine l'icône Coller : une planchette à pince portant une flèche vers le bas.
  * @param center Centre de l'icône.
  * @param size Échelle d'affichage de l'icône.
@@ -1083,6 +1244,11 @@ void drawTile(const tinytracks::ui::ToolbarTileView &tile, const Texture2D *thum
     }
     if (tile.kind == ToolKind::Rotate) {
         drawRotateIcon(middle, iconScale, toColor(theme::kTextBrown, alpha));
+        return;
+    }
+    if (tile.kind == ToolKind::Bridge) {
+        drawBridgeIcon(middle, iconScale,
+                       toColor(tile.enabled ? theme::kTextBrown : theme::kDisabled, alpha));
         return;
     }
     if (tile.kind == ToolKind::Copy || tile.kind == ToolKind::Paste) {
@@ -1998,6 +2164,107 @@ RaylibRenderer::supportElements(settings::StructureStyle style) const {
 }
 
 /**
+ * @brief Énumère les identifiants de cache des modèles du pont d'un style d'ouvrage.
+ * @param style Style connu.
+ * @return Travées ou panneaux, extrémité (bois) puis éléments de pile.
+ */
+std::vector<std::string> RaylibRenderer::bridgeModelIds(settings::StructureStyle style) {
+    std::vector<std::string> ids;
+    const bool truss = style == settings::StructureStyle::TrixBrix;
+    const std::string prefix = truss ? "bridge_tb_" : "bridge_";
+    for (const std::string_view span : {"span", "span_curve_r40"}) {
+        if (!truss) {
+            ids.push_back(prefix + std::string(span));
+            continue;
+        }
+        for (const auto panel : {railway::TrussPanel::Through, railway::TrussPanel::End,
+                                 railway::TrussPanel::Exit, railway::TrussPanel::Single}) {
+            ids.push_back(prefix + std::string(span) +
+                          std::string(railway::trussPanelSuffix(panel)));
+        }
+    }
+    if (!truss) {
+        ids.push_back(prefix + "end");
+    }
+    for (const auto element : railway::kPierElements) {
+        ids.push_back(prefix + "pier_" + std::string(railway::pierElementName(element)));
+    }
+    return ids;
+}
+
+/**
+ * @brief Charge les modèles du pont des deux styles d'ouvrage.
+ * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+ * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
+ */
+void RaylibRenderer::loadBridgeModels(std::string_view applicationDirectory) {
+    const std::filesystem::path root(applicationDirectory);
+    for (const auto style : settings::structureStyleChoices()) {
+        std::vector<std::string> loaded;
+        bool complete = true;
+        for (const auto &id : bridgeModelIds(style)) {
+            const auto path = root / "assets/models" / (id + ".glb");
+            std::error_code fileError;
+            if (!std::filesystem::is_regular_file(path, fileError) ||
+                !models_.acquire(id, path.string())) {
+                complete = false;
+                TraceLog(LOG_WARNING, "TinyTracks: modele de pont %s.glb indisponible", id.c_str());
+                break;
+            }
+            loaded.push_back(id);
+        }
+        if (!complete) {
+            for (const auto &id : loaded) {
+                models_.release(id);
+            }
+            continue;
+        }
+        railModelIds_.insert(railModelIds_.end(), loaded.begin(), loaded.end());
+        bridgeStylesReady_[static_cast<std::size_t>(style)] = true;
+    }
+}
+
+/**
+ * @brief Résout les modèles du pont du style demandé.
+ * @param style Style choisi par le joueur.
+ * @return Modèles du style ; ceux du bois si le style demandé n'est pas chargé, tous nuls si
+ *         aucun style ne l'est.
+ */
+BridgeModels RaylibRenderer::bridgeModels(settings::StructureStyle style) const {
+    BridgeModels result{};
+    auto chosen = style;
+    if (!bridgeStylesReady_[static_cast<std::size_t>(chosen)]) {
+        chosen = settings::StructureStyle::WoodBrass;
+    }
+    if (!bridgeStylesReady_[static_cast<std::size_t>(chosen)]) {
+        return result;
+    }
+    const auto modelOf = [this](const std::string &id) -> const Model * {
+        const auto *resource = dynamic_cast<const RaylibModel *>(models_.get(id));
+        return resource == nullptr ? nullptr : &resource->model();
+    };
+    const bool truss = chosen == settings::StructureStyle::TrixBrix;
+    const std::string prefix = truss ? "bridge_tb_" : "bridge_";
+    const std::array<std::string_view, 2> spans{"span", "span_curve_r40"};
+    for (std::size_t kind = 0; kind < spans.size(); ++kind) {
+        for (std::size_t panel = 0; panel < result.decks[kind].size(); ++panel) {
+            const auto suffix =
+                truss ? railway::trussPanelSuffix(static_cast<railway::TrussPanel>(panel))
+                      : std::string_view{};
+            result.decks[kind][panel] =
+                modelOf(prefix + std::string(spans[kind]) + std::string(suffix));
+        }
+    }
+    result.end = truss ? nullptr : modelOf(prefix + "end");
+    for (std::size_t index = 0; index < railway::kPierElements.size(); ++index) {
+        result.pier[index] =
+            modelOf(prefix + "pier_" +
+                    std::string(railway::pierElementName(railway::kPierElements[index])));
+    }
+    return result;
+}
+
+/**
  * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -2009,6 +2276,7 @@ void RaylibRenderer::releaseRailModels() noexcept {
     }
     railModelIds_.clear();
     supportStylesReady_.fill(false);
+    bridgeStylesReady_.fill(false);
     pieceIds_.clear();
     slopedPieceIds_.clear();
     bodyBounds_.clear();
@@ -2193,6 +2461,8 @@ bool RaylibRenderer::open() {
         }
         // Les supports ne sont pas indispensables : sans eux, les voies restent jouables.
         loadSupportModels(GetApplicationDirectory());
+        // Le pont non plus : sans ses modèles, les rails pontés restent dessinés nus.
+        loadBridgeModels(GetApplicationDirectory());
         if (!loadFont(GetApplicationDirectory())) {
             TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
             close();
@@ -2436,6 +2706,7 @@ void RaylibRenderer::updateFrameStatistics() {
  */
 void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototype) {
     const auto supports = supportElements(frame.structureStyle);
+    const auto bridges = bridgeModels(frame.structureStyle);
     const Camera3D camera = sceneCamera(frame);
     const int width = std::max(GetRenderWidth(), 1);
     const int height = std::max(GetRenderHeight(), 1);
@@ -2455,11 +2726,12 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     pipeline_.beginFrame(width, height, camera, frustum, contacts);
     if (pipeline_.beginShadowPass()) {
         drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, true, gridAlpha_,
-                         supports);
+                         supports, bridges);
         pipeline_.endShadowPass();
     }
     pipeline_.beginScenePass(toColor(ui::theme::kBackground));
-    drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports);
+    drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports,
+                     bridges);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }
@@ -2492,7 +2764,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
     } else {
         BeginMode3D(camera);
         drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, 1.0F,
-                         supportElements(frame.structureStyle));
+                         supportElements(frame.structureStyle), bridgeModels(frame.structureStyle));
         EndMode3D();
     }
     // Interface 2D par-dessus le post-traitement : jamais floutée ni étalonnée.

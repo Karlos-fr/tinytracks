@@ -5,6 +5,7 @@
 #pragma once
 
 #include "platform/common/services.hpp"
+#include "railway/bridges.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
 #include "rendering/raylib_model.hpp"
@@ -26,6 +27,22 @@
 
 /** @brief Backend initial de présentation. */
 namespace tinytracks::rendering {
+
+/**
+ * @brief Modèles du pont (P6.F) d'un style d'ouvrage, résolus dans le cache ; un modèle absent
+ *        (nullptr) n'est pas dessiné.
+ */
+struct BridgeModels {
+    /**
+     * @brief Travées ou panneaux, indexés par BridgeDeckKind puis par TrussPanel : le bois a la
+     *        même travée pour les quatre panneaux, le treillis un panneau par cas.
+     */
+    std::array<std::array<const Model *, 4>, 2> decks{};
+    /** @brief Extrémité posée hors du pont à chaque port d'about (bois seulement). */
+    const Model *end{};
+    /** @brief Éléments de pile, dans l'ordre de PierElement. */
+    std::array<const Model *, railway::kPierElementCount> pier{};
+};
 
 /** @brief Possède la fenêtre Raylib et affiche les données de présentation du socle. */
 class RaylibRenderer final : public IRenderer {
@@ -201,6 +218,30 @@ private:
     supportElements(settings::StructureStyle style) const;
 
     /**
+     * @brief Énumère les identifiants de cache (et noms de fichier sans .glb) des modèles du pont
+     *        d'un style d'ouvrage.
+     * @param style Style connu.
+     * @return Travées ou panneaux, extrémité (bois) puis éléments de pile.
+     */
+    [[nodiscard]] static std::vector<std::string> bridgeModelIds(settings::StructureStyle style);
+
+    /**
+     * @brief Charge les modèles du pont des deux styles d'ouvrage (bridge_*.glb et
+     *        bridge_tb_*.glb).
+     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+     * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
+     */
+    void loadBridgeModels(std::string_view applicationDirectory);
+
+    /**
+     * @brief Résout les modèles du pont du style demandé.
+     * @param style Style choisi par le joueur.
+     * @return Modèles du style ; ceux du bois si le style demandé n'est pas chargé, tous nuls si
+     *         aucun style ne l'est.
+     */
+    [[nodiscard]] BridgeModels bridgeModels(settings::StructureStyle style) const;
+
+    /**
      * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
      * @return Vrai si la police est chargée et possède son atlas de glyphes.
@@ -280,6 +321,8 @@ private:
     std::vector<std::string> railModelIds_;
     /** @brief Vrai pour chaque style d'ouvrage dont les six éléments sont chargés. */
     std::array<bool, 2> supportStylesReady_{};
+    /** @brief Vrai pour chaque style d'ouvrage dont tous les modèles du pont sont chargés. */
+    std::array<bool, 2> bridgeStylesReady_{};
     /** @brief Copies de travail des aiguillages, posées entre leurs deux positions. */
     TurnoutAnimator turnouts_;
     /** @brief Identifiants catalogue des pièces de voie, dont on rend les vignettes. */

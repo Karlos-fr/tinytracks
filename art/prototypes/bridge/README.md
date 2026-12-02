@@ -50,7 +50,7 @@ Pour un pont dont les traverses sont à l'altitude **A** plaques, la hauteur de 
    - empilés dans cet ordre ; ensuite vient le chapiteau (4 plaques) à la base H − 4, dont le dessus est à H plaques.
 3. La base de chaque élément est la somme des hauteurs des éléments placés en dessous, multipliée par 0,05.
 
-Exemples : A = 40 → H = 37 → pied, 7 éléments, 1 cale, chapiteau. A = 80 → H = 77 → pied, 1 étage, 6 éléments, 1 cale, chapiteau. Le générateur vérifie toutes les hauteurs de 1 à 320 plaques : rien en dessous de 8 ; au-delà, des éléments jointifs dont la somme fait exactement H, le dessus du chapiteau à H × 0,05 à 1e-12 près et au plus 3 cales. La pile la plus haute compte au plus 20 éléments. L'élément d'étage est formé de dix assises identiques aux éléments de fût : un fût mixte reste donc régulier.
+Exemples : A = 40 → H = 37 → pied, 7 éléments, 1 cale, chapiteau. A = 80 → H = 77 → pied, 1 étage, 7 éléments, 1 cale, chapiteau. Le générateur vérifie toutes les hauteurs de 1 à 320 plaques : rien en dessous de 8 ; au-delà, des éléments jointifs dont la somme fait exactement H, le dessus du chapiteau à H × 0,05 à 1e-12 près et au plus 3 cales. La pile la plus haute compte au plus 20 éléments. L'élément d'étage est formé de dix assises identiques aux éléments de fût : un fût mixte reste donc régulier.
 
 **Empreinte au sol** (pied) : |x| ≤ 0,84 et |z| ≤ 0,32, soit 1,68 × 0,64 unité. Fût : |x| ≤ 0,72 et |z| ≤ 0,20. Chapiteau : |x| ≤ 0,80 et |z| ≤ 0,29 (boulons compris).
 

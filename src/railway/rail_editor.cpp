@@ -4,6 +4,7 @@
  */
 #include "rail_editor.hpp"
 
+#include "railway/bridges.hpp"
 #include "railway/route_geometry.hpp"
 #include "railway/supports.hpp"
 #include "world/flat_board.hpp"
@@ -313,33 +314,43 @@ AltitudeRange altitudeNear(const tinytracks::railway::CatalogPiece &piece,
 }
 
 /**
- * @brief Indique si deux intervalles d'altitude sont séparés d'au moins un étage moins le tablier.
+ * @brief Indique si deux intervalles d'altitude sont assez séparés pour se superposer.
+ *
+ * La séparation exigée est celle de stackSeparationPlates : un étage moins le tablier
+ * (kMinStackSeparationPlates) au-dessus d'un viaduc, kBridgeClearancePlates au-dessus d'un rail
+ * ponté (enveloppe la plus haute des deux styles), plus le tablier d'une voie supérieure pontée.
  * @param first Intervalle de la première pièce.
+ * @param firstBridged Vrai si la première pièce est un rail ponté actif.
  * @param second Intervalle de la seconde pièce.
- * @return Vrai si l'une est entièrement au moins kMinStackSeparationPlates au-dessus de l'autre.
+ * @param secondBridged Vrai si la seconde pièce est un rail ponté actif.
+ * @return Vrai si l'une est entièrement au-dessus de l'autre, avec la séparation exigée.
  */
-bool stacked(const AltitudeRange &first, const AltitudeRange &second) noexcept {
-    constexpr double minimum =
-        static_cast<double>(tinytracks::railway::kMinStackSeparationPlates) - kStackTolerance;
-    return second.min - first.max >= minimum || first.min - second.max >= minimum;
+bool stacked(const AltitudeRange &first, bool firstBridged, const AltitudeRange &second,
+             bool secondBridged) noexcept {
+    using tinytracks::railway::stackSeparationPlates;
+    const double secondAbove =
+        static_cast<double>(stackSeparationPlates(firstBridged, secondBridged)) - kStackTolerance;
+    const double firstAbove =
+        static_cast<double>(stackSeparationPlates(secondBridged, firstBridged)) - kStackTolerance;
+    return second.min - first.max >= secondAbove || first.min - second.max >= firstAbove;
 }
 
 /**
  * @brief Indique si deux pièces posées entrent en conflit : empreintes qui se recouvrent sans
- *        la séparation verticale d'un étage moins le tablier.
+ *        la séparation verticale exigée (stacked).
  * @param first Définition de la première pièce.
- * @param firstPose Pose de la première pièce.
+ * @param firstRail Première pièce (pose et drapeau « pont »).
  * @param firstPolygon Empreinte monde de la première pièce.
  * @param second Définition de la seconde pièce.
- * @param secondPose Pose de la seconde pièce.
+ * @param secondRail Seconde pièce (pose et drapeau « pont »).
  * @param secondPolygon Empreinte monde de la seconde pièce.
  * @return Vrai si la pose est à refuser.
  */
 bool conflicts(const tinytracks::railway::CatalogPiece &first,
-               tinytracks::railway::RailPose firstPose,
+               const tinytracks::railway::PlacedRail &firstRail,
                std::span<const tinytracks::railway::RailPoint> firstPolygon,
                const tinytracks::railway::CatalogPiece &second,
-               tinytracks::railway::RailPose secondPose,
+               const tinytracks::railway::PlacedRail &secondRail,
                std::span<const tinytracks::railway::RailPoint> secondPolygon);
 
 /** @brief Boîte englobante alignée sur les axes d'une empreinte, en unités du monde. */
@@ -506,34 +517,40 @@ double polygonDistance(std::span<const tinytracks::railway::RailPoint> polygon,
 
 /**
  * @brief Indique si deux pièces posées entrent en conflit : empreintes qui se recouvrent sans
- *        la séparation verticale d'un étage moins le tablier.
+ *        la séparation verticale exigée (stacked).
  * @param first Définition de la première pièce.
- * @param firstPose Pose de la première pièce.
+ * @param firstRail Première pièce (pose et drapeau « pont »).
  * @param firstPolygon Empreinte monde de la première pièce.
  * @param second Définition de la seconde pièce.
- * @param secondPose Pose de la seconde pièce.
+ * @param secondRail Seconde pièce (pose et drapeau « pont »).
  * @param secondPolygon Empreinte monde de la seconde pièce.
  * @return Vrai si la pose est à refuser.
  */
 bool conflicts(const tinytracks::railway::CatalogPiece &first,
-               tinytracks::railway::RailPose firstPose,
+               const tinytracks::railway::PlacedRail &firstRail,
                std::span<const tinytracks::railway::RailPoint> firstPolygon,
                const tinytracks::railway::CatalogPiece &second,
-               tinytracks::railway::RailPose secondPose,
+               const tinytracks::railway::PlacedRail &secondRail,
                std::span<const tinytracks::railway::RailPoint> secondPolygon) {
+    const auto firstPose = firstRail.pose;
+    const auto secondPose = secondRail.pose;
+    const bool firstBridged = tinytracks::railway::bridgeActive(first, firstRail);
+    const bool secondBridged = tinytracks::railway::bridgeActive(second, secondRail);
     // Deux pièces plates assez éloignées en altitude ne peuvent pas se gêner : on évite alors le
     // test polygonal, le plus coûteux.
     if (flatPiece(first) && flatPiece(second) &&
         stacked(
             {static_cast<double>(firstPose.altitude), static_cast<double>(firstPose.altitude)},
-            {static_cast<double>(secondPose.altitude), static_cast<double>(secondPose.altitude)})) {
+            firstBridged,
+            {static_cast<double>(secondPose.altitude), static_cast<double>(secondPose.altitude)},
+            secondBridged)) {
         return false;
     }
     if (!overlaps(firstPolygon, secondPolygon)) {
         return false;
     }
-    return !stacked(altitudeNear(first, firstPose, secondPolygon),
-                    altitudeNear(second, secondPose, firstPolygon));
+    return !stacked(altitudeNear(first, firstPose, secondPolygon), firstBridged,
+                    altitudeNear(second, secondPose, firstPolygon), secondBridged);
 }
 
 /**
@@ -549,8 +566,13 @@ supportConflictIn(const tinytracks::railway::RailCatalog &catalog,
                   std::span<const tinytracks::railway::PlacedRail> all, std::size_t fixedCount,
                   const tinytracks::railway::SupportSuppressor &suppress) {
     using namespace tinytracks::railway;
-    const auto sites = computeSupports(catalog, all, suppress);
-    if (sites.empty()) {
+    // Les supports des rails pontés cèdent la place aux piles de leurs ports d'about.
+    auto layout = computeBridgeLayout(catalog, all);
+    auto &sites = layout.supports;
+    if (suppress) {
+        std::erase_if(sites, [&suppress](const SupportSite &site) { return suppress(site); });
+    }
+    if (sites.empty() && layout.abutments.empty()) {
         return std::nullopt;
     }
     std::vector<const CatalogPiece *> pieces;
@@ -590,7 +612,33 @@ supportConflictIn(const tinytracks::railway::RailCatalog &catalog,
             // Voie strictement sous le dessus du support : la colonne la traverserait.
             if (altitudeNear(*piece, pose, footprint).min <
                 static_cast<double>(site.height) - kStackTolerance) {
-                return SupportConflict{site.point, site.height, all[index].id};
+                return SupportConflict{site.point, site.height, all[index].id, false};
+            }
+        }
+    }
+    // Piles : même règle que les supports, avec l'empreinte du pied de pile et la hauteur
+    // A - 3. Elles sont contrôlées contre toutes les pièces, fixes comprises : couper un pont
+    // (déplacement d'une partie, suppression) crée une pile sous une pièce restée immobile.
+    for (const auto &abutment : layout.abutments) {
+        const auto height = pierHeight(abutment.altitude);
+        const auto corners = pierFootprint(abutment);
+        const std::span<const RailPoint> footprint(corners);
+        const auto box = boundsOf(footprint);
+        for (std::size_t index = 0; index < all.size(); ++index) {
+            const auto *piece = pieces[index];
+            if (piece == nullptr || piece->footprint.size() < 3 ||
+                std::ranges::find(abutment.owners, index) != abutment.owners.end() ||
+                !boundsTouch(box, boxes[index])) {
+                continue;
+            }
+            const auto &pose = all[index].pose;
+            if (flatPiece(*piece) && pose.altitude >= height) {
+                continue;
+            }
+            if (overlaps(polygons[index], footprint) &&
+                altitudeNear(*piece, pose, footprint).min <
+                    static_cast<double>(height) - kStackTolerance) {
+                return SupportConflict{abutment.point, height, all[index].id, true};
             }
         }
     }
@@ -776,13 +824,13 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
         const bool overlapping = std::ranges::any_of(
             rails.rails(), [&catalog, &polygon, piece, &pose](const PlacedRail &rail) {
                 const auto *existing = findPiece(catalog, rail.type.value);
-                return existing != nullptr &&
-                       conflicts(*piece, *pose, polygon, *existing, rail.pose,
-                                 worldPolygon(*existing, rail.pose));
+                const PlacedRail candidate{{}, {}, *pose, false};
+                return existing != nullptr && conflicts(*piece, candidate, polygon, *existing, rail,
+                                                        worldPolygon(*existing, rail.pose));
             });
         // Les supports de la variante ne doivent couper aucune voie inférieure, et la variante ne
         // doit traverser aucun support existant.
-        const PlacedRail placed{{}, type, *pose};
+        const PlacedRail placed{{}, type, *pose, false};
         if (overlapping ||
             findSupportConflict(catalog, rails.rails(), std::span<const PlacedRail>(&placed, 1))) {
             continue;
@@ -949,12 +997,13 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
             continue;
         }
         const auto *existing = findPiece(catalog, rail.type.value);
-        if (existing && conflicts(*piece, result.pose, candidate, *existing, rail.pose,
+        const PlacedRail placedCandidate{{}, type, result.pose, false};
+        if (existing && conflicts(*piece, placedCandidate, candidate, *existing, rail,
                                   worldPolygon(*existing, rail.pose))) {
             return std::unexpected(RailEditError::Overlap);
         }
     }
-    const PlacedRail placed{{}, type, result.pose};
+    const PlacedRail placed{{}, type, result.pose, false};
     if (findSupportConflict(catalog, rails.rails(), std::span<const PlacedRail>(&placed, 1))) {
         return std::unexpected(RailEditError::SupportConflict);
     }
@@ -981,6 +1030,55 @@ std::optional<SupportConflict> findSupportConflict(const RailCatalog &catalog,
     all.insert(all.end(), fixed.begin(), fixed.end());
     all.insert(all.end(), changed.begin(), changed.end());
     return supportConflictIn(catalog, all, fixed.size(), suppress);
+}
+
+/**
+ * @brief Vérifie qu'un changement de drapeau « pont » garde le circuit cohérent.
+ * @param catalog Catalogue partagé contenant ports, routes et empreintes.
+ * @param fixed Pièces dont le drapeau ne change pas.
+ * @param changed Pièces dont le drapeau change, avec leur nouvel état.
+ * @return Succès, ou motif du refus.
+ */
+std::expected<void, BridgeError> checkBridgeChange(const RailCatalog &catalog,
+                                                   std::span<const PlacedRail> fixed,
+                                                   std::span<const PlacedRail> changed) {
+    std::vector<PlacedRail> all;
+    all.reserve(fixed.size() + changed.size());
+    all.insert(all.end(), fixed.begin(), fixed.end());
+    all.insert(all.end(), changed.begin(), changed.end());
+    std::vector<const CatalogPiece *> pieces;
+    std::vector<std::vector<RailPoint>> polygons;
+    pieces.reserve(all.size());
+    polygons.reserve(all.size());
+    for (const auto &rail : all) {
+        const auto *piece = findPiece(catalog, rail.type.value);
+        pieces.push_back(piece);
+        polygons.push_back(piece == nullptr ? std::vector<RailPoint>{}
+                                            : worldPolygon(*piece, rail.pose));
+    }
+    // Superposition : seule une pièce changée peut créer un défaut (plus de place exigée au-dessus
+    // d'un rail ponté).
+    for (std::size_t index = fixed.size(); index < all.size(); ++index) {
+        if (pieces[index] == nullptr) {
+            continue;
+        }
+        const auto box = boundsOf(polygons[index]);
+        for (std::size_t other = 0; other < all.size(); ++other) {
+            if (other == index || pieces[other] == nullptr ||
+                !boundsTouch(box, boundsOf(polygons[other]))) {
+                continue;
+            }
+            if (conflicts(*pieces[index], all[index], polygons[index], *pieces[other], all[other],
+                          polygons[other])) {
+                return std::unexpected(BridgeError::Clearance);
+            }
+        }
+    }
+    if (const auto conflict = supportConflictIn(catalog, all, fixed.size(), {})) {
+        return std::unexpected(conflict->pier ? BridgeError::PierConflict
+                                              : BridgeError::SupportConflict);
+    }
+    return {};
 }
 
 /**
@@ -1186,7 +1284,7 @@ transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, 
         if (!pose) {
             return std::nullopt;
         }
-        result.push_back({rail.id, rail.type, *pose});
+        result.push_back({rail.id, rail.type, *pose, rail.bridged});
     }
     return result;
 }
@@ -1313,7 +1411,7 @@ bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene
             }
             const auto *otherPiece = findPiece(catalog, other.type.value);
             if (otherPiece == nullptr ||
-                conflicts(*piece, rail.pose, polygon, *otherPiece, other.pose, otherPolygon)) {
+                conflicts(*piece, rail, polygon, *otherPiece, other, otherPolygon)) {
                 return false;
             }
         }

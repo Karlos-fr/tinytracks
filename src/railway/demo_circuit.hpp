@@ -26,6 +26,11 @@ enum class DemoLayout : std::uint8_t {
      *        réservée au développement.
      */
     Ramp,
+    /**
+     * @brief Boucle des rampes dont une partie de la section haute est pontée au-dessus d'une
+     *        voie au sol, réservée au développement.
+     */
+    Bridge,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -97,12 +102,29 @@ makeStoreyDemoCircuit(const RailCatalog &catalog);
  * 10 rampes montantes (40 plaques, un étage), 4 droits en hauteur de X = -4 à 4, 10 rampes
  * retournées qui redescendent jusqu'à X = 24 ; demi-cercle est de 8 courbes R40 ; ligne sud de
  * 24 droits au sol en Z = 5 ; demi-cercle ouest. Une voie en impasse de 6 droits au sol, en X = 1
- * de Z = -11 à Z = 1, passe sous la section en hauteur entre les supports de X = 0 et X = 2. Le premier rail est la première rampe,
- * où la locomotive est posée. Le tracé occupe X de -29 à 29 et Z de -11 à 10 environ.
+ * de Z = -11 à Z = 1, passe sous la section en hauteur entre les supports de X = 0 et X = 2. Le
+ * premier rail est la première rampe, où la locomotive est posée. Le tracé occupe X de -29 à 29
+ * et Z de -11 à 10 environ.
  * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
  * @return Liste des rails raccordés, ou motif d'échec.
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeRampDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le circuit de recette du pont (P6.F) : la boucle des rampes dont une partie de
+ *        la section haute est pontée au-dessus d'une voie au sol.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=bridge). Même tracé que
+ * makeRampDemoCircuit, mais la voie au sol en impasse est en X = 0, sous un raccord de la section
+ * haute où un support de viaduc la couperait. Les trois premiers droits en hauteur (X de -4 à 2,
+ * 40 plaques) forment une portée : aucun support sous ses raccords, une pile de 37 plaques à
+ * chaque port d'about (X = -4, contre la dernière rampe montante, et X = 2, contre le dernier
+ * droit resté en viaduc). Le premier rail est la première rampe, où la locomotive est posée.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeBridgeDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

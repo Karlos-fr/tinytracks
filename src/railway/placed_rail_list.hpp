@@ -23,6 +23,12 @@ struct PlacedRail {
     core::TypeId type;
     /** @brief Position et orientation quantifiées sur le plateau. */
     RailPose pose;
+    /**
+     * @brief Drapeau « pont » (P6.F) : vrai si la pièce est habillée en pont au lieu d'un viaduc
+     *        sur supports. Il n'a d'effet que sur une pièce éligible (bridgeEligibility) ; il suit
+     *        l'instance (déplacement, collage) et disparaît avec elle.
+     */
+    bool bridged{false};
 };
 
 /** @brief Échecs métier possibles lors de la modification de la liste. */
@@ -61,8 +67,9 @@ public:
     /**
      * @brief Ajoute atomiquement un ensemble de rails : tous sont créés, ou aucun.
      *
-     * Seuls le type et la pose de chaque entrée sont lus ; l'identifiant fourni est ignoré et un
-     * nouvel identifiant est attribué à chaque rail, dans l'ordre des entrées. Les contrôles sont
+     * Seuls le type, la pose et le drapeau « pont » de chaque entrée sont lus ; l'identifiant
+     * fourni est ignoré et un nouvel identifiant est attribué à chaque rail, dans l'ordre des
+     * entrées (un collage reproduit donc les ponts copiés). Les contrôles sont
      * ceux de add, y compris entre les nouvelles entrées ; la capacité est vérifiée d'emblée.
      * @param pieces Rails à créer (types et poses).
      * @return Identifiants créés dans l'ordre des entrées, ou première erreur sans modification.
@@ -80,8 +87,8 @@ public:
     /**
      * @brief Déplace atomiquement un ensemble d'instances en conservant leurs identifiants.
      *
-     * Seuls l'identifiant et la pose de chaque entrée sont lus : le type d'une instance ne change
-     * jamais. Les contrôles sont ceux de add (pose valide, pivot dans le plateau, aucune pose
+     * Seuls l'identifiant et la pose de chaque entrée sont lus : le type et le drapeau « pont »
+     * d'une instance sont conservés. Les contrôles sont ceux de add (pose valide, pivot dans le plateau, aucune pose
      * identique à celle d'une autre instance, déplacée ou non) ; au premier refus, rien n'est
      * modifié. L'ordre de la liste est conservé.
      * @param moved Nouvelles poses, une entrée au plus par identifiant.
@@ -89,6 +96,18 @@ public:
      */
     [[nodiscard]] std::expected<void, RailPlacementError>
     moveRails(std::span<const PlacedRail> moved);
+
+    /**
+     * @brief Pose ou retire atomiquement le drapeau « pont » d'un ensemble d'instances.
+     *
+     * Aucune règle d'éligibilité ni de conflit n'est vérifiée ici : c'est le rôle de la commande
+     * pont ou viaduc de l'éditeur. Au premier identifiant inconnu, rien n'est modifié.
+     * @param ids Instances concernées ; les doublons sont permis.
+     * @param bridged Nouvel état du drapeau.
+     * @return Succès, ou NotFound sans effet.
+     */
+    [[nodiscard]] std::expected<void, RailPlacementError>
+    setBridged(std::span<const core::InstanceId> ids, bool bridged);
 
     /**
      * @brief Recherche linéairement une instance par son identifiant stable.

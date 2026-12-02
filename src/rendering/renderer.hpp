@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/vehicle_instance.hpp"
+#include "railway/bridges.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/supports.hpp"
 #include "rendering/camera.hpp"
@@ -97,6 +98,8 @@ struct RailShake {
     double offsetX{};
     /** @brief Décalage Z courant de la pièce, en unités du monde. */
     double offsetZ{};
+    /** @brief Lueur rose terre du refus, de 0 (aucune) à 1, qui s'éteint avec la secousse. */
+    double glow{};
 };
 
 /** @brief Aiguillage posé : pose de son mécanisme et repères de son levier. */
@@ -240,6 +243,23 @@ struct RenderFrame {
     std::span<const railway::SupportSite> previewSupports;
     /** @brief Style des ouvrages choisi par le joueur (préfixe des modèles de support). */
     settings::StructureStyle structureStyle{settings::StructureStyle::WoodBrass};
+    /**
+     * @brief Travées des rails pontés posés (P6.F), dessinées avec leur rail ; leur champ rail
+     *        désigne l'index du rail dans rails.
+     */
+    std::span<const railway::BridgeDeck> bridgeDecks;
+    /**
+     * @brief Ports d'about à habiller d'une pile (et d'une extrémité en bois), sans ceux du groupe
+     *        soulevé.
+     */
+    std::span<const railway::BridgeAbutment> bridgeAbutments;
+    /**
+     * @brief Travées du groupe en main, calculées sur ce seul groupe ; leur champ rail désigne
+     *        l'index de la pièce dans liftedRails.
+     */
+    std::span<const railway::BridgeDeck> liftedDecks;
+    /** @brief Rails que la commande pont ou viaduc changerait, surlignés pendant son survol. */
+    std::span<const core::InstanceId> bridgeHints;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

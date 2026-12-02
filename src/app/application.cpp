@@ -51,8 +51,9 @@ std::string preferredLocale() {
  *
  * La valeur turnouts charge l'ovale de recette des aiguillages (P6.A), storey l'ovale posé à un
  * étage au-dessus d'une ligne au sol (P6.C), ramp la boucle qui monte et redescend par dix rampes
- * au-dessus d'une voie au sol (P6.D) ; toute autre valeur, ou son absence, garde la boucle de
- * présentation par défaut.
+ * au-dessus d'une voie au sol (P6.D), bridge la même boucle dont une partie de la section haute
+ * est pontée (P6.F) ; toute autre valeur, ou son absence, garde la boucle de présentation par
+ * défaut.
  * @param none Aucun paramètre.
  * @return Circuit à charger au démarrage.
  */
@@ -66,6 +67,9 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
     }
     if (value != nullptr && std::string_view(value) == "ramp") {
         return tinytracks::railway::DemoLayout::Ramp;
+    }
+    if (value != nullptr && std::string_view(value) == "bridge") {
+        return tinytracks::railway::DemoLayout::Bridge;
     }
     return tinytracks::railway::DemoLayout::Crossings;
 }

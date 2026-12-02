@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/geometry.hpp"
+#include "railway/bridges.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_network.hpp"
@@ -260,19 +261,26 @@ struct SupportConflict {
     Plates height{};
     /** @brief Pièce dont l'empreinte croise le support sous sa hauteur. */
     core::InstanceId rail;
+    /** @brief Vrai si l'ouvrage en cause est la pile d'un pont (P6.F), faux pour un support. */
+    bool pier{};
 };
 
 /**
  * @brief Recherche un support automatique qui couperait une voie inférieure.
  *
- * Les supports sont ceux de computeSupports sur l'ensemble fixed puis changed. Le volume d'un
- * support est le prisme de son empreinte (supportFootprint), du plateau jusqu'à sa hauteur : une
- * pièce qui n'en porte aucun port est en conflit si son empreinte recoupe celle du support et que
- * sa voie y passe strictement sous le dessus du support (altitude réelle des routes en pente au
- * voisinage). Les pièces fixes sont supposées compatibles entre elles : seuls les conflits qui
- * mettent en jeu une pièce de changed, ou un support porté par l'une d'elles, sont recherchés.
- * C'est la règle de pose, de déplacement et de collage, dans les deux sens : support posé sur une
- * voie existante, ou voie posée à travers un support existant.
+ * Les supports sont ceux de computeBridgeLayout sur l'ensemble fixed puis changed : aucun sous
+ * un port de rail ponté. Le volume d'un support est le prisme de son empreinte
+ * (supportFootprint), du plateau jusqu'à sa hauteur : une pièce qui n'en porte aucun port est en
+ * conflit si son empreinte recoupe celle du support et que sa voie y passe strictement sous le
+ * dessus du support (altitude réelle des routes en pente au voisinage). Les pièces fixes sont
+ * supposées compatibles entre elles : seuls les conflits qui mettent en jeu une pièce de changed,
+ * ou un support porté par l'une d'elles, sont recherchés. C'est la règle de pose, de déplacement
+ * et de collage, dans les deux sens : support posé sur une voie existante, ou voie posée à
+ * travers un support existant.
+ *
+ * Les piles de pont (une par port d'about, pierFootprint, hauteur pierHeight) suivent la même
+ * règle, mais sont contrôlées contre toutes les pièces : couper une portée crée une pile sous une
+ * pièce fixe. Le conflit porte alors pier = vrai.
  * @param catalog Catalogue partagé contenant ports, routes et empreintes.
  * @param fixed Pièces immobiles, déjà validées.
  * @param changed Pièces posées, déplacées ou collées (identifiants éventuellement provisoires).
@@ -283,6 +291,22 @@ struct SupportConflict {
 findSupportConflict(const RailCatalog &catalog, std::span<const PlacedRail> fixed,
                     std::span<const PlacedRail> changed,
                     const SupportSuppressor &suppress = SupportSuppressor{});
+
+/**
+ * @brief Vérifie qu'un changement de drapeau « pont » garde le circuit cohérent.
+ *
+ * Les pièces changed portent leur nouveau drapeau. Sont refusés, dans cet ordre : une voie qui
+ * passe au-dessus d'un rail ponté sans la séparation stackSeparationPlates (Clearance), une pile
+ * qui tomberait sur une voie inférieure (PierConflict) et, au retour au viaduc, un support
+ * automatique qui tomberait sur une voie inférieure (SupportConflict).
+ * @param catalog Catalogue partagé contenant ports, routes et empreintes.
+ * @param fixed Pièces dont le drapeau ne change pas.
+ * @param changed Pièces dont le drapeau change, avec leur nouvel état.
+ * @return Succès, ou motif du refus.
+ */
+[[nodiscard]] std::expected<void, BridgeError>
+checkBridgeChange(const RailCatalog &catalog, std::span<const PlacedRail> fixed,
+                  std::span<const PlacedRail> changed);
 
 /** @brief Port d'une pièce immobile pendant le déplacement d'un groupe. */
 struct StaticPort {

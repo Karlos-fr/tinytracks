@@ -9,10 +9,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -322,12 +324,13 @@ std::expected<PlacedRailList, DemoCircuitError> makeStoreyDemoCircuit(const Rail
 }
 
 /**
- * @brief Construit le circuit de recette de la rampe (P6.D) : une boucle qui monte d'un étage,
- *        passe au-dessus d'une voie au sol puis redescend.
+ * @brief Construit la boucle des rampes, avec sa voie au sol en impasse à une abscisse donnée.
  * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @param spurX Abscisse de la voie au sol qui passe sous la section en hauteur, en unités.
  * @return Liste des rails raccordés, ou motif d'échec.
  */
-std::expected<PlacedRailList, DemoCircuitError> makeRampDemoCircuit(const RailCatalog &catalog) {
+std::expected<PlacedRailList, DemoCircuitError> makeRampLoop(const RailCatalog &catalog,
+                                                             double spurX) {
     // Rampes par étage : 10 pièces de 4 plaques.
     constexpr int kRampsPerStorey{10};
     // Port virtuel de départ : pied de la montée, au sol, sortie vers l'est (cap 8).
@@ -357,12 +360,53 @@ std::expected<PlacedRailList, DemoCircuitError> makeRampDemoCircuit(const RailCa
         return std::unexpected(DemoCircuitError::NotClosed);
     }
     // Voie au sol en impasse, du nord vers le sud (cap 16), sous la section en hauteur.
-    builder.open = {{1.0, -11.0}, kMinAltitudePlates, 16, catalog.gauge};
+    builder.open = {{spurX, -11.0}, kMinAltitudePlates, 16, catalog.gauge};
     repeat(6, "rail.straight", "entry", "exit");
     if (error) {
         return std::unexpected(*error);
     }
     return std::move(builder.rails);
+}
+
+/**
+ * @brief Construit le circuit de recette de la rampe (P6.D) : une boucle qui monte d'un étage,
+ *        passe au-dessus d'une voie au sol puis redescend.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeRampDemoCircuit(const RailCatalog &catalog) {
+    // Voie au sol au milieu d'un droit, entre les supports de X = 0 et X = 2.
+    return makeRampLoop(catalog, 1.0);
+}
+
+/**
+ * @brief Construit le circuit de recette du pont (P6.F) : la boucle des rampes dont les trois
+ *        premiers droits en hauteur sont pontés au-dessus d'une voie au sol.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeBridgeDemoCircuit(const RailCatalog &catalog) {
+    // La voie au sol passe sous le raccord X = 0, où un support du viaduc la couperait : seul le
+    // pont, sans colonne sous ses raccords internes, la laisse passer.
+    auto rails = makeRampLoop(catalog, 0.0);
+    if (!rails) {
+        return rails;
+    }
+    // Ordre de pose : 10 rampes montantes, puis les 4 droits en hauteur (index 10 à 13).
+    constexpr std::size_t kFirstHighStraight{10};
+    constexpr std::size_t kBridgedStraights{3};
+    const auto all = rails->rails();
+    if (all.size() < kFirstHighStraight + kBridgedStraights) {
+        return std::unexpected(DemoCircuitError::InvalidGeometry);
+    }
+    std::vector<core::InstanceId> bridged;
+    for (std::size_t index = 0; index < kBridgedStraights; ++index) {
+        bridged.push_back(all[kFirstHighStraight + index].id);
+    }
+    if (!rails->setBridged(bridged, true)) {
+        return std::unexpected(DemoCircuitError::PlacementRejected);
+    }
+    return rails;
 }
 
 } // namespace tinytracks::railway

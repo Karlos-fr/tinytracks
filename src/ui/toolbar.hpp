@@ -56,12 +56,14 @@ inline constexpr std::size_t kPieceTileCount{6};
 inline constexpr std::size_t kRotateTile{kPieceTileCount};
 /** @brief Index de la tuile « Supprimer ». */
 inline constexpr std::size_t kDeleteTile{kPieceTileCount + 1};
+/** @brief Index de la tuile « Pont / viaduc » (P6.F), après Supprimer. */
+inline constexpr std::size_t kBridgeTile{kPieceTileCount + 2};
 /** @brief Index de la tuile « Copier », après le second séparateur. */
-inline constexpr std::size_t kCopyTile{kPieceTileCount + 2};
+inline constexpr std::size_t kCopyTile{kPieceTileCount + 3};
 /** @brief Index de la tuile « Coller ». */
-inline constexpr std::size_t kPasteTile{kPieceTileCount + 3};
+inline constexpr std::size_t kPasteTile{kPieceTileCount + 4};
 /** @brief Nombre total de tuiles de la barre. */
-inline constexpr std::size_t kToolTileCount{kPieceTileCount + 4};
+inline constexpr std::size_t kToolTileCount{kPieceTileCount + 5};
 
 /** @brief Nature d'une tuile de la barre d'outils. */
 enum class ToolKind : std::uint8_t {
@@ -71,6 +73,8 @@ enum class ToolKind : std::uint8_t {
     Rotate,
     /** @brief Suppression de la pièce sélectionnée. */
     Delete,
+    /** @brief Commande pont ou viaduc sur les rails en hauteur sélectionnés. */
+    Bridge,
     /** @brief Copie de la sélection dans le presse-papiers. */
     Copy,
     /** @brief Collage du presse-papiers en fantôme sous le pointeur. */
@@ -80,7 +84,8 @@ enum class ToolKind : std::uint8_t {
 /**
  * @brief Donne la nature d'une tuile d'après sa position dans la barre.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
- * @return Pièce pour les kPieceTileCount premières, puis Tourner, Supprimer, Copier et Coller.
+ * @return Pièce pour les kPieceTileCount premières, puis Tourner, Supprimer, Pont / viaduc,
+ *         Copier et Coller.
  */
 [[nodiscard]] constexpr ToolKind toolKind(std::size_t tile) noexcept {
     if (tile < kPieceTileCount) {
@@ -91,6 +96,8 @@ enum class ToolKind : std::uint8_t {
         return ToolKind::Rotate;
     case kDeleteTile:
         return ToolKind::Delete;
+    case kBridgeTile:
+        return ToolKind::Bridge;
     case kCopyTile:
         return ToolKind::Copy;
     default:
@@ -112,11 +119,12 @@ struct ToolbarLayout {
     Rect panel{};
     /** @brief Largeur du panneau replié, égale à sa hauteur (disque autour du bouton). */
     double collapsedWidth{};
-    /** @brief Tuiles au repos : six pièces, Tourner, Supprimer, Copier puis Coller. */
+    /** @brief Tuiles au repos : six pièces, Tourner, Supprimer, Pont / viaduc, Copier puis
+     *         Coller. */
     std::array<Rect, kToolTileCount> tiles{};
     /** @brief Trait vertical séparant les pièces des commandes. */
     Rect separator{};
-    /** @brief Trait vertical séparant les commandes d'édition (Tourner, Supprimer) du
+    /** @brief Trait vertical séparant les commandes d'édition (Tourner, Supprimer, Pont) du
      *         presse-papiers (Copier, Coller). */
     Rect clipboardSeparator{};
 };
@@ -166,6 +174,8 @@ struct ToolbarLayout {
     x += tile + gap;
     layout.tiles[kDeleteTile] = {x, tileY, tile, tile};
     x += tile + gap;
+    layout.tiles[kBridgeTile] = {x, tileY, tile, tile};
+    x += tile + gap;
     layout.clipboardSeparator = {x, margin + height * 0.25, theme::kSeparatorWidth * scale,
                                  height * 0.5};
     x += layout.clipboardSeparator.width + gap;
@@ -189,13 +199,21 @@ struct ToolbarContext {
     bool pasteEnabled{};
     /** @brief Vrai si un collage est en cours (tuile Coller active, anneau miel). */
     bool pasteActive{};
+    /** @brief Vrai si la sélection contient au moins un rail éligible au pont. */
+    bool bridgeEnabled{};
+    /**
+     * @brief Vrai si une sélection existe : un clic sur la tuile Pont grisée demande alors la
+     *        commande quand même, pour que le jeu explique doucement le refus (rampe, trop bas).
+     */
+    bool bridgeExplains{};
 };
 
 /**
  * @brief Indique si une tuile de commande est disponible dans un contexte donné.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
  * @param context État du jeu affiché par la barre.
- * @return Vrai pour les pièces et Tourner ; selon la sélection ou le presse-papiers sinon.
+ * @return Vrai pour les pièces et Tourner ; selon la sélection (rails éligibles pour le pont)
+ *         ou le presse-papiers sinon.
  */
 [[nodiscard]] constexpr bool toolEnabled(std::size_t tile, const ToolbarContext &context) noexcept {
     switch (toolKind(tile)) {
@@ -203,6 +221,8 @@ struct ToolbarContext {
         return context.deleteEnabled;
     case ToolKind::Copy:
         return context.copyEnabled;
+    case ToolKind::Bridge:
+        return context.bridgeEnabled;
     case ToolKind::Paste:
         // Un collage en cours se repose en recliquant sur sa tuile.
         return context.pasteEnabled || context.pasteActive;
@@ -229,6 +249,11 @@ struct ToolbarActions {
     bool copy{};
     /** @brief Collage demandé, ou fantôme à reposer si un collage est en cours. */
     bool paste{};
+    /**
+     * @brief Commande pont ou viaduc demandée : avec un rail éligible, ou sur la tuile grisée
+     *        d'une sélection inéligible (le refus est alors expliqué) ; jamais sans sélection.
+     */
+    bool bridge{};
 };
 
 /** @brief Élément dont l'info-bulle est affichée. */
@@ -273,7 +298,7 @@ struct ToolbarView {
     double panelAlpha{};
     /** @brief Opacité du contenu du panneau (tuiles et séparateur), de 0 à 1. */
     double contentAlpha{};
-    /** @brief Apparence des neuf tuiles. */
+    /** @brief Apparence des onze tuiles. */
     std::array<ToolbarTileView, kToolTileCount> tiles{};
     /** @brief Élément décrit par l'info-bulle, conservé pendant son fondu de sortie. */
     TooltipTarget tooltipTarget{TooltipTarget::None};
@@ -509,6 +534,9 @@ private:
             break;
         case ToolKind::Copy:
             result.copy = context.copyEnabled;
+            break;
+        case ToolKind::Bridge:
+            result.bridge = context.bridgeEnabled || context.bridgeExplains;
             break;
         case ToolKind::Paste:
             result.paste = toolEnabled(hit.tile, context);

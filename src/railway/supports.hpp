@@ -144,13 +144,19 @@ struct SupportSite {
      *        ports, sans doublon ; ces pièces ne sont jamais en conflit avec leur support.
      */
     std::vector<std::size_t> owners;
+    /**
+     * @brief Index de la pièce propriétaire de chaque port, aligné sur ports (deux pièces d'un
+     *        collage peuvent porter le même identifiant provisoire qu'une pièce posée).
+     */
+    std::vector<std::size_t> portOwners;
 };
 
 /**
  * @brief Filtre facultatif des supports : renvoie vrai pour supprimer un support.
  *
  * Point d'extension du pont (P6.F) : un ouvrage qui porte lui-même ses raccords (piles de pont)
- * supprimera les supports automatiques sous ses ports. Un filtre vide garde tous les supports.
+ * supprime les supports automatiques sous ses ports (bridgeSuppressor). Un filtre vide garde
+ * tous les supports.
  */
 using SupportSuppressor = std::function<bool(const SupportSite &)>;
 
