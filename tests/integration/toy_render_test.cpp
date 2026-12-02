@@ -104,10 +104,12 @@ void checkMaterials(const Model &loco, const Model &straight) {
  * @param height Hauteur de l'image.
  * @param shadows Vrai pour cadrer la carte d'ombre, faux pour la désactiver.
  * @param screenshot Chemin de la capture PNG.
+ * @param tiltStrength Force du flou de maquette demandée, de 0 à 1.
  * @return Résumé de l'image.
  */
 Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModels &models,
-                  int width, int height, bool shadows, const std::filesystem::path &screenshot) {
+                  int width, int height, bool shadows, const std::filesystem::path &screenshot,
+                  float tiltStrength = 1.0F) {
     using namespace tinytracks::rendering;
     CameraView view;
     view.target = {0.0, 0.0, 0.0};
@@ -152,7 +154,7 @@ Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModel
     pipeline.drawModel(*models.straight, MatrixTranslate(2.5F, 0.0F, 0.0F), {143, 185, 150, 191},
                        DrawStyle::LitNoCast);
     pipeline.endScenePass();
-    pipeline.preparePostProcess(1.0F);
+    pipeline.preparePostProcess(tiltStrength);
     const RenderTexture2D output = LoadRenderTexture(width, height);
     require(IsRenderTextureValid(output), "output target");
     BeginTextureMode(output);
@@ -266,6 +268,19 @@ int main(int argc, char **argv) {
 
         // Redimensionnement : les cibles sont recréées à la nouvelle taille.
         static_cast<void>(renderScene(pipeline, models, 640, 360, true, output / "resized.png"));
+
+        // Flou de profondeur désactivé : passe de flou sautée, même image qu'une force nulle,
+        // étalonnage et ombres conservés.
+        pipeline.applySettings({AmbiencePreset::GoldenAfternoon, RenderQuality::High, false});
+        require(pipeline.shadowMapSize() == 2048, "blur toggle keeps the shadow map");
+        const auto sharp =
+            renderScene(pipeline, models, 800, 450, true, output / "no-depth-blur.png");
+        pipeline.applySettings({AmbiencePreset::GoldenAfternoon, RenderQuality::High, true});
+        const auto zero =
+            renderScene(pipeline, models, 800, 450, true, output / "zero-tilt.png", 0.0F);
+        require(sharp.hash == zero.hash, "disabled depth blur equals a zero tilt strength");
+        require(sharp.hash != lit.hash && std::abs(sharp.luminance - lit.luminance) < 2.0,
+                "depth blur changes the image, not its grading");
 
         // Qualité basse : carte 1024, sans MSAA, flou en quart de résolution.
         pipeline.applySettings({AmbiencePreset::LateDay, RenderQuality::Low});

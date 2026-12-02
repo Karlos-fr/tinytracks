@@ -326,6 +326,7 @@ private:
         if (const auto active = renderer_.activeRenderSettings()) {
             settings_.ambience = toSettingsAmbience(active->ambience);
             settings_.quality = toGraphicsQuality(active->quality);
+            settings_.depthBlur = active->depthBlur;
             appliedRender_ = active;
         } else {
             appliedRender_.reset();
@@ -350,7 +351,8 @@ private:
         const auto wanted = toRenderSettings(settings_);
         // Le renderer ne reçoit que de vrais changements : une nouvelle qualité recrée ses cibles.
         if (!appliedRender_ || appliedRender_->ambience != wanted.ambience ||
-            appliedRender_->quality != wanted.quality) {
+            appliedRender_->quality != wanted.quality ||
+            appliedRender_->depthBlur != wanted.depthBlur) {
             renderer_.applyRenderSettings(wanted);
             appliedRender_ = wanted;
         }
@@ -517,8 +519,10 @@ private:
         if (!options_.isVisible()) {
             return false;
         }
-        const ui::OptionsMenuInput input{actions.pointer, actions.pressed, actions.released,
-                                         actions.tap, actions.key};
+        ui::OptionsMenuInput input{actions.pointer, actions.pressed, actions.released, actions.tap,
+                                   actions.key};
+        // Maj maintenue : Maj+Tab et Ctrl+Maj+Tab parcourent le menu à rebours.
+        input.shift = actions.fine;
         const auto events = options_.update(settings_, input, viewport, seconds);
         if (events.changed) {
             settingsDirty_ = true;

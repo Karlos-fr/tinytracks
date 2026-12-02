@@ -204,4 +204,17 @@ float tiltRadiusForHeight(float referenceRadius, int imageHeight) noexcept {
     return std::min(scaled, 4.0F * referenceRadius);
 }
 
+/**
+ * @brief Applique la règle du flou de profondeur à une force demandée par la scène.
+ * @param settings Réglages de rendu actifs.
+ * @param requested Force demandée ; une valeur non finie est traitée comme 0.
+ * @return Force effective dans [0, 1], nulle si le flou est désactivé.
+ */
+float effectiveTiltStrength(const RenderSettings &settings, float requested) noexcept {
+    if (!settings.depthBlur || !std::isfinite(requested)) {
+        return 0.0F;
+    }
+    return std::clamp(requested, 0.0F, 1.0F);
+}
+
 } // namespace tinytracks::rendering

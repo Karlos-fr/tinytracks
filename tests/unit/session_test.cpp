@@ -821,6 +821,9 @@ void checkRenderPreferences() {
     const auto render = app::toRenderSettings(chosen);
     require(render.ambience == AmbiencePreset::LateDay && render.quality == RenderQuality::Medium,
             "settings to render settings");
+    require(render.depthBlur, "depth blur forwarded on");
+    chosen.depthBlur = false;
+    require(!app::toRenderSettings(chosen).depthBlur, "disabled depth blur forwarded");
 }
 
 /**
@@ -873,6 +876,9 @@ void checkOptionsInSession() {
     require(!renderer.last.selectedGround && session.optionsOpen(),
             "modal menu keeps the pointer from the board");
 
+    // Onglet Graphismes : ambiance, qualité et flou appliqués aussitôt au rendu.
+    clickAt(session, raw, layout.tabs[1].center());
+    require(renderer.last.options->tab == ui::OptionsTab::Graphics, "graphics tab clicked");
     clickAt(session, raw, layout.ambienceChips[2].center());
     require(session.settings().ambience == settings::Ambience::Evening && renderer.active &&
                 renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
@@ -881,10 +887,17 @@ void checkOptionsInSession() {
     clickAt(session, raw, layout.qualityChips[2].center());
     require(renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 2,
             "low quality applied");
+    require(renderer.active->depthBlur, "depth blur on by default");
+    clickAt(session, raw, layout.depthBlurChips[1].center());
+    require(!session.settings().depthBlur && !renderer.active->depthBlur &&
+                renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 3,
+            "depth blur disabled immediately, quality kept");
+    clickAt(session, raw, layout.tabs[0].center());
     clickAt(session, raw, layout.languageChips[1].center());
     require(session.settings().language == settings::LanguagePreference::French &&
-                renderer.last.optionsText->sections[3] == "Touches" && renderer.applied == 2,
+                renderer.last.optionsText->sections[3] == "Touches" && renderer.applied == 3,
             "language switched without touching the renderer");
+    clickAt(session, raw, layout.tabs[2].center());
 
     const ui::OptionsItem rotateSlot{ui::OptionsItemKind::Binding, 0, 0};
     require(optionsItemLabel(renderer.last, rotateSlot) == "E", "default rotate key label");
@@ -922,6 +935,8 @@ void checkOptionsInSession() {
             "escape cancels the tool first");
     escapeFrame(session, raw);
     require(session.optionsOpen(), "second escape opens the menu");
+    require(renderer.last.options != nullptr && renderer.last.options->tab == ui::OptionsTab::Keys,
+            "options tab remembered during the session");
 }
 
 /**
@@ -1036,6 +1051,7 @@ void checkSettingsPersistence() {
         escapeFrame(session, raw);
         idleFrames(session, raw, 30);
         const auto layout = renderer.last.options->layout;
+        clickAt(session, raw, layout.tabs[1].center());
         clickAt(session, raw, layout.ambienceChips[2].center());
         require(!documents.contains("settings"), "nothing written while the menu is open");
         escapeFrame(session, raw);
@@ -1046,8 +1062,10 @@ void checkSettingsPersistence() {
         escapeFrame(session, raw);
         idleFrames(session, raw, 30);
         clickAt(session, raw, layout.qualityChips[2].center());
+        clickAt(session, raw, layout.depthBlurChips[1].center());
         session.shutdown();
-        require(documents.at("settings").find("\"low\"") != std::string::npos,
+        require(documents.at("settings").find("\"low\"") != std::string::npos &&
+                    documents.at("settings").find("\"depth_blur\": false") != std::string::npos,
                 "pending settings written at shutdown");
     }
     {
@@ -1061,7 +1079,8 @@ void checkSettingsPersistence() {
                     session.settings().quality == settings::GraphicsQuality::Low &&
                     renderer.active &&
                     renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
-                    renderer.active->quality == rendering::RenderQuality::Low,
+                    renderer.active->quality == rendering::RenderQuality::Low &&
+                    !session.settings().depthBlur && !renderer.active->depthBlur,
                 "saved settings loaded and applied at start");
     }
     {

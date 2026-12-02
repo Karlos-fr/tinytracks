@@ -1,7 +1,8 @@
 /**
  * @file options_menu.hpp
- * @brief Logique du menu Options sans dessin : disposition selon le viewport, navigation souris
- *        et clavier, capture d'une nouvelle touche, animations et vue en lecture seule.
+ * @brief Logique du menu Options sans dessin : onglets par catégorie (Général, Graphismes,
+ *        Touches), disposition selon le viewport, navigation souris et clavier, capture d'une
+ *        nouvelle touche, animations et vue en lecture seule.
  */
 #pragma once
 
@@ -16,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -26,8 +28,16 @@ namespace tinytracks::ui {
 inline constexpr double kOptionsPadding{20.0};
 /** @brief Hauteur de la ligne de titre à l'échelle 1. */
 inline constexpr double kOptionsTitleHeight{44.0};
-/** @brief Espace entre le titre et les colonnes à l'échelle 1. */
+/** @brief Espace entre le titre et la barre d'onglets à l'échelle 1. */
 inline constexpr double kOptionsTitleGap{12.0};
+/** @brief Hauteur de la barre d'onglets à l'échelle 1. */
+inline constexpr double kOptionsTabBarHeight{40.0};
+/** @brief Retrait des onglets à l'intérieur de leur plateau, à l'échelle 1. */
+inline constexpr double kOptionsTabInset{4.0};
+/** @brief Espace entre la barre d'onglets et le contenu de l'onglet à l'échelle 1. */
+inline constexpr double kOptionsTabGap{14.0};
+/** @brief Espace entre le contenu de l'onglet et la zone des messages à l'échelle 1. */
+inline constexpr double kOptionsNoticeGap{10.0};
 /** @brief Hauteur d'un intitulé de section à l'échelle 1. */
 inline constexpr double kOptionsSectionHeight{26.0};
 /** @brief Hauteur d'une ligne de choix ou de touche à l'échelle 1. */
@@ -36,10 +46,8 @@ inline constexpr double kOptionsRowHeight{36.0};
 inline constexpr double kOptionsRowGap{6.0};
 /** @brief Espace supplémentaire entre deux sections d'une colonne à l'échelle 1. */
 inline constexpr double kOptionsSectionGap{14.0};
-/** @brief Largeur d'une colonne à l'échelle 1. */
-inline constexpr double kOptionsColumnWidth{420.0};
-/** @brief Espace entre les deux colonnes à l'échelle 1. */
-inline constexpr double kOptionsColumnGap{24.0};
+/** @brief Largeur de la colonne unique du contenu (onglets compris) à l'échelle 1. */
+inline constexpr double kOptionsContentWidth{460.0};
 /** @brief Espace horizontal entre deux pastilles de choix à l'échelle 1. */
 inline constexpr double kOptionsChipGap{6.0};
 /** @brief Largeur d'une case de touche à l'échelle 1. */
@@ -62,6 +70,10 @@ inline constexpr double kOptionsNoticeFadeSeconds{0.25};
 inline constexpr double kOptionsHoverScale{1.05};
 /** @brief Échelle d'un élément pressé. */
 inline constexpr double kOptionsPressScale{0.96};
+/** @brief Durée de la transition du contenu après un changement d'onglet, en secondes. */
+inline constexpr double kOptionsTabSwitchSeconds{0.28};
+/** @brief Glissement horizontal du contenu entrant au début d'une transition, échelle 1. */
+inline constexpr double kOptionsTabSlide{16.0};
 /** @brief Période de la pulsation de la case en attente d'une touche, en secondes. */
 inline constexpr double kOptionsCapturePulsePeriod{1.1};
 /** @brief Nombre maximal de langues proposées (Pseudo comprise). */
@@ -72,31 +84,58 @@ inline constexpr std::size_t kOptionsAmbienceCount{3};
 inline constexpr std::size_t kOptionsQualityCount{3};
 /** @brief Nombre de styles d'ouvrage proposés. */
 inline constexpr std::size_t kOptionsStructureCount{2};
-/** @brief Nombre de lignes navigables : quatre choix, une par action, Réinitialiser, Fermer. */
-inline constexpr std::size_t kOptionsRowCount{4 + settings::kActionCount + 2};
-/** @brief Nombre maximal d'éléments interactifs du menu. */
+/** @brief Nombre de pastilles du flou de profondeur (Activé, Désactivé). */
+inline constexpr std::size_t kOptionsDepthBlurCount{2};
+/** @brief Nombre d'onglets du menu. */
+inline constexpr std::size_t kOptionsTabCount{3};
+/**
+ * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, cinq lignes de
+ *        choix, une par action, Réinitialiser, Fermer ; chaque onglet n'en parcourt qu'une partie.
+ */
+inline constexpr std::size_t kOptionsRowCount{6 + settings::kActionCount + 2};
+/** @brief Nombre d'éléments interactifs du menu, tous onglets confondus. */
 inline constexpr std::size_t kOptionsItemCapacity{
-    kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount + kOptionsStructureCount +
+    kOptionsTabCount + kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount +
+    kOptionsStructureCount + kOptionsDepthBlurCount +
     settings::kActionCount * settings::kSlotsPerAction + 2};
 /** @brief Clé de traduction du titre du menu. */
 inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
 
+/** @brief Onglets du menu, dans l'ordre d'affichage de gauche à droite. */
+enum class OptionsTab : std::uint8_t {
+    /** @brief Réglages généraux : langue de l'interface (onglet par défaut). */
+    General,
+    /** @brief Réglages visuels : ambiance, qualité, ouvrages, flou de profondeur. */
+    Graphics,
+    /** @brief Réaffectation et réinitialisation des touches. */
+    Keys,
+};
+
+/**
+ * @brief Donne la clé de traduction du nom d'un onglet.
+ * @param tab Onglet connu.
+ * @return Clé « ui.options.tab.<nom> », vide si inconnu.
+ */
+[[nodiscard]] std::string_view optionsTabLabelKey(OptionsTab tab) noexcept;
+
 /** @brief Sections du menu ; l'ordre des valeurs est celui des intitulés, pas de l'affichage. */
 enum class OptionsSection : std::uint8_t {
-    /** @brief Langue de l'interface. */
+    /** @brief Langue de l'interface (onglet Général). */
     Language,
-    /** @brief Ambiance lumineuse. */
+    /** @brief Ambiance lumineuse (onglet Graphismes). */
     Ambience,
-    /** @brief Qualité graphique. */
+    /** @brief Qualité graphique (onglet Graphismes). */
     Quality,
-    /** @brief Affectation des touches (colonne droite). */
+    /** @brief Affectation des touches : texte composé, sans intitulé dessiné (onglet Touches). */
     Keys,
-    /** @brief Style des ouvrages (colonne gauche, sous la qualité). */
+    /** @brief Style des ouvrages (onglet Graphismes, sous la qualité). */
     Structures,
+    /** @brief Flou de profondeur (onglet Graphismes, en dernier). */
+    DepthBlur,
 };
 
 /** @brief Nombre de sections du menu. */
-inline constexpr std::size_t kOptionsSectionCount{5};
+inline constexpr std::size_t kOptionsSectionCount{6};
 
 /**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
@@ -105,7 +144,26 @@ inline constexpr std::size_t kOptionsSectionCount{5};
  */
 [[nodiscard]] std::string_view optionsSectionLabelKey(OptionsSection section) noexcept;
 
-/** @brief Géométrie du menu complètement ouvert, recalculée selon le viewport. */
+/**
+ * @brief Donne l'onglet qui affiche une section.
+ * @param section Section connue.
+ * @return Onglet de la section ; Général pour une valeur inconnue.
+ */
+[[nodiscard]] OptionsTab optionsSectionTab(OptionsSection section) noexcept;
+
+/**
+ * @brief Donne la clé de traduction d'une pastille du flou de profondeur.
+ * @param enabled Vrai pour la pastille « Activé », faux pour « Désactivé ».
+ * @return Clé « ui.options.depth_blur.on » ou « ui.options.depth_blur.off ».
+ */
+[[nodiscard]] std::string_view depthBlurLabelKey(bool enabled) noexcept;
+
+/**
+ * @brief Géométrie du menu complètement ouvert, recalculée selon le viewport.
+ *
+ * Le contenu de chaque onglet occupe la même zone sous la barre d'onglets : les rectangles des
+ * onglets inactifs sont calculés mais ni dessinés ni cliquables.
+ */
 struct OptionsMenuLayout {
     /** @brief Faux si la surface est trop petite ou invalide pour afficher le menu. */
     bool visible{};
@@ -117,7 +175,13 @@ struct OptionsMenuLayout {
     Rect title{};
     /** @brief Bouton rond Fermer, en haut à droite (rectangle englobant). */
     Rect close{};
-    /** @brief Intitulés des sections, dans l'ordre de OptionsSection. */
+    /** @brief Plateau arrondi qui porte les onglets, sous le titre. */
+    Rect tabBar{};
+    /** @brief Languettes des onglets, dans l'ordre de OptionsTab. */
+    std::array<Rect, kOptionsTabCount> tabs{};
+    /** @brief Zone commune du contenu des onglets. */
+    Rect content{};
+    /** @brief Intitulés des sections, dans l'ordre de OptionsSection ; vide pour Keys. */
     std::array<Rect, kOptionsSectionCount> sectionHeaders{};
     /** @brief Nombre de pastilles de langue utilisées (3, ou 4 avec Pseudo). */
     std::size_t languageCount{};
@@ -129,21 +193,26 @@ struct OptionsMenuLayout {
     std::array<Rect, kOptionsQualityCount> qualityChips{};
     /** @brief Pastilles de style d'ouvrage, dans l'ordre de settings::structureStyleChoices. */
     std::array<Rect, kOptionsStructureCount> structureChips{};
+    /** @brief Pastilles du flou de profondeur : Activé puis Désactivé. */
+    std::array<Rect, kOptionsDepthBlurCount> depthBlurChips{};
     /** @brief Libellés des actions, dans l'ordre de settings::allActions. */
     std::array<Rect, settings::kActionCount> bindingLabels{};
     /** @brief Cases des touches : [action][emplacement principal ou secondaire]. */
     std::array<std::array<Rect, settings::kSlotsPerAction>, settings::kActionCount> bindingSlots{};
     /** @brief Bouton « Réinitialiser les touches », sous la liste des touches. */
     Rect resetKeys{};
-    /** @brief Zone des messages (échange, touche réservée), en bas de la colonne gauche. */
+    /** @brief Zone des messages (échange, touche réservée), en bas du panneau. */
     Rect notice{};
 };
 
 /**
- * @brief Dimensionne le menu en deux colonnes centrées, sans déborder du viewport.
+ * @brief Dimensionne le menu en une colonne centrée sous la barre d'onglets, sans déborder du
+ *        viewport.
  *
  * L'échelle vaut 1 pour 600 pixels de haut, bornée comme la barre d'outils, puis réduite pour
- * que le panneau tienne avec une marge ; en dessous de kOptionsMinScale le menu est masqué.
+ * que le panneau tienne avec une marge ; en dessous de kOptionsMinScale le menu est masqué. La
+ * hauteur du contenu est celle de l'onglet le plus haut (Touches), pour que le panneau ne
+ * change pas de taille d'un onglet à l'autre.
  * @param viewport Dimensions de la surface affichée, en pixels logiques.
  * @param includePseudo Vrai pour réserver une quatrième pastille de langue (Pseudo).
  * @return Disposition visible, ou invisible sur une surface trop petite ou invalide.
@@ -153,6 +222,8 @@ struct OptionsMenuLayout {
 
 /** @brief Nature d'un élément interactif du menu. */
 enum class OptionsItemKind : std::uint8_t {
+    /** @brief Languette d'onglet, index dans l'ordre de OptionsTab. */
+    Tab,
     /** @brief Pastille de langue, index dans settings::languageChoices. */
     Language,
     /** @brief Pastille d'ambiance, index dans settings::ambienceChoices. */
@@ -161,6 +232,8 @@ enum class OptionsItemKind : std::uint8_t {
     Quality,
     /** @brief Pastille de style d'ouvrage, index dans settings::structureStyleChoices. */
     Structure,
+    /** @brief Pastille du flou de profondeur : index 0 Activé, 1 Désactivé. */
+    DepthBlur,
     /** @brief Case de touche : index d'action dans settings::allActions et emplacement. */
     Binding,
     /** @brief Bouton « Réinitialiser les touches ». */
@@ -194,6 +267,14 @@ struct OptionsItem {
  */
 [[nodiscard]] Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexcept;
 
+/**
+ * @brief Donne l'onglet qui affiche un élément.
+ * @param item Élément du menu.
+ * @return Onglet de l'élément, ou absence pour les éléments toujours visibles (languettes
+ *         d'onglet et bouton Fermer).
+ */
+[[nodiscard]] std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept;
+
 /** @brief Entrées utiles au menu pendant une image. */
 struct OptionsMenuInput {
     /** @brief Position du pointeur, en pixels logiques. */
@@ -209,6 +290,11 @@ struct OptionsMenuInput {
      *        Alt), avec l'état de Ctrl ; absence si aucune.
      */
     std::optional<settings::KeyChord> key;
+    /**
+     * @brief Vrai si Maj est maintenue : Maj+Tab remonte d'une ligne, Ctrl+Maj+Tab passe à
+     *        l'onglet précédent.
+     */
+    bool shift{};
 };
 
 /** @brief Nature du message affiché en bas du menu. */
@@ -303,9 +389,28 @@ struct OptionsMenuView {
     double panelScale{kOptionsClosedScale};
     /** @brief Opacité du panneau et du voile d'arrière-plan, de 0 à 1. */
     double alpha{};
-    /** @brief Apparence des éléments ; seuls les itemCount premiers sont significatifs. */
+    /** @brief Onglet actif, dont le contenu est dessiné. */
+    OptionsTab tab{OptionsTab::General};
+    /** @brief Avancement linéaire de la transition depuis le dernier changement d'onglet. */
+    double tabProgress{1.0};
+    /** @brief Opacité du contenu de l'onglet pendant la transition, de 0 à 1. */
+    double contentAlpha{1.0};
+    /**
+     * @brief Décalage horizontal du contenu entrant, en pixels logiques : positif s'il arrive
+     *        de la droite (onglet suivant), nul au repos.
+     */
+    double contentOffset{};
+    /**
+     * @brief Pastille miel de l'onglet actif, glissée de l'ancien onglet vers le nouveau avec un
+     *        léger rebond (easeOutBack).
+     */
+    Rect tabIndicator{};
+    /**
+     * @brief Apparence des éléments visibles (onglets, contenu de l'onglet actif, Fermer) ;
+     *        seuls les itemCount premiers sont significatifs.
+     */
     std::array<OptionsItemView, kOptionsItemCapacity> items{};
-    /** @brief Nombre d'éléments significatifs. */
+    /** @brief Nombre d'éléments visibles significatifs. */
     std::size_t itemCount{};
     /** @brief Vrai si le focus clavier doit être souligné (dernière action au clavier). */
     bool keyboardFocus{};
@@ -388,10 +493,17 @@ enum class EscapeRoute : std::uint8_t {
  * réglages sont modifiés en place et signalés par OptionsMenuEvents::changed ; le contrôleur
  * ne lit ni n'écrit aucun fichier. Les animations avancent avec le temps réel de l'image.
  *
- * Clavier, hors capture : flèches haut/bas ou Tab pour changer de ligne, flèches
- * gauche/droite pour changer d'élément dans la ligne, Entrée ou Espace pour activer, Échap
- * pour fermer. Pendant une capture : Échap annule, Ctrl seul est ignoré (début de
- * combinaison), Maj et Alt sont refusées avec un message, toute autre touche est affectée.
+ * Le menu est découpé en onglets (Général, Graphismes, Touches) : seuls les éléments de
+ * l'onglet actif, les languettes et Fermer sont visibles et cliquables. L'onglet actif est
+ * mémorisé d'une ouverture à l'autre pendant la vie du contrôleur (la session).
+ *
+ * Clavier, hors capture : flèches haut/bas, Tab et Maj+Tab pour changer de ligne dans l'onglet
+ * (la première ligne est celle des onglets, la dernière Fermer) ; flèches gauche/droite pour
+ * changer d'élément dans la ligne, ce qui change aussitôt d'onglet sur la ligne des onglets ;
+ * Ctrl+Tab et Ctrl+Maj+Tab pour passer à l'onglet suivant ou précédent depuis n'importe quelle
+ * ligne ; Entrée ou Espace pour activer ; Échap pour fermer. Pendant une capture : Échap
+ * annule, Ctrl seul est ignoré (début de combinaison), Maj et Alt sont refusées avec un
+ * message, toute autre touche est affectée.
  */
 class OptionsMenuController {
 public:
@@ -403,7 +515,8 @@ public:
     explicit OptionsMenuController(bool includePseudo = false) noexcept;
 
     /**
-     * @brief Ouvre le menu, focus sur la langue courante, sans capture ni message.
+     * @brief Ouvre le menu sur l'onglet mémorisé, focus sur la première ligne de son contenu
+     *        (valeur courante pour une ligne de choix), sans capture ni message.
      * @param settings Réglages courants, pour placer le focus sur la pastille choisie.
      * @return Aucun (void).
      */
@@ -438,6 +551,13 @@ public:
     [[nodiscard]] bool isCapturing() const noexcept;
 
     /**
+     * @brief Donne l'onglet actif, mémorisé même menu fermé.
+     * @param none Aucun paramètre.
+     * @return Onglet affiché à la prochaine ouverture.
+     */
+    [[nodiscard]] OptionsTab activeTab() const noexcept;
+
+    /**
      * @brief Traite les entrées de l'image, modifie les réglages et fait avancer les animations.
      * @param settings Réglages courants, modifiés en place par les choix du joueur.
      * @param input Entrées de l'image (pointeur et première touche appuyée).
@@ -457,6 +577,27 @@ public:
     [[nodiscard]] const OptionsMenuView &view() const noexcept;
 
 private:
+    /**
+     * @brief Donne les lignes parcourues au clavier dans l'onglet actif.
+     * @param none Aucun paramètre.
+     * @return Lignes globales dans l'ordre de navigation : onglets, contenu, Fermer.
+     */
+    [[nodiscard]] std::span<const std::size_t> activeRows() const noexcept;
+
+    /**
+     * @brief Indique si un élément est visible et interactif dans l'onglet actif.
+     * @param item Élément valide.
+     * @return Vrai pour les languettes, Fermer et le contenu de l'onglet actif.
+     */
+    [[nodiscard]] bool isItemVisible(OptionsItem item) const noexcept;
+
+    /**
+     * @brief Change d'onglet : annule la capture et lance la transition du contenu.
+     * @param tab Onglet demandé.
+     * @return Aucun (void).
+     */
+    void selectTab(OptionsTab tab) noexcept;
+
     /**
      * @brief Donne le nombre d'éléments d'une ligne navigable.
      * @param row Ligne, de 0 à kOptionsRowCount - 1.
@@ -494,7 +635,8 @@ private:
     [[nodiscard]] OptionsItem itemFromFlat(std::size_t index) const noexcept;
 
     /**
-     * @brief Place le focus sur une ligne, sur la pastille choisie pour les lignes de choix.
+     * @brief Place le focus sur une ligne, sur la pastille choisie pour les lignes de choix et
+     *        sur l'onglet actif pour la ligne des onglets.
      * @param row Ligne de destination.
      * @param settings Réglages courants.
      * @return Aucun (void).
@@ -532,12 +674,28 @@ private:
     /**
      * @brief Traite une touche de navigation hors capture.
      * @param chord Touche appuyée avec l'état de Ctrl.
+     * @param shift Vrai si Maj est maintenue (Maj+Tab, Ctrl+Maj+Tab).
      * @param settings Réglages modifiés en place.
      * @param events Conséquences de l'image, complétées sur place.
      * @return Aucun (void).
      */
-    void handleNavigation(settings::KeyChord chord, settings::Settings &settings,
+    void handleNavigation(settings::KeyChord chord, bool shift, settings::Settings &settings,
                           OptionsMenuEvents &events);
+
+    /**
+     * @brief Déplace le focus d'une ligne dans l'onglet actif, de façon cyclique.
+     * @param step +1 pour la ligne suivante, -1 pour la précédente.
+     * @param settings Réglages courants, pour placer le focus sur la valeur choisie.
+     * @return Aucun (void).
+     */
+    void moveFocusRow(int step, const settings::Settings &settings) noexcept;
+
+    /**
+     * @brief Donne la position animée de la pastille de l'onglet actif.
+     * @param none Aucun paramètre.
+     * @return Position en rang d'onglet, avec le léger dépassement de easeOutBack.
+     */
+    [[nodiscard]] double tabIndicatorPosition() const noexcept;
 
     /**
      * @brief Affiche un nouveau message, qui remplace le précédent.
@@ -561,9 +719,20 @@ private:
     bool includePseudo_{};
     /** @brief Vrai entre open et close. */
     bool open_{};
+    /** @brief Onglet actif, conservé entre deux ouvertures. */
+    OptionsTab tab_{OptionsTab::General};
+    /**
+     * @brief Position de départ de la pastille de l'onglet actif lors du dernier changement, en
+     *        rang d'onglet (fractionnaire si le changement a interrompu une transition).
+     */
+    double tabFrom_{0.0};
+    /** @brief Sens du glissement du contenu entrant : +1 depuis la droite, -1 depuis la gauche. */
+    double tabSlideSign_{1.0};
+    /** @brief Avancement linéaire de la transition d'onglet, de 0 à 1. */
+    double tabProgress_{1.0};
     /** @brief Avancement linéaire de l'ouverture, de 0 à 1. */
     double progress_{};
-    /** @brief Ligne du focus clavier. */
+    /** @brief Ligne globale du focus clavier, toujours dans activeRows(). */
     std::size_t focusRow_{};
     /** @brief Colonne du focus clavier dans sa ligne. */
     std::size_t focusColumn_{};
@@ -577,7 +746,7 @@ private:
     bool pressedOutside_{};
     /** @brief Élément survolé à l'image courante. */
     std::optional<OptionsItem> hovered_;
-    /** @brief Ressorts d'échelle des éléments, dans l'ordre flat. */
+    /** @brief Ressorts d'échelle des éléments, dans l'ordre flat de tous les onglets. */
     std::array<SpringState, kOptionsItemCapacity> springs_{};
     /** @brief Message courant. */
     OptionsNotice notice_{};

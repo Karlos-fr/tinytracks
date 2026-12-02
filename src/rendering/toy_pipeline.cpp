@@ -323,7 +323,8 @@ bool ToyPipeline::ready() const noexcept {
 }
 
 /**
- * @brief Change l'ambiance et la qualité ; recrée la carte d'ombre et les cibles si besoin.
+ * @brief Change l'ambiance, la qualité et le flou ; recrée la carte d'ombre et les cibles si
+ *        la qualité change (le flou de profondeur n'agit qu'au prochain preparePostProcess).
  * @param settings Nouveaux réglages.
  * @return Aucun (void).
  */
@@ -670,7 +671,8 @@ void ToyPipeline::preparePostProcess(float tiltStrength) {
         return;
     }
     const auto &a = ambience_;
-    const float strength = std::clamp(tiltStrength, 0.0F, 1.0F);
+    // Flou désactivé par le joueur : force nulle, la composition reste nette mais étalonnée.
+    const float strength = effectiveTiltStrength(settings_, tiltStrength);
     const float radius = tiltRadiusForHeight(a.tiltRadiusPixels, targetHeight_) * strength;
     if (radius <= 0.05F || blurTargetA_.id == 0 || blurTargetB_.id == 0) {
         return;

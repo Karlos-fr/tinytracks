@@ -1,7 +1,7 @@
 /**
  * @file options_menu_test.cpp
- * @brief Vérifie la logique du menu Options sans dessin : disposition, ouverture animée,
- *        navigation souris et clavier, capture de touche, règle d'Échap et traductions.
+ * @brief Vérifie la logique du menu Options sans dessin : onglets, disposition, ouverture
+ *        animée, navigation souris et clavier, capture de touche, règle d'Échap et traductions.
  */
 #include "i18n/catalog_data.hpp"
 #include "ui/options_menu.hpp"
@@ -82,13 +82,27 @@ OptionsMenuEvents idle(OptionsMenuController &menu, Settings &settings, double s
  * @param settings Réglages modifiés par le menu.
  * @param key Touche appuyée.
  * @param control Vrai si Ctrl est maintenu.
+ * @param shift Vrai si Maj est maintenue.
  * @return Conséquences de l'image.
  */
 OptionsMenuEvents press(OptionsMenuController &menu, Settings &settings, Key key,
-                        bool control = false) {
+                        bool control = false, bool shift = false) {
     OptionsMenuInput input{};
     input.key = KeyChord{key, control};
+    input.shift = shift;
     return menu.update(settings, input, kDesktop, kFrame);
+}
+
+/**
+ * @brief Laisse se terminer les transitions en cours (ouverture, onglet, ressorts).
+ * @param menu Menu testé.
+ * @param settings Réglages courants.
+ * @return Aucun (void).
+ */
+void settle(OptionsMenuController &menu, Settings &settings) {
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(idle(menu, settings));
+    }
 }
 
 /**
@@ -122,6 +136,34 @@ OptionsMenuEvents click(OptionsMenuController &menu, Settings &settings, Vec2 po
  */
 OptionsMenuEvents clickItem(OptionsMenuController &menu, Settings &settings, OptionsItem item) {
     return click(menu, settings, optionsItemBounds(menu.view().layout, item).center());
+}
+
+/**
+ * @brief Indique si un élément figure parmi les éléments visibles de la vue.
+ * @param view Vue du menu.
+ * @param item Élément recherché.
+ * @return Vrai si l'élément est visible.
+ */
+bool isShown(const OptionsMenuView &view, OptionsItem item) {
+    for (std::size_t index = 0; index < view.itemCount; ++index) {
+        if (view.items[index].item == item) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Clique sur la languette d'un onglet puis laisse la transition se terminer.
+ * @param menu Menu testé.
+ * @param settings Réglages modifiés par le menu.
+ * @param tab Onglet visé.
+ * @return Aucun (void).
+ */
+void clickTab(OptionsMenuController &menu, Settings &settings, OptionsTab tab) {
+    static_cast<void>(
+        clickItem(menu, settings, {OptionsItemKind::Tab, static_cast<std::size_t>(tab), 0}));
+    settle(menu, settings);
 }
 
 /**
@@ -193,38 +235,66 @@ void testLayout() {
             "panel centered");
     require(inside(layout.panel, Rect{0.0, 0.0, kDesktop.width, kDesktop.height}),
             "panel inside viewport");
+    require(layout.panel.width < 640.0, "single column panel is compact");
     require(layout.languageCount == 3, "three languages without pseudo");
     require(inside(layout.close, layout.panel) && inside(layout.resetKeys, layout.panel) &&
                 inside(layout.notice, layout.panel) && inside(layout.title, layout.panel),
             "buttons inside panel");
-    for (std::size_t index = 0; index + 1 < layout.languageCount; ++index) {
-        require(!overlaps(layout.languageChips[index], layout.languageChips[index + 1]),
-                "chips do not overlap");
+    // Barre d'onglets sous le titre, trois languettes séparées dans leur plateau.
+    require(inside(layout.tabBar, layout.panel) && !overlaps(layout.tabBar, layout.title) &&
+                layout.tabBar.y >= layout.title.y + layout.title.height,
+            "tab bar below the title");
+    for (std::size_t tab = 0; tab < kOptionsTabCount; ++tab) {
+        require(inside(layout.tabs[tab], layout.tabBar), "tab inside its tray");
+        if (tab > 0) {
+            require(!overlaps(layout.tabs[tab - 1], layout.tabs[tab]) &&
+                        layout.tabs[tab - 1].x < layout.tabs[tab].x,
+                    "tabs side by side");
+        }
     }
+    require(inside(layout.content, layout.panel) && !overlaps(layout.content, layout.tabBar) &&
+                !overlaps(layout.content, layout.notice),
+            "content between the tabs and the notice");
+    // Contenu de chaque onglet dans la zone commune.
+    for (std::size_t index = 0; index + 1 < layout.languageCount; ++index) {
+        require(inside(layout.languageChips[index], layout.content) &&
+                    !overlaps(layout.languageChips[index], layout.languageChips[index + 1]),
+                "language chips separate, in the content");
+    }
+    for (const auto &chip : layout.depthBlurChips) {
+        require(inside(chip, layout.content) && !overlaps(chip, layout.structureChips[0]) &&
+                    chip.y > layout.structureChips[0].y,
+                "depth blur chips below the structures");
+    }
+    require(!overlaps(layout.depthBlurChips[0], layout.depthBlurChips[1]), "two blur chips");
+    for (const auto &chip : layout.structureChips) {
+        require(inside(chip, layout.content) && !overlaps(chip, layout.qualityChips[0]) &&
+                    !overlaps(layout.sectionHeaders[4], layout.qualityChips[0]),
+                "structure chips below quality");
+    }
+    require(!overlaps(layout.structureChips[0], layout.structureChips[1]), "two style chips");
     for (std::size_t action = 0; action < tinytracks::settings::kActionCount; ++action) {
         const auto &slots = layout.bindingSlots[action];
-        require(inside(slots[0], layout.panel) && inside(slots[1], layout.panel),
-                "slots inside panel");
+        require(inside(slots[0], layout.content) && inside(slots[1], layout.content),
+                "slots inside the content");
         require(!overlaps(slots[0], slots[1]) && !overlaps(layout.bindingLabels[action], slots[0]),
                 "label and slots separate");
         if (action > 0) {
             require(!overlaps(slots[0], layout.bindingSlots[action - 1][0]), "rows separate");
         }
     }
-    require(!overlaps(layout.resetKeys, layout.bindingSlots.back()[0]), "reset below keys");
-    require(!overlaps(layout.notice, layout.qualityChips[0]), "notice below choices");
-    for (const auto &chip : layout.structureChips) {
-        require(inside(chip, layout.panel) && !overlaps(chip, layout.notice) &&
-                    !overlaps(chip, layout.qualityChips[0]) &&
-                    !overlaps(layout.sectionHeaders[4], layout.qualityChips[0]),
-                "structure chips below quality, above the notice");
-    }
-    require(!overlaps(layout.structureChips[0], layout.structureChips[1]), "two style chips");
+    require(!overlaps(layout.resetKeys, layout.bindingSlots.back()[0]) &&
+                inside(layout.resetKeys, layout.content),
+            "reset below keys");
+    require(layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Keys)].width == 0.0,
+            "keys tab has no section header");
 
     const auto narrow = makeOptionsMenuLayout({800.0, 600.0}, true);
-    require(narrow.visible && narrow.scale < 1.0 && narrow.languageCount == 4,
-            "narrow scale and pseudo chip");
+    require(narrow.visible && narrow.languageCount == 4, "narrow scale and pseudo chip");
     require(inside(narrow.panel, Rect{0.0, 0.0, 800.0, 600.0}), "narrow panel fits");
+    const auto small = makeOptionsMenuLayout({640.0, 480.0}, false);
+    require(small.visible && small.scale < 1.0 && inside(small.panel, Rect{0.0, 0.0, 640.0, 480.0}),
+            "small window scales the panel down");
     require(!makeOptionsMenuLayout({200.0, 150.0}, false).visible, "tiny surface hidden");
     require(!makeOptionsMenuLayout({NAN, 600.0}, false).visible, "invalid surface hidden");
 }
@@ -273,7 +343,7 @@ void testOpenClose() {
 }
 
 /**
- * @brief Vérifie la navigation au clavier et les choix.
+ * @brief Vérifie la navigation au clavier, d'un onglet à l'autre, et les choix.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -281,6 +351,7 @@ void testKeyboard() {
     OptionsMenuController menu;
     Settings settings;
     openFully(menu, settings);
+    require(menu.activeTab() == OptionsTab::General, "general tab first");
     const OptionsItem system{OptionsItemKind::Language, 0, 0};
     require(itemView(menu.view(), system).focused && itemView(menu.view(), system).selected,
             "focus on current language");
@@ -293,6 +364,24 @@ void testKeyboard() {
             "enter selects French");
     require(!press(menu, settings, Key::Enter).changed, "same choice is not a change");
 
+    // Onglet Général : onglets, langue, Fermer ; Bas depuis la langue mène à Fermer.
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Close, 0, 0}).focused, "down to close");
+    static_cast<void>(press(menu, settings, Key::Tab));
+    const OptionsItem generalTab{OptionsItemKind::Tab, 0, 0};
+    require(itemView(menu.view(), generalTab).focused, "tab wraps to the tab row");
+    static_cast<void>(press(menu, settings, Key::Left));
+    require(menu.activeTab() == OptionsTab::General, "left on the first tab stays");
+
+    // Droite sur la ligne des onglets : passage immédiat à Graphismes.
+    static_cast<void>(press(menu, settings, Key::Right));
+    require(menu.activeTab() == OptionsTab::Graphics &&
+                itemView(menu.view(), {OptionsItemKind::Tab, 1, 0}).focused &&
+                itemView(menu.view(), {OptionsItemKind::Tab, 1, 0}).selected,
+            "right switches to graphics");
+    require(!isShown(menu.view(), system) &&
+                isShown(menu.view(), {OptionsItemKind::Ambience, 0, 0}),
+            "only the graphics content is shown");
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Ambience, 0, 0}).focused,
             "down to ambience, focus on current value");
@@ -313,10 +402,29 @@ void testKeyboard() {
     require(bricks.changed &&
                 settings.structureStyle == tinytracks::settings::StructureStyle::TrixBrix,
             "enter selects grey bricks");
-    static_cast<void>(press(menu, settings, Key::Left));
+
+    // Flou de profondeur : dernière ligne de choix, focus sur « Activé ».
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::DepthBlur, 0, 0}).focused &&
+                itemView(menu.view(), {OptionsItemKind::DepthBlur, 0, 0}).selected,
+            "depth blur row, on by default");
+    static_cast<void>(press(menu, settings, Key::Right));
+    const auto sharp = press(menu, settings, Key::Enter);
+    require(sharp.changed && !settings.depthBlur &&
+                itemView(menu.view(), {OptionsItemKind::DepthBlur, 1, 0}).selected,
+            "enter disables the depth blur");
+    static_cast<void>(press(menu, settings, Key::Tab, false, true));
+    require(itemView(menu.view(), {OptionsItemKind::Structure, 1, 0}).focused,
+            "shift+tab goes back one row");
+
+    // Ctrl+Tab : onglet suivant depuis n'importe quelle ligne.
+    static_cast<void>(press(menu, settings, Key::Tab, true));
+    require(menu.activeTab() == OptionsTab::Keys &&
+                itemView(menu.view(), {OptionsItemKind::Tab, 2, 0}).focused,
+            "ctrl+tab reaches the keys tab");
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).focused,
-            "down again reaches the first key");
+            "down reaches the first key");
     static_cast<void>(press(menu, settings, Key::Enter));
     require(menu.isCapturing(), "enter starts capture");
     require(itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).labelKey ==
@@ -332,13 +440,113 @@ void testKeyboard() {
                 menu.view().notice.action == Action::TrainAccelerate,
             "swap notice");
 
-    // Haut depuis la première ligne : retour cyclique sur Fermer.
-    for (int step = 0; step < 5; ++step) {
-        static_cast<void>(press(menu, settings, Key::Up));
-    }
+    // Ctrl+Tab boucle de Touches à Général, Ctrl+Maj+Tab revient en arrière.
+    static_cast<void>(press(menu, settings, Key::Tab, true));
+    require(menu.activeTab() == OptionsTab::General, "ctrl+tab wraps to general");
+    static_cast<void>(press(menu, settings, Key::Tab, true, true));
+    require(menu.activeTab() == OptionsTab::Keys, "ctrl+shift+tab goes back to keys");
+
+    // Haut depuis la ligne des onglets : retour cyclique sur Fermer.
+    static_cast<void>(press(menu, settings, Key::Up));
     require(itemView(menu.view(), {OptionsItemKind::Close, 0, 0}).focused, "wrap to close");
     require(press(menu, settings, Key::Enter).closed && !menu.isOpen(), "enter on close");
     require(!press(menu, settings, Key::Enter).changed, "closed menu ignores keys");
+
+    // L'onglet est mémorisé : la réouverture revient sur Touches, focus sur la première touche.
+    settle(menu, settings);
+    openFully(menu, settings);
+    require(menu.activeTab() == OptionsTab::Keys &&
+                itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).focused &&
+                menu.view().tabProgress == 1.0,
+            "tab remembered across openings, without transition");
+}
+
+/**
+ * @brief Vérifie les onglets : visibilité, transition douce, pastille rebondissante,
+ *        mémorisation et annulation d'une capture.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testTabs() {
+    OptionsMenuController menu;
+    Settings settings;
+    openFully(menu, settings);
+    const auto &view = menu.view();
+    const auto layout = view.layout;
+    require(view.tab == OptionsTab::General && view.contentAlpha == 1.0 &&
+                view.contentOffset == 0.0,
+            "settled general tab");
+    require(std::abs(view.tabIndicator.x - layout.tabs[0].x) < 1e-9 &&
+                std::abs(view.tabIndicator.width - layout.tabs[0].width) < 1e-9,
+            "honey pill under the active tab");
+    // Visibles : trois onglets, les langues et Fermer, rien d'autre.
+    require(view.itemCount == kOptionsTabCount + layout.languageCount + 1, "general items only");
+    require(itemView(view, {OptionsItemKind::Tab, 0, 0}).labelKey == "ui.options.tab.general" &&
+                itemView(view, {OptionsItemKind::Tab, 1, 0}).labelKey ==
+                    "ui.options.tab.graphics" &&
+                itemView(view, {OptionsItemKind::Tab, 2, 0}).labelKey == "ui.options.tab.keys",
+            "tab labels");
+
+    // Clic sur Touches : transition depuis la droite, pastille qui dépasse puis se pose.
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Tab, 2, 0}));
+    require(menu.activeTab() == OptionsTab::Keys && view.tabProgress < 1.0 &&
+                view.contentAlpha < 0.5 && view.contentOffset > 0.0,
+            "keys content fades in from the right");
+    double furthest = 0.0;
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(idle(menu, settings));
+        furthest = std::max(furthest, view.tabIndicator.x);
+    }
+    require(furthest > layout.tabs[2].x + 0.5, "pill overshoots slightly");
+    require(std::abs(view.tabIndicator.x - layout.tabs[2].x) < 1e-9 && view.contentAlpha == 1.0 &&
+                view.contentOffset == 0.0,
+            "pill and content settle");
+    require(isShown(view, {OptionsItemKind::ResetKeys, 0, 0}) &&
+                !isShown(view, {OptionsItemKind::Quality, 0, 0}),
+            "keys content only");
+
+    // Un élément d'un autre onglet n'est pas cliquable : à sa place, rien ne change.
+    const Settings before = settings;
+    static_cast<void>(click(menu, settings, layout.depthBlurChips[1].center()));
+    require(settings.depthBlur == before.depthBlur, "hidden blur chip not clickable");
+    menu.close();
+    settle(menu, settings);
+
+    // Retour à gauche : le contenu arrive depuis la gauche ; capture annulée par le changement.
+    openFully(menu, settings);
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 1, 0}));
+    require(menu.isCapturing(), "capture in the keys tab");
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Tab, 1, 0}));
+    require(!menu.isCapturing() && menu.activeTab() == OptionsTab::Graphics &&
+                view.contentOffset < 0.0,
+            "switching tab cancels the capture, content from the left");
+    require(settings.bindings == tinytracks::settings::KeyBindings::defaults(),
+            "cancelled capture keeps keys");
+    settle(menu, settings);
+
+    // Échap pendant une capture dans Touches n'annule que la capture, puis ferme.
+    clickTab(menu, settings, OptionsTab::Keys);
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 0, 1}));
+    static_cast<void>(press(menu, settings, Key::Escape));
+    require(!menu.isCapturing() && menu.isOpen() && menu.activeTab() == OptionsTab::Keys,
+            "escape cancels the capture, menu and tab stay");
+    require(press(menu, settings, Key::Escape).closed && !menu.isOpen(), "escape closes");
+
+    // Flou de profondeur à la souris dans Graphismes.
+    openFully(menu, settings);
+    clickTab(menu, settings, OptionsTab::Graphics);
+    const auto off = clickItem(menu, settings, {OptionsItemKind::DepthBlur, 1, 0});
+    require(off.changed && !settings.depthBlur, "click disables the depth blur");
+    require(!clickItem(menu, settings, {OptionsItemKind::DepthBlur, 1, 0}).changed,
+            "same blur choice is not a change");
+    require(clickItem(menu, settings, {OptionsItemKind::DepthBlur, 0, 0}).changed &&
+                settings.depthBlur,
+            "click enables the depth blur again");
+    // Un clic à l'emplacement d'une langue tombe sur l'ambiance visible, pas sur la langue.
+    static_cast<void>(click(menu, settings, layout.languageChips[1].center()));
+    require(settings.language == tinytracks::settings::LanguagePreference::System &&
+                settings.ambience == tinytracks::settings::Ambience::SoftMorning,
+            "only the visible tab reacts");
 }
 
 /**
@@ -350,6 +558,7 @@ void testMouseAndCapture() {
     OptionsMenuController menu;
     Settings settings;
     openFully(menu, settings);
+    clickTab(menu, settings, OptionsTab::Graphics);
     const OptionsItem low{OptionsItemKind::Quality, 2, 0};
     OptionsMenuInput hover{};
     hover.pointer = optionsItemBounds(menu.view().layout, low).center();
@@ -374,6 +583,20 @@ void testMouseAndCapture() {
                 settings.structureStyle == tinytracks::settings::StructureStyle::WoodBrass,
             "click selects wood and brass again");
 
+    // Un glissement qui quitte l'élément n'active rien.
+    OptionsMenuInput down{};
+    down.pointer =
+        optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 1, 0}).center();
+    down.pressed = true;
+    static_cast<void>(menu.update(settings, down, kDesktop, kFrame));
+    OptionsMenuInput up{};
+    up.pointer = optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 2, 0}).center();
+    up.released = true;
+    require(!menu.update(settings, up, kDesktop, kFrame).changed &&
+                settings.ambience == tinytracks::settings::Ambience::GoldenAfternoon,
+            "drag off an item does nothing");
+
+    clickTab(menu, settings, OptionsTab::Keys);
     const OptionsItem rotate{OptionsItemKind::Binding, 0, 0};
     static_cast<void>(clickItem(menu, settings, rotate));
     require(menu.isCapturing() && menu.view().capturing == rotate, "click starts capture");
@@ -424,23 +647,13 @@ void testMouseAndCapture() {
     require(reset.changed && settings.bindings == tinytracks::settings::KeyBindings::defaults(),
             "reset restores default keys");
     require(menu.view().notice.kind == OptionsNoticeKind::ResetDone, "reset notice");
+    // Le message reste affiché si l'on change d'onglet.
+    clickTab(menu, settings, OptionsTab::General);
+    require(menu.view().notice.kind == OptionsNoticeKind::ResetDone, "notice survives a tab");
     for (int frame = 0; frame < 200; ++frame) {
         static_cast<void>(idle(menu, settings));
     }
     require(menu.view().notice.kind == OptionsNoticeKind::None, "notice fades away");
-
-    // Un glissement qui quitte l'élément n'active rien.
-    OptionsMenuInput down{};
-    down.pointer =
-        optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 1, 0}).center();
-    down.pressed = true;
-    static_cast<void>(menu.update(settings, down, kDesktop, kFrame));
-    OptionsMenuInput up{};
-    up.pointer = optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 2, 0}).center();
-    up.released = true;
-    require(!menu.update(settings, up, kDesktop, kFrame).changed &&
-                settings.ambience == tinytracks::settings::Ambience::GoldenAfternoon,
-            "drag off an item does nothing");
 
     require(clickItem(menu, settings, {OptionsItemKind::Close, 0, 0}).closed, "close button");
 }
@@ -470,6 +683,11 @@ void testTranslations() {
     for (std::size_t section = 0; section < kOptionsSectionCount; ++section) {
         requireTranslated(optionsSectionLabelKey(static_cast<OptionsSection>(section)));
     }
+    for (const auto tab : {OptionsTab::General, OptionsTab::Graphics, OptionsTab::Keys}) {
+        requireTranslated(optionsTabLabelKey(tab));
+    }
+    requireTranslated(depthBlurLabelKey(true));
+    requireTranslated(depthBlurLabelKey(false));
     for (const auto language : languageChoices(true)) {
         requireTranslated(languageLabelKey(language));
     }
@@ -494,15 +712,23 @@ void testTranslations() {
     OptionsMenuController menu(true);
     Settings settings;
     openFully(menu, settings);
-    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 1, 1}));
-    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 2, 1}));
-    require(menu.view().itemCount == kOptionsItemCapacity, "pseudo adds a language item");
-    for (std::size_t index = 0; index < menu.view().itemCount; ++index) {
-        const auto &item = menu.view().items[index];
-        if (!item.chord) {
-            requireTranslated(item.labelKey);
+    // Chaque onglet montre ses éléments, les trois languettes et Fermer : ensemble, tout le menu.
+    std::size_t total = 0;
+    for (const auto tab : {OptionsTab::General, OptionsTab::Graphics, OptionsTab::Keys}) {
+        clickTab(menu, settings, tab);
+        if (tab == OptionsTab::Keys) {
+            static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 1, 1}));
+            static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 2, 1}));
+        }
+        total += menu.view().itemCount - kOptionsTabCount - 1;
+        for (std::size_t index = 0; index < menu.view().itemCount; ++index) {
+            const auto &item = menu.view().items[index];
+            if (!item.chord) {
+                requireTranslated(item.labelKey);
+            }
         }
     }
+    require(total + kOptionsTabCount + 1 == kOptionsItemCapacity, "pseudo adds a language item");
 
     using namespace tinytracks::i18n;
     Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
@@ -540,7 +766,8 @@ void testComposedText() {
     OptionsMenuText text;
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
     require(text.title == "Options" && text.sections[3] == "Touches" &&
-                text.sections[4] == "Ouvrages",
+                text.sections[4] == "Ouvrages" && text.sections[2] == "Qualité" &&
+                text.sections[5] == "Flou de profondeur",
             "title and sections");
     require(text.actions[0] == "Tourner la pièce", "action labels");
     const auto label = [&menu, &text](OptionsItem item) {
@@ -551,13 +778,32 @@ void testComposedText() {
         }
         return std::string{};
     };
-    require(label({OptionsItemKind::Binding, 0, 0}) == "A", "rotate keycap uses the layout");
-    require(label({OptionsItemKind::Binding, 0, 1}) == "—", "empty slot");
-    require(label({OptionsItemKind::Binding, 6, 0}) == "Ctrl+C", "copy keycap");
+    require(label({OptionsItemKind::Tab, 0, 0}) == "Général" &&
+                label({OptionsItemKind::Tab, 1, 0}) == "Graphismes" &&
+                label({OptionsItemKind::Tab, 2, 0}) == "Touches",
+            "French tab names");
+    require(label({OptionsItemKind::Language, 1, 0}) == "Français", "language chip");
+    clickTab(menu, settings, OptionsTab::Graphics);
+    composeOptionsMenuText(menu.view(), catalogs, azerty, text);
     require(label({OptionsItemKind::Ambience, 2, 0}) == "Fin de journée", "ambience chip");
     require(label({OptionsItemKind::Structure, 0, 0}) == "Bois et laiton" &&
                 label({OptionsItemKind::Structure, 1, 0}) == "Briques grises",
             "structure chips");
+    require(label({OptionsItemKind::DepthBlur, 0, 0}) == "Activé" &&
+                label({OptionsItemKind::DepthBlur, 1, 0}) == "Désactivé",
+            "depth blur chips");
+    catalogs.setLocale(tinytracks::i18n::Locale::English);
+    composeOptionsMenuText(menu.view(), catalogs, azerty, text);
+    require(label({OptionsItemKind::Tab, 1, 0}) == "Graphics" &&
+                label({OptionsItemKind::DepthBlur, 1, 0}) == "Off" &&
+                text.sections[5] == "Depth blur",
+            "English graphics tab");
+    catalogs.setLocale(tinytracks::i18n::Locale::French);
+    clickTab(menu, settings, OptionsTab::Keys);
+    composeOptionsMenuText(menu.view(), catalogs, azerty, text);
+    require(label({OptionsItemKind::Binding, 0, 0}) == "A", "rotate keycap uses the layout");
+    require(label({OptionsItemKind::Binding, 0, 1}) == "—", "empty slot");
+    require(label({OptionsItemKind::Binding, 6, 0}) == "Ctrl+C", "copy keycap");
     require(label({OptionsItemKind::ResetKeys, 0, 0}) == "Réinitialiser les touches",
             "reset button");
     require(text.notice.empty(), "no notice yet");
@@ -579,6 +825,7 @@ int main() {
         testLayout();
         testOpenClose();
         testKeyboard();
+        testTabs();
         testMouseAndCapture();
         testEscapeRoute();
         testTranslations();

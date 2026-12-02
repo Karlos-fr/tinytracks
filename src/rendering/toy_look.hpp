@@ -114,6 +114,11 @@ struct RenderSettings {
     AmbiencePreset ambience{AmbiencePreset::GoldenAfternoon};
     /** @brief Niveau de qualité actif. */
     RenderQuality quality{RenderQuality::High};
+    /**
+     * @brief Flou de profondeur (tilt-shift) voulu par le joueur ; indépendant de la qualité,
+     *        qui ne change que la résolution du flou (voir effectiveTiltStrength).
+     */
+    bool depthBlur{true};
 };
 
 /** @brief Nombre maximal d'échantillons PCF déclarés dans le shader toy.fs. */
@@ -171,5 +176,19 @@ inline constexpr float kReferenceImageHeight{900.0F};
  * @return Rayon en pixels de l'image réelle, borné à [0, 4 × referenceRadius].
  */
 [[nodiscard]] float tiltRadiusForHeight(float referenceRadius, int imageHeight) noexcept;
+
+/**
+ * @brief Applique la règle du flou de profondeur à une force demandée par la scène.
+ *
+ * Règle : le flou est calculé si et seulement si le réglage depthBlur est activé, quel que soit
+ * le niveau de qualité ; la qualité Basse le garde, en quart de résolution (blurDivisor 4).
+ * Désactivé, la force vaut 0 : la passe de flou est sautée et la composition garde
+ * l'étalonnage et le vignettage de l'ambiance sur l'image nette.
+ * @param settings Réglages de rendu actifs.
+ * @param requested Force demandée (1 en jeu, réduite pendant la construction) ; une valeur non
+ *        finie est traitée comme 0.
+ * @return Force effective dans [0, 1].
+ */
+[[nodiscard]] float effectiveTiltStrength(const RenderSettings &settings, float requested) noexcept;
 
 } // namespace tinytracks::rendering

@@ -121,7 +121,8 @@ public:
     [[nodiscard]] bool ready() const noexcept;
 
     /**
-     * @brief Change l'ambiance et la qualité ; recrée la carte d'ombre et les cibles si besoin.
+     * @brief Change l'ambiance, la qualité et le flou ; recrée la carte d'ombre et les cibles si
+     *        la qualité change (le flou de profondeur n'agit qu'au prochain preparePostProcess).
      * @param settings Nouveaux réglages.
      * @return Aucun (void).
      */
@@ -221,6 +222,8 @@ public:
      * @brief Calcule le flou de maquette séparable dans les deux cibles de résolution réduite.
      *
      * Première moitié de present(), à appeler hors de toute BeginTextureMode de l'appelant.
+     * La force passe par effectiveTiltStrength : flou de profondeur désactivé, aucune passe
+     * de flou n'est dessinée et composite() n'utilise que la scène nette.
      * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
      * @return Aucun (void).
      */

@@ -138,6 +138,24 @@ void checkQuality() {
     require(tiltRadiusForHeight(6.0F, 0) == 0.0F && tiltRadiusForHeight(-1.0F, 900) == 0.0F &&
                 near(tiltRadiusForHeight(6.0F, 100000), 24.0),
             "tilt radius bounds");
+    // Règle du flou de profondeur : réglage seul juge, la qualité ne change que sa résolution.
+    require(defaultRenderSettings(false).depthBlur && defaultRenderSettings(true).depthBlur,
+            "depth blur on by default");
+    for (const auto level : {RenderQuality::High, RenderQuality::Medium, RenderQuality::Low}) {
+        const RenderSettings blurred{AmbiencePreset::GoldenAfternoon, level, true};
+        const RenderSettings sharp{AmbiencePreset::GoldenAfternoon, level, false};
+        require(effectiveTiltStrength(blurred, 1.0F) == 1.0F &&
+                    near(effectiveTiltStrength(blurred, 0.55F), 0.55),
+                "blur kept at every quality");
+        require(effectiveTiltStrength(sharp, 1.0F) == 0.0F &&
+                    effectiveTiltStrength(sharp, 0.55F) == 0.0F,
+                "disabled blur skipped at every quality");
+    }
+    const RenderSettings standard{};
+    require(effectiveTiltStrength(standard, 3.0F) == 1.0F &&
+                effectiveTiltStrength(standard, -1.0F) == 0.0F &&
+                effectiveTiltStrength(standard, NAN) == 0.0F,
+            "tilt strength bounds");
 }
 
 /**

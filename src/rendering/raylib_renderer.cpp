@@ -1631,6 +1631,61 @@ void drawCloseButton(const tinytracks::ui::OptionsItemView &item, float scale, d
 }
 
 /**
+ * @brief Dessine le plateau des onglets et la pastille miel de l'onglet actif, qui glisse d'un
+ *        onglet à l'autre avec un léger rebond.
+ * @param view Vue du menu (plateau, pastille animée).
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawOptionsTabBar(const tinytracks::ui::OptionsMenuView &view, float scale, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle tray = toRaylib(view.layout.tabBar);
+    const float trayRadius = tray.height * 0.5F;
+    // Plateau en creux : crème un peu plus sombre, liseré bois discret.
+    fillRounded(tray, trayRadius, toColor(theme::kCream, alpha));
+    DrawRectangleRoundedLinesEx(tray, 1.0F, 24, 1.5F * scale, toColor(theme::kWood, alpha * 0.45));
+    const Rectangle pill = toRaylib(view.tabIndicator);
+    const float radius = pill.height * 0.5F;
+    drawSoftShadow(pill, radius, scale * 0.6F, alpha * 0.8);
+    fillRounded(pill, radius, toColor(theme::kHoneyLight, alpha));
+    const float ring = 2.5F * scale;
+    DrawRectangleRoundedLinesEx(
+        {pill.x + ring * 0.5F, pill.y + ring * 0.5F, pill.width - ring, pill.height - ring}, 1.0F,
+        24, ring, toColor(theme::kHoney, alpha));
+}
+
+/**
+ * @brief Dessine une languette d'onglet : fond au survol, anneau de focus et nom.
+ * @param item Apparence animée de la languette.
+ * @param label Nom traduit de l'onglet.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @return Aucun (void).
+ */
+void drawOptionsTab(const tinytracks::ui::OptionsItemView &item, const std::string &label,
+                    const Font &font, float scale, double alpha, bool keyboardFocus) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    const float radius = rect.height * 0.5F;
+    // L'onglet actif est porté par la pastille miel animée ; les autres s'éclairent au survol.
+    if (item.hovered && !item.selected) {
+        fillRounded(rect, radius, toColor(theme::kCreamLight, alpha));
+    }
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, radius, scale, alpha);
+    }
+    const float pad = 8.0F * scale;
+    const auto ink = item.selected ? theme::kTextBrown : theme::kSageDark;
+    drawFittedText(font, label, {rect.x + pad, rect.y, rect.width - 2.0F * pad, rect.height},
+                   uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
+                   uiTextSize(theme::kOptionsMinTextSize, scale), toColor(ink, alpha),
+                   TextAlign::Center);
+}
+
+/**
  * @brief Dessine le menu Options : voile, panneau crème rebondissant, choix, touches, boutons
  *        et message, selon la disposition et les animations du contrôleur.
  * @param frame Image contenant la vue du menu et ses textes traduits.
@@ -1679,42 +1734,68 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
         font, text.title, {title.x + 3.0F * dot, title.y, title.width - 3.0F * dot, title.height},
         uiTextSize(theme::kOptionsTitleTextSize, scale), uiTextSize(theme::kOptionsTextSize, scale),
         toColor(theme::kTextBrown, alpha), TextAlign::Left);
+    drawOptionsTabBar(view, scale, alpha);
+
+    // Contenu de l'onglet actif : fondu et léger glissement après un changement d'onglet.
+    const double contentAlpha = alpha * std::clamp(view.contentAlpha, 0.0, 1.0);
+    rlPushMatrix();
+    rlTranslatef(static_cast<float>(view.contentOffset), 0.0F, 0.0F);
     for (std::size_t index = 0; index < layout.sectionHeaders.size(); ++index) {
+        const auto section = static_cast<tinytracks::ui::OptionsSection>(index);
+        if (tinytracks::ui::optionsSectionTab(section) != view.tab ||
+            layout.sectionHeaders[index].width <= 0.0) {
+            continue;
+        }
         drawFittedText(font, text.sections[index], toRaylib(layout.sectionHeaders[index]),
                        uiTextSize(theme::kOptionsSectionTextSize, scale),
                        uiTextSize(theme::kOptionsMinTextSize, scale),
-                       toColor(theme::kSageDark, alpha), TextAlign::Left);
+                       toColor(theme::kSageDark, contentAlpha), TextAlign::Left);
     }
-    for (std::size_t index = 0; index < layout.bindingLabels.size(); ++index) {
-        drawFittedText(font, text.actions[index], toRaylib(layout.bindingLabels[index]),
-                       uiTextSize(theme::kOptionsTextSize, scale),
-                       uiTextSize(theme::kOptionsMinTextSize, scale),
-                       toColor(theme::kTextBrown, alpha), TextAlign::Left);
+    if (view.tab == tinytracks::ui::OptionsTab::Keys) {
+        for (std::size_t index = 0; index < layout.bindingLabels.size(); ++index) {
+            drawFittedText(font, text.actions[index], toRaylib(layout.bindingLabels[index]),
+                           uiTextSize(theme::kOptionsTextSize, scale),
+                           uiTextSize(theme::kOptionsMinTextSize, scale),
+                           toColor(theme::kTextBrown, contentAlpha), TextAlign::Left);
+        }
     }
-    // Les éléments grossis (survol) passent au-dessus de leurs voisins.
-    for (const bool front : {false, true}) {
-        for (std::size_t index = 0; index < view.itemCount; ++index) {
-            const auto &item = view.items[index];
-            if ((item.scale > 1.001) != front) {
-                continue;
-            }
-            const std::string &label = text.items[index];
-            switch (item.item.kind) {
-            case OptionsItemKind::Language:
-            case OptionsItemKind::Ambience:
-            case OptionsItemKind::Quality:
-            case OptionsItemKind::Structure:
-                drawOptionsChip(item, label, font, scale, alpha, view.keyboardFocus);
-                break;
-            case OptionsItemKind::Binding:
-                drawKeycap(item, label, font, scale, alpha, view.keyboardFocus, view.capturePulse);
-                break;
-            case OptionsItemKind::ResetKeys:
-                drawOptionsButton(item, label, font, scale, alpha, view.keyboardFocus);
-                break;
-            case OptionsItemKind::Close:
-                drawCloseButton(item, scale, alpha, view.keyboardFocus);
-                break;
+    // Deux groupes : le contenu de l'onglet (translaté), puis languettes et Fermer, fixes. Dans
+    // chaque groupe, les éléments grossis (survol) passent au-dessus de leurs voisins.
+    for (const bool content : {true, false}) {
+        if (!content) {
+            rlPopMatrix();
+        }
+        const double groupAlpha = content ? contentAlpha : alpha;
+        for (const bool front : {false, true}) {
+            for (std::size_t index = 0; index < view.itemCount; ++index) {
+                const auto &item = view.items[index];
+                if ((item.scale > 1.001) != front ||
+                    tinytracks::ui::optionsItemTab(item.item).has_value() != content) {
+                    continue;
+                }
+                const std::string &label = text.items[index];
+                switch (item.item.kind) {
+                case OptionsItemKind::Tab:
+                    drawOptionsTab(item, label, font, scale, groupAlpha, view.keyboardFocus);
+                    break;
+                case OptionsItemKind::Language:
+                case OptionsItemKind::Ambience:
+                case OptionsItemKind::Quality:
+                case OptionsItemKind::Structure:
+                case OptionsItemKind::DepthBlur:
+                    drawOptionsChip(item, label, font, scale, groupAlpha, view.keyboardFocus);
+                    break;
+                case OptionsItemKind::Binding:
+                    drawKeycap(item, label, font, scale, groupAlpha, view.keyboardFocus,
+                               view.capturePulse);
+                    break;
+                case OptionsItemKind::ResetKeys:
+                    drawOptionsButton(item, label, font, scale, groupAlpha, view.keyboardFocus);
+                    break;
+                case OptionsItemKind::Close:
+                    drawCloseButton(item, scale, groupAlpha, view.keyboardFocus);
+                    break;
+                }
             }
         }
     }

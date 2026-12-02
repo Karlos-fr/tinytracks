@@ -1,7 +1,7 @@
 /**
  * @file options_menu.cpp
- * @brief Implémente la disposition, la navigation, la capture de touche et les animations du
- *        menu Options, sans aucun appel graphique.
+ * @brief Implémente les onglets, la disposition, la navigation, la capture de touche et les
+ *        animations du menu Options, sans aucun appel graphique.
  */
 #include "ui/options_menu.hpp"
 
@@ -16,21 +16,61 @@ namespace {
 
 using tinytracks::settings::kActionCount;
 using tinytracks::settings::kSlotsPerAction;
+using tinytracks::ui::OptionsItem;
+using tinytracks::ui::OptionsItemKind;
+using tinytracks::ui::OptionsTab;
 
-/** @brief Ligne de navigation des langues. */
-constexpr std::size_t kLanguageRow{0};
-/** @brief Ligne de navigation des ambiances. */
-constexpr std::size_t kAmbienceRow{1};
-/** @brief Ligne de navigation des qualités. */
-constexpr std::size_t kQualityRow{2};
-/** @brief Ligne de navigation des styles d'ouvrage. */
-constexpr std::size_t kStructureRow{3};
-/** @brief Première ligne de navigation des touches (une par action). */
-constexpr std::size_t kFirstBindingRow{4};
-/** @brief Ligne de navigation du bouton « Réinitialiser les touches ». */
+/** @brief Ligne de navigation des onglets, première ligne de chaque onglet. */
+constexpr std::size_t kTabsRow{0};
+/** @brief Ligne de navigation des langues (Général). */
+constexpr std::size_t kLanguageRow{1};
+/** @brief Ligne de navigation des ambiances (Graphismes). */
+constexpr std::size_t kAmbienceRow{2};
+/** @brief Ligne de navigation des qualités (Graphismes). */
+constexpr std::size_t kQualityRow{3};
+/** @brief Ligne de navigation des styles d'ouvrage (Graphismes). */
+constexpr std::size_t kStructureRow{4};
+/** @brief Ligne de navigation du flou de profondeur (Graphismes). */
+constexpr std::size_t kDepthBlurRow{5};
+/** @brief Première ligne de navigation des touches, une par action (Touches). */
+constexpr std::size_t kFirstBindingRow{6};
+/** @brief Ligne de navigation du bouton « Réinitialiser les touches » (Touches). */
 constexpr std::size_t kResetRow{kFirstBindingRow + kActionCount};
-/** @brief Ligne de navigation du bouton Fermer. */
+/** @brief Ligne de navigation du bouton Fermer, dernière ligne de chaque onglet. */
 constexpr std::size_t kCloseRow{kResetRow + 1};
+
+static_assert(kCloseRow + 1 == tinytracks::ui::kOptionsRowCount, "rows match the public count");
+
+/** @brief Lignes de l'onglet Général, dans l'ordre de navigation. */
+constexpr std::array<std::size_t, 3> kGeneralRows{kTabsRow, kLanguageRow, kCloseRow};
+
+/** @brief Lignes de l'onglet Graphismes, dans l'ordre de navigation. */
+constexpr std::array<std::size_t, 6> kGraphicsRows{kTabsRow,      kAmbienceRow,  kQualityRow,
+                                                   kStructureRow, kDepthBlurRow, kCloseRow};
+
+/**
+ * @brief Construit les lignes de l'onglet Touches : onglets, une par action, Réinitialiser,
+ *        Fermer.
+ * @param none Aucun paramètre.
+ * @return Lignes globales dans l'ordre de navigation.
+ */
+constexpr std::array<std::size_t, kActionCount + 3> makeKeysRows() noexcept {
+    std::array<std::size_t, kActionCount + 3> rows{};
+    rows[0] = kTabsRow;
+    for (std::size_t action = 0; action < kActionCount; ++action) {
+        rows[action + 1] = kFirstBindingRow + action;
+    }
+    rows[kActionCount + 1] = kResetRow;
+    rows[kActionCount + 2] = kCloseRow;
+    return rows;
+}
+
+/** @brief Lignes de l'onglet Touches, dans l'ordre de navigation. */
+constexpr auto kKeysRows = makeKeysRows();
+
+/** @brief Onglets dans l'ordre d'affichage. */
+constexpr std::array<OptionsTab, tinytracks::ui::kOptionsTabCount> kTabs{
+    OptionsTab::General, OptionsTab::Graphics, OptionsTab::Keys};
 
 /** @brief Clé de traduction d'une case en attente d'une touche. */
 constexpr std::string_view kPressKey{"ui.options.keys.press"};
@@ -40,6 +80,52 @@ constexpr std::string_view kUnboundKey{"ui.options.keys.unbound"};
 constexpr std::string_view kResetKey{"ui.options.keys.reset"};
 /** @brief Clé de traduction du bouton Fermer. */
 constexpr std::string_view kCloseKey{"ui.options.close"};
+
+/** @brief Position d'un élément dans la grille de navigation globale. */
+struct RowColumn {
+    /** @brief Ligne globale, de 0 à kOptionsRowCount - 1. */
+    std::size_t row{};
+    /** @brief Colonne dans la ligne. */
+    std::size_t column{};
+};
+
+/**
+ * @brief Situe un élément dans la grille de navigation globale.
+ * @param item Élément valide.
+ * @return Ligne et colonne de l'élément.
+ */
+RowColumn locateItem(OptionsItem item) noexcept {
+    switch (item.kind) {
+    case OptionsItemKind::Tab:
+        return {kTabsRow, item.index};
+    case OptionsItemKind::Language:
+        return {kLanguageRow, item.index};
+    case OptionsItemKind::Ambience:
+        return {kAmbienceRow, item.index};
+    case OptionsItemKind::Quality:
+        return {kQualityRow, item.index};
+    case OptionsItemKind::Structure:
+        return {kStructureRow, item.index};
+    case OptionsItemKind::DepthBlur:
+        return {kDepthBlurRow, item.index};
+    case OptionsItemKind::Binding:
+        return {kFirstBindingRow + item.index, item.slot};
+    case OptionsItemKind::ResetKeys:
+        return {kResetRow, 0};
+    case OptionsItemKind::Close:
+        break;
+    }
+    return {kCloseRow, 0};
+}
+
+/**
+ * @brief Donne le rang d'affichage d'un onglet.
+ * @param tab Onglet connu.
+ * @return Rang de 0 à kOptionsTabCount - 1.
+ */
+constexpr std::size_t tabIndex(OptionsTab tab) noexcept {
+    return static_cast<std::size_t>(tab);
+}
 
 /**
  * @brief Cherche le rang d'une valeur dans une liste de choix.
@@ -76,10 +162,37 @@ void layoutChips(double x, double y, double width, double height, double gap, st
     }
 }
 
+/**
+ * @brief Courbe de décélération cubique utilisée par le fondu du contenu d'un onglet.
+ * @param progress Avancement normalisé, borné à [0, 1].
+ * @return Valeur de 0 à 1, rapide au départ puis douce à l'arrivée.
+ */
+double easeOutCubic(double progress) noexcept {
+    const double t = 1.0 - std::clamp(std::isfinite(progress) ? progress : 1.0, 0.0, 1.0);
+    return 1.0 - t * t * t;
+}
+
 } // namespace
 
 /** @brief Composants d'interface indépendants du moteur graphique. */
 namespace tinytracks::ui {
+
+/**
+ * @brief Donne la clé de traduction du nom d'un onglet.
+ * @param tab Onglet connu.
+ * @return Clé « ui.options.tab.<nom> », vide si inconnu.
+ */
+std::string_view optionsTabLabelKey(OptionsTab tab) noexcept {
+    switch (tab) {
+    case OptionsTab::General:
+        return "ui.options.tab.general";
+    case OptionsTab::Graphics:
+        return "ui.options.tab.graphics";
+    case OptionsTab::Keys:
+        return "ui.options.tab.keys";
+    }
+    return {};
+}
 
 /**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
@@ -98,12 +211,43 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
         return "ui.options.section.keys";
     case OptionsSection::Structures:
         return "ui.options.section.structures";
+    case OptionsSection::DepthBlur:
+        return "ui.options.section.depth_blur";
     }
     return {};
 }
 
 /**
- * @brief Dimensionne le menu en deux colonnes centrées, sans déborder du viewport.
+ * @brief Donne l'onglet qui affiche une section.
+ * @param section Section connue.
+ * @return Onglet de la section ; Général pour une valeur inconnue.
+ */
+OptionsTab optionsSectionTab(OptionsSection section) noexcept {
+    switch (section) {
+    case OptionsSection::Ambience:
+    case OptionsSection::Quality:
+    case OptionsSection::Structures:
+    case OptionsSection::DepthBlur:
+        return OptionsTab::Graphics;
+    case OptionsSection::Keys:
+        return OptionsTab::Keys;
+    case OptionsSection::Language:
+        break;
+    }
+    return OptionsTab::General;
+}
+
+/**
+ * @brief Donne la clé de traduction d'une pastille du flou de profondeur.
+ * @param enabled Vrai pour la pastille « Activé », faux pour « Désactivé ».
+ * @return Clé de traduction de la pastille.
+ */
+std::string_view depthBlurLabelKey(bool enabled) noexcept {
+    return enabled ? "ui.options.depth_blur.on" : "ui.options.depth_blur.off";
+}
+
+/**
+ * @brief Dimensionne le menu en une colonne centrée sous la barre d'onglets.
  * @param viewport Dimensions de la surface affichée, en pixels logiques.
  * @param includePseudo Vrai pour réserver une quatrième pastille de langue.
  * @return Disposition visible, ou invisible sur une surface trop petite ou invalide.
@@ -113,15 +257,18 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
         viewport.width <= 0.0 || viewport.height <= 0.0) {
         return {};
     }
-    // Colonne droite (la plus haute) : intitulé, une ligne par action, puis le bouton.
+    // Onglet Graphismes : quatre blocs « intitulé + pastilles » séparés par un espace.
+    constexpr double kChoiceBlock = kOptionsSectionHeight + kOptionsRowGap + kOptionsRowHeight;
+    constexpr double kGraphicsHeight = 4.0 * kChoiceBlock + 3.0 * kOptionsSectionGap;
+    // Onglet Touches (le plus haut) : une ligne par action, puis le bouton.
     constexpr double kKeysHeight =
-        kOptionsSectionHeight + kOptionsRowGap +
         static_cast<double>(kActionCount) * (kOptionsRowHeight + kOptionsRowGap) +
         kOptionsButtonHeight;
-    constexpr double kPanelWidth =
-        2.0 * kOptionsPadding + 2.0 * kOptionsColumnWidth + kOptionsColumnGap;
-    constexpr double kPanelHeight =
-        2.0 * kOptionsPadding + kOptionsTitleHeight + kOptionsTitleGap + kKeysHeight;
+    constexpr double kContentHeight = std::max(kGraphicsHeight, kKeysHeight);
+    constexpr double kPanelWidth = 2.0 * kOptionsPadding + kOptionsContentWidth;
+    constexpr double kPanelHeight = 2.0 * kOptionsPadding + kOptionsTitleHeight + kOptionsTitleGap +
+                                    kOptionsTabBarHeight + kOptionsTabGap + kContentHeight +
+                                    kOptionsNoticeGap + kOptionsButtonHeight;
     double scale =
         std::clamp(viewport.height / theme::kReferenceHeight, theme::kMinScale, theme::kMaxScale);
     scale = std::min({scale, (viewport.width - 2.0 * theme::kMargin) / kPanelWidth,
@@ -137,32 +284,46 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
     layout.panel = {(viewport.width - width) * 0.5, (viewport.height - height) * 0.5, width,
                     height};
     const double padding = kOptionsPadding * scale;
-    const double column = kOptionsColumnWidth * scale;
+    const double column = kOptionsContentWidth * scale;
     const double row = kOptionsRowHeight * scale;
     const double rowGap = kOptionsRowGap * scale;
     const double section = kOptionsSectionHeight * scale;
     const double chipGap = kOptionsChipGap * scale;
+    const double button = kOptionsButtonHeight * scale;
     const double left = layout.panel.x + padding;
-    const double right = left + column + kOptionsColumnGap * scale;
     const double top = layout.panel.y + padding;
     const double closeSize = kOptionsCloseSize * scale;
     layout.close = {layout.panel.x + width - padding - closeSize,
                     top + (kOptionsTitleHeight - kOptionsCloseSize) * 0.5 * scale, closeSize,
                     closeSize};
     layout.title = {left, top, layout.close.x - left - chipGap, kOptionsTitleHeight * scale};
-    const double columnsTop = top + (kOptionsTitleHeight + kOptionsTitleGap) * scale;
 
-    // Colonne gauche : langue, ambiance, qualité et ouvrages, chacun sur une ligne de pastilles.
-    double y = columnsTop;
+    // Barre d'onglets : un plateau arrondi qui porte trois languettes de même largeur.
+    const double tabsTop = top + (kOptionsTitleHeight + kOptionsTitleGap) * scale;
+    layout.tabBar = {left, tabsTop, column, kOptionsTabBarHeight * scale};
+    const double inset = kOptionsTabInset * scale;
+    layoutChips(left + inset, tabsTop + inset, column - 2.0 * inset,
+                layout.tabBar.height - 2.0 * inset, chipGap, kOptionsTabCount, layout.tabs);
+    const double contentTop = tabsTop + (kOptionsTabBarHeight + kOptionsTabGap) * scale;
+    layout.content = {left, contentTop, column, kContentHeight * scale};
+
+    // Onglet Général : la langue.
     layout.languageCount = settings::languageChoices(includePseudo).size();
-    const std::array<std::size_t, 4> counts{layout.languageCount, kOptionsAmbienceCount,
-                                            kOptionsQualityCount, kOptionsStructureCount};
+    layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Language)] = {left, contentTop,
+                                                                                 column, section};
+    layoutChips(left, contentTop + section + rowGap, column, row, chipGap, layout.languageCount,
+                layout.languageChips);
+
+    // Onglet Graphismes : ambiance, qualité, ouvrages et flou, chacun sur une ligne de pastilles.
+    double y = contentTop;
+    const std::array<std::size_t, 4> counts{kOptionsAmbienceCount, kOptionsQualityCount,
+                                            kOptionsStructureCount, kOptionsDepthBlurCount};
     const std::array<std::span<Rect>, 4> chips{
-        std::span<Rect>(layout.languageChips), std::span<Rect>(layout.ambienceChips),
-        std::span<Rect>(layout.qualityChips), std::span<Rect>(layout.structureChips)};
-    const std::array<OptionsSection, 4> sections{OptionsSection::Language, OptionsSection::Ambience,
-                                                 OptionsSection::Quality,
-                                                 OptionsSection::Structures};
+        std::span<Rect>(layout.ambienceChips), std::span<Rect>(layout.qualityChips),
+        std::span<Rect>(layout.structureChips), std::span<Rect>(layout.depthBlurChips)};
+    const std::array<OptionsSection, 4> sections{OptionsSection::Ambience, OptionsSection::Quality,
+                                                 OptionsSection::Structures,
+                                                 OptionsSection::DepthBlur};
     for (std::size_t index = 0; index < counts.size(); ++index) {
         layout.sectionHeaders[static_cast<std::size_t>(sections[index])] = {left, y, column,
                                                                             section};
@@ -170,22 +331,19 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
         layoutChips(left, y, column, row, chipGap, counts[index], chips[index]);
         y += row + kOptionsSectionGap * scale;
     }
-    const double button = kOptionsButtonHeight * scale;
-    layout.notice = {left, layout.panel.y + height - padding - button, column, button};
 
-    // Colonne droite : libellé de l'action puis ses deux cases de touche.
-    y = columnsTop;
-    layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Keys)] = {right, y, column,
-                                                                             section};
-    y += section + rowGap;
+    // Onglet Touches : libellé de l'action puis ses deux cases, puis le bouton ; le nom de
+    // l'onglet tient lieu d'intitulé.
+    y = contentTop;
     const double slot = kOptionsSlotWidth * scale;
     for (std::size_t action = 0; action < kActionCount; ++action) {
-        layout.bindingLabels[action] = {right, y, column - 2.0 * (slot + chipGap), row};
-        layout.bindingSlots[action][0] = {right + column - 2.0 * slot - chipGap, y, slot, row};
-        layout.bindingSlots[action][1] = {right + column - slot, y, slot, row};
+        layout.bindingLabels[action] = {left, y, column - 2.0 * (slot + chipGap), row};
+        layout.bindingSlots[action][0] = {left + column - 2.0 * slot - chipGap, y, slot, row};
+        layout.bindingSlots[action][1] = {left + column - slot, y, slot, row};
         y += row + rowGap;
     }
-    layout.resetKeys = {right, y, column, button};
+    layout.resetKeys = {left, y, column, button};
+    layout.notice = {left, layout.panel.y + height - padding - button, column, button};
     return layout;
 }
 
@@ -197,6 +355,8 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
  */
 Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexcept {
     switch (item.kind) {
+    case OptionsItemKind::Tab:
+        return item.index < kOptionsTabCount ? layout.tabs[item.index] : Rect{};
     case OptionsItemKind::Language:
         return item.index < layout.languageCount ? layout.languageChips[item.index] : Rect{};
     case OptionsItemKind::Ambience:
@@ -205,6 +365,8 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
         return item.index < kOptionsQualityCount ? layout.qualityChips[item.index] : Rect{};
     case OptionsItemKind::Structure:
         return item.index < kOptionsStructureCount ? layout.structureChips[item.index] : Rect{};
+    case OptionsItemKind::DepthBlur:
+        return item.index < kOptionsDepthBlurCount ? layout.depthBlurChips[item.index] : Rect{};
     case OptionsItemKind::Binding:
         return item.index < kActionCount && item.slot < kSlotsPerAction
                    ? layout.bindingSlots[item.index][item.slot]
@@ -215,6 +377,30 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
         return layout.close;
     }
     return {};
+}
+
+/**
+ * @brief Donne l'onglet qui affiche un élément.
+ * @param item Élément du menu.
+ * @return Onglet de l'élément, ou absence pour les languettes et le bouton Fermer.
+ */
+std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept {
+    switch (item.kind) {
+    case OptionsItemKind::Language:
+        return OptionsTab::General;
+    case OptionsItemKind::Ambience:
+    case OptionsItemKind::Quality:
+    case OptionsItemKind::Structure:
+    case OptionsItemKind::DepthBlur:
+        return OptionsTab::Graphics;
+    case OptionsItemKind::Binding:
+    case OptionsItemKind::ResetKeys:
+        return OptionsTab::Keys;
+    case OptionsItemKind::Tab:
+    case OptionsItemKind::Close:
+        break;
+    }
+    return std::nullopt;
 }
 
 /**
@@ -322,7 +508,7 @@ EscapeRoute routeEscape(bool menuOpen, bool capturing, bool toolActive) noexcept
 }
 
 /**
- * @brief Construit un menu fermé.
+ * @brief Construit un menu fermé, sur l'onglet Général.
  * @param includePseudo Vrai pour proposer la pseudo-locale.
  * @return Aucun (constructeur).
  */
@@ -332,7 +518,7 @@ OptionsMenuController::OptionsMenuController(bool includePseudo) noexcept
 }
 
 /**
- * @brief Ouvre le menu, focus sur la langue courante, sans capture ni message.
+ * @brief Ouvre le menu sur l'onglet mémorisé, focus sur la première ligne de son contenu.
  * @param settings Réglages courants.
  * @return Aucun (void).
  */
@@ -344,11 +530,14 @@ void OptionsMenuController::open(const settings::Settings &settings) noexcept {
     keyboardFocus_ = false;
     notice_ = {};
     noticeSeconds_ = 0.0;
-    focusRow(kLanguageRow, settings);
+    // Pas de transition d'onglet à l'ouverture : seul le panneau rebondit.
+    tabProgress_ = 1.0;
+    tabFrom_ = static_cast<double>(tabIndex(tab_));
+    focusRow(activeRows()[1], settings);
 }
 
 /**
- * @brief Ferme le menu en annulant toute capture.
+ * @brief Ferme le menu en annulant toute capture ; l'onglet actif est conservé.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -388,6 +577,15 @@ bool OptionsMenuController::isCapturing() const noexcept {
 }
 
 /**
+ * @brief Donne l'onglet actif, mémorisé même menu fermé.
+ * @param none Aucun paramètre.
+ * @return Onglet affiché à la prochaine ouverture.
+ */
+OptionsTab OptionsMenuController::activeTab() const noexcept {
+    return tab_;
+}
+
+/**
  * @brief Traite les entrées de l'image, modifie les réglages et fait avancer les animations.
  * @param settings Réglages courants, modifiés en place.
  * @param input Entrées de l'image.
@@ -417,7 +615,7 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
         if (capturing_) {
             handleCapture(*input.key, settings, events);
         } else {
-            handleNavigation(*input.key, settings, events);
+            handleNavigation(*input.key, input.shift, settings, events);
         }
     }
     if (open_) {
@@ -447,6 +645,7 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
     }
     events.consumed = wasVisible || open_;
     progress_ = approachLinear(progress_, open_ ? 1.0 : 0.0, kOptionsOpenSeconds, dt);
+    tabProgress_ = approachLinear(tabProgress_, 1.0, kOptionsTabSwitchSeconds, dt);
     for (std::size_t index = 0; index < itemCount(); ++index) {
         const OptionsItem item = itemFromFlat(index);
         double target = 1.0;
@@ -481,11 +680,59 @@ const OptionsMenuView &OptionsMenuController::view() const noexcept {
 }
 
 /**
+ * @brief Donne les lignes parcourues au clavier dans l'onglet actif.
+ * @param none Aucun paramètre.
+ * @return Lignes globales dans l'ordre de navigation : onglets, contenu, Fermer.
+ */
+std::span<const std::size_t> OptionsMenuController::activeRows() const noexcept {
+    switch (tab_) {
+    case OptionsTab::Graphics:
+        return kGraphicsRows;
+    case OptionsTab::Keys:
+        return kKeysRows;
+    case OptionsTab::General:
+        break;
+    }
+    return kGeneralRows;
+}
+
+/**
+ * @brief Indique si un élément est visible et interactif dans l'onglet actif.
+ * @param item Élément valide.
+ * @return Vrai pour les languettes, Fermer et le contenu de l'onglet actif.
+ */
+bool OptionsMenuController::isItemVisible(OptionsItem item) const noexcept {
+    const auto tab = optionsItemTab(item);
+    return !tab || *tab == tab_;
+}
+
+/**
+ * @brief Change d'onglet : annule la capture et lance la transition du contenu.
+ * @param tab Onglet demandé.
+ * @return Aucun (void).
+ */
+void OptionsMenuController::selectTab(OptionsTab tab) noexcept {
+    if (tab == tab_) {
+        return;
+    }
+    // La pastille repart de sa position affichée, même au milieu d'une transition.
+    const double from = tabIndicatorPosition();
+    tab_ = tab;
+    tabFrom_ = from;
+    tabSlideSign_ = static_cast<double>(tabIndex(tab)) >= from ? 1.0 : -1.0;
+    tabProgress_ = 0.0;
+    capturing_.reset();
+}
+
+/**
  * @brief Donne le nombre d'éléments d'une ligne navigable.
  * @param row Ligne, de 0 à kOptionsRowCount - 1.
  * @return Nombre de colonnes de la ligne.
  */
 std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
+    if (row == kTabsRow) {
+        return kOptionsTabCount;
+    }
     if (row == kLanguageRow) {
         return settings::languageChoices(includePseudo_).size();
     }
@@ -497,6 +744,9 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
     }
     if (row == kStructureRow) {
         return kOptionsStructureCount;
+    }
+    if (row == kDepthBlurRow) {
+        return kOptionsDepthBlurCount;
     }
     if (row >= kFirstBindingRow && row < kResetRow) {
         return kSlotsPerAction;
@@ -512,6 +762,9 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
  */
 OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) const noexcept {
     const std::size_t clamped = std::min(column, rowSize(row) - 1);
+    if (row == kTabsRow) {
+        return {OptionsItemKind::Tab, clamped, 0};
+    }
     if (row == kLanguageRow) {
         return {OptionsItemKind::Language, clamped, 0};
     }
@@ -524,6 +777,9 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
     if (row == kStructureRow) {
         return {OptionsItemKind::Structure, clamped, 0};
     }
+    if (row == kDepthBlurRow) {
+        return {OptionsItemKind::DepthBlur, clamped, 0};
+    }
     if (row >= kFirstBindingRow && row < kResetRow) {
         return {OptionsItemKind::Binding, row - kFirstBindingRow, clamped};
     }
@@ -531,35 +787,21 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
 }
 
 /**
- * @brief Donne la position flat d'un élément dans l'ordre de navigation.
+ * @brief Donne la position flat d'un élément dans l'ordre de navigation de tous les onglets.
  * @param item Élément valide.
  * @return Index de 0 à itemCount() - 1.
  */
 std::size_t OptionsMenuController::flatIndex(OptionsItem item) const noexcept {
-    const std::size_t languages = settings::languageChoices(includePseudo_).size();
-    const std::size_t bindings =
-        languages + kOptionsAmbienceCount + kOptionsQualityCount + kOptionsStructureCount;
-    switch (item.kind) {
-    case OptionsItemKind::Language:
-        return item.index;
-    case OptionsItemKind::Ambience:
-        return languages + item.index;
-    case OptionsItemKind::Quality:
-        return languages + kOptionsAmbienceCount + item.index;
-    case OptionsItemKind::Structure:
-        return languages + kOptionsAmbienceCount + kOptionsQualityCount + item.index;
-    case OptionsItemKind::Binding:
-        return bindings + item.index * kSlotsPerAction + item.slot;
-    case OptionsItemKind::ResetKeys:
-        return bindings + kActionCount * kSlotsPerAction;
-    case OptionsItemKind::Close:
-        break;
+    const RowColumn position = locateItem(item);
+    std::size_t start = 0;
+    for (std::size_t row = 0; row < position.row; ++row) {
+        start += rowSize(row);
     }
-    return bindings + kActionCount * kSlotsPerAction + 1;
+    return start + position.column;
 }
 
 /**
- * @brief Donne le nombre d'éléments interactifs.
+ * @brief Donne le nombre d'éléments interactifs, tous onglets confondus.
  * @param none Aucun paramètre.
  * @return Nombre d'éléments selon la présence de Pseudo.
  */
@@ -585,14 +827,19 @@ OptionsItem OptionsMenuController::itemFromFlat(std::size_t index) const noexcep
 }
 
 /**
- * @brief Place le focus sur une ligne, sur la pastille choisie pour les lignes de choix.
- * @param row Ligne de destination.
+ * @brief Place le focus sur une ligne, sur la pastille choisie pour les lignes de choix et sur
+ *        l'onglet actif pour la ligne des onglets.
+ * @param row Ligne de destination, prise dans activeRows().
  * @param settings Réglages courants.
  * @return Aucun (void).
  */
 void OptionsMenuController::focusRow(std::size_t row, const settings::Settings &settings) noexcept {
+    // Depuis la ligne des onglets, la colonne d'onglet n'a pas de sens pour les touches.
+    const bool fromTabs = focusRow_ == kTabsRow;
     focusRow_ = std::min(row, kOptionsRowCount - 1);
-    if (focusRow_ == kLanguageRow) {
+    if (focusRow_ == kTabsRow) {
+        focusColumn_ = tabIndex(tab_);
+    } else if (focusRow_ == kLanguageRow) {
         focusColumn_ = choiceIndex(settings::languageChoices(includePseudo_), settings.language);
     } else if (focusRow_ == kAmbienceRow) {
         focusColumn_ = choiceIndex(settings::ambienceChoices(), settings.ambience);
@@ -600,13 +847,41 @@ void OptionsMenuController::focusRow(std::size_t row, const settings::Settings &
         focusColumn_ = choiceIndex(settings::qualityChoices(), settings.quality);
     } else if (focusRow_ == kStructureRow) {
         focusColumn_ = choiceIndex(settings::structureStyleChoices(), settings.structureStyle);
+    } else if (focusRow_ == kDepthBlurRow) {
+        focusColumn_ = settings.depthBlur ? 0 : 1;
     } else {
-        focusColumn_ = std::min(focusColumn_, rowSize(focusRow_) - 1);
+        focusColumn_ = fromTabs ? 0 : std::min(focusColumn_, rowSize(focusRow_) - 1);
     }
 }
 
 /**
- * @brief Trouve l'élément sous le pointeur.
+ * @brief Déplace le focus d'une ligne dans l'onglet actif, de façon cyclique.
+ * @param step +1 pour la ligne suivante, -1 pour la précédente.
+ * @param settings Réglages courants.
+ * @return Aucun (void).
+ */
+void OptionsMenuController::moveFocusRow(int step, const settings::Settings &settings) noexcept {
+    const auto rows = activeRows();
+    const auto found = std::ranges::find(rows, focusRow_);
+    const std::size_t position =
+        found == rows.end() ? 0 : static_cast<std::size_t>(found - rows.begin());
+    const std::size_t next =
+        step < 0 ? (position + rows.size() - 1) % rows.size() : (position + 1) % rows.size();
+    focusRow(rows[next], settings);
+}
+
+/**
+ * @brief Donne la position animée de la pastille de l'onglet actif.
+ * @param none Aucun paramètre.
+ * @return Position en rang d'onglet, avec le léger dépassement de easeOutBack.
+ */
+double OptionsMenuController::tabIndicatorPosition() const noexcept {
+    const auto target = static_cast<double>(tabIndex(tab_));
+    return tabFrom_ + (target - tabFrom_) * easeOutBack(tabProgress_);
+}
+
+/**
+ * @brief Trouve l'élément visible sous le pointeur.
  * @param layout Disposition de l'image.
  * @param pointer Position en pixels logiques.
  * @return Élément survolé, ou absence.
@@ -619,7 +894,7 @@ std::optional<OptionsItem> OptionsMenuController::hitTest(const OptionsMenuLayou
     }
     for (std::size_t index = 0; index < itemCount(); ++index) {
         const OptionsItem item = itemFromFlat(index);
-        if (optionsItemBounds(layout, item).contains(pointer)) {
+        if (isItemVisible(item) && optionsItemBounds(layout, item).contains(pointer)) {
             return item;
         }
     }
@@ -628,7 +903,7 @@ std::optional<OptionsItem> OptionsMenuController::hitTest(const OptionsMenuLayou
 
 /**
  * @brief Applique l'effet d'un élément activé au clic ou au clavier.
- * @param item Élément activé.
+ * @param item Élément activé, visible dans l'onglet actif.
  * @param settings Réglages modifiés en place.
  * @param events Conséquences de l'image, complétées sur place.
  * @return Aucun (void).
@@ -636,17 +911,15 @@ std::optional<OptionsItem> OptionsMenuController::hitTest(const OptionsMenuLayou
 void OptionsMenuController::activate(OptionsItem item, settings::Settings &settings,
                                      OptionsMenuEvents &events) {
     // Le focus clavier suit l'élément activé, pour enchaîner au clavier après un clic.
-    const std::size_t flat = flatIndex(item);
-    std::size_t start = 0;
-    for (std::size_t row = 0; row < kOptionsRowCount; ++row) {
-        if (flat < start + rowSize(row)) {
-            focusRow_ = row;
-            focusColumn_ = flat - start;
-            break;
-        }
-        start += rowSize(row);
-    }
+    const RowColumn position = locateItem(item);
+    focusRow_ = position.row;
+    focusColumn_ = position.column;
     switch (item.kind) {
+    case OptionsItemKind::Tab:
+        if (item.index < kTabs.size()) {
+            selectTab(kTabs[item.index]);
+        }
+        break;
     case OptionsItemKind::Language: {
         const auto choice = settings::languageChoices(includePseudo_)[item.index];
         if (settings.language != choice) {
@@ -676,6 +949,14 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
         const auto choice = settings::structureStyleChoices()[item.index];
         if (settings.structureStyle != choice) {
             settings.structureStyle = choice;
+            events.changed = true;
+        }
+        break;
+    }
+    case OptionsItemKind::DepthBlur: {
+        const bool enabled = item.index == 0;
+        if (settings.depthBlur != enabled) {
+            settings.depthBlur = enabled;
             events.changed = true;
         }
         break;
@@ -739,11 +1020,13 @@ void OptionsMenuController::handleCapture(settings::KeyChord chord, settings::Se
 /**
  * @brief Traite une touche de navigation hors capture.
  * @param chord Touche appuyée avec l'état de Ctrl.
+ * @param shift Vrai si Maj est maintenue.
  * @param settings Réglages modifiés en place.
  * @param events Conséquences de l'image, complétées sur place.
  * @return Aucun (void).
  */
-void OptionsMenuController::handleNavigation(settings::KeyChord chord, settings::Settings &settings,
+void OptionsMenuController::handleNavigation(settings::KeyChord chord, bool shift,
+                                             settings::Settings &settings,
                                              OptionsMenuEvents &events) {
     using settings::Key;
     if (chord.key == Key::Escape) {
@@ -751,22 +1034,39 @@ void OptionsMenuController::handleNavigation(settings::KeyChord chord, settings:
         events.closed = true;
         return;
     }
+    const std::size_t current = tabIndex(tab_);
     if (chord.control) {
+        // Ctrl+Tab et Ctrl+Maj+Tab : onglet suivant ou précédent, en boucle, focus sur les onglets.
+        if (chord.key == Key::Tab) {
+            const std::size_t next = shift ? (current + kOptionsTabCount - 1) % kOptionsTabCount
+                                           : (current + 1) % kOptionsTabCount;
+            selectTab(kTabs[next]);
+            focusRow(kTabsRow, settings);
+            keyboardFocus_ = true;
+        }
         return;
     }
     switch (chord.key) {
     case Key::Up:
-        focusRow((focusRow_ + kOptionsRowCount - 1) % kOptionsRowCount, settings);
+        moveFocusRow(-1, settings);
         break;
     case Key::Down:
+        moveFocusRow(1, settings);
+        break;
     case Key::Tab:
-        focusRow((focusRow_ + 1) % kOptionsRowCount, settings);
+        moveFocusRow(shift ? -1 : 1, settings);
         break;
     case Key::Left:
         focusColumn_ = focusColumn_ > 0 ? focusColumn_ - 1 : 0;
+        if (focusRow_ == kTabsRow) {
+            selectTab(kTabs[focusColumn_]);
+        }
         break;
     case Key::Right:
         focusColumn_ = std::min(focusColumn_ + 1, rowSize(focusRow_) - 1);
+        if (focusRow_ == kTabsRow) {
+            selectTab(kTabs[focusColumn_]);
+        }
         break;
     case Key::Enter:
     case Key::Space:
@@ -806,17 +1106,31 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
     const double grow = open_ ? easeOutBack(progress_) : progress_;
     view_.panelScale = kOptionsClosedScale + (1.0 - kOptionsClosedScale) * grow;
     view_.alpha = progress_;
+    view_.tab = tab_;
+    view_.tabProgress = tabProgress_;
+    // Le contenu entrant apparaît en fondu en glissant de quelques pixels vers sa place.
+    const double settle = easeOutCubic(tabProgress_);
+    view_.contentAlpha = settle;
+    view_.contentOffset = (1.0 - settle) * kOptionsTabSlide * layout.scale * tabSlideSign_;
+    const Rect &first = layout.tabs[0];
+    const double pitch = layout.tabs[1].x - first.x;
+    view_.tabIndicator = {first.x + tabIndicatorPosition() * pitch, first.y, first.width,
+                          first.height};
     view_.keyboardFocus = keyboardFocus_;
     view_.capturing = capturing_;
     view_.capturePulse =
         0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * pulseSeconds_ / kOptionsCapturePulsePeriod);
     view_.notice = notice_;
-    view_.itemCount = itemCount();
     const OptionsItem focused = itemAt(focusRow_, focusColumn_);
     const auto languages = settings::languageChoices(includePseudo_);
-    for (std::size_t index = 0; index < view_.itemCount; ++index) {
+    std::size_t count = 0;
+    for (std::size_t index = 0; index < itemCount() && count < view_.items.size(); ++index) {
         const OptionsItem item = itemFromFlat(index);
-        auto &entry = view_.items[index];
+        if (!isItemVisible(item)) {
+            continue;
+        }
+        auto &entry = view_.items[count];
+        ++count;
         entry = {};
         entry.item = item;
         entry.bounds = optionsItemBounds(layout, item);
@@ -825,6 +1139,10 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
         entry.focused = focused == item;
         entry.capturing = capturing_ == item;
         switch (item.kind) {
+        case OptionsItemKind::Tab:
+            entry.selected = item.index == tabIndex(tab_);
+            entry.labelKey = optionsTabLabelKey(kTabs[item.index]);
+            break;
         case OptionsItemKind::Language:
             entry.selected = languages[item.index] == settings.language;
             entry.labelKey = settings::languageLabelKey(languages[item.index]);
@@ -847,6 +1165,12 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             entry.labelKey = settings::structureStyleLabelKey(value);
             break;
         }
+        case OptionsItemKind::DepthBlur: {
+            const bool enabled = item.index == 0;
+            entry.selected = enabled == settings.depthBlur;
+            entry.labelKey = depthBlurLabelKey(enabled);
+            break;
+        }
         case OptionsItemKind::Binding: {
             const auto chord =
                 settings.bindings.chords(settings::allActions()[item.index])[item.slot];
@@ -867,6 +1191,7 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             break;
         }
     }
+    view_.itemCount = count;
 }
 
 } // namespace tinytracks::ui

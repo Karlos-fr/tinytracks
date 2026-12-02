@@ -396,6 +396,32 @@ void testStructureStyle() {
 }
 
 /**
+ * @brief Vérifie le flou de profondeur : défaut, écriture, lecture, absence et refus de type.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testDepthBlur() {
+    require(Settings{}.depthBlur, "depth blur on by default");
+    const std::string on = serializeSettings(Settings{});
+    require(on.find("    \"depth_blur\": true") != std::string::npos, "default blur written");
+    Settings sharp;
+    sharp.depthBlur = false;
+    const std::string text = serializeSettings(sharp);
+    require(text.find("    \"depth_blur\": false") != std::string::npos &&
+                text.find("\"format_version\": 1") != std::string::npos,
+            "disabled blur written, format version unchanged");
+    const auto parsed = parseSettings(text, Settings{});
+    require(parsed && !parsed->depthBlur && *parsed == sharp, "blur round-trip");
+    // Un fichier antérieur sans la propriété garde la valeur de repli.
+    const auto older = parseSettings(R"({"format_version": 1, "language": "fr"})", sharp);
+    require(older && !older->depthBlur, "absent blur keeps fallback");
+    const auto fresh = parseSettings(R"({"format_version": 1})", Settings{});
+    require(fresh && fresh->depthBlur, "absent blur is on");
+    const auto read = parseSettings(R"({"format_version": 1, "depth_blur": true})", sharp);
+    require(read && read->depthBlur, "blur read");
+}
+
+/**
  * @brief Vérifie qu'un document invalide est refusé avec le bon motif.
  * @param text Document JSON.
  * @param expected Motif attendu.
@@ -441,6 +467,12 @@ void testJsonRejections() {
                     SettingsErrorCode::UnknownValue, "structure style is case sensitive");
     requireRejected(R"({"format_version": 1, "structure_style": 1})", SettingsErrorCode::WrongType,
                     "numeric structure style");
+    requireRejected(R"({"format_version": 1, "depth_blur": "false"})", SettingsErrorCode::WrongType,
+                    "string depth blur");
+    requireRejected(R"({"format_version": 1, "depth_blur": 0})", SettingsErrorCode::WrongType,
+                    "numeric depth blur");
+    requireRejected(R"({"format_version": 1, "depth_blur": null})", SettingsErrorCode::WrongType,
+                    "null depth blur");
     requireRejected(R"({"format_version": 1, "key_bindings": []})", SettingsErrorCode::NotObject,
                     "bindings not object");
     requireRejected(R"({"format_version": 1, "key_bindings": {"jump": ["j"]}})",
@@ -572,6 +604,7 @@ int main() {
         testLanguage();
         testJsonRoundTrip();
         testStructureStyle();
+        testDepthBlur();
         testJsonRejections();
         testStore();
         std::cout << "Settings: PASS\n";

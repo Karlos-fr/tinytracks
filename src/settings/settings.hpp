@@ -1,6 +1,7 @@
 /**
  * @file settings.hpp
- * @brief Déclare les réglages du joueur (langue, ambiance, qualité, touches) et leur
+ * @brief Déclare les réglages du joueur (langue, ambiance, qualité, ouvrages, flou de
+ *        profondeur, touches) et leur
  *        sérialisation JSON stricte, indépendante du monde et du moteur.
  */
 #pragma once
@@ -78,6 +79,11 @@ struct Settings {
      *        bois et laiton si elle est absente.
      */
     StructureStyle structureStyle{StructureStyle::WoodBrass};
+    /**
+     * @brief Flou de profondeur (tilt-shift) du rendu ; propriété facultative « depth_blur » de
+     *        settings.json (format 1 inchangé), activé si elle est absente.
+     */
+    bool depthBlur{true};
     /** @brief Affectations des actions réaffectables. */
     KeyBindings bindings{};
 

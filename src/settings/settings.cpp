@@ -90,6 +90,8 @@ constexpr std::string_view kAmbienceField{"ambience"};
 constexpr std::string_view kQualityField{"graphics_quality"};
 /** @brief Propriété facultative du style des ouvrages. */
 constexpr std::string_view kStructureStyleField{"structure_style"};
+/** @brief Propriété facultative du flou de profondeur (booléen JSON). */
+constexpr std::string_view kDepthBlurField{"depth_blur"};
 /** @brief Propriété des affectations de touches. */
 constexpr std::string_view kBindingsField{"key_bindings"};
 
@@ -359,6 +361,7 @@ std::string serializeSettings(const Settings &settings) {
     document[std::string(kQualityField)] = std::string(qualityName(settings.quality));
     document[std::string(kStructureStyleField)] =
         std::string(structureStyleName(settings.structureStyle));
+    document[std::string(kDepthBlurField)] = settings.depthBlur;
     nlohmann::ordered_json bindings = nlohmann::ordered_json::object();
     for (const Action action : allActions()) {
         nlohmann::ordered_json chords = nlohmann::ordered_json::array();
@@ -415,7 +418,8 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
     }
     for (const auto &[name, value] : document.items()) {
         if (name != kVersionField && name != kLanguageField && name != kAmbienceField &&
-            name != kQualityField && name != kStructureStyleField && name != kBindingsField) {
+            name != kQualityField && name != kStructureStyleField && name != kDepthBlurField &&
+            name != kBindingsField) {
             return fail(SettingsErrorCode::UnknownField, name);
         }
     }
@@ -457,6 +461,12 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
             return std::unexpected(value.error());
         }
         result.structureStyle = *value;
+    }
+    if (const auto node = document.find(kDepthBlurField); node != document.end()) {
+        if (!node->is_boolean()) {
+            return fail(SettingsErrorCode::WrongType, std::string(kDepthBlurField));
+        }
+        result.depthBlur = node->get<bool>();
     }
     if (const auto node = document.find(kBindingsField); node != document.end()) {
         auto bindings = readBindings(*node, fallback.bindings);

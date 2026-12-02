@@ -1,7 +1,7 @@
 /**
  * @file render_preferences.hpp
- * @brief Fait correspondre l'ambiance et la qualité choisies dans les réglages du joueur aux
- *        préréglages du rendu « jouet », sans dépendre de Raylib.
+ * @brief Fait correspondre l'ambiance, la qualité et le flou de profondeur choisis dans les
+ *        réglages du joueur aux préréglages du rendu « jouet », sans dépendre de Raylib.
  */
 #pragma once
 
@@ -87,11 +87,12 @@ toGraphicsQuality(rendering::RenderQuality quality) noexcept {
 /**
  * @brief Extrait des réglages du joueur ceux qui concernent le rendu.
  * @param settings Réglages complets du joueur.
- * @return Ambiance et qualité à transmettre au renderer.
+ * @return Ambiance, qualité et flou de profondeur à transmettre au renderer.
  */
 [[nodiscard]] constexpr rendering::RenderSettings
 toRenderSettings(const settings::Settings &settings) noexcept {
-    return {toAmbiencePreset(settings.ambience), toRenderQuality(settings.quality)};
+    return {toAmbiencePreset(settings.ambience), toRenderQuality(settings.quality),
+            settings.depthBlur};
 }
 
 } // namespace tinytracks::app
