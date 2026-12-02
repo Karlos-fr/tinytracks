@@ -75,12 +75,12 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
 
     editor.selectPiece(0);
     editor.rotate();
-    require(editor.placementHeading() == 4, "rotation by 45 degrees");
+    require(editor.placementHeading() == 2, "rotation by 22.5 degrees");
     const core::Vec3 free{20.0, 0.0, 20.0};
     editor.updatePreview(free);
     const auto preview = requireValue(editor.preview(), "free preview");
     require(editor.previewAllowed() && preview.type.value == editor::kPalettePieces[0] &&
-                preview.pose.heading == 4,
+                preview.pose.heading == 2,
             "free preview allowed with rotation");
 
     editor.updatePreview(std::nullopt);
@@ -102,7 +102,14 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
     editor.cancel();
     require(!editor.activePiece() && !editor.preview() && !editor.selectedRail(),
             "cancel returns to selection mode");
-    require(editor.tap(groundAt(placed.pose)) && editor.selectedRail() == placed.id,
+    // Toucher le milieu du rail : l'empreinte s'arrête juste avant les raccords.
+    const auto exit = requireValue(
+        railway::positionPort(piece(catalog, "rail.straight").ports[1].geometry, placed.pose),
+        "placed rail exit");
+    auto middle = groundAt(placed.pose);
+    middle.x = (middle.x + exit.point.x) / 2;
+    middle.z = (middle.z + exit.point.z) / 2;
+    require(editor.tap(middle) && editor.selectedRail() == placed.id,
             "selection tap finds the rail");
     require(editor.removeSelected() && editor.rails().empty() && !editor.selectedRail(),
             "selected rail removed");
@@ -126,16 +133,16 @@ void checkSnappedEditing(const tinytracks::railway::RailCatalog &catalog) {
     require(editor.load(catalog, std::move(showcase)), "showcase load");
     const auto initialRails = editor.rails().size();
     const auto initialLinks = editor.network().externalCount();
-    require(initialRails == 4 && initialLinks == 3, "showcase circuit and links");
+    require(initialRails == 5 && initialLinks == 4, "showcase circuit and links");
 
     const auto &lastPiece = piece(catalog, last.type.value);
     const auto target =
         requireValue(railway::positionPort(lastPiece.ports[1].geometry, last.pose), "last output");
     const auto exact = requireValue(
-        railway::snapRailPose(piece(catalog, "rail.straight_2").ports[0].geometry, target),
+        railway::snapRailPose(piece(catalog, "rail.straight").ports[0].geometry, target),
         "exact continuation");
     editor.selectPiece(0);
-    for (unsigned turn = 0; turn < 8 && editor.placementHeading() != exact.heading; ++turn) {
+    for (unsigned turn = 0; turn < 16 && editor.placementHeading() != exact.heading; ++turn) {
         editor.rotate();
     }
     require(editor.placementHeading() == exact.heading, "continuation heading reachable");

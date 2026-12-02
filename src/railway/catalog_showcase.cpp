@@ -1,6 +1,6 @@
 /**
  * @file catalog_showcase.cpp
- * @brief Assemble la présentation des quatre références V4 par leurs ports.
+ * @brief Assemble la présentation des cinq pièces du kit par leurs ports.
  */
 #include "catalog_showcase.hpp"
 
@@ -19,12 +19,13 @@ struct ShowcasePiece {
     std::string_view output;
 };
 
-/** @brief Ordre qui montre une droite, une courbe et les deux aiguillages V4. */
+/** @brief Ordre qui montre le droit, la courbe, les deux aiguillages et le croisement. */
 constexpr std::array kShowcasePieces{
-    ShowcasePiece{"rail.straight_2", "exit"},
-    ShowcasePiece{"rail.curve_r72_45", "exit"},
-    ShowcasePiece{"rail.turnout_r40_right", "diverging"},
-    ShowcasePiece{"rail.turnout_r104_right", "straight"},
+    ShowcasePiece{"rail.straight", "exit"},
+    ShowcasePiece{"rail.curve_r40", "exit"},
+    ShowcasePiece{"rail.turnout_r40_right", "straight"},
+    ShowcasePiece{"rail.crossing_90", "exit"},
+    ShowcasePiece{"rail.turnout_r40_left", "straight"},
 };
 
 /**
@@ -58,14 +59,15 @@ findPort(const tinytracks::railway::CatalogPiece &piece, std::string_view id) no
 namespace tinytracks::railway {
 
 /**
- * @brief Assemble droit, courbe, R40 et R104 en utilisant uniquement leurs ports catalogue.
+ * @brief Assemble les cinq pièces du kit en utilisant uniquement leurs ports catalogue.
  * @param catalog Catalogue validé qui fournit géométrie et identifiants stables.
- * @return Liste de quatre rails raccordés ou erreur de cohérence.
+ * @return Liste de cinq rails raccordés ou erreur de cohérence.
  */
 std::expected<PlacedRailList, CatalogShowcaseError>
 makeCatalogShowcase(const RailCatalog &catalog) {
     PlacedRailList rails;
-    auto pose = makeRailPose({-4.0, 3.0}, 0, 0);
+    // La chaîne d'environ 14 unités part vers -Z ; ce départ la place à droite du menu.
+    auto pose = makeRailPose({2.5, 5.5}, 0, 0);
     if (!pose) {
         return std::unexpected(CatalogShowcaseError::InvalidGeometry);
     }

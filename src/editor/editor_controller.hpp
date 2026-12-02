@@ -21,8 +21,9 @@
 namespace tinytracks::editor {
 
 /** @brief Ordre stable des types proposés dans la palette ; sert aussi de clés de traduction. */
-inline constexpr std::array<std::string_view, 4> kPalettePieces{
-    "rail.straight_2", "rail.curve_r72_45", "rail.turnout_r40_right", "rail.turnout_r104_right"};
+inline constexpr std::array<std::string_view, 5> kPalettePieces{
+    "rail.straight", "rail.curve_r40", "rail.turnout_r40_left", "rail.turnout_r40_right",
+    "rail.crossing_90"};
 
 /**
  * @brief Possède le circuit en cours d'édition et applique les commandes du joueur.
@@ -56,7 +57,7 @@ public:
     void selectPiece(std::size_t index) noexcept;
 
     /**
-     * @brief Tourne la rotation de pose de 45 degrés dans le sens horaire.
+     * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */

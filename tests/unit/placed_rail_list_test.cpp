@@ -38,30 +38,30 @@ void checkOperations() {
     require(rails.add(core::TypeId{"Rail.Invalid"}, {}).error() ==
                 railway::RailPlacementError::InvalidType,
             "invalid type accepted");
-    require(rails.add(core::TypeId{"rail.straight_2"}, {0, 0, 0, 32}).error() ==
+    require(rails.add(core::TypeId{"rail.straight"}, {0, 0, 0, 32}).error() ==
                 railway::RailPlacementError::InvalidPose,
             "invalid heading accepted");
-    require(rails.add(core::TypeId{"rail.straight_2"}, {64000001, 0, 0, 0}).error() ==
+    require(rails.add(core::TypeId{"rail.straight"}, {64000001, 0, 0, 0}).error() ==
                 railway::RailPlacementError::OutOfBounds,
             "position outside board accepted");
 
     const auto oblique =
         requireValue(railway::makeRailPose({1.234567, -2.345678}, 2, 3), "oblique pose");
     const auto first =
-        requireValue(rails.add(core::TypeId{"rail.curve_r72_45"}, oblique), "first rail");
+        requireValue(rails.add(core::TypeId{"rail.curve_r40"}, oblique), "first rail");
     require(first.value == 1, "first stable identifier");
     const auto *found = rails.find(first);
-    require(found != nullptr && found->type.value == "rail.curve_r72_45" &&
-                found->pose.x == 1234567 && found->pose.z == -2345678 && found->pose.heading == 3,
+    require(found != nullptr && found->type.value == "rail.curve_r40" && found->pose.x == 1234567 &&
+                found->pose.z == -2345678 && found->pose.heading == 3,
             "oblique rail lookup");
-    require(rails.add(core::TypeId{"rail.straight_2"}, oblique).error() ==
+    require(rails.add(core::TypeId{"rail.straight"}, oblique).error() ==
                 railway::RailPlacementError::DuplicatePose,
             "duplicate pose accepted");
 
     auto rotated = oblique;
     rotated.heading = 4;
     const auto second =
-        requireValue(rails.add(core::TypeId{"rail.straight_2"}, rotated), "rotated rail");
+        requireValue(rails.add(core::TypeId{"rail.straight"}, rotated), "rotated rail");
     require(second.value == 2 && rails.size() == 2, "distinct pose rejected");
     require(rails.remove(first).has_value() && rails.find(first) == nullptr &&
                 rails.find(second) != nullptr && rails.rails().front().id == second,
@@ -85,11 +85,11 @@ void checkCapacity() {
     for (std::size_t index = 0; index < railway::PlacedRailList::kCapacity; ++index) {
         const railway::RailPose pose{static_cast<std::int64_t>(index) * 1000, 0, 0, 0};
         const auto id =
-            requireValue(rails.add(core::TypeId{"rail.straight_2"}, pose), "capacity fill");
+            requireValue(rails.add(core::TypeId{"rail.straight"}, pose), "capacity fill");
         require(id.value == index + 1, "non-monotone identifier");
     }
     require(rails.size() == railway::PlacedRailList::kCapacity, "wrong capacity");
-    require(rails.add(core::TypeId{"rail.straight_2"}, {1000000, 0, 0, 0}).error() ==
+    require(rails.add(core::TypeId{"rail.straight"}, {1000000, 0, 0, 0}).error() ==
                 railway::RailPlacementError::CapacityReached,
             "capacity overflow accepted");
 }

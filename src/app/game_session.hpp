@@ -235,29 +235,30 @@ private:
      */
     void draw(const ui::MenuLayout &layout, double interpolation) {
         const auto &pieces = editor::kPalettePieces;
-        renderer_.draw({scene_,
-                        world::FlatBoard::kHalfExtent,
-                        editor_.rails(),
-                        editor_.preview(),
-                        editor_.previewAllowed(),
-                        editor_.selectedRail(),
-                        camera_.view(),
-                        layout,
-                        catalogs_.text("ui.menu.title"),
-                        catalogs_.text("ui.menu.language"),
-                        catalogs_.text("ui.menu.recenter"),
-                        catalogs_.text("ui.menu.orbit"),
-                        catalogs_.text("ui.menu.zoom"),
-                        catalogs_.text("ui.editor.palette"),
-                        {catalogs_.text(pieces[0]), catalogs_.text(pieces[1]),
-                         catalogs_.text(pieces[2]), catalogs_.text(pieces[3])},
-                        catalogs_.text("ui.editor.rotate"),
-                        catalogs_.text("ui.editor.delete"),
-                        editor_.activePiece(),
-                        camera_.zoomFraction(),
-                        selected_,
-                        simulation_.ticks(),
-                        interpolation});
+        renderer_.draw(
+            {scene_,
+             world::FlatBoard::kHalfExtent,
+             editor_.rails(),
+             editor_.preview(),
+             editor_.previewAllowed(),
+             editor_.selectedRail(),
+             camera_.view(),
+             layout,
+             catalogs_.text("ui.menu.title"),
+             catalogs_.text("ui.menu.language"),
+             catalogs_.text("ui.menu.recenter"),
+             catalogs_.text("ui.menu.orbit"),
+             catalogs_.text("ui.menu.zoom"),
+             catalogs_.text("ui.editor.palette"),
+             {catalogs_.text(pieces[0]), catalogs_.text(pieces[1]), catalogs_.text(pieces[2]),
+              catalogs_.text(pieces[3]), catalogs_.text(pieces[4])},
+             catalogs_.text("ui.editor.rotate"),
+             catalogs_.text("ui.editor.delete"),
+             editor_.activePiece(),
+             camera_.zoomFraction(),
+             selected_,
+             simulation_.ticks(),
+             interpolation});
     }
 
     /** @brief Renderer non propriétaire. */

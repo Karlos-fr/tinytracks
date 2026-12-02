@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """@file generate.py
-@brief Produit les références de rails droits et courbes et leurs aperçus 3D.
+@brief Produit les rails droits, courbes et croisements du kit et leurs aperçus 3D.
 """
 import argparse
 import json
@@ -116,18 +116,24 @@ class Model:
         if end>start:
             self.add(role,sweep(path,start,end,offset,taper),node)
 
-    def tie(self,path,s,width=None,shift=0.,chairs=True):
-        """Ajoute une traverse chanfreinée et ses attaches stylisées."""
-        p,t=frame(path,s,shift); p[1]=.021
-        self.add('tie',box(p,(WIDTH if width is None else width,.042,TIE_THICKNESS),t))
+    def tie(self,path,s,width=None,shift=0.,chairs=True,part='full'):
+        """Ajoute une traverse chanfreinée et ses attaches stylisées.
+
+        Une traverse d'extrémité (part='start' ou 'end') n'est qu'une demi-traverse
+        coupée au raccord : deux pièces raccordées forment ainsi une seule traverse.
+        """
+        center,depth=half_station(s,TIE_THICKNESS,part)
+        p,t=frame(path,center,shift); p[1]=.021
+        self.add('tie',box(p,(WIDTH if width is None else width,.042,depth),t))
         if chairs:
             for offset in (-GAUGE/2, GAUGE/2):
-                self.chair(path,s,offset)
+                self.chair(path,s,offset,part)
 
-    def chair(self,path,s,offset):
-        """Ajoute un patin et deux attaches discrètes au pied du rail."""
-        p,t=frame(path,s,offset); p[1]=.043
-        self.add('chair',box(p,(.105,.018,.077),t,.004))
+    def chair(self,path,s,offset,part='full'):
+        """Ajoute un patin au pied du rail, coupé de moitié au raccord si nécessaire."""
+        center,depth=half_station(s,.077,part)
+        p,t=frame(path,center,offset); p[1]=.043
+        self.add('chair',box(p,(.105,.018,depth),t,.004))
 
     def scene(self):
         """Construit une scène GLB avec les groupes de géométrie nommés."""
@@ -139,6 +145,23 @@ class Model:
         return scene
 
 
+def half_station(s, depth, part):
+    """Retourne le centre et la profondeur d'un élément entier ou coupé au raccord."""
+    if part=='start':
+        return s+depth/4, depth/2
+    if part=='end':
+        return s-depth/4, depth/2
+    assert part=='full'
+    return s, depth
+
+
+def tie_stations(length):
+    """Répartit les traverses régulièrement, les deux extrêmes étant des demi-traverses."""
+    count=max(1,round(length/TIE_SPACING))
+    return [(length*k/count, 'start' if k==0 else 'end' if k==count else 'full')
+            for k in range(count+1)]
+
+
 def port(path,s,sign):
     """Décrit la position et la tangente sortante de l'axe de voie."""
     x,z,t=path(s)
@@ -148,12 +171,41 @@ def port(path,s,sign):
 def plain(name,path,length,radius=None,angle=None):
     """Crée un droit ou une courbe à double file de rails et traverses régulières."""
     m=Model()
-    for s in np.linspace(TIE_MARGIN,length-TIE_MARGIN, max(2,round((length-2*TIE_MARGIN)/TIE_SPACING)+1)):
-        m.tie(path,s)
+    for s,part in tie_stations(length):
+        m.tie(path,s,part=part)
     for o in (-GAUGE/2,GAUGE/2):
         m.rail(path,0,length,o)
     return m,{'id':name,'length':length,'radius':radius,'angle_deg':angle,
               'ports':[port(path,0,-1),port(path,length,1)]}
+
+
+def crossing(name,length):
+    """Crée un croisement à 90° : voie principale continue, voie croisée interrompue.
+
+    Les rails de la voie croisée s'arrêtent de part et d'autre des rails principaux
+    (ornière de 0,08 unité). Une plaque centrale remplace les traverses dans la
+    zone commune pour éviter deux planches superposées.
+    """
+    half=length/2
+    g=GAUGE/2
+    across=lambda s: (-half+s, -half, math.pi/2)
+    m=Model()
+    reserved=WIDTH/2+TIE_THICKNESS/2+.01
+    for path in (straight, across):
+        for s,part in tie_stations(length):
+            if abs(s-half)>=reserved:
+                m.tie(path,s,part=part)
+    m.add('tie',box((0.,.021,-half),(WIDTH,.042,WIDTH),0.))
+    for o in (-g,g):
+        m.rail(straight,0,length,o)
+    gap=.08
+    cuts=[0.,half-g-gap/2,half-g+gap/2,half+g-gap/2,half+g+gap/2,length]
+    for o in (-g,g):
+        for start,end in zip(cuts[0::2],cuts[1::2]):
+            m.rail(across,start,end,o)
+    return m,{'id':name,'length':length,'radius':None,'angle_deg':90,
+              'ports':[port(straight,0,-1),port(straight,length,1),
+                       port(across,0,-1),port(across,length,1)]}
 
 
 def render(scene,path,top=False):
@@ -216,10 +268,12 @@ def main():
     manifest={'gauge':GAUGE,'width':WIDTH,'rail_top':TOP,'pieces':[]}
     for piece in catalogue['pieces']:
         family=piece['family']
-        if family not in ('straight','curve'):
+        if family not in ('straight','curve','crossing'):
             continue
         geometry=piece['geometry']
-        if family=='straight':
+        if family=='crossing':
+            model,desc=crossing(piece['id'],geometry['length'])
+        elif family=='straight':
             length=geometry['length']
             path=straight
             radius=angle=None
@@ -229,7 +283,8 @@ def main():
             radians=math.radians(angle)
             length=radius*radians
             path=lambda station, r=radius, a=radians: curve(station,r,a)
-        model,desc=plain(piece['id'],path,length,radius,angle)
+        if family!='crossing':
+            model,desc=plain(piece['id'],path,length,radius,angle)
         verify_export_ports(piece,desc['ports'])
         scene=model.scene()
         name=piece['id'].removeprefix('rail.')

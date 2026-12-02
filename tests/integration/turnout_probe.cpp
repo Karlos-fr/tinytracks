@@ -104,7 +104,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     SetConfigFlags(FLAG_MSAA_4X_HINT);
-    InitWindow(1200, 900, "TinyTracks - R104");
+    InitWindow(1200, 900, "TinyTracks - aiguillage R40");
     Model a = LoadModel(argv[1]);
     Model b = LoadModel(argv[2]);
     bool ok = IsModelValid(a) && IsModelValid(b) && a.meshCount == b.meshCount;

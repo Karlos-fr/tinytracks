@@ -4,6 +4,7 @@
  */
 #include "railway/rail_catalog.hpp"
 
+#include <cstddef>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -54,15 +55,28 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 4, "expected four reference pieces");
+        require(catalog.pieces.size() == 5, "expected five kit pieces");
         require(catalog.gauge == 360 && catalog.sleeperWidth == .6, "wrong dimensions");
-        require(catalog.pieces[2].ports.size() == 3 && catalog.pieces[2].routes.size() == 2 &&
-                    catalog.pieces[2].mobileNodes.size() == 4,
-                "turnout contract");
-        require(catalog.pieces[2].modelPath.ends_with("-direct.glb") &&
-                    catalog.pieces[2].animatedModelPath.ends_with("-anime.glb") &&
-                    catalog.pieces[2].divergingModelPath.ends_with("-devie.glb"),
-                "turnout asset separation");
+        for (const std::size_t index : {2U, 3U}) {
+            const auto &turnout = catalog.pieces[index];
+            require(turnout.ports.size() == 3 && turnout.routes.size() == 2 &&
+                        turnout.mobileNodes.size() == 4,
+                    "turnout contract");
+            require(turnout.modelPath.ends_with(".glb") &&
+                        turnout.animatedModelPath.ends_with("_animated.glb") &&
+                        turnout.divergingModelPath.ends_with("_diverging.glb"),
+                    "turnout asset separation");
+        }
+        // Les deux aiguillages sont symétriques par rapport à la voie directe.
+        const auto &left = catalog.pieces[2].ports[2].geometry;
+        const auto &right = catalog.pieces[3].ports[2].geometry;
+        require(left.point.x < 0 && left.point.x == -right.point.x &&
+                    left.point.z == right.point.z && left.heading + right.heading == 32,
+                "left turnout is not the mirror of the right turnout");
+        const auto &crossing = catalog.pieces[4];
+        require(crossing.family == "crossing" && crossing.ports.size() == 4 &&
+                    crossing.routes.size() == 2 && crossing.mobileNodes.empty(),
+                "crossing contract");
         auto json = nlohmann::json::parse(source);
         json["pieces"][0]["model"] = "../outside.glb";
         mustReject(json, "path traversal accepted");
@@ -87,6 +101,21 @@ int main(int argc, char **argv) {
         json = nlohmann::json::parse(source);
         json["pieces"][1]["ports"][1]["point"][0] = 0;
         mustReject(json, "inconsistent analytical exit accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][2]["ports"][2]["heading"] = 2;
+        mustReject(json, "left turnout with a right-hand exit accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][3]["geometry"].erase("hand");
+        mustReject(json, "turnout without hand accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][4]["ports"][2]["point"][1] = -0.9;
+        mustReject(json, "off-centre crossing port accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][4]["routes"][1]["to"] = "exit";
+        mustReject(json, "crossing route to the wrong port accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][4]["ports"].erase(3);
+        mustReject(json, "three-port crossing accepted");
         std::cout << "Rail catalog runtime: PASS\n";
         return 0;
     } catch (const std::exception &error) {

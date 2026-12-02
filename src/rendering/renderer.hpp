@@ -55,8 +55,8 @@ struct RenderFrame {
     std::string_view zoomLabel;
     /** @brief Titre traduit de la palette. */
     std::string_view paletteLabel;
-    /** @brief Noms traduits des quatre types de rails. */
-    std::array<std::string_view, 4> pieceLabels;
+    /** @brief Noms traduits des cinq types de rails de la palette. */
+    std::array<std::string_view, 5> pieceLabels;
     /** @brief Libellé traduit de la rotation de pièce. */
     std::string_view rotatePieceLabel;
     /** @brief Libellé traduit de la suppression. */

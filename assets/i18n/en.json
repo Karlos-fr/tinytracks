@@ -9,8 +9,9 @@
     "ui.editor.delete": "Delete selected",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",
-    "rail.straight_2": "Straight 2 units",
-    "rail.curve_r72_45": "Curve R72 45°",
-    "rail.turnout_r40_right": "Right turnout R40",
-    "rail.turnout_r104_right": "Right turnout R104"
+    "rail.straight": "Straight",
+    "rail.curve_r40": "Curve R40",
+    "rail.turnout_r40_left": "Left turnout",
+    "rail.turnout_r40_right": "Right turnout",
+    "rail.crossing_90": "90° crossing"
 }

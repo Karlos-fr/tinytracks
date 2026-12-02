@@ -60,8 +60,8 @@ struct MenuLayout {
     bool editorVisible{};
     /** @brief Libellé de la palette de rails. */
     Rect paletteTitle{};
-    /** @brief Boutons des quatre références du catalogue. */
-    std::array<Rect, 4> pieces{};
+    /** @brief Boutons des cinq pièces du kit, dans l'ordre de la palette. */
+    std::array<Rect, 5> pieces{};
     /** @brief Bouton de rotation de l'aperçu. */
     Rect rotatePiece{};
     /** @brief Bouton de suppression de la sélection. */
@@ -83,21 +83,23 @@ inline MenuLayout makeMenuLayout(core::Viewport viewport) noexcept {
     const auto row = [scale, width](double y, double height) {
         return Rect{18.0 * scale, y * scale, width, height * scale};
     };
-    const bool editorVisible = viewport.height >= 570.0;
-    return {true,
-            18.0 * scale,
-            {8.0 * scale, 8.0 * scale, 244.0 * scale, (editorVisible ? 448.0 : 228.0) * scale},
-            row(18.0, 25.0),
-            row(47.0, 36.0),
-            row(88.0, 36.0),
-            row(129.0, 36.0),
-            row(172.0, 20.0),
-            row(195.0, 28.0),
-            editorVisible,
-            row(228.0, 18.0),
-            {row(248.0, 28.0), row(280.0, 28.0), row(312.0, 28.0), row(344.0, 28.0)},
-            row(378.0, 28.0),
-            row(412.0, 28.0)};
+    // Le bas du panneau éditeur est à 468 × scale, soit 585 pixels à l'échelle maximale.
+    const bool editorVisible = viewport.height >= 590.0;
+    return {
+        true,
+        18.0 * scale,
+        {8.0 * scale, 8.0 * scale, 244.0 * scale, (editorVisible ? 460.0 : 228.0) * scale},
+        row(18.0, 25.0),
+        row(47.0, 36.0),
+        row(88.0, 36.0),
+        row(129.0, 36.0),
+        row(172.0, 20.0),
+        row(195.0, 28.0),
+        editorVisible,
+        row(228.0, 18.0),
+        {row(248.0, 26.0), row(278.0, 26.0), row(308.0, 26.0), row(338.0, 26.0), row(368.0, 26.0)},
+        row(398.0, 28.0),
+        row(430.0, 28.0)};
 }
 
 /** @brief Commandes produites par les widgets et indication de capture. */
@@ -176,7 +178,8 @@ public:
                 result.orbit = capture_ == Capture::Orbit && layout.orbit.contains(input.pointer);
                 const auto captureValue = static_cast<unsigned>(capture_);
                 const auto firstPiece = static_cast<unsigned>(Capture::Piece0);
-                if (captureValue >= firstPiece && captureValue < firstPiece + 4) {
+                if (captureValue >= firstPiece &&
+                    captureValue < firstPiece + layout.pieces.size()) {
                     const auto index = captureValue - firstPiece;
                     if (layout.pieces[index].contains(input.pointer)) {
                         result.piece = index;
@@ -216,14 +219,16 @@ private:
         Orbit,
         /** @brief Curseur de zoom. */
         Zoom,
-        /** @brief Première des quatre références de la palette. */
+        /** @brief Première des cinq pièces de la palette. */
         Piece0,
-        /** @brief Deuxième référence de la palette. */
+        /** @brief Deuxième pièce de la palette. */
         Piece1,
-        /** @brief Troisième référence de la palette. */
+        /** @brief Troisième pièce de la palette. */
         Piece2,
-        /** @brief Quatrième référence de la palette. */
+        /** @brief Quatrième pièce de la palette. */
         Piece3,
+        /** @brief Cinquième pièce de la palette. */
+        Piece4,
         /** @brief Rotation de l'aperçu. */
         RotatePiece,
         /** @brief Suppression de la sélection. */

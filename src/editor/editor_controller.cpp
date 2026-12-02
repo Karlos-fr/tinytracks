@@ -12,8 +12,8 @@
 
 namespace {
 
-/** @brief Pas de rotation de la palette : 4 × 11,25 degrés, soit 45 degrés. */
-constexpr unsigned kRotationStep{4};
+/** @brief Pas de rotation de la palette : 2 × 11,25 degrés, soit l'angle d'une courbe R40. */
+constexpr unsigned kRotationStep{2};
 
 } // namespace
 
@@ -64,7 +64,7 @@ void EditorController::selectPiece(std::size_t index) noexcept {
 }
 
 /**
- * @brief Tourne la rotation de pose de 45 degrés dans le sens horaire.
+ * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */

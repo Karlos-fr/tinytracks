@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """@file animate_turnout.py
-@brief Produit les aiguillages de référence R40 et R104 avec cœur à ornières et mécanisme animé.
+@brief Produit les aiguillages gauche et droit du kit avec cœur à ornières et mécanisme animé.
 """
 import argparse
 import json
@@ -12,7 +12,7 @@ import numpy as np
 import trimesh as tm
 from shapely import LineString, Point, Polygon, box as rectangle, constrained_delaunay_triangles
 
-from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, port, straight, sweep
+from generate import Model, GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING, TIE_MARGIN, box, curve, frame, half_station, port, straight, sweep
 from catalog_source import load_catalog, verify_export_ports
 import generate as rail_generator
 
@@ -36,7 +36,7 @@ def configure(piece, defaults):
     """Configure l'aiguillage exclusivement depuis sa définition de catalogue."""
     global RADIUS, ANGLE, LEAD, TAIL, END, LENGTH, CROSS_ANGLE, CROSS, FROG_Z, TOE, HEEL, FROG_HALF, G
     global GAUGE, WIDTH, TOP, TIE_THICKNESS, TIE_SPACING
-    assert piece['family']=='turnout' and piece['id'].endswith('_right')
+    assert piece['family']=='turnout' and piece['geometry']['hand'] in ('left','right')
     params=piece['geometry']
     GAUGE=defaults['gauge']/1000
     WIDTH=defaults['sleeper_width']
@@ -62,7 +62,7 @@ def configure(piece, defaults):
     CROSS=LEAD+RADIUS*CROSS_ANGLE
     FROG_Z=LEAD+(RADIUS+G)*math.sin(CROSS_ANGLE)
     assert TOE < HEEL < min(CROSS,FROG_Z)-FROG_HALF
-    assert abs(LENGTH+BRANCH(END)[1])<1e-8 or piece['id']=='rail.turnout_r40_right'
+    assert abs(LENGTH+BRANCH(END)[1])<1e-8
     assert abs(TOP-.1)<1e-10
 
 
@@ -142,7 +142,8 @@ def sleeper_layout():
     rows = []
     thickness = TIE_THICKNESS
     spacing = TIE_SPACING
-    margin = TIE_MARGIN
+    # Les traverses extrêmes sont centrées sur les raccords puis coupées de moitié.
+    margin = 0.
     half = thickness / 2
     split_x = G + .075
     for q in np.linspace(margin, END-margin, round(END/spacing)+1):
@@ -212,28 +213,59 @@ def sleeper_layout():
     return rows
 
 
+def end_part(d, q):
+    """Indique si une rangée de traverses se trouve sur un raccord de la pièce."""
+    if (d is not None and abs(d)<1e-9) or (q is not None and abs(q)<1e-9):
+        return 'start'
+    if (d is not None and abs(d-LENGTH)<1e-9) or (q is not None and abs(q-END)<1e-9):
+        return 'end'
+    return 'full'
+
+
+def clip_to_piece(poly, d, q, t):
+    """Coupe une traverse de raccord au plan de son port, pour n'en garder que la moitié."""
+    if abs(d or 0.)<1e-9 and (q is None or abs(q)<1e-9):
+        return poly.intersection(rectangle(-WIDTH*4,-LENGTH-4,WIDTH*4,0.))
+    if q is not None and abs(q-END)<1e-9:
+        x,z,_=BRANCH(END)
+        direction=np.array([math.sin(t),-math.cos(t)])
+        normal=np.array([math.cos(t),math.sin(t)])
+        origin=np.array([x,z])
+        keep=Polygon([origin+4*normal, origin+4*normal-4*direction,
+                      origin-4*normal-4*direction, origin-4*normal])
+        return poly.intersection(keep)
+    if d is not None and abs(d-LENGTH)<1e-9:
+        return poly.intersection(rectangle(-WIDTH*4,-LENGTH,WIDTH*4,4.))
+    return poly
+
+
 def add_sleepers(model):
     """Extrude les traverses coudées et place les attaches aux intersections."""
     for poly,d,q,t,seam in sleeper_layout():
+        part=end_part(d,q)
+        clipped=clip_to_piece(poly,d,q,t)
+        assert clipped.geom_type=='Polygon' and clipped.area>0, 'Traverse de raccord invalide'
+        if part!='full':
+            assert abs(clipped.area-poly.area/2)<1e-9, 'Demi-traverse incorrecte'
         if seam is None and abs(poly.area-WIDTH*TIE_THICKNESS)<1e-9:
             if q is None:
-                model.tie(straight,d,chairs=False)
+                model.tie(straight,d,chairs=False,part=part)
             else:
-                model.tie(BRANCH,q,chairs=False)
+                model.tie(BRANCH,q,chairs=False,part=part)
         else:
             # Une seule pièce moulée, plutôt que deux planches qui se traversent.
-            model.add('tie',extrude(poly,0.,.042))
+            model.add('tie',extrude(clipped,0.,.042))
         contacts=[]
         if d is not None:
             for offset in (-G,G):
                 station = d if seam is None or offset<=seam else d-(offset-seam)*math.tan(t)
-                model.chair(straight,station,offset)
+                model.chair(straight,station,offset,part if abs(station-d)<1e-12 else 'full')
                 contacts.append(frame(straight,station,offset)[0])
         if q is not None:
             for offset in (-G,G):
                 point=frame(BRANCH,q,offset)[0]
                 if all(np.linalg.norm(point-contact)>.075 for contact in contacts):
-                    model.chair(BRANCH,q,offset)
+                    model.chair(BRANCH,q,offset,part)
                     contacts.append(point)
 
 
@@ -288,28 +320,61 @@ def animate(base, target, path):
     path.write_bytes(struct.pack('<4sII',b'glTF',2,28+len(js)+len(binary))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(binary),b'BIN\0')+binary)
 
 
+def mirror(scene):
+    """Transforme un aiguillage droit en aiguillage gauche par symétrie de l'axe X."""
+    matrix=np.diag([-1.,1.,1.,1.])
+    for mesh in scene.geometry.values():
+        mesh.apply_transform(matrix)
+        assert mesh.is_watertight and mesh.is_winding_consistent and mesh.volume>0
+    return scene
+
+
+def mirror_port(item):
+    """Applique la symétrie de l'axe X à une description de port."""
+    x,y,z=item['position']; u,v,w=item['tangent']
+    return {'position':[-x,y,z],'tangent':[-u,v,w]}
+
+
+def export_turnout(piece, defaults, out):
+    """Exporte les deux poses, le GLB animé et la description d'un aiguillage du catalogue."""
+    configure(piece,defaults)
+    left=piece['geometry']['hand']=='left'
+    a,b=build(0),build(1)
+    if left:
+        a,b=mirror(a),mirror(b)
+    for scene in (a,b): assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
+    for name in a.geometry:
+        assert np.array_equal(a.geometry[name].faces,b.geometry[name].faces)
+        assert (np.max(np.abs(a.geometry[name].vertices-b.geometry[name].vertices))>1e-8)==(name in MOBILE)
+    a.export(out/Path(piece['model']).name,include_normals=True)
+    b.export(out/Path(piece['diverging_model']).name,include_normals=True)
+    animate(a,b,out/Path(piece['animated_model']).name)
+    ports=[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)]
+    if left:
+        ports=[mirror_port(item) for item in ports]
+    verify_export_ports(piece,ports)
+    desc={'id':piece['id'],'gauge':GAUGE,'sleeper_width':WIDTH,'sleeper_thickness':TIE_THICKNESS,
+          'sleeper_spacing':TIE_SPACING,'radius':RADIUS,'angle_deg':math.degrees(ANGLE),
+          'hand':piece['geometry']['hand'],'duration_s':.25,'mobile_nodes':list(MOBILE),
+          'ports':ports,'triangles':sum(len(m.faces) for m in a.geometry.values())}
+    stem=Path(piece['model']).stem
+    (out/f'{stem}.json').write_text(json.dumps(desc,indent=2)+'\n'); print(stem,desc['triangles'],flush=True)
+
+
 def main():
-    """Exporte les poses, le GLB animé et les métadonnées de contrôle."""
+    """Exporte tous les aiguillages du catalogue, ou celui désigné par --piece."""
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output',type=Path)
-    parser.add_argument('--radius',type=int,choices=(40,104),default=104)
+    parser.add_argument('--piece',help="Identifiant de catalogue d'un seul aiguillage à exporter")
     parser.add_argument('--catalog',type=Path,default=Path(__file__).resolve().parents[3]/'assets/rail_catalog.json')
     args=parser.parse_args()
     out=args.output
     out.mkdir(parents=True,exist_ok=True)
     catalogue=load_catalog(args.catalog)
-    piece=next(p for p in catalogue['pieces'] if p['id']==f'rail.turnout_r{args.radius}_right')
-    configure(piece,catalogue['defaults'])
-    stem=f'r{args.radius}'
-    a,b=build(0),build(1)
-    for scene in (a,b): assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
-    for name in a.geometry:
-        assert np.array_equal(a.geometry[name].faces,b.geometry[name].faces)
-        assert (np.max(np.abs(a.geometry[name].vertices-b.geometry[name].vertices))>1e-8)==(name in MOBILE)
-    a.export(out/f'{stem}-direct.glb',include_normals=True); b.export(out/f'{stem}-devie.glb',include_normals=True); animate(a,b,out/f'{stem}-anime.glb')
-    verify_export_ports(piece,[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)])
-    desc={'gauge':GAUGE,'sleeper_width':WIDTH,'sleeper_thickness':TIE_THICKNESS,'sleeper_spacing':TIE_SPACING,'radius':RADIUS,'angle_deg':math.degrees(ANGLE),'duration_s':.25,'mobile_nodes':list(MOBILE),'ports':[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)],'triangles':sum(len(m.faces) for m in a.geometry.values())}
-    (out/f'{stem}.json').write_text(json.dumps(desc,indent=2)+'\n'); print(desc)
+    turnouts=[p for p in catalogue['pieces'] if p['family']=='turnout' and args.piece in (None,p['id'])]
+    assert turnouts, 'Aucun aiguillage correspondant dans le catalogue'
+    for piece in turnouts:
+        export_turnout(piece,catalogue['defaults'],out)
 
 
 if __name__=='__main__': main()

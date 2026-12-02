@@ -8,7 +8,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <numbers>
@@ -114,6 +116,48 @@ enum class CatalogAssetKind : std::uint8_t {
 }
 
 /**
+ * @brief Vérifie un croisement à 90° : deux voies droites de même longueur coupées en leur milieu.
+ * @param piece Pièce dont les ports et routes ont déjà été lus.
+ * @param geometry Objet JSON « geometry » de la pièce, contenant sa longueur.
+ * @return Aucun (void).
+ * @throws std::invalid_argument Si la longueur, les ports ou les routes sont incohérents.
+ */
+inline void validateCrossing(const CatalogPiece &piece, const nlohmann::json &geometry) {
+    const double length = geometry.at("length").get<double>();
+    if (!std::isfinite(length) || length <= 0 || length > kLocalLimit) {
+        throw std::invalid_argument("Invalid crossing length");
+    }
+    /** @brief Port attendu, dans l'ordre stable du catalogue. */
+    struct ExpectedPort {
+        /** @brief Identifiant attendu. */
+        std::string_view id;
+        /** @brief Abscisse locale attendue. */
+        double x;
+        /** @brief Ordonnée locale attendue. */
+        double z;
+        /** @brief Tangente sortante attendue en pas de 11,25 degrés. */
+        unsigned heading;
+    };
+    const std::array<ExpectedPort, 4> expected{{{"entry", 0.0, 0.0, 16},
+                                                {"exit", 0.0, -length, 0},
+                                                {"west", -length / 2, -length / 2, 24},
+                                                {"east", length / 2, -length / 2, 8}}};
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        const auto &port = piece.ports[index];
+        if (port.id != expected[index].id || port.geometry.heading != expected[index].heading ||
+            std::hypot(port.geometry.point.x - expected[index].x,
+                       port.geometry.point.z - expected[index].z) > 1e-8) {
+            throw std::invalid_argument("Catalog port differs from crossing geometry");
+        }
+    }
+    const auto &main = piece.routes[0];
+    const auto &cross = piece.routes[1];
+    if (main.from != "entry" || main.to != "exit" || cross.from != "west" || cross.to != "east") {
+        throw std::invalid_argument("Invalid crossing routes");
+    }
+}
+
+/**
  * @brief Décode un catalogue en mémoire en refusant les données dangereuses ou incohérentes.
  * @param text Contenu JSON UTF-8.
  * @return Catalogue valide ; lève std::invalid_argument pour un contrat invalide.
@@ -149,8 +193,10 @@ enum class CatalogAssetKind : std::uint8_t {
         } else if (source.contains("animated_model") || source.contains("diverging_model")) {
             fail("Unexpected animation assets for fixed rail");
         }
+        const bool turnout = piece.family == "turnout";
+        const bool crossing = piece.family == "crossing";
         if (piece.id.empty() || piece.nameKey != piece.id ||
-            (piece.family != "straight" && piece.family != "curve" && piece.family != "turnout") ||
+            (piece.family != "straight" && piece.family != "curve" && !turnout && !crossing) ||
             !validCatalogPath(piece.modelPath, CatalogAssetKind::Model) ||
             !validCatalogPath(piece.thumbnailPath, CatalogAssetKind::Thumbnail) ||
             (piece.family == "turnout" &&
@@ -167,7 +213,8 @@ enum class CatalogAssetKind : std::uint8_t {
             }
         }
         const auto &rawPorts = source.at("ports");
-        if (!rawPorts.is_array() || rawPorts.size() != (piece.family == "turnout" ? 3U : 2U)) {
+        const std::size_t portCount = turnout ? 3U : (crossing ? 4U : 2U);
+        if (!rawPorts.is_array() || rawPorts.size() != portCount) {
             fail("Invalid port count");
         }
         for (const auto &raw : rawPorts) {
@@ -222,7 +269,7 @@ enum class CatalogAssetKind : std::uint8_t {
             fail("Unexpected states for fixed rail");
         }
         const auto &rawRoutes = source.at("routes");
-        if (!rawRoutes.is_array() || rawRoutes.size() != (piece.family == "turnout" ? 2U : 1U)) {
+        if (!rawRoutes.is_array() || rawRoutes.size() != (turnout || crossing ? 2U : 1U)) {
             fail("Invalid route count");
         }
         for (const auto &raw : rawRoutes) {
@@ -244,7 +291,8 @@ enum class CatalogAssetKind : std::uint8_t {
                 fail("Invalid route");
             }
             for (const auto &previous : piece.routes) {
-                if (previous.id == route.id || previous.state == route.state) {
+                // Les deux routes permanentes d'un croisement partagent l'état always.
+                if (previous.id == route.id || (!crossing && previous.state == route.state)) {
                     fail("Duplicate route");
                 }
             }
@@ -252,10 +300,17 @@ enum class CatalogAssetKind : std::uint8_t {
         }
         // Les ports doivent suivre la trajectoire analytique du catalogue.
         const auto &geometry = source.at("geometry");
+        if (crossing) {
+            validateCrossing(piece, geometry);
+            catalog.pieces.push_back(std::move(piece));
+            continue;
+        }
         const auto &output = piece.ports.back().geometry;
         double expectedX = 0;
         double expectedZ = 0;
         unsigned expectedHeading = 0;
+        // +1 pour une déviation vers +X (aiguillage droit), -1 pour un aiguillage gauche.
+        double handSign = 1.0;
         if (piece.family == "straight") {
             const double length = geometry.at("length").get<double>();
             if (!std::isfinite(length) || length <= 0 || length > kLocalLimit ||
@@ -273,7 +328,15 @@ enum class CatalogAssetKind : std::uint8_t {
             expectedX = radius * (1.0 - std::cos(angle));
             expectedZ = -radius * std::sin(angle);
             expectedHeading = steps;
-            if (piece.family == "turnout") {
+            if (turnout) {
+                const auto hand = geometry.at("hand").get<std::string>();
+                if (hand != "left" && hand != "right") {
+                    fail("Invalid turnout hand");
+                }
+                handSign = hand == "right" ? 1.0 : -1.0;
+                if (hand == "left") {
+                    expectedHeading = kHeadingCount - steps;
+                }
                 const double lead = geometry.at("lead").get<double>();
                 const double tail = geometry.at("tail").get<double>();
                 const double length = geometry.at("main_length").get<double>();
@@ -294,7 +357,7 @@ enum class CatalogAssetKind : std::uint8_t {
             }
         }
         if (output.heading != expectedHeading ||
-            std::hypot(output.point.x - expectedX, output.point.z - expectedZ) > 1e-8) {
+            std::hypot(output.point.x - handSign * expectedX, output.point.z - expectedZ) > 1e-8) {
             fail("Catalog port differs from analytical geometry");
         }
         catalog.pieces.push_back(std::move(piece));

@@ -1,24 +1,38 @@
-# Références de rails TinyTracks — P2.03b
+# Kit de rails TinyTracks — générateurs
 
-Prototypes originaux inspirés du principe des voies de modélisme, pas de copie d'un modèle commercial. La géométrie finale et le catalogue ne sont pas encore figés. Les paramètres des quatre références sont maintenant lus depuis assets/rail_catalog.json, vérifié par tools/validate_rail_catalog.py. generate.py ne produit désormais que les droits et courbes ; les aiguillages V4 sont générés par animate_turnout.py. La version historique est conservée dans Git.
+Modèles originaux dont la **géométrie** suit le système de rails de jouet LEGO/TrixBrix (rayons, angles, longueurs) ; aucun fichier, nom ni visuel de ces marques n'est repris. Les paramètres sont lus depuis `assets/rail_catalog.json`, vérifié par `tools/validate_rail_catalog.py`. Les GLB produits sont versionnés dans `assets/models/` ; ces scripts ne sont relancés que lorsqu'un modèle ou le catalogue change.
 
-## Reproduction des maillages et des aperçus
+## Kit P4.A (2 décembre 2026)
 
-Depuis la racine du dépôt :
+Échelle : 1 unité = 8 studs. Rayon « R40 » = 40 studs à l'axe de la voie, soit 5 unités.
+
+| Pièce | Géométrie | Fichiers |
+|---|---|---|
+| `rail.straight` | 2 unités (16 studs) | `straight.glb` |
+| `rail.curve_r40` | rayon 5, 22,5° (16 courbes par cercle) | `curve_r40.glb` |
+| `rail.turnout_r40_left` / `_right` | voie directe 4 unités (32 studs) ; branche : approche 0,3, arc R40 de 22,5°, alignement final ; sortie déviée à ±1,1206 unité | `turnout_r40_<sens>.glb`, `_diverging.glb`, `_animated.glb` |
+| `rail.crossing_90` | deux voies de 2 unités se coupant en leur milieu | `crossing_90.glb` |
+
+- **Demi-traverses** : les traverses sont réparties régulièrement (pas cible 0,28) et celles des extrémités sont coupées au raccord ; deux pièces raccordées forment une seule traverse.
+- **Aiguillage gauche** : symétrie exacte de l'aiguillage droit par rapport à la voie directe (maillages, ports, animation).
+- **Évitement** : un aiguillage suivi d'une courbe R40 inverse ramène une voie parallèle à 1,5012 unité (12 studs) de la voie directe.
+- **Croisement** : voie principale continue, rails de la voie croisée interrompus au droit des rails principaux (ornière de 0,08), plaque centrale à la place des traverses communes.
+- **Écartement et section** : écartement de 0,36 unité, traverses de 0,6 unité. Valeurs de conception conservées de la version précédente, faute de mesure sourcée de l'écartement LEGO ; à confirmer par mesure sur une pièce réelle.
+
+## Reproduction
+
+Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` :
 
 ```sh
-python -m pip install -r art/prototypes/p203/requirements.txt
-python tools/validate_rail_catalog.py assets/rail_catalog.json
-python tools/test_rail_catalog.py
-python art/prototypes/p203/generate.py build/rail-references --no-render
-# Supprimer --no-render pour produire également les PNG VTK
-python art/prototypes/p203/animate_turnout.py build/r104-reference
-python art/prototypes/p203/preview.py build/r104-reference
-python art/prototypes/p203/animate_turnout.py build/r40-reference --radius 40
-python art/prototypes/p203/preview.py build/r40-reference --radius 40
+python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catalog.json --no-render
+python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json
 ```
 
-Le dernier script produit des aperçus VTK à partir des deux poses GLB et un GIF de leur interpolation géométrique. Les deux clips du GLB animé (diverge et straight) durent 250 ms ; les pauses du GIF permettent l'inspection des états. Les maillages mobiles ont la même topologie et leurs talons restent fixes. La rotation du levier est une approximation par morphing. Le cœur présente deux ornières de 0,018 unité ; ce choix reste à valider avec les roues et les boudins. Pas de promesse de compatibilité physique LEGO/Trixbrix.
+`generate.py` produit droit, courbe et croisement ; `animate_turnout.py` produit tous les aiguillages du catalogue (ou un seul avec `--piece rail.turnout_r40_left`). Les deux scripts vérifient l'étanchéité des maillages et la conformité des ports au catalogue. Sans `--no-render`, `generate.py` produit aussi des aperçus VTK.
+
+## Historique
+
+Les sections suivantes décrivent les références V4 (R40 de rayon 2,5 à 45°, R104), remplacées par le kit P4.A ; elles sont conservées pour la traçabilité.
 
 ## Recette Raylib
 

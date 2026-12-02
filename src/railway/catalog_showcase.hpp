@@ -15,7 +15,7 @@ namespace tinytracks::railway {
 
 /** @brief Échecs possibles lors de la construction de la présentation P2.B. */
 enum class CatalogShowcaseError : std::uint8_t {
-    /** @brief Une des quatre définitions attendues est absente. */
+    /** @brief Une des cinq définitions attendues est absente. */
     MissingPiece,
     /** @brief Un port requis est absent de sa définition. */
     MissingPort,
@@ -26,9 +26,9 @@ enum class CatalogShowcaseError : std::uint8_t {
 };
 
 /**
- * @brief Assemble droit, courbe, R40 et R104 en utilisant uniquement leurs ports catalogue.
+ * @brief Assemble les cinq pièces du kit en utilisant uniquement leurs ports catalogue.
  * @param catalog Catalogue validé qui fournit géométrie et identifiants stables.
- * @return Liste de quatre rails raccordés ou erreur de cohérence.
+ * @return Liste de cinq rails raccordés ou erreur de cohérence.
  */
 [[nodiscard]] std::expected<PlacedRailList, CatalogShowcaseError>
 makeCatalogShowcase(const RailCatalog &catalog);

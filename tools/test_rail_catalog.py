@@ -14,7 +14,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 4
+    assert validate(data) == 5
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -33,6 +33,14 @@ def main():
         lambda d: d["pieces"][0]["footprint"].append([float("nan"), 0]),
         lambda d: d.update(schema_version=99),
         lambda d: d["pieces"][2].update(initial_state="missing"),
+        # Aiguillage gauche déclaré avec la sortie d'un aiguillage droit.
+        lambda d: d["pieces"][2]["ports"][2].update(heading=2),
+        lambda d: d["pieces"][3]["geometry"].pop("hand"),
+        lambda d: d["pieces"][3]["geometry"].update(hand="left"),
+        # Croisement : port latéral déplacé, route croisée détournée, port manquant.
+        lambda d: d["pieces"][4]["ports"][2]["point"].__setitem__(1, -0.9),
+        lambda d: d["pieces"][4]["routes"][1].update(to="exit"),
+        lambda d: d["pieces"][4]["ports"].pop(),
     ]
     for index, mutate in enumerate(cases):
         sample = copy.deepcopy(data)
@@ -42,7 +50,7 @@ def main():
         except ValueError:
             continue
         raise AssertionError(f"Mutation {index} acceptée à tort")
-    print(f"Catalogue : 4 définitions valides, {len(cases)} mutations rejetées")
+    print(f"Catalogue : 5 définitions valides, {len(cases)} mutations rejetées")
     return 0
 
 

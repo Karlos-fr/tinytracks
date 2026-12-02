@@ -1,336 +1,571 @@
 {
-  "schema_version": 1,
-  "units": {
-    "distance": "world_unit",
-    "angle": "heading_step_11_25deg",
-    "gauge": "milli_world_unit"
-  },
-  "defaults": {
-    "gauge": 360,
-    "sleeper_width": 0.6,
-    "sleeper_spacing": 0.28,
-    "sleeper_thickness": 0.125,
-    "rail_top": 0.1
-  },
-  "materials": [
-    "rail",
-    "tie",
-    "chair",
-    "frog",
-    "blade",
-    "lever"
-  ],
-  "pieces": [
-    {
-      "id": "rail.straight_2",
-      "family": "straight",
-      "name_key": "rail.straight_2",
-      "geometry": {
-        "length": 2
-      },
-      "pivot": [
-        0,
-        0
-      ],
-      "ports": [
-        {
-          "id": "entry",
-          "point": [
-            0,
-            0
-          ],
-          "heading": 16
-        },
-        {
-          "id": "exit",
-          "point": [
-            0,
-            -2
-          ],
-          "heading": 0
-        }
-      ],
-      "routes": [
-        {
-          "id": "main",
-          "from": "entry",
-          "to": "exit",
-          "state": "always"
-        }
-      ],
-      "footprint": [
-        [
-          -0.3,
-          0.3
-        ],
-        [
-          0.3,
-          0.3
-        ],
-        [
-          0.3,
-          -2.3
-        ],
-        [
-          -0.3,
-          -2.3
-        ]
-      ],
-      "model": "assets/models/straight_2.glb",
-      "thumbnail": "assets/thumbnails/straight_2.png",
-      "mobile_nodes": []
+    "schema_version": 1,
+    "units": {
+        "distance": "world_unit",
+        "angle": "heading_step_11_25deg",
+        "gauge": "milli_world_unit"
     },
-    {
-      "id": "rail.curve_r72_45",
-      "family": "curve",
-      "name_key": "rail.curve_r72_45",
-      "geometry": {
-        "radius": 4.5,
-        "angle_steps": 4
-      },
-      "pivot": [
-        0,
-        0
-      ],
-      "ports": [
-        {
-          "id": "entry",
-          "point": [
-            0,
-            0
-          ],
-          "heading": 16
-        },
-        {
-          "id": "exit",
-          "point": [
-            1.318019484660536,
-            -3.181980515339464
-          ],
-          "heading": 4
-        }
-      ],
-      "routes": [
-        {
-          "id": "main",
-          "from": "entry",
-          "to": "exit",
-          "state": "always"
-        }
-      ],
-      "footprint": [
-        [
-          -0.3,
-          0.3
-        ],
-        [
-          0.3,
-          0.3
-        ],
-        [
-          1.75,
-          -3.4
-        ],
-        [
-          1,
-          -3.5
-        ]
-      ],
-      "model": "assets/models/curve_r72_45.glb",
-      "thumbnail": "assets/thumbnails/curve_r72_45.png",
-      "mobile_nodes": []
+    "defaults": {
+        "gauge": 360,
+        "sleeper_width": 0.6,
+        "sleeper_spacing": 0.28,
+        "sleeper_thickness": 0.125,
+        "rail_top": 0.1
     },
-    {
-      "id": "rail.turnout_r40_right",
-      "family": "turnout",
-      "name_key": "rail.turnout_r40_right",
-      "geometry": {
-        "radius": 2.5,
-        "angle_steps": 4,
-        "lead": 0.2,
-        "tail": 0.12,
-        "main_length": 2.65,
-        "toe": 0.23,
-        "heel": 0.95,
-        "frog_half": 0.2
-      },
-      "pivot": [
-        0,
-        0
-      ],
-      "ports": [
-        {
-          "id": "entry",
-          "point": [
-            0,
-            0
-          ],
-          "heading": 16
-        },
-        {
-          "id": "straight",
-          "point": [
-            0,
-            -2.65
-          ],
-          "heading": 0
-        },
-        {
-          "id": "diverging",
-          "point": [
-            0.8170858607760169,
-            -2.052619766708725
-          ],
-          "heading": 4
-        }
-      ],
-      "routes": [
-        {
-          "id": "main",
-          "from": "entry",
-          "to": "straight",
-          "state": "straight"
-        },
-        {
-          "id": "branch",
-          "from": "entry",
-          "to": "diverging",
-          "state": "diverging"
-        }
-      ],
-      "states": [
-        "straight",
-        "diverging"
-      ],
-      "initial_state": "straight",
-      "footprint": [
-        [
-          -0.3,
-          0.3
-        ],
-        [
-          0.3,
-          0.3
-        ],
-        [
-          1.35,
-          -2.3
-        ],
-        [
-          0.3,
-          -2.95
-        ],
-        [
-          -0.3,
-          -2.95
-        ]
-      ],
-      "model": "assets/models/r40-direct.glb",
-      "thumbnail": "assets/thumbnails/r40.png",
-      "mobile_nodes": [
-        "blade_direct",
-        "blade_diverging",
-        "throwbar",
+    "materials": [
+        "rail",
+        "tie",
+        "chair",
+        "frog",
+        "blade",
         "lever"
-      ],
-      "animated_model": "assets/models/r40-anime.glb",
-      "diverging_model": "assets/models/r40-devie.glb"
-    },
-    {
-      "id": "rail.turnout_r104_right",
-      "family": "turnout",
-      "name_key": "rail.turnout_r104_right",
-      "geometry": {
-        "radius": 6.5,
-        "angle_steps": 2,
-        "lead": 0.45,
-        "tail": 1.35,
-        "main_length": 4.18467967926332,
-        "toe": 0.48,
-        "heel": 1.98,
-        "frog_half": 0.32
-      },
-      "pivot": [
-        0,
-        0
-      ],
-      "ports": [
+    ],
+    "pieces": [
         {
-          "id": "entry",
-          "point": [
-            0,
-            0
-          ],
-          "heading": 16
+            "id": "rail.straight",
+            "family": "straight",
+            "name_key": "rail.straight",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/straight.glb",
+            "thumbnail": "assets/thumbnails/straight.png",
+            "geometry": {
+                "length": 2
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0,
+                        -2
+                    ],
+                    "heading": 0
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    0.3,
+                    -1.99
+                ],
+                [
+                    -0.3,
+                    -1.99
+                ],
+                [
+                    -0.3,
+                    -0.01
+                ],
+                [
+                    0.3,
+                    -0.01
+                ]
+            ],
+            "mobile_nodes": []
         },
         {
-          "id": "straight",
-          "point": [
-            0,
-            -4.18467967926332
-          ],
-          "heading": 0
+            "id": "rail.curve_r40",
+            "family": "curve",
+            "name_key": "rail.curve_r40",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/curve_r40.glb",
+            "thumbnail": "assets/thumbnails/curve_r40.png",
+            "geometry": {
+                "radius": 5.0,
+                "angle_steps": 2
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.3806023374435663,
+                        -1.913417161825449
+                    ],
+                    "heading": 2
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    0.300038,
+                    -0.008773
+                ],
+                [
+                    0.305664,
+                    -0.230618
+                ],
+                [
+                    0.322634,
+                    -0.46068
+                ],
+                [
+                    0.350873,
+                    -0.689633
+                ],
+                [
+                    0.390312,
+                    -0.916924
+                ],
+                [
+                    0.440856,
+                    -1.142006
+                ],
+                [
+                    0.502383,
+                    -1.364337
+                ],
+                [
+                    0.574745,
+                    -1.583381
+                ],
+                [
+                    0.654444,
+                    -1.790492
+                ],
+                [
+                    0.099182,
+                    -2.017833
+                ],
+                [
+                    0.009405,
+                    -1.78436
+                ],
+                [
+                    -0.072138,
+                    -1.537334
+                ],
+                [
+                    -0.141461,
+                    -1.286604
+                ],
+                [
+                    -0.19792,
+                    -1.035182
+                ],
+                [
+                    -0.242453,
+                    -0.778885
+                ],
+                [
+                    -0.274356,
+                    -0.520712
+                ],
+                [
+                    -0.293553,
+                    -0.261284
+                ],
+                [
+                    -0.299957,
+                    -0.011227
+                ]
+            ],
+            "mobile_nodes": []
         },
         {
-          "id": "diverging",
-          "point": [
-            1.0114056723695075,
-            -4.18467967926332
-          ],
-          "heading": 2
+            "id": "rail.turnout_r40_left",
+            "family": "turnout",
+            "name_key": "rail.turnout_r40_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_r40_left.glb",
+            "thumbnail": "assets/thumbnails/turnout_r40_left.png",
+            "geometry": {
+                "hand": "left",
+                "radius": 5.0,
+                "angle_steps": 2,
+                "lead": 0.3,
+                "tail": 1.9337833292163826,
+                "main_length": 4.0,
+                "toe": 0.4,
+                "heel": 1.6,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0,
+                        -4.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -1.120629179318482,
+                        -4.0
+                    ],
+                    "heading": 30
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.839638,
+                    -4.105566
+                ],
+                [
+                    -1.393966,
+                    -3.875956
+                ],
+                [
+                    -0.628921,
+                    -2.027324
+                ],
+                [
+                    -0.549431,
+                    -1.810765
+                ],
+                [
+                    -0.480662,
+                    -1.590566
+                ],
+                [
+                    -0.390312,
+                    -1.216924
+                ],
+                [
+                    -0.330798,
+                    -0.837148
+                ],
+                [
+                    -0.303934,
+                    -0.492205
+                ],
+                [
+                    -0.3,
+                    -0.01
+                ],
+                [
+                    0.3,
+                    -0.01
+                ],
+                [
+                    0.3,
+                    -3.99
+                ],
+                [
+                    -0.3,
+                    -3.99
+                ],
+                [
+                    -0.3,
+                    -2.802764
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_r40_left_animated.glb",
+            "diverging_model": "assets/models/turnout_r40_left_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_r40_right",
+            "family": "turnout",
+            "name_key": "rail.turnout_r40_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_r40_right.glb",
+            "thumbnail": "assets/thumbnails/turnout_r40_right.png",
+            "geometry": {
+                "hand": "right",
+                "radius": 5.0,
+                "angle_steps": 2,
+                "lead": 0.3,
+                "tail": 1.9337833292163826,
+                "main_length": 4.0,
+                "toe": 0.4,
+                "heel": 1.6,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0,
+                        -4.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        1.120629179318482,
+                        -4.0
+                    ],
+                    "heading": 2
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.30016,
+                    -0.338451
+                ],
+                [
+                    0.315723,
+                    -0.684089
+                ],
+                [
+                    0.35667,
+                    -1.027645
+                ],
+                [
+                    0.422781,
+                    -1.367258
+                ],
+                [
+                    0.513695,
+                    -1.701087
+                ],
+                [
+                    0.643199,
+                    -2.063027
+                ],
+                [
+                    1.393966,
+                    -3.875956
+                ],
+                [
+                    0.839638,
+                    -4.105566
+                ],
+                [
+                    0.3,
+                    -2.802764
+                ],
+                [
+                    0.3,
+                    -3.99
+                ],
+                [
+                    -0.3,
+                    -3.99
+                ],
+                [
+                    -0.3,
+                    -0.01
+                ],
+                [
+                    0.3,
+                    -0.01
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_r40_right_animated.glb",
+            "diverging_model": "assets/models/turnout_r40_right_diverging.glb"
+        },
+        {
+            "id": "rail.crossing_90",
+            "family": "crossing",
+            "name_key": "rail.crossing_90",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossing_90.glb",
+            "thumbnail": "assets/thumbnails/crossing_90.png",
+            "geometry": {
+                "length": 2
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0,
+                        -2
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "west",
+                    "point": [
+                        -1,
+                        -1
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "east",
+                    "point": [
+                        1,
+                        -1
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                },
+                {
+                    "id": "cross",
+                    "from": "west",
+                    "to": "east",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    -0.3,
+                    -1.99
+                ],
+                [
+                    -0.3,
+                    -1.3
+                ],
+                [
+                    -0.99,
+                    -1.3
+                ],
+                [
+                    -0.99,
+                    -0.7
+                ],
+                [
+                    -0.3,
+                    -0.7
+                ],
+                [
+                    -0.3,
+                    -0.01
+                ],
+                [
+                    0.3,
+                    -0.01
+                ],
+                [
+                    0.3,
+                    -0.7
+                ],
+                [
+                    0.99,
+                    -0.7
+                ],
+                [
+                    0.99,
+                    -1.3
+                ],
+                [
+                    0.3,
+                    -1.3
+                ],
+                [
+                    0.3,
+                    -1.99
+                ]
+            ],
+            "mobile_nodes": []
         }
-      ],
-      "routes": [
-        {
-          "id": "main",
-          "from": "entry",
-          "to": "straight",
-          "state": "straight"
-        },
-        {
-          "id": "branch",
-          "from": "entry",
-          "to": "diverging",
-          "state": "diverging"
-        }
-      ],
-      "states": [
-        "straight",
-        "diverging"
-      ],
-      "initial_state": "straight",
-      "footprint": [
-        [
-          -0.3,
-          0.3
-        ],
-        [
-          0.3,
-          0.3
-        ],
-        [
-          1.35,
-          -4.55
-        ],
-        [
-          0.3,
-          -4.65
-        ],
-        [
-          -0.3,
-          -4.65
-        ]
-      ],
-      "model": "assets/models/r104-direct.glb",
-      "thumbnail": "assets/thumbnails/r104.png",
-      "mobile_nodes": [
-        "blade_direct",
-        "blade_diverging",
-        "throwbar",
-        "lever"
-      ],
-      "animated_model": "assets/models/r104-anime.glb",
-      "diverging_model": "assets/models/r104-devie.glb"
-    }
-  ]
+    ]
 }

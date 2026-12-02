@@ -222,9 +222,6 @@ bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
     const std::string source(std::istreambuf_iterator<char>{stream}, {});
     try {
         const auto catalog = railway::parseRailCatalog(source);
-        if (catalog.pieces.size() != 4) {
-            return false;
-        }
         for (const auto &piece : catalog.pieces) {
             const auto path = root / piece.modelPath;
             std::error_code fileError;

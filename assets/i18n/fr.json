@@ -9,8 +9,9 @@
     "ui.editor.delete": "Supprimer la sélection",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",
-    "rail.straight_2": "Droit 2 unités",
-    "rail.curve_r72_45": "Courbe R72 45°",
-    "rail.turnout_r40_right": "Aiguillage droit R40",
-    "rail.turnout_r104_right": "Aiguillage droit R104"
+    "rail.straight": "Droit",
+    "rail.curve_r40": "Courbe R40",
+    "rail.turnout_r40_left": "Aiguillage gauche",
+    "rail.turnout_r40_right": "Aiguillage droit",
+    "rail.crossing_90": "Croisement 90°"
 }

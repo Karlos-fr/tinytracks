@@ -65,16 +65,16 @@ const tinytracks::railway::CatalogPort &requirePort(const tinytracks::railway::C
 }
 
 /**
- * @brief Vérifie l'ordre, les identifiants et les trois raccords exacts de la chaîne.
+ * @brief Vérifie l'ordre, les identifiants et les quatre raccords exacts de la chaîne.
  * @param catalog Catalogue réel chargé depuis les assets.
  * @return Aucun (void).
  */
 void checkShowcase(const tinytracks::railway::RailCatalog &catalog) {
     using namespace tinytracks::railway;
     const auto rails = requireValue(makeCatalogShowcase(catalog), "catalog showcase");
-    constexpr std::array types{"rail.straight_2", "rail.curve_r72_45", "rail.turnout_r40_right",
-                               "rail.turnout_r104_right"};
-    constexpr std::array outputs{"exit", "exit", "diverging"};
+    constexpr std::array types{"rail.straight", "rail.curve_r40", "rail.turnout_r40_right",
+                               "rail.crossing_90", "rail.turnout_r40_left"};
+    constexpr std::array outputs{"exit", "exit", "straight", "exit"};
     require(rails.size() == types.size(), "showcase size");
     for (std::size_t index = 0; index < types.size(); ++index) {
         require(rails.rails()[index].id.value == index + 1 &&
@@ -101,7 +101,7 @@ void checkShowcase(const tinytracks::railway::RailCatalog &catalog) {
  * @brief Charge le vrai catalogue et exécute la recette de présentation.
  * @param argc Nombre d'arguments de commande.
  * @param argv Chemin du catalogue en premier argument.
- * @return Zéro si les quatre pièces et leurs raccords sont valides.
+ * @return Zéro si les cinq pièces et leurs raccords sont valides.
  */
 int main(int argc, char **argv) {
     try {
@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
         require(tinytracks::railway::makeCatalogShowcase(catalog).error() ==
                     tinytracks::railway::CatalogShowcaseError::MissingPiece,
                 "incomplete catalog accepted");
-        std::cout << "Four catalog models and three exact joins: PASS\n";
+        std::cout << "Five catalog models and four exact joins: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

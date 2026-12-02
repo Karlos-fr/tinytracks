@@ -58,26 +58,28 @@ void checkEditor(const tinytracks::railway::RailCatalog &catalog) {
     const auto &lastPiece = piece(catalog, last.type.value);
     const auto target =
         requireValue(railway::positionPort(lastPiece.ports[1].geometry, last.pose), "last output");
-    const auto &straight = piece(catalog, "rail.straight_2");
+    const auto &straight = piece(catalog, "rail.straight");
     const auto exact = requireValue(railway::snapRailPose(straight.ports[0].geometry, target),
                                     "exact continuation");
     auto desired = exact;
     desired.x += 200000;
     const auto snapped = requireValue(
-        railway::preparePlacement(catalog, rails, core::TypeId{"rail.straight_2"}, desired),
+        railway::preparePlacement(catalog, rails, core::TypeId{"rail.straight"}, desired),
         "near compatible port");
     require(snapped.pose.x == exact.x && snapped.pose.z == exact.z && snapped.snappedTo == last.id,
             "compatible port not snapped");
     desired.heading = (desired.heading + 4) % railway::kHeadingCount;
-    require(railway::preparePlacement(catalog, rails, core::TypeId{"rail.straight_2"}, desired)
-                    .error() == railway::RailEditError::IncompatiblePort,
-            "incompatible nearby port accepted");
+    require(
+        railway::preparePlacement(catalog, rails, core::TypeId{"rail.straight"}, desired).error() ==
+            railway::RailEditError::IncompatiblePort,
+        "incompatible nearby port accepted");
 
     auto overlap = rails.rails().front().pose;
     overlap.x += 500000;
-    require(railway::preparePlacement(catalog, rails, core::TypeId{"rail.straight_2"}, overlap)
-                    .error() == railway::RailEditError::Overlap,
-            "manifest overlap accepted");
+    require(
+        railway::preparePlacement(catalog, rails, core::TypeId{"rail.straight"}, overlap).error() ==
+            railway::RailEditError::Overlap,
+        "manifest overlap accepted");
     const auto selected = railway::findRailAt(
         catalog, rails,
         {static_cast<double>(rails.rails().front().pose.x) / railway::kPoseScale,

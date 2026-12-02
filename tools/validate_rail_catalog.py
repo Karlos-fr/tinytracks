@@ -58,7 +58,7 @@ def validate(data):
         require(type(name) is str and IDENT.fullmatch(name) and name not in seen, "ID absent ou dupliqué")
         seen.add(name)
         family = piece.get("family")
-        require(family in ("straight", "curve", "turnout"), f"{name} : famille invalide")
+        require(family in ("straight", "curve", "turnout", "crossing"), f"{name} : famille invalide")
         require(piece.get("name_key") == name, f"{name} : clé de traduction incohérente")
         require(point(piece.get("pivot"), name) == [0, 0], f"{name} : pivot non pris en charge")
         for field, ext in (("model", ".glb"), ("thumbnail", ".png")):
@@ -80,8 +80,8 @@ def validate(data):
         for vertex in outline:
             point(vertex, name)
         ports = piece.get("ports")
-        require(type(ports) is list and len(ports) == (3 if family == "turnout" else 2),
-                f"{name} : nombre de ports")
+        port_count = {"turnout": 3, "crossing": 4}.get(family, 2)
+        require(type(ports) is list and len(ports) == port_count, f"{name} : nombre de ports")
         ids = {}
         for port in ports:
             key = port.get("id")
@@ -99,12 +99,27 @@ def validate(data):
                     f"{name} : longueur invalide")
             expected = (0, -g["length"], 0)
             require(set(ids) == {"entry", "exit"}, f"{name} : ports droits")
+        elif family == "crossing":
+            length = g.get("length")
+            require(type(length) in (float, int) and 0 < length <= 128,
+                    f"{name} : longueur de croisement invalide")
+            require(set(ids) == {"entry", "exit", "west", "east"}, f"{name} : ports du croisement")
+            # Croisement à 90° : deux voies droites de même longueur se coupant au milieu.
+            for key, (x, z, heading) in (("west", (-length / 2, -length / 2, 24)),
+                                         ("east", (length / 2, -length / 2, 8))):
+                require(math.dist(ids[key]["point"], [x, z]) < 1e-8 and ids[key]["heading"] == heading,
+                        f"{name} : port {key} incohérent")
+            expected = (0, -length, 0)
         else:
             r = g.get("radius")
             steps = g.get("angle_steps")
             require(type(r) in (float, int) and 0 < r <= 64 and
                     type(steps) is int and 1 <= steps <= 8, f"{name} : rayon ou angle")
             angle = steps * math.pi / 16
+            hand = g.get("hand", "right") if family == "turnout" else "right"
+            require(hand in ("left", "right") and (family != "turnout" or "hand" in g),
+                    f"{name} : sens d'aiguillage invalide")
+            sign = 1 if hand == "right" else -1
             x = r * (1 - math.cos(angle))
             z = -r * math.sin(angle)
             if family == "turnout":
@@ -131,7 +146,7 @@ def validate(data):
                 require(set(ids) == {"entry", "straight", "diverging"}, f"{name} : ports d'aiguillage")
             else:
                 require(set(ids) == {"entry", "exit"}, f"{name} : ports courbes")
-            expected = (x, z, steps)
+            expected = (sign * x, z, steps if sign > 0 else 32 - steps)
         exit_port = ids["diverging" if family == "turnout" else "exit"]
         require(math.dist(exit_port["point"], expected[:2]) < 1e-8 and
                 exit_port["heading"] == expected[2], f"{name} : port divergent incohérent")
@@ -141,7 +156,7 @@ def validate(data):
         require(piece.get("initial_state") == "straight" if family == "turnout" else
                 "initial_state" not in piece, f"{name} : état initial")
         routes = piece.get("routes")
-        require(type(routes) is list and len(routes) == (2 if family == "turnout" else 1),
+        require(type(routes) is list and len(routes) == (2 if family in ("turnout", "crossing") else 1),
                 f"{name} : routes absentes")
         route_ids = set()
         for route in routes:
@@ -152,6 +167,9 @@ def validate(data):
             route_ids.add(route["id"])
         require({r["state"] for r in routes} == (set(states) if states else {"always"}),
                 f"{name} : états non couverts")
+        if family == "crossing":
+            require({(r["from"], r["to"]) for r in routes} == {("entry", "exit"), ("west", "east")},
+                    f"{name} : routes du croisement")
         nodes = piece.get("mobile_nodes")
         require(nodes == (sorted(MOBILE) if family == "turnout" else []) or
                 (family == "turnout" and set(nodes or []) == MOBILE and len(nodes) == 4),

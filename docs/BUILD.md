@@ -4,14 +4,13 @@
 
 ## Modèles GLB versionnés
 
-Les modèles 3D sont des fichiers du dépôt dans `assets/models/` (rails V4 et dioramas Pastel/Twilight). Chaque build les distribue avec le reste de `assets/` : copie à côté de l'exécutable sous Windows et Linux, assets de l'APK sous Android, `--embed-file` sous le Web. Aucune dépendance Python de génération n'est nécessaire pour compiler.
+Les modèles 3D sont des fichiers du dépôt dans `assets/models/` (kit de rails R40 décrit dans `art/prototypes/p203/README.md`, dioramas Pastel/Twilight). Chaque build les distribue avec le reste de `assets/` : copie à côté de l'exécutable sous Windows et Linux, assets de l'APK sous Android, `--embed-file` sous le Web. Aucune dépendance Python de génération n'est nécessaire pour compiler.
 
 Les générateurs de `art/prototypes/` (p008, p203) sont des outils d'atelier, à relancer uniquement lorsqu'un modèle ou le catalogue change, avec les versions épinglées de `tools/requirements-linux-assets.txt` :
 
 ```sh
 python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catalog.json --no-render
-python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json --radius 40
-python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json --radius 104
+python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json
 python art/prototypes/p008/prototype.py assets/models --glb-only
 ```
 
