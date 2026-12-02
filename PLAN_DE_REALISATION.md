@@ -161,6 +161,16 @@ Jalon : décision explicite du propriétaire sur la direction visuelle obtenue a
 
   **Avancement du 2 décembre 2026 (non coché)** — À la demande du propriétaire, le jeu démarre sur un circuit d'essai reproduisant sa photo de circuit réel : boucle fermée de 75 pièces (32 droits, 40 courbes R40, 3 croisements) qui se recoupe trois fois, construite par `railway/demo_circuit` et vérifiée par `tinytracks_demo_circuit_tests` (composition, 78 raccords sans extrémité libre, plus de deux tours de train sans arrêt). Restent pour P6.B : deux branches, marche arrière et extrémité ouverte dans le même circuit, et la recette des cinq minutes.
 
+#### Relief : rampes, supports et ponts (décisions du propriétaire du 2 décembre 2026)
+
+Inspiration TrixBrix (supports 2.0, rampe, pont à travées) : hauteurs par pas d'une plaque (3,2 mm), passage d'environ 12 cm sous une voie, une colonne par raccord. Décisions : altitude comptée en plaques (1 plaque = 0,05 unité) et étage standard de 40 plaques (12,8 cm) ; rampe à **10 %** (10 pièces de 2 unités montant de 4 plaques chacune par étage) ; **supports automatiques** sous chaque raccord en hauteur, sans pièce à poser ; **pont en habillage de longueur libre et illimitée** appliqué à des rails en hauteur (poutres latérales, plus de colonnes dessous, une pile à chaque bout, retour au viaduc possible) ; style **bois et laiton cosy** pour colonnes, piles et poutres. Toutes les pièces existantes peuvent être posées en hauteur ; la vitesse du train ne dépend pas de la pente.
+
+- [ ] P6.C — Altitude en plaques dans les poses, ports et routes ; tracé et échantillonnage en 3D, train qui suit la pente ; règles de superposition entre niveaux (séparation minimale d'un étage moins le tablier). Logique et tests.
+- [ ] P6.D — Pièce rampe droite à 10 % : catalogue, générateur GLB, barre d'outils, aimantation en haut et en bas ; transitions plus douces et courbes en pente à étudier ensuite.
+- [ ] P6.E — Supports automatiques bois et laiton : modèles générés (pied, élément de colonne, cale d'une plaque, traverse porteuse), colonne de la hauteur exacte sous chaque raccord en hauteur, refus d'une colonne posée sur une voie inférieure.
+- [ ] P6.F — Pont modulaire bois et laiton : travée de poutres, extrémité et pile ; commande pont ou viaduc sur une sélection de rails en hauteur, longueur illimitée.
+- [ ] P6.G — Circuit de démonstration en huit avec pont, à la manière d'une boucle infinie, pour la recette du relief.
+
 **Jalon prioritaire : premier jeu réellement jouable** sous Windows.
 
 ### Phase 7 — Confort
