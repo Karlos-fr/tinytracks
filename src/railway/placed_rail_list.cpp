@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <limits>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -79,6 +80,49 @@ std::expected<void, RailPlacementError> PlacedRailList::remove(core::InstanceId 
         return std::unexpected(RailPlacementError::NotFound);
     }
     rails_.erase(rail);
+    return {};
+}
+
+/**
+ * @brief Déplace atomiquement un ensemble d'instances en conservant leurs identifiants.
+ * @param moved Nouvelles poses, une entrée au plus par identifiant.
+ * @return Succès, ou erreur (NotFound, InvalidPose, OutOfBounds, DuplicatePose) sans effet.
+ */
+std::expected<void, RailPlacementError>
+PlacedRailList::moveRails(std::span<const PlacedRail> moved) {
+    // Validation complète sur une copie : la liste n'est remplacée qu'en cas de succès.
+    std::vector<PlacedRail> next = rails_;
+    std::vector<bool> touched(next.size(), false);
+    for (const auto &entry : moved) {
+        const auto rail = std::ranges::find(next, entry.id, &PlacedRail::id);
+        if (rail == next.end()) {
+            return std::unexpected(RailPlacementError::NotFound);
+        }
+        const auto index = static_cast<std::size_t>(rail - next.begin());
+        if (touched[index]) {
+            return std::unexpected(RailPlacementError::DuplicatePose);
+        }
+        if (!validPose(entry.pose)) {
+            return std::unexpected(RailPlacementError::InvalidPose);
+        }
+        if (entry.pose.x < -kBoardPoseLimit || entry.pose.x > kBoardPoseLimit ||
+            entry.pose.z < -kBoardPoseLimit || entry.pose.z > kBoardPoseLimit) {
+            return std::unexpected(RailPlacementError::OutOfBounds);
+        }
+        touched[index] = true;
+        rail->pose = entry.pose;
+    }
+    for (std::size_t first = 0; first < next.size(); ++first) {
+        if (!touched[first]) {
+            continue;
+        }
+        for (std::size_t second = 0; second < next.size(); ++second) {
+            if (second != first && samePose(next[first].pose, next[second].pose)) {
+                return std::unexpected(RailPlacementError::DuplicatePose);
+            }
+        }
+    }
+    rails_ = std::move(next);
     return {};
 }
 

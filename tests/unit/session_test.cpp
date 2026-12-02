@@ -1,12 +1,25 @@
 /**
  * @file session_test.cpp
- * @brief Recette sans GPU de la localisation, de la barre d'outils et de la session de jeu.
+ * @brief Recette sans GPU de la localisation, de la barre d'outils, de la session de jeu et
+ *        des gestes de sélection et de déplacement.
  */
 #include "app/game_session.hpp"
 #include "require_value.hpp"
 
+#include <algorithm>
+#include <array>
+#include <expected>
+#include <fstream>
 #include <iostream>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -214,19 +227,235 @@ void checkToolbarInSession() {
     require(!renderer.last.preview && !renderer.last.toolbar.tiles[0].active,
             "folding the toolbar releases the held piece");
 }
+
+/** @brief Ressources de test : sert le catalogue réel lu depuis le disque. */
+class CatalogResources final : public tinytracks::platform::IResources {
+public:
+    /**
+     * @brief Mémorise le texte du catalogue.
+     * @param source Contenu JSON du catalogue ferroviaire.
+     * @return Aucun (constructeur).
+     */
+    explicit CatalogResources(std::string source) : source_(std::move(source)) {
+    }
+
+    /**
+     * @brief Sert rail_catalog.json et refuse tout autre chemin.
+     * @param path Chemin relatif demandé.
+     * @return Contenu du catalogue ou erreur NotFound.
+     */
+    [[nodiscard]] tinytracks::platform::ReadResult read(std::string_view path) override {
+        if (path == "rail_catalog.json") {
+            return source_;
+        }
+        return std::unexpected(tinytracks::platform::ServiceError::NotFound);
+    }
+
+private:
+    /** @brief Contenu JSON du catalogue. */
+    std::string source_;
+};
+
+/**
+ * @brief Projette le centre d'empreinte d'un rail à l'écran avec la caméra initiale.
+ * @param camera Caméra identique à celle de la session au démarrage.
+ * @param catalog Catalogue réel validé.
+ * @param rail Instance posée.
+ * @return Position en pixels logiques.
+ */
+tinytracks::core::Vec2 railPixel(const tinytracks::rendering::CameraController &camera,
+                                 const tinytracks::railway::RailCatalog &catalog,
+                                 const tinytracks::railway::PlacedRail &rail) {
+    const auto found =
+        std::ranges::find(catalog.pieces, rail.type.value, &tinytracks::railway::CatalogPiece::id);
+    if (found == catalog.pieces.end()) {
+        throw std::runtime_error("piece missing");
+    }
+    const auto center = tinytracks::railway::footprintCenter(*found, rail.pose);
+    return tinytracks::testing::requireValue(
+        camera.projectGround({center.x, 0.0, center.z}, {800.0, 600.0}), "projected centre");
+}
+
+/**
+ * @brief Vérifie rectangle de sélection, refus animé sous la locomotive, glissement annulé par
+ *        Échap puis glissement posé, dans la session complète avec le vrai catalogue.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkSelectionGestures(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    const auto catalog = railway::parseRailCatalog(source);
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session with the demo circuit");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first frame");
+    const std::vector<railway::PlacedRail> initial(renderer.last.rails.begin(),
+                                                   renderer.last.rails.end());
+    require(!initial.empty() && renderer.last.rollingStock.size() == simulation::kTrainPartCount,
+            "demo circuit and locomotive loaded");
+    railway::PlacedRailList list;
+    for (const auto &rail : initial) {
+        (void)testing::requireValue(list.add(rail.type, rail.pose), "mirror rail");
+    }
+    const auto network = testing::requireValue(railway::buildRailNetwork(catalog, list), "graph");
+    // La caméra de la session reste à sa pose initiale : les images de test durent zéro seconde
+    // ou ne changent pas la pose souhaitée.
+    rendering::CameraController camera;
+    camera.setTargetBounds(world::FlatBoard::kHalfExtent);
+    const core::Viewport viewport{800.0, 600.0};
+    const auto railUnder = [&](core::Vec2 pixel) -> std::optional<core::InstanceId> {
+        const auto ground = camera.pickGround(pixel, viewport);
+        if (!ground) {
+            return std::nullopt;
+        }
+        return railway::findRailAt(catalog, list, {ground->x, ground->z});
+    };
+    // Les identifiants de la liste miroir suivent l'ordre de pose : ils égalent ceux de la session.
+    std::vector<core::InstanceId> locked;
+    for (const auto &rail : list.rails()) {
+        const auto train = simulation::Train::placeOnRail(rail.id, catalog, list, network);
+        if (train) {
+            locked = train->occupiedRails(catalog, list, network);
+            break;
+        }
+    }
+    require(!locked.empty(), "rails under the locomotive");
+
+    // Rectangle tracé depuis le sol vide : les pièces dont le centre projeté y tombe.
+    const std::array<core::Vec2, 4> corners{core::Vec2{780.0, 585.0}, core::Vec2{400.0, 590.0},
+                                            core::Vec2{790.0, 300.0}, core::Vec2{300.0, 585.0}};
+    const auto start = std::ranges::find_if(
+        corners, [&railUnder](core::Vec2 pixel) { return !railUnder(pixel).has_value(); });
+    require(start != corners.end(), "empty ground to start a box");
+    const core::Vec2 end{start->x > 400.0 ? start->x - 380.0 : start->x + 380.0, 250.0};
+    std::vector<core::InstanceId> expected;
+    for (const auto &rail : list.rails()) {
+        const auto pixel = railPixel(camera, catalog, rail);
+        if (pixel.x >= std::min(start->x, end.x) && pixel.x <= std::max(start->x, end.x) &&
+            pixel.y >= std::min(start->y, end.y) && pixel.y <= std::max(start->y, end.y)) {
+            expected.push_back(rail.id);
+        }
+    }
+    require(!expected.empty(), "box covers some pieces");
+    static_cast<void>(pointerFrame(session, raw, *start, false));
+    static_cast<void>(pointerFrame(session, raw, *start, true));
+    static_cast<void>(pointerFrame(session, raw, {(start->x + end.x) / 2, start->y}, true));
+    static_cast<void>(pointerFrame(session, raw, end, true));
+    require(renderer.last.selectionBox && renderer.last.selectionBox->width > 370.0 &&
+                renderer.last.liftedRails.empty(),
+            "selection box drawn from empty ground");
+    static_cast<void>(pointerFrame(session, raw, end, false));
+    require(!renderer.last.selectionBox && renderer.last.selection.size() == expected.size() &&
+                std::ranges::all_of(expected,
+                                    [&renderer](core::InstanceId id) {
+                                        return std::ranges::find(renderer.last.selection, id) !=
+                                               renderer.last.selection.end();
+                                    }),
+            "box selects the pieces whose projected centre is inside");
+    // La barre lit l'état de l'éditeur au début de l'image : une image de plus pour la tuile.
+    static_cast<void>(pointerFrame(session, raw, end, false));
+    require(renderer.last.toolbar.tiles[ui::kDeleteTile].enabled,
+            "delete available with a selection");
+
+    // Glisser une pièce sous la locomotive : refus animé, rien ne bouge.
+    const auto lockedRail = std::ranges::find_if(list.rails(), [&](const auto &rail) {
+        return std::ranges::find(locked, rail.id) != locked.end() &&
+               railUnder(railPixel(camera, catalog, rail)) == rail.id;
+    });
+    require(lockedRail != list.rails().end(), "pickable rail under the locomotive");
+    const auto lockedPixel = railPixel(camera, catalog, *lockedRail);
+    static_cast<void>(pointerFrame(session, raw, lockedPixel, false));
+    static_cast<void>(pointerFrame(session, raw, lockedPixel, true));
+    static_cast<void>(pointerFrame(session, raw, {lockedPixel.x + 30.0, lockedPixel.y}, true));
+    require(renderer.last.liftedRails.empty() && renderer.last.shakes.size() == 1 &&
+                renderer.last.shakes.front().rail == lockedRail->id,
+            "lifting under the locomotive refused with a shake");
+    static_cast<void>(
+        pointerFrame(session, raw, {lockedPixel.x + 30.0, lockedPixel.y}, false, 1.0 / 60.0));
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    require(renderer.last.shakes.empty() && renderer.last.rails.size() == initial.size(),
+            "shake ends, circuit unchanged");
+
+    // Glisser une pièce libre puis Échap : le groupe revient en douceur, rien ne change.
+    const auto freeRail = std::ranges::find_if(list.rails(), [&](const auto &rail) {
+        return std::ranges::find(locked, rail.id) == locked.end() &&
+               railUnder(railPixel(camera, catalog, rail)) == rail.id &&
+               railPixel(camera, catalog, rail).y > 200.0;
+    });
+    require(freeRail != list.rails().end(), "pickable free rail");
+    const auto freePixel = railPixel(camera, catalog, *freeRail);
+    static_cast<void>(pointerFrame(session, raw, freePixel, false));
+    static_cast<void>(pointerFrame(session, raw, freePixel, true));
+    for (int frame = 1; frame <= 20; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, {freePixel.x, freePixel.y + 3.0 * frame}, true, 1.0 / 60.0));
+    }
+    require(!renderer.last.liftedRails.empty() &&
+                renderer.last.liftedRails.front().rail.id == freeRail->id &&
+                renderer.last.liftHeight > 0.05 && renderer.last.liftScale > 1.0,
+            "free rail lifted and following the pointer");
+    raw.cancel = true;
+    static_cast<void>(
+        pointerFrame(session, raw, {freePixel.x, freePixel.y + 60.0}, true, 1.0 / 60.0));
+    raw.cancel = false;
+    static_cast<void>(
+        pointerFrame(session, raw, {freePixel.x, freePixel.y + 60.0}, false, 1.0 / 60.0));
+    for (int frame = 0; frame < 120; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    const auto samePlace = [&initial](std::span<const railway::PlacedRail> rails) {
+        return rails.size() == initial.size() &&
+               std::ranges::equal(rails, initial, [](const auto &left, const auto &right) {
+                   return left.id == right.id && left.pose.x == right.pose.x &&
+                          left.pose.z == right.pose.z && left.pose.heading == right.pose.heading;
+               });
+    };
+    require(renderer.last.liftedRails.empty() && samePlace(renderer.last.rails),
+            "escape brings the group back, circuit unchanged");
+
+    // Glisser la même pièce d'un demi-pas et la lâcher : elle s'aimante sur ses anciennes voisines
+    // et se pose avec rebond et anneau, à la même place et sous le même identifiant.
+    static_cast<void>(pointerFrame(session, raw, freePixel, false));
+    static_cast<void>(pointerFrame(session, raw, freePixel, true));
+    for (int frame = 1; frame <= 10; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, {freePixel.x + 2.0 * frame, freePixel.y}, true, 1.0 / 60.0));
+    }
+    require(!renderer.last.liftedRails.empty() && renderer.last.liftAllowed,
+            "lifted rail magnetized back onto its neighbours");
+    static_cast<void>(
+        pointerFrame(session, raw, {freePixel.x + 20.0, freePixel.y}, false, 1.0 / 60.0));
+    require(renderer.last.liftedRails.empty() && samePlace(renderer.last.rails) &&
+                std::ranges::any_of(renderer.last.placementPulses,
+                                    [&freeRail](const rendering::PlacementPulse &pulse) {
+                                        return pulse.rail == freeRail->id && pulse.ring;
+                                    }),
+            "released: placed with a bounce and a ring, identifier kept");
+}
 } // namespace
 
 /**
  * @brief Exécute les recettes de composition sans dépendance au GPU.
- * @param none Aucun paramètre.
+ * @param argc Nombre d'arguments.
+ * @param argv Chemin du catalogue ferroviaire réel en premier argument.
  * @return Zéro en cas de succès.
  */
-int main() {
+int main(int argc, char **argv) {
     try {
+        require(argc == 2, "catalog path missing");
         checkCatalogs();
         checkSession();
         checkToolbarInSession();
-        std::cout << "Catalogs, toolbar capture, application session: PASS\n";
+        checkSelectionGestures(argv[1]);
+        std::cout << "Catalogs, toolbar capture, application session, selection gestures: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

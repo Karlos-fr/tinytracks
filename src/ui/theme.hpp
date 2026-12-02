@@ -121,4 +121,29 @@ inline constexpr double kPlaceBounceSeconds{0.25};
 /** @brief Rayon final de l'anneau du « clac » de pose, en unités du monde. */
 inline constexpr double kPlaceRingRadius{0.9};
 
+/** @brief Fréquence de la pulsation douce des pièces sélectionnées, en hertz. */
+inline constexpr double kSelectionPulseHz{0.8};
+/** @brief Part maximale de miel pâle mêlée au miel des pièces sélectionnées, de 0 à 1. */
+inline constexpr double kSelectionPulseAmount{0.35};
+/** @brief Opacité du remplissage du rectangle de sélection, de 0 à 1. */
+inline constexpr double kSelectionBoxFill{0.13};
+/** @brief Épaisseur du bord du rectangle de sélection, en pixels à l'échelle 1. */
+inline constexpr double kSelectionBoxBorder{2.0};
+/** @brief Rayon des coins du rectangle de sélection, en pixels à l'échelle 1. */
+inline constexpr double kSelectionBoxRadius{8.0};
+/** @brief Hauteur de soulèvement d'un groupe glissé, en unités du monde. */
+inline constexpr double kLiftHeight{0.15};
+/** @brief Échelle d'un groupe soulevé autour de son centre. */
+inline constexpr double kLiftScale{1.03};
+/** @brief Opacité maximale de l'ombre au sol d'un groupe soulevé, de 0 à 1. */
+inline constexpr double kLiftShadowAlpha{0.38};
+/** @brief Amortissement du retour d'un groupe refusé, proche du critique : sans rebond, en s^-1. */
+inline constexpr double kReturnSpringDamping{38.0};
+/** @brief Durée de la secousse d'une pièce qui refuse d'être soulevée, en secondes. */
+inline constexpr double kShakeSeconds{0.3};
+/** @brief Amplitude initiale de la secousse latérale, en unités du monde. */
+inline constexpr double kShakeAmplitude{0.12};
+/** @brief Nombre d'allers-retours de la secousse pendant sa durée. */
+inline constexpr double kShakeCycles{3.0};
+
 } // namespace tinytracks::ui::theme

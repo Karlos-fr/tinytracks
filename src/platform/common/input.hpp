@@ -84,6 +84,8 @@ struct InputActions {
     bool secondaryTap{};
     /** @brief Modificateur de précision maintenu (Maj). */
     bool fine{};
+    /** @brief Vrai si le geste vient d'un écran tactile (un glissement y déplace la caméra). */
+    bool touch{};
 };
 
 /** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
@@ -116,6 +118,7 @@ public:
         result.trainDecelerate = raw.trainDecelerate;
         result.trainStop = raw.trainStop;
         result.fine = raw.fine;
+        result.touch = touch || wasTouch;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
                                raw.pointer.y - previous_.pointer.y};
         if (result.pressed) {

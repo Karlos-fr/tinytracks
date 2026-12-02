@@ -57,7 +57,7 @@ void EditorController::clear() noexcept {
 }
 
 /**
- * @brief Active un type de la palette et abandonne la sélection courante.
+ * @brief Active un type de la palette, abandonne la sélection courante et tout déplacement.
  * @param index Position dans kPalettePieces ; un index hors limites est ignoré.
  * @return Aucun (void).
  */
@@ -65,8 +65,9 @@ void EditorController::selectPiece(std::size_t index) noexcept {
     if (index >= kPalettePieces.size()) {
         return;
     }
+    cancelMove();
     activePiece_ = index;
-    selectedRail_.reset();
+    selection_.clear();
 }
 
 /**
@@ -94,16 +95,18 @@ void EditorController::rotateFine() {
 }
 
 /**
- * @brief Supprime le rail sélectionné, s'il existe.
+ * @brief Supprime toutes les pièces sélectionnées et vide la sélection.
  * @param none Aucun paramètre.
  * @return Faux uniquement si le graphe devient incohérent après la suppression.
  */
 bool EditorController::removeSelected() {
-    if (!selectedRail_ || !rails_.remove(*selectedRail_)) {
-        return true;
+    cancelMove();
+    bool removed = false;
+    for (const auto id : selection_) {
+        removed = rails_.remove(id).has_value() || removed;
     }
-    selectedRail_.reset();
-    return refreshNetwork();
+    selection_.clear();
+    return !removed || refreshNetwork();
 }
 
 /**
@@ -112,6 +115,11 @@ bool EditorController::removeSelected() {
  * @return Aucun (void).
  */
 void EditorController::updatePreview(std::optional<core::Vec3> ground) {
+    // Pendant un déplacement, aucune pièce n'est en main et les ports signalés sont ceux du
+    // groupe : ils ne doivent pas être effacés.
+    if (moveScene_) {
+        return;
+    }
     preview_.reset();
     candidate_.reset();
     nearbyPorts_.clear();
@@ -141,14 +149,32 @@ void EditorController::updatePreview(std::optional<core::Vec3> ground) {
 }
 
 /**
- * @brief Applique un tap : pose de l'aperçu valide ou sélection du rail touché.
+ * @brief Applique un tap : pose de l'aperçu valide, ou sélection du rail touché.
  * @param ground Point du sol touché, absent hors du plateau visible.
+ * @param toggle Vrai pour ajouter ou retirer la pièce touchée de la sélection.
  * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
  */
-bool EditorController::tap(std::optional<core::Vec3> ground) {
+bool EditorController::tap(std::optional<core::Vec3> ground, bool toggle) {
+    if (moveScene_) {
+        return true;
+    }
     if (!activePiece_) {
-        if (ground) {
-            selectedRail_ = railway::findRailAt(catalog_, rails_, {ground->x, ground->z});
+        if (!ground) {
+            return true;
+        }
+        const auto hit = railAt({ground->x, ground->z});
+        if (!toggle) {
+            selection_.clear();
+            if (hit) {
+                selection_.push_back(*hit);
+            }
+        } else if (hit) {
+            const auto found = std::ranges::find(selection_, *hit);
+            if (found != selection_.end()) {
+                selection_.erase(found);
+            } else {
+                selection_.push_back(*hit);
+            }
         }
         return true;
     }
@@ -160,7 +186,7 @@ bool EditorController::tap(std::optional<core::Vec3> ground) {
         return true;
     }
     if (refreshNetwork()) {
-        selectedRail_ = *added;
+        selection_.assign(1, *added);
         return true;
     }
     // La pose rendrait le graphe incohérent : on la retire et le graphe précédent reste valide.
@@ -168,13 +194,197 @@ bool EditorController::tap(std::optional<core::Vec3> ground) {
 }
 
 /**
- * @brief Revient en mode sélection sans type actif, aperçu ni rail sélectionné.
+ * @brief Sélectionne une liste de pièces (sélection rectangle).
+ * @param ids Pièces à sélectionner ; les identifiants inconnus et doublons sont ignorés.
+ * @param additive Vrai pour ajouter à la sélection existante, faux pour la remplacer.
+ * @return Aucun (void).
+ */
+void EditorController::selectRails(std::span<const core::InstanceId> ids, bool additive) {
+    if (!additive) {
+        selection_.clear();
+    }
+    for (const auto id : ids) {
+        if (rails_.find(id) != nullptr && !isSelected(id)) {
+            selection_.push_back(id);
+        }
+    }
+}
+
+/**
+ * @brief Vide la sélection.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::clearSelection() noexcept {
+    selection_.clear();
+}
+
+/**
+ * @brief Recherche la pièce posée sous un point du sol.
+ * @param point Point X/Z en unités du monde.
+ * @return Dernière pièce dont l'empreinte contient le point, ou absence.
+ */
+std::optional<core::InstanceId> EditorController::railAt(railway::RailPoint point) const {
+    return railway::findRailAt(catalog_, rails_, point);
+}
+
+/**
+ * @brief Soulève la sélection pour la déplacer, à partir d'un point saisi sur une pièce.
+ * @param grab Point du sol saisi, sur une pièce, en unités du monde.
+ * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
+ * @return Succès (le glissement commence) ou motif du refus.
+ */
+std::expected<void, MoveRefusal>
+EditorController::beginMove(railway::RailPoint grab, std::span<const core::InstanceId> locked) {
+    cancelMove();
+    if (activePiece_) {
+        return std::unexpected(MoveRefusal{MoveError::PlacementMode, {}});
+    }
+    const auto hit = railAt(grab);
+    if (!hit) {
+        return std::unexpected(MoveRefusal{MoveError::NoRail, {}});
+    }
+    if (!isSelected(*hit)) {
+        selection_.assign(1, *hit);
+    }
+    MoveRefusal refusal{MoveError::CarriesTrain, {}};
+    for (const auto id : selection_) {
+        if (std::ranges::find(locked, id) != locked.end()) {
+            refusal.blocking.push_back(id);
+        }
+    }
+    if (!refusal.blocking.empty()) {
+        return std::unexpected(std::move(refusal));
+    }
+    auto scene = railway::makeGroupMoveScene(catalog_, rails_, selection_);
+    if (!scene) {
+        return std::unexpected(MoveRefusal{MoveError::InvalidGroup, {}});
+    }
+    moveScene_ = std::move(*scene);
+    moveGroup_ = moveScene_->group;
+    moveGrab_ = grab;
+    moveRotation_ = 0;
+    updateMove(grab);
+    return {};
+}
+
+/**
+ * @brief Fait suivre le pointeur au groupe soulevé, puis l'aimante et valide sa pose.
+ * @param pointer Point du sol sous le pointeur, en unités du monde.
+ * @return Aucun (void).
+ */
+void EditorController::updateMove(railway::RailPoint pointer) {
+    if (!moveScene_) {
+        return;
+    }
+    movePointer_ = pointer;
+    nearbyPorts_.clear();
+    moveSnap_.reset();
+    const auto moved =
+        railway::transformGroup(moveScene_->group, moveGrab_, pointer, moveRotation_);
+    if (!moved) {
+        // Pointeur hors des limites techniques : le groupe garde sa dernière pose, refusée.
+        moveAllowed_ = false;
+        return;
+    }
+    const auto snaps = railway::groupSnaps(catalog_, *moveScene_, *moved, kFreePortHintRadius);
+    for (const auto &snap : snaps) {
+        const bool known =
+            std::ranges::any_of(nearbyPorts_, [&snap](const railway::FreePort &port) {
+                return port.reference.rail == snap.target.reference.rail &&
+                       port.reference.port == snap.target.reference.port;
+            });
+        if (!known) {
+            nearbyPorts_.push_back(snap.target);
+        }
+    }
+    // La paire la plus proche dont la pose aimantée est valide l'emporte ; une paire qui
+    // chevaucherait le circuit est ignorée, comme les variantes refusées de P4.E1.
+    for (const auto &snap : snaps) {
+        if (snap.target.distance > railway::kMagnetRadius) {
+            break;
+        }
+        auto snapped = railway::snapGroup(catalog_, *moved, snap.groupPort, snap.target.geometry);
+        if (snapped && railway::groupPlacementValid(catalog_, *moveScene_, *snapped)) {
+            moveGroup_ = std::move(*snapped);
+            moveSnap_ = snap;
+            moveAllowed_ = true;
+            return;
+        }
+    }
+    moveGroup_ = *moved;
+    moveAllowed_ = railway::groupPlacementValid(catalog_, *moveScene_, moveGroup_);
+}
+
+/**
+ * @brief Tourne le groupe soulevé autour du point saisi.
+ * @param fine Vrai pour 22,5 degrés, faux pour un quart de tour.
+ * @return Aucun (void).
+ */
+void EditorController::rotateMove(bool fine) {
+    if (!moveScene_) {
+        return;
+    }
+    moveRotation_ =
+        (moveRotation_ + (fine ? kFineRotationStep : kRotationStep)) % railway::kHeadingCount;
+    updateMove(movePointer_);
+}
+
+/**
+ * @brief Pose le groupe soulevé s'il est valide, sinon le ramène à sa place d'origine.
+ * @param locked Pièces qui portent la locomotive à cet instant ; le groupe revient s'il en
+ *        contient une.
+ * @return Issue du relâchement ; Broken signale un graphe incohérent, à traiter comme fatal.
+ */
+MoveOutcome EditorController::commitMove(std::span<const core::InstanceId> locked) {
+    if (!moveScene_) {
+        return MoveOutcome::Returned;
+    }
+    const auto origin = std::move(moveScene_->group);
+    const auto group = std::move(moveGroup_);
+    const bool carried = std::ranges::any_of(group, [locked](const railway::PlacedRail &rail) {
+        return std::ranges::find(locked, rail.id) != locked.end();
+    });
+    const bool allowed = moveAllowed_ && !carried;
+    cancelMove();
+    if (!allowed || !rails_.moveRails(group)) {
+        return MoveOutcome::Returned;
+    }
+    if (refreshNetwork()) {
+        return MoveOutcome::Placed;
+    }
+    // La pose rendrait le graphe incohérent : les poses d'origine sont rétablies.
+    if (!rails_.moveRails(origin) || !refreshNetwork()) {
+        return MoveOutcome::Broken;
+    }
+    return MoveOutcome::Returned;
+}
+
+/**
+ * @brief Abandonne le déplacement en cours : le circuit n'a pas changé.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::cancelMove() noexcept {
+    if (moveScene_) {
+        nearbyPorts_.clear();
+    }
+    moveScene_.reset();
+    moveGroup_.clear();
+    moveRotation_ = 0;
+    moveAllowed_ = false;
+    moveSnap_.reset();
+}
+
+/**
+ * @brief Revient en mode sélection sans type actif, aperçu, déplacement ni sélection.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
 void EditorController::cancel() noexcept {
+    cancelMove();
     releasePiece();
-    selectedRail_.reset();
+    selection_.clear();
 }
 
 /**
@@ -246,12 +456,87 @@ bool EditorController::previewAllowed() const noexcept {
 }
 
 /**
- * @brief Expose le rail sélectionné.
+ * @brief Expose la sélection, dans l'ordre où les pièces y ont été ajoutées.
  * @param none Aucun paramètre.
- * @return Identifiant de l'instance sélectionnée ou absence.
+ * @return Vue sans doublon valable jusqu'à la prochaine commande d'édition.
  */
-std::optional<core::InstanceId> EditorController::selectedRail() const noexcept {
-    return selectedRail_;
+std::span<const core::InstanceId> EditorController::selection() const noexcept {
+    return selection_;
+}
+
+/**
+ * @brief Indique si une pièce fait partie de la sélection.
+ * @param id Identifiant de l'instance.
+ * @return Vrai si la pièce est sélectionnée.
+ */
+bool EditorController::isSelected(core::InstanceId id) const noexcept {
+    return std::ranges::find(selection_, id) != selection_.end();
+}
+
+/**
+ * @brief Indique si un groupe est soulevé.
+ * @param none Aucun paramètre.
+ * @return Vrai entre beginMove réussi et commitMove ou cancelMove.
+ */
+bool EditorController::moving() const noexcept {
+    return moveScene_.has_value();
+}
+
+/**
+ * @brief Expose les pièces soulevées à leurs poses d'origine.
+ * @param none Aucun paramètre.
+ * @return Vue dans l'ordre de la liste ; vide hors déplacement.
+ */
+std::span<const railway::PlacedRail> EditorController::moveOrigin() const noexcept {
+    if (!moveScene_) {
+        return {};
+    }
+    return moveScene_->group;
+}
+
+/**
+ * @brief Expose les pièces soulevées à leurs poses courantes (suivi et aimantation).
+ * @param none Aucun paramètre.
+ * @return Vue alignée sur moveOrigin() ; vide hors déplacement.
+ */
+std::span<const railway::PlacedRail> EditorController::moveGroup() const noexcept {
+    return moveGroup_;
+}
+
+/**
+ * @brief Indique si le groupe soulevé serait posé au relâchement.
+ * @param none Aucun paramètre.
+ * @return Vrai si les poses courantes sont valides.
+ */
+bool EditorController::moveAllowed() const noexcept {
+    return moveScene_.has_value() && moveAllowed_;
+}
+
+/**
+ * @brief Expose le raccord sur lequel le groupe soulevé est aimanté.
+ * @param none Aucun paramètre.
+ * @return Paire de ports aimantée, ou absence en pose libre.
+ */
+std::optional<railway::GroupSnap> EditorController::moveSnap() const {
+    return moveSnap_;
+}
+
+/**
+ * @brief Expose le point saisi au début du déplacement.
+ * @param none Aucun paramètre.
+ * @return Point du sol en unités du monde, à l'origine du groupe.
+ */
+railway::RailPoint EditorController::moveGrab() const noexcept {
+    return moveGrab_;
+}
+
+/**
+ * @brief Expose la rotation demandée par le joueur pendant le déplacement.
+ * @param none Aucun paramètre.
+ * @return Rotation horaire en pas de 11,25 degrés autour du point saisi.
+ */
+unsigned EditorController::moveRotation() const noexcept {
+    return moveRotation_;
 }
 
 /**

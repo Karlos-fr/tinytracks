@@ -197,6 +197,91 @@ bool occupied(const tinytracks::railway::RailCatalog &catalog,
     return false;
 }
 
+/** @brief Boîte englobante alignée sur les axes d'une empreinte, en unités du monde. */
+struct Bounds {
+    /** @brief Abscisse minimale. */
+    double minX{std::numeric_limits<double>::infinity()};
+    /** @brief Ordonnée Z minimale. */
+    double minZ{std::numeric_limits<double>::infinity()};
+    /** @brief Abscisse maximale. */
+    double maxX{-std::numeric_limits<double>::infinity()};
+    /** @brief Ordonnée Z maximale. */
+    double maxZ{-std::numeric_limits<double>::infinity()};
+};
+
+/**
+ * @brief Calcule la boîte englobante d'un polygone.
+ * @param polygon Sommets en unités du monde.
+ * @return Boîte englobante, vide (bornes infinies inversées) pour un polygone vide.
+ */
+Bounds boundsOf(std::span<const tinytracks::railway::RailPoint> polygon) noexcept {
+    Bounds result;
+    for (const auto point : polygon) {
+        result.minX = std::min(result.minX, point.x);
+        result.minZ = std::min(result.minZ, point.z);
+        result.maxX = std::max(result.maxX, point.x);
+        result.maxZ = std::max(result.maxZ, point.z);
+    }
+    return result;
+}
+
+/**
+ * @brief Indique si deux boîtes englobantes se touchent.
+ * @param first Première boîte.
+ * @param second Seconde boîte.
+ * @return Vrai si les boîtes se recouvrent ou se touchent.
+ */
+bool boundsTouch(const Bounds &first, const Bounds &second) noexcept {
+    return first.minX <= second.maxX && second.minX <= first.maxX && first.minZ <= second.maxZ &&
+           second.minZ <= first.maxZ;
+}
+
+/**
+ * @brief Recherche un port local dans la définition d'une pièce.
+ * @param piece Définition de la pièce.
+ * @param id Identifiant local du port.
+ * @return Pointeur non propriétaire vers le port, ou nullptr.
+ */
+const tinytracks::railway::CatalogPort *findPort(const tinytracks::railway::CatalogPiece &piece,
+                                                 std::string_view id) {
+    const auto found = std::ranges::find(piece.ports, id, &tinytracks::railway::CatalogPort::id);
+    return found == piece.ports.end() ? nullptr : &*found;
+}
+
+/**
+ * @brief Positionne un port d'une pièce du groupe à sa pose courante.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param moved Poses courantes du groupe.
+ * @param reference Port à positionner.
+ * @return Port absolu, ou absence si l'instance, son type ou le port sont inconnus.
+ */
+std::optional<tinytracks::railway::RailPort>
+positionGroupPort(const tinytracks::railway::RailCatalog &catalog,
+                  std::span<const tinytracks::railway::PlacedRail> moved,
+                  const tinytracks::railway::PortReference &reference) {
+    const auto rail =
+        std::ranges::find(moved, reference.rail, &tinytracks::railway::PlacedRail::id);
+    if (rail == moved.end()) {
+        return std::nullopt;
+    }
+    const auto *piece = findPiece(catalog, rail->type.value);
+    const auto *port = piece == nullptr ? nullptr : findPort(*piece, reference.port);
+    if (port == nullptr) {
+        return std::nullopt;
+    }
+    return tinytracks::railway::positionPort(port->geometry, rail->pose);
+}
+
+/** @brief Port positionné d'une pièce, avec son appartenance au groupe déplacé. */
+struct GroupedPort {
+    /** @brief Référence stable du port. */
+    tinytracks::railway::PortReference reference;
+    /** @brief Port absolu. */
+    tinytracks::railway::RailPort geometry;
+    /** @brief Vrai si la pièce propriétaire appartient au groupe. */
+    bool inGroup{};
+};
+
 } // namespace
 
 /** @brief Modèle métier minimal des voies du circuit. */
@@ -430,6 +515,226 @@ std::optional<core::InstanceId> findRailAt(const RailCatalog &catalog, const Pla
         }
     }
     return std::nullopt;
+}
+
+/**
+ * @brief Fige la scène du déplacement d'un groupe : poses d'origine, reste du circuit et ports.
+ * @param catalog Catalogue partagé contenant ports et empreintes.
+ * @param rails Liste actuelle des rails posés.
+ * @param group Identifiants des pièces déplacées, sans doublon.
+ * @return Scène, ou absence si le groupe est vide, contient un doublon, un identifiant inconnu
+ *         ou une pièce de type inconnu.
+ */
+std::optional<GroupMoveScene> makeGroupMoveScene(const RailCatalog &catalog,
+                                                 const PlacedRailList &rails,
+                                                 std::span<const core::InstanceId> group) {
+    if (group.empty()) {
+        return std::nullopt;
+    }
+    for (std::size_t index = 0; index < group.size(); ++index) {
+        const auto later = group.subspan(index + 1);
+        if (rails.find(group[index]) == nullptr ||
+            std::ranges::find(later, group[index]) != later.end()) {
+            return std::nullopt;
+        }
+    }
+    GroupMoveScene scene;
+    std::vector<GroupedPort> ports;
+    for (const auto &rail : rails.rails()) {
+        const auto *piece = findPiece(catalog, rail.type.value);
+        if (piece == nullptr) {
+            return std::nullopt;
+        }
+        const bool inGroup = std::ranges::find(group, rail.id) != group.end();
+        if (inGroup) {
+            scene.group.push_back(rail);
+        } else {
+            scene.rest.push_back(rail);
+            scene.restPolygons.push_back(worldPolygon(*piece, rail.pose));
+        }
+        for (const auto &port : piece->ports) {
+            const auto geometry = positionPort(port.geometry, rail.pose);
+            if (!geometry) {
+                return std::nullopt;
+            }
+            ports.push_back({{rail.id, port.id}, *geometry, inGroup});
+        }
+    }
+    // Un port est libre s'il ne rejoint aucun port d'une autre pièce du même côté (groupe ou
+    // pièces immobiles) : les raccords entre le groupe et le reste sont ainsi décrochés.
+    for (const auto &port : ports) {
+        const bool linked = std::ranges::any_of(ports, [&port](const GroupedPort &other) {
+            return other.inGroup == port.inGroup && other.reference.rail != port.reference.rail &&
+                   portsMeet(port.geometry, other.geometry);
+        });
+        if (port.inGroup) {
+            if (!linked) {
+                scene.groupFreePorts.push_back(port.reference);
+            }
+        } else {
+            scene.restPorts.push_back({port.reference, port.geometry, !linked});
+        }
+    }
+    return scene;
+}
+
+/**
+ * @brief Applique une transformation rigide à un groupe : rotation autour d'un point puis
+ *        translation qui amène ce point sur une destination.
+ * @param group Pièces à transformer (identifiants et types conservés).
+ * @param from Centre de la rotation, en unités du monde.
+ * @param to Position finale du centre de rotation, en unités du monde.
+ * @param steps Rotation horaire en pas de 11,25 degrés, dans [0, kHeadingCount[.
+ * @return Pièces transformées dans le même ordre, ou absence si une pose n'est pas représentable.
+ */
+std::optional<std::vector<PlacedRail>>
+transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, unsigned steps) {
+    if (steps >= kHeadingCount || !bounded(from, kPoseLimit) || !bounded(to, kPoseLimit)) {
+        return std::nullopt;
+    }
+    std::vector<PlacedRail> result;
+    result.reserve(group.size());
+    for (const auto &rail : group) {
+        if (!validPose(rail.pose)) {
+            return std::nullopt;
+        }
+        // Même rotation que celle des points d'une pièce : le groupe reste rigide.
+        const RailPoint offset{static_cast<double>(rail.pose.x) / kPoseScale - from.x,
+                               static_cast<double>(rail.pose.z) / kPoseScale - from.z};
+        const auto turned = rotateRailPoint(offset, steps);
+        const auto pose = makeRailPose({to.x + turned.x, to.z + turned.z}, rail.pose.level,
+                                       (rail.pose.heading + steps) % kHeadingCount);
+        if (!pose) {
+            return std::nullopt;
+        }
+        result.push_back({rail.id, rail.type, *pose});
+    }
+    return result;
+}
+
+/**
+ * @brief Énumère les paires proches entre un port libre du groupe et un port libre immobile.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param scene Scène figée du déplacement.
+ * @param moved Poses courantes du groupe, dans l'ordre de scene.group.
+ * @param radius Écart maximal entre les deux ports, en unités du monde.
+ * @return Paires triées par écart croissant, puis par ordre du groupe et de la liste.
+ */
+std::vector<GroupSnap> groupSnaps(const RailCatalog &catalog, const GroupMoveScene &scene,
+                                  std::span<const PlacedRail> moved, double radius) {
+    std::vector<GroupSnap> result;
+    if (!std::isfinite(radius) || radius < 0.0) {
+        return result;
+    }
+    for (const auto &reference : scene.groupFreePorts) {
+        const auto geometry = positionGroupPort(catalog, moved, reference);
+        if (!geometry) {
+            continue;
+        }
+        for (const auto &port : scene.restPorts) {
+            if (!port.free) {
+                continue;
+            }
+            const double distance = std::hypot(port.geometry.point.x - geometry->point.x,
+                                               port.geometry.point.z - geometry->point.z);
+            if (distance <= radius) {
+                result.push_back({reference, {port.reference, port.geometry, distance}});
+            }
+        }
+    }
+    std::ranges::stable_sort(result, {},
+                             [](const GroupSnap &snap) { return snap.target.distance; });
+    return result;
+}
+
+/**
+ * @brief Déplace et tourne rigidement un groupe pour qu'un de ses ports rejoigne un port visé.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param moved Poses courantes du groupe.
+ * @param groupPort Port du groupe à raccorder.
+ * @param target Port absolu visé.
+ * @return Poses aimantées, ou absence si le raccord est impossible.
+ */
+std::optional<std::vector<PlacedRail>> snapGroup(const RailCatalog &catalog,
+                                                 std::span<const PlacedRail> moved,
+                                                 const PortReference &groupPort, RailPort target) {
+    const auto rail = std::ranges::find(moved, groupPort.rail, &PlacedRail::id);
+    if (rail == moved.end()) {
+        return std::nullopt;
+    }
+    const auto *piece = findPiece(catalog, rail->type.value);
+    const auto *port = piece == nullptr ? nullptr : findPort(*piece, groupPort.port);
+    if (port == nullptr) {
+        return std::nullopt;
+    }
+    const auto snapped = snapRailPose(port->geometry, target);
+    if (!snapped || snapped->level != rail->pose.level) {
+        return std::nullopt;
+    }
+    // Rotation autour du pivot de la pièce raccordée, puis translation de ce pivot sur sa pose
+    // aimantée : la pièce reçoit exactement la pose de snapRailPose.
+    const unsigned steps = (snapped->heading + kHeadingCount - rail->pose.heading) % kHeadingCount;
+    const RailPoint from{static_cast<double>(rail->pose.x) / kPoseScale,
+                         static_cast<double>(rail->pose.z) / kPoseScale};
+    const RailPoint to{static_cast<double>(snapped->x) / kPoseScale,
+                       static_cast<double>(snapped->z) / kPoseScale};
+    return transformGroup(moved, from, to, steps);
+}
+
+/**
+ * @brief Indique si un groupe peut être posé à ses poses courantes.
+ * @param catalog Catalogue partagé contenant ports et empreintes.
+ * @param scene Scène figée du déplacement.
+ * @param moved Poses courantes du groupe, dans l'ordre de scene.group.
+ * @return Vrai si la pose du groupe est autorisée.
+ */
+bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene,
+                         std::span<const PlacedRail> moved) {
+    if (moved.size() != scene.group.size() || scene.rest.size() != scene.restPolygons.size()) {
+        return false;
+    }
+    // Raccords externes du groupe : chaque port libre rencontre au plus un port immobile libre.
+    // Les paires (pièce du groupe, pièce immobile) raccordées sont mémorisées pour le test de
+    // chevauchement, comme preparePlacement le fait pour la pièce visée.
+    std::vector<std::pair<core::InstanceId, core::InstanceId>> joined;
+    for (const auto &reference : scene.groupFreePorts) {
+        const auto geometry = positionGroupPort(catalog, moved, reference);
+        if (!geometry) {
+            return false;
+        }
+        unsigned meetings = 0;
+        for (const auto &port : scene.restPorts) {
+            if (!portsMeet(*geometry, port.geometry)) {
+                continue;
+            }
+            if (!port.free || ++meetings > 1) {
+                return false;
+            }
+            joined.emplace_back(reference.rail, port.reference.rail);
+        }
+    }
+    for (const auto &rail : moved) {
+        const core::Vec3 pivot{static_cast<double>(rail.pose.x) / kPoseScale, 0.0,
+                               static_cast<double>(rail.pose.z) / kPoseScale};
+        const auto *piece = findPiece(catalog, rail.type.value);
+        if (piece == nullptr || !validPose(rail.pose) || !world::FlatBoard::contains(pivot)) {
+            return false;
+        }
+        const auto polygon = worldPolygon(*piece, rail.pose);
+        const auto box = boundsOf(polygon);
+        for (std::size_t index = 0; index < scene.rest.size(); ++index) {
+            const auto &otherPolygon = scene.restPolygons[index];
+            const std::pair link{rail.id, scene.rest[index].id};
+            if (!boundsTouch(box, boundsOf(otherPolygon)) ||
+                std::ranges::find(joined, link) != joined.end()) {
+                continue;
+            }
+            if (overlaps(polygon, otherPolygon)) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace tinytracks::railway

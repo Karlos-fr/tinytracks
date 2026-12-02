@@ -17,6 +17,7 @@
 #include <expected>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 /** @brief État logique du jeu avancé indépendamment du rendu. */
 namespace tinytracks::simulation {
@@ -229,6 +230,20 @@ public:
     [[nodiscard]] std::optional<std::array<core::VehicleInstance, kTrainPartCount>>
     vehicleInstances(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
                      const railway::RailNetwork &network) const;
+
+    /**
+     * @brief Énumère les rails qui portent la locomotive, de l'arrière vers l'avant.
+     *
+     * La voie est parcourue par petits pas d'un tampon à l'autre ; chaque rail traversé est
+     * retenu une seule fois. L'éditeur s'en sert pour refuser de soulever ces pièces.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @return Identifiants sans doublon ; au moins le rail du curseur s'il existe encore.
+     */
+    [[nodiscard]] std::vector<core::InstanceId>
+    occupiedRails(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                  const railway::RailNetwork &network) const;
 
     /**
      * @brief Retourne la vitesse actuelle.

@@ -34,6 +34,28 @@
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
 
+/** @brief Phase du geste principal en mode sélection (aucune pièce en main). */
+enum class PointerGesture : std::uint8_t {
+    /** @brief Aucun geste en cours. */
+    None,
+    /** @brief Bouton enfoncé sur le plateau, encore sous le seuil de glissement. */
+    Pending,
+    /** @brief Rectangle de sélection tracé depuis le sol vide. */
+    Box,
+    /** @brief Groupe soulevé qui suit le pointeur. */
+    Move,
+    /** @brief Geste refusé ou annulé : ignoré jusqu'au relâchement. */
+    Ignored,
+};
+
+/** @brief Secousse en cours d'une pièce qui refuse d'être soulevée. */
+struct ShakeTimer {
+    /** @brief Instance secouée. */
+    core::InstanceId rail;
+    /** @brief Temps écoulé depuis le début de la secousse, en secondes. */
+    double elapsed{};
+};
+
 /**
  * @brief Session de jeu indépendante du lanceur natif ou Web.
  *
@@ -88,6 +110,11 @@ public:
         pulses_.clear();
         portHints_.clear();
         animationSeconds_ = 0.0;
+        gesture_ = PointerGesture::None;
+        selectionBox_.reset();
+        clearLift();
+        shakeTimers_.clear();
+        shakes_.clear();
         return true;
     }
 
@@ -109,6 +136,8 @@ public:
             loop_.pause();
             input_.reset();
             toolbar_.releasePointer();
+            // Un glissement interrompu ne reçoit jamais son relâchement : il est annulé.
+            abortPointerGesture();
             return false;
         }
         if (loop_.state() == AppState::Paused) {
@@ -133,9 +162,8 @@ public:
             effective.pointer = raw.pointer;
         }
         const auto actions = input_.map(effective);
-        const auto controls =
-            toolbar_.update({editor_.activePiece(), editor_.selectedRail().has_value()}, actions,
-                            viewport, seconds);
+        const auto controls = toolbar_.update({editor_.activePiece(), !editor_.selection().empty()},
+                                              actions, viewport, seconds);
         if (actions.recenter) {
             camera_.recenter();
         }
@@ -147,6 +175,8 @@ public:
         updatePreviewAngle(seconds);
         updatePreviewMotion(seconds);
         updatePlacementPulses(seconds);
+        updateLiftMotion(seconds);
+        updateShakes(seconds);
         draw(batch->interpolation);
         return true;
     }
@@ -294,17 +324,22 @@ private:
             editor_.releasePiece();
         }
         // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés. Sur un
-        // aperçu aimanté, ces commandes font défiler les variantes de raccord du port visé.
+        // aperçu aimanté, ces commandes font défiler les variantes de raccord du port visé ;
+        // pendant un glissement, elles tournent le groupe soulevé autour du point saisi.
         const bool secondaryRotate =
             actions.secondaryTap && !controls.consumed && editor_.activePiece().has_value();
-        if (controls.rotate || actions.rotate || secondaryRotate) {
+        if (editor_.moving()) {
+            if (actions.secondaryTap || actions.rotate) {
+                editor_.rotateMove(actions.fine);
+            }
+        } else if (controls.rotate || actions.rotate || secondaryRotate) {
             if (actions.fine) {
                 editor_.rotateFine();
             } else {
                 editor_.rotate();
             }
         }
-        if ((controls.remove || actions.remove) && !editor_.removeSelected()) {
+        if (!editor_.moving() && (controls.remove || actions.remove) && !editor_.removeSelected()) {
             return false;
         }
         // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau.
@@ -320,19 +355,397 @@ private:
                 selected_ = camera_.pickGround(actions.pointer, viewport);
                 const auto magnet = editor_.magnetPort();
                 const auto railCount = editor_.rails().size();
-                if (!editor_.tap(selected_)) {
+                if (!editor_.tap(selected_, actions.fine)) {
                     return false;
                 }
-                if (editor_.rails().size() > railCount) {
-                    startPlacementPulse(magnet);
+                if (editor_.rails().size() > railCount && !editor_.selection().empty()) {
+                    const auto placed = editor_.selection().front();
+                    std::optional<railway::RailPoint> ring;
+                    if (magnet) {
+                        ring = magnet->geometry.point;
+                    }
+                    startPlacementPulse(placed, ring, true);
                 }
             }
         }
+        if (!applyPointerGesture(controls, actions, viewport)) {
+            return false;
+        }
         if (actions.cancel) {
-            selected_.reset();
-            editor_.cancel();
+            // Échap annule d'abord le glissement ou le rectangle en cours.
+            if (gesture_ == PointerGesture::Move || gesture_ == PointerGesture::Box) {
+                abortPointerGesture();
+                gesture_ = PointerGesture::Ignored;
+            } else {
+                selected_.reset();
+                editor_.cancel();
+            }
         }
         return true;
+    }
+
+    /**
+     * @brief Énumère les pièces qui portent la locomotive et ne peuvent pas être soulevées.
+     * @param none Aucun paramètre.
+     * @return Identifiants sans doublon, vide sans locomotive.
+     */
+    [[nodiscard]] std::vector<core::InstanceId> lockedRails() const {
+        const auto &train = simulation_.train();
+        if (!train) {
+            return {};
+        }
+        return train->occupiedRails(editor_.catalog(), editor_.railList(), editor_.network());
+    }
+
+    /**
+     * @brief Fait avancer le geste principal en mode sélection : rectangle ou glissement.
+     *
+     * Un appui sur le plateau sans pièce en main devient, au-delà de kDragThreshold pixels, un
+     * glissement s'il a commencé sur une pièce, sinon un rectangle de sélection. Le relâchement
+     * pose le groupe ou sélectionne les pièces du rectangle ; un tap reste traité par l'éditeur.
+     * @param controls Actions de la barre d'outils, pour savoir si l'appui lui appartient.
+     * @param actions Gestes normalisés de cette image.
+     * @param viewport Dimensions de la surface, pour le picking et la projection.
+     * @return Faux si l'éditeur signale un graphe incohérent.
+     */
+    bool applyPointerGesture(const ui::ToolbarActions &controls,
+                             const platform::InputActions &actions, core::Viewport viewport) {
+        // Au toucher, glisser un doigt déplace la caméra : rectangle et glissement sont réservés
+        // à la souris tant que l'interface tactile n'a pas de geste dédié.
+        if (actions.pressed && !controls.consumed && !editor_.activePiece() && !actions.touch) {
+            gesture_ = PointerGesture::Pending;
+            gestureStart_ = actions.pointer;
+            gestureAdditive_ = actions.fine;
+            gestureGround_.reset();
+            const auto ground = camera_.pickGround(actions.pointer, viewport);
+            if (ground) {
+                gestureGround_ = railway::RailPoint{ground->x, ground->z};
+            }
+            gestureOnRail_ = gestureGround_ && editor_.railAt(*gestureGround_).has_value();
+        }
+        if (gesture_ == PointerGesture::Pending && actions.down &&
+            std::hypot(actions.pointer.x - gestureStart_.x, actions.pointer.y - gestureStart_.y) >
+                kDragThreshold) {
+            if (gestureOnRail_ && gestureGround_) {
+                const auto locked = lockedRails();
+                const auto started = editor_.beginMove(*gestureGround_, locked);
+                if (started) {
+                    gesture_ = PointerGesture::Move;
+                    startLift();
+                } else {
+                    gesture_ = PointerGesture::Ignored;
+                    for (const auto id : started.error().blocking) {
+                        startShake(id);
+                    }
+                }
+            } else {
+                gesture_ = PointerGesture::Box;
+            }
+        }
+        if (gesture_ == PointerGesture::Move && actions.down) {
+            const auto ground = camera_.pickGround(actions.pointer, viewport);
+            if (ground) {
+                editor_.updateMove({ground->x, ground->z});
+            }
+        }
+        if (gesture_ == PointerGesture::Box) {
+            selectionBox_ = ui::Rect{std::min(gestureStart_.x, actions.pointer.x),
+                                     std::min(gestureStart_.y, actions.pointer.y),
+                                     std::abs(actions.pointer.x - gestureStart_.x),
+                                     std::abs(actions.pointer.y - gestureStart_.y)};
+        }
+        if (actions.down || gesture_ == PointerGesture::None) {
+            return true;
+        }
+        // Relâchement (ou bouton qui n'est plus enfoncé) : le geste se termine.
+        bool coherent = true;
+        if (gesture_ == PointerGesture::Move) {
+            coherent = finishMove();
+        } else if (gesture_ == PointerGesture::Box && selectionBox_) {
+            selectInBox(*selectionBox_, viewport);
+        }
+        gesture_ = PointerGesture::None;
+        selectionBox_.reset();
+        return coherent;
+    }
+
+    /**
+     * @brief Sélectionne les pièces dont le centre d'empreinte, projeté à l'écran, est dans un
+     *        rectangle.
+     * @param box Rectangle en pixels logiques.
+     * @param viewport Dimensions de la surface.
+     * @return Aucun (void).
+     */
+    void selectInBox(const ui::Rect &box, core::Viewport viewport) {
+        std::vector<core::InstanceId> inside;
+        for (const auto &rail : editor_.rails()) {
+            const auto center = railCenter(rail);
+            const auto pixel = camera_.projectGround({center.x, 0.0, center.z}, viewport);
+            if (pixel && pixel->x >= box.x && pixel->x <= box.x + box.width && pixel->y >= box.y &&
+                pixel->y <= box.y + box.height) {
+                inside.push_back(rail.id);
+            }
+        }
+        editor_.selectRails(inside, gestureAdditive_);
+    }
+
+    /**
+     * @brief Relâche le groupe soulevé : pose avec rebond ou retour en douceur à l'origine.
+     * @param none Aucun paramètre.
+     * @return Faux si l'éditeur signale un graphe incohérent.
+     */
+    bool finishMove() {
+        const auto snap = editor_.moveSnap();
+        const std::vector<railway::PlacedRail> group(editor_.moveGroup().begin(),
+                                                     editor_.moveGroup().end());
+        const auto outcome = editor_.commitMove(lockedRails());
+        if (outcome == editor::MoveOutcome::Broken) {
+            return false;
+        }
+        if (outcome == editor::MoveOutcome::Returned) {
+            liftReturning_ = true;
+            return true;
+        }
+        // Posé : le groupe reprend sa place dans la liste et rebondit, avec un seul anneau.
+        clearLift();
+        std::optional<railway::RailPoint> ring;
+        if (snap) {
+            ring = snap->target.geometry.point;
+        } else if (!group.empty()) {
+            railway::RailPoint sum;
+            for (const auto &rail : group) {
+                const auto center = railCenter(rail);
+                sum.x += center.x;
+                sum.z += center.z;
+            }
+            const auto count = static_cast<double>(group.size());
+            ring = railway::RailPoint{sum.x / count, sum.z / count};
+        }
+        bool first = true;
+        for (const auto &rail : group) {
+            startPlacementPulse(rail.id, ring, first);
+            first = false;
+        }
+        return true;
+    }
+
+    /**
+     * @brief Annule le geste en cours : le groupe soulevé revient en douceur, le rectangle
+     *        disparaît.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void abortPointerGesture() noexcept {
+        if (gesture_ == PointerGesture::Move && editor_.moving()) {
+            editor_.cancelMove();
+            liftReturning_ = true;
+        }
+        gesture_ = PointerGesture::None;
+        selectionBox_.reset();
+    }
+
+    /**
+     * @brief Prépare l'affichage du groupe qui vient d'être soulevé.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void startLift() {
+        liftOrigin_.assign(editor_.moveOrigin().begin(), editor_.moveOrigin().end());
+        liftAnchor_ = editor_.moveGrab();
+        liftX_ = {liftAnchor_.x, 0.0};
+        liftZ_ = {liftAnchor_.z, 0.0};
+        liftAngle_ = {0.0, 0.0};
+        liftHeight_ = {0.0, 0.0};
+        liftScale_ = {1.0, 0.0};
+        liftReturning_ = false;
+        liftGlide_ = false;
+        liftSnapKey_.clear();
+        liftAllowed_ = true;
+        railway::RailPoint sum;
+        for (const auto &rail : liftOrigin_) {
+            const auto center = railCenter(rail);
+            sum.x += center.x;
+            sum.z += center.z;
+        }
+        const auto count = static_cast<double>(std::max<std::size_t>(liftOrigin_.size(), 1));
+        liftOriginCenter_ = {sum.x / count, sum.z / count};
+    }
+
+    /**
+     * @brief Oublie l'affichage du groupe soulevé.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void clearLift() noexcept {
+        liftOrigin_.clear();
+        lifted_.clear();
+        liftReturning_ = false;
+        liftGlide_ = false;
+        liftSnapKey_.clear();
+    }
+
+    /**
+     * @brief Tourne un point d'un angle continu, avec la convention de rotateRailPoint.
+     * @param point Point relatif au centre de rotation.
+     * @param angle Angle horaire en radians.
+     * @return Point tourné.
+     */
+    [[nodiscard]] static railway::RailPoint rotateBy(railway::RailPoint point,
+                                                     double angle) noexcept {
+        const double c = std::cos(angle);
+        const double s = std::sin(angle);
+        return {point.x * c - point.z * s, point.x * s + point.z * c};
+    }
+
+    /**
+     * @brief Construit la clé d'aimantation du groupe soulevé : ports raccordés.
+     * @param none Aucun paramètre.
+     * @return Clé vide en pose libre ; change dès que la paire aimantée change.
+     */
+    [[nodiscard]] std::string liftSnapKey() const {
+        const auto snap = editor_.moveSnap();
+        if (!snap) {
+            return {};
+        }
+        return std::to_string(snap->groupPort.rail.value) + '/' + snap->groupPort.port + '>' +
+               std::to_string(snap->target.reference.rail.value) + '/' +
+               snap->target.reference.port + '/' + std::to_string(editor_.moveRotation());
+    }
+
+    /**
+     * @brief Anime le groupe soulevé : suivi du pointeur, glissement à l'aimantation, rotation
+     *        par ressort, soulèvement, puis retour en douceur à l'origine après un refus.
+     *
+     * Le groupe affiché est l'image rigide des poses d'origine par une rotation d'angle
+     * liftAngle_ autour du point saisi, amené en (liftX_, liftZ_).
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateLiftMotion(double seconds) {
+        constexpr double kSettleTolerance{0.01};
+        constexpr double kFullTurn = 2.0 * std::numbers::pi;
+        if (liftOrigin_.empty()) {
+            return;
+        }
+        double targetX = liftAnchor_.x;
+        double targetZ = liftAnchor_.z;
+        double targetAngle = 0.0;
+        double targetHeight = 0.0;
+        double targetScale = 1.0;
+        const auto group = editor_.moveGroup();
+        if (editor_.moving() && group.size() == liftOrigin_.size()) {
+            const auto &origin = liftOrigin_.front();
+            const auto &current = group.front();
+            const unsigned steps =
+                (current.pose.heading + railway::kHeadingCount - origin.pose.heading) %
+                railway::kHeadingCount;
+            targetAngle = steps * kFullTurn / railway::kHeadingCount;
+            const railway::RailPoint originPivot{
+                static_cast<double>(origin.pose.x) / railway::kPoseScale,
+                static_cast<double>(origin.pose.z) / railway::kPoseScale};
+            const auto offset = rotateBy(
+                {liftAnchor_.x - originPivot.x, liftAnchor_.z - originPivot.z}, targetAngle);
+            targetX = static_cast<double>(current.pose.x) / railway::kPoseScale + offset.x;
+            targetZ = static_cast<double>(current.pose.z) / railway::kPoseScale + offset.z;
+            targetHeight = ui::theme::kLiftHeight;
+            targetScale = ui::theme::kLiftScale;
+            liftAllowed_ = editor_.moveAllowed();
+            // Une nouvelle aimantation fait glisser le groupe ; en pose libre il suit le pointeur.
+            const auto key = liftSnapKey();
+            if (key != liftSnapKey_) {
+                liftGlide_ = !key.empty();
+                if (liftGlide_) {
+                    liftScale_.value = ui::theme::kLiftScale * ui::theme::kMagnetBounceScale;
+                }
+                liftSnapKey_ = key;
+            }
+        } else if (liftReturning_) {
+            liftGlide_ = true;
+            liftAllowed_ = true;
+        } else {
+            clearLift();
+            return;
+        }
+        // L'angle visé est ramené au tour le plus proche : rotation par le plus court chemin.
+        targetAngle += kFullTurn * std::round((liftAngle_.value - targetAngle) / kFullTurn);
+        // Le retour à l'origine est amorti sans rebond : la pièce se repose en douceur.
+        const double damping =
+            liftReturning_ ? ui::theme::kReturnSpringDamping : ui::theme::kSpringDamping;
+        ui::advanceSpring(liftAngle_, targetAngle, ui::theme::kSpringStiffness, damping, seconds);
+        ui::advanceSpring(liftHeight_, targetHeight, ui::theme::kSpringStiffness, damping, seconds);
+        ui::advanceSpring(liftScale_, targetScale, ui::theme::kSpringStiffness, damping, seconds);
+        if (liftGlide_) {
+            ui::advanceSpring(liftX_, targetX, ui::theme::kSpringStiffness, damping, seconds);
+            ui::advanceSpring(liftZ_, targetZ, ui::theme::kSpringStiffness, damping, seconds);
+            const bool settled = ui::isSpringSettled(liftX_, targetX, kSettleTolerance) &&
+                                 ui::isSpringSettled(liftZ_, targetZ, kSettleTolerance);
+            if (settled && !liftReturning_) {
+                liftGlide_ = false;
+            }
+        } else {
+            liftX_ = {targetX, 0.0};
+            liftZ_ = {targetZ, 0.0};
+        }
+        if (liftReturning_ && ui::isSpringSettled(liftX_, targetX, kSettleTolerance) &&
+            ui::isSpringSettled(liftZ_, targetZ, kSettleTolerance) &&
+            ui::isSpringSettled(liftAngle_, targetAngle, kSettleTolerance) &&
+            ui::isSpringSettled(liftHeight_, 0.0, kSettleTolerance * 0.5)) {
+            clearLift();
+            return;
+        }
+        lifted_.clear();
+        for (const auto &rail : liftOrigin_) {
+            const railway::RailPoint pivot{static_cast<double>(rail.pose.x) / railway::kPoseScale,
+                                           static_cast<double>(rail.pose.z) / railway::kPoseScale};
+            const auto turned =
+                rotateBy({pivot.x - liftAnchor_.x, pivot.z - liftAnchor_.z}, liftAngle_.value);
+            lifted_.push_back(
+                {rail, liftX_.value + turned.x, liftZ_.value + turned.z,
+                 rail.pose.heading * kFullTurn / railway::kHeadingCount + liftAngle_.value});
+        }
+        const auto center =
+            rotateBy({liftOriginCenter_.x - liftAnchor_.x, liftOriginCenter_.z - liftAnchor_.z},
+                     liftAngle_.value);
+        liftCenter_ = {liftX_.value + center.x, liftZ_.value + center.z};
+    }
+
+    /**
+     * @brief Démarre la petite secousse d'une pièce qui refuse d'être soulevée.
+     * @param rail Instance à secouer.
+     * @return Aucun (void).
+     */
+    void startShake(core::InstanceId rail) {
+        const auto found = std::ranges::find(shakeTimers_, rail, &ShakeTimer::rail);
+        if (found != shakeTimers_.end()) {
+            found->elapsed = 0.0;
+            return;
+        }
+        shakeTimers_.push_back({rail, 0.0});
+    }
+
+    /**
+     * @brief Fait avancer les secousses : oscillation latérale amortie dans l'axe de l'écran.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateShakes(double seconds) {
+        if (std::isfinite(seconds) && seconds > 0.0) {
+            for (auto &timer : shakeTimers_) {
+                timer.elapsed += std::min(seconds, ui::kMaxAnimationStep);
+            }
+        }
+        std::erase_if(shakeTimers_, [](const ShakeTimer &timer) {
+            return timer.elapsed >= ui::theme::kShakeSeconds;
+        });
+        shakes_.clear();
+        const auto right = camera_.screenRight();
+        for (const auto &timer : shakeTimers_) {
+            const double progress = timer.elapsed / ui::theme::kShakeSeconds;
+            const double offset =
+                ui::theme::kShakeAmplitude * (1.0 - progress) *
+                std::sin(2.0 * std::numbers::pi * ui::theme::kShakeCycles * progress);
+            shakes_.push_back({timer.rail, right.x * offset, right.z * offset});
+        }
     }
 
     /**
@@ -405,7 +818,11 @@ private:
             animationSeconds_ += std::min(seconds, ui::kMaxAnimationStep);
         }
         portHints_.clear();
-        const auto magnet = editor_.magnetPort();
+        std::optional<railway::FreePort> magnet = editor_.magnetPort();
+        if (editor_.moving()) {
+            const auto snap = editor_.moveSnap();
+            magnet = snap ? std::optional<railway::FreePort>{snap->target} : std::nullopt;
+        }
         for (const auto &port : editor_.nearbyFreePorts()) {
             const bool aimed = magnet && magnet->reference.rail == port.reference.rail &&
                                magnet->reference.port == port.reference.port;
@@ -451,28 +868,27 @@ private:
     }
 
     /**
-     * @brief Démarre le rebond et l'anneau de la pièce qui vient d'être posée.
-     * @param magnet Port libre visé juste avant la pose, centre de l'anneau s'il existe.
+     * @brief Démarre le rebond et éventuellement l'anneau d'une pièce qui vient d'être posée.
+     * @param placed Instance posée ou déplacée.
+     * @param ringPoint Centre de l'anneau (port raccordé) ; à défaut, le centre de la pièce.
+     * @param showRing Vrai si cette pièce dessine l'anneau du « clac ».
      * @return Aucun (void).
      */
-    void startPlacementPulse(const std::optional<railway::FreePort> &magnet) {
-        constexpr std::size_t kMaxPulses{8};
-        const auto placed = editor_.selectedRail();
-        if (!placed) {
-            return;
-        }
+    void startPlacementPulse(core::InstanceId placed, std::optional<railway::RailPoint> ringPoint,
+                             bool showRing) {
+        constexpr std::size_t kMaxPulses{64};
         const auto rails = editor_.rails();
-        const auto rail = std::ranges::find(rails, *placed, &railway::PlacedRail::id);
+        const auto rail = std::ranges::find(rails, placed, &railway::PlacedRail::id);
         if (rail == rails.end()) {
             return;
         }
         const auto center = railCenter(*rail);
-        const auto ring = magnet ? magnet->geometry.point : center;
+        const auto ring = ringPoint.value_or(center);
         if (pulses_.size() >= kMaxPulses) {
             pulses_.erase(pulses_.begin());
         }
-        pulses_.push_back(
-            {*placed, ui::theme::kPlaceBounceScale, center.x, center.z, ring.x, ring.z, 0.0});
+        pulses_.push_back({placed, ui::theme::kPlaceBounceScale, center.x, center.z, ring.x, ring.z,
+                           0.0, showRing});
     }
 
     /**
@@ -512,7 +928,7 @@ private:
                         editor_.rails(),
                         editor_.preview(),
                         editor_.previewAllowed(),
-                        editor_.selectedRail(),
+                        editor_.selection(),
                         camera_.view(),
                         view,
                         {pieces[0], pieces[1], pieces[2], pieces[3], pieces[4]},
@@ -529,8 +945,19 @@ private:
                         previewCenterOffset_.z,
                         portHints_,
                         pulses_,
-                        animationSeconds_});
+                        animationSeconds_,
+                        lifted_,
+                        liftHeight_.value,
+                        liftScale_.value,
+                        liftCenter_.x,
+                        liftCenter_.z,
+                        liftAllowed_,
+                        shakes_,
+                        selectionBox_});
     }
+
+    /** @brief Distance au-delà de laquelle un appui devient un glissement, en pixels. */
+    static constexpr double kDragThreshold{6.0};
 
     /** @brief Renderer non propriétaire. */
     rendering::IRenderer &renderer_;
@@ -585,6 +1012,50 @@ private:
     std::vector<rendering::PlacementPulse> pulses_;
     /** @brief Temps réel cumulé des animations, en secondes. */
     double animationSeconds_{};
+    /** @brief Phase du geste principal en mode sélection. */
+    PointerGesture gesture_{PointerGesture::None};
+    /** @brief Position écran de l'appui qui a commencé le geste, en pixels logiques. */
+    core::Vec2 gestureStart_{};
+    /** @brief Point du sol sous l'appui, absent hors du plateau visible. */
+    std::optional<railway::RailPoint> gestureGround_;
+    /** @brief Vrai si l'appui a commencé sur une pièce (glissement) plutôt que sur le sol. */
+    bool gestureOnRail_{};
+    /** @brief Vrai si Maj était maintenu à l'appui : le rectangle ajoute à la sélection. */
+    bool gestureAdditive_{};
+    /** @brief Rectangle de sélection en cours, en pixels logiques. */
+    std::optional<ui::Rect> selectionBox_;
+    /** @brief Poses d'origine du groupe affiché soulevé, vide sans groupe. */
+    std::vector<railway::PlacedRail> liftOrigin_;
+    /** @brief Pièces soulevées à leurs poses animées, transmises au renderer. */
+    std::vector<rendering::LiftedRail> lifted_;
+    /** @brief Point saisi, centre de la rotation affichée du groupe. */
+    railway::RailPoint liftAnchor_{};
+    /** @brief Centre d'origine du groupe (moyenne des centres d'empreinte). */
+    railway::RailPoint liftOriginCenter_{};
+    /** @brief Centre affiché du groupe, centre de sa mise à l'échelle. */
+    railway::RailPoint liftCenter_{};
+    /** @brief Abscisse affichée du point saisi et sa vitesse. */
+    ui::SpringState liftX_{};
+    /** @brief Ordonnée Z affichée du point saisi et sa vitesse. */
+    ui::SpringState liftZ_{};
+    /** @brief Rotation affichée du groupe autour du point saisi (radians) et sa vitesse. */
+    ui::SpringState liftAngle_{};
+    /** @brief Hauteur affichée du groupe et sa vitesse. */
+    ui::SpringState liftHeight_{};
+    /** @brief Échelle affichée du groupe et sa vitesse. */
+    ui::SpringState liftScale_{1.0, 0.0};
+    /** @brief Vrai tant que le groupe revient en douceur à sa place d'origine. */
+    bool liftReturning_{};
+    /** @brief Vrai tant que le groupe glisse vers une pose aimantée ou d'origine. */
+    bool liftGlide_{};
+    /** @brief Clé d'aimantation du groupe à l'image précédente, vide en pose libre. */
+    std::string liftSnapKey_;
+    /** @brief Vrai si le groupe soulevé serait posé au relâchement. */
+    bool liftAllowed_{true};
+    /** @brief Secousses de refus en cours. */
+    std::vector<ShakeTimer> shakeTimers_;
+    /** @brief Décalages des pièces secouées à l'image courante. */
+    std::vector<rendering::RailShake> shakes_;
 };
 
 } // namespace tinytracks::app

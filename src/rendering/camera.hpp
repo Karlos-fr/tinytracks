@@ -190,6 +190,39 @@ public:
                           target_.z - std::sin(yaw_) * horizontal + std::cos(yaw_) * vertical};
     }
 
+    /**
+     * @brief Projette un point du sol (plan Y=0) dans le viewport : inverse de pickGround.
+     * @param ground Point du sol en unités du monde ; sa hauteur est ignorée.
+     * @param viewport Dimensions du viewport en pixels logiques.
+     * @return Position en pixels logiques, éventuellement hors du viewport, ou absence en cas
+     *         d'entrée invalide.
+     */
+    [[nodiscard]] std::optional<core::Vec2> projectGround(core::Vec3 ground,
+                                                          core::Viewport viewport) const noexcept {
+        if (!(viewport.width > 0.0 && viewport.height > 0.0) || !std::isfinite(viewport.width) ||
+            !std::isfinite(viewport.height) || !std::isfinite(ground.x) ||
+            !std::isfinite(ground.z)) {
+            return std::nullopt;
+        }
+        // Rotation inverse (transposée) de celle de pickGround.
+        const double dx = ground.x - target_.x;
+        const double dz = ground.z - target_.z;
+        const double horizontal = std::cos(yaw_) * dx - std::sin(yaw_) * dz;
+        const double vertical = std::sin(yaw_) * dx + std::cos(yaw_) * dz;
+        const double scale = size_ / viewport.height;
+        return core::Vec2{viewport.width * 0.5 + horizontal / scale,
+                          viewport.height * 0.5 + vertical * std::sin(pitch_) / scale};
+    }
+
+    /**
+     * @brief Retourne la direction au sol de l'axe horizontal de l'écran (vers la droite).
+     * @param none Aucun paramètre.
+     * @return Vecteur unitaire X/Z (composante y nulle).
+     */
+    [[nodiscard]] core::Vec3 screenRight() const noexcept {
+        return {std::cos(yaw_), 0.0, -std::sin(yaw_)};
+    }
+
 private:
     /** @brief Hauteur visible minimale (zoom le plus proche), en unités du monde. */
     static constexpr double kMinSize{2.0};

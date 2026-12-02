@@ -425,6 +425,49 @@ Train::vehicleInstances(const railway::RailCatalog &catalog, const railway::Plac
 }
 
 /**
+ * @brief Énumère les rails qui portent la locomotive, de l'arrière vers l'avant.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @param network Graphe des raccords du circuit.
+ * @return Identifiants sans doublon ; au moins le rail du curseur s'il existe encore.
+ */
+std::vector<core::InstanceId> Train::occupiedRails(const railway::RailCatalog &catalog,
+                                                   const railway::PlacedRailList &rails,
+                                                   const railway::RailNetwork &network) const {
+    // Pas de parcours nettement plus court que la plus petite pièce : aucun rail n'est sauté.
+    constexpr double kProbeStep{0.1};
+    std::vector<core::InstanceId> result;
+    const auto remember = [&result](core::InstanceId id) {
+        if (std::ranges::find(result, id) == result.end()) {
+            result.push_back(id);
+        }
+    };
+    if (!resolveCursor(cursor_, catalog, rails)) {
+        return result;
+    }
+    TrackCursor probe = cursor_;
+    const auto back = advanceCursor(probe, -kTrainHalfLength, catalog, rails, network);
+    if (!back) {
+        remember(cursor_.rail);
+        return result;
+    }
+    remember(probe.rail);
+    double covered = 0.0;
+    const double length = back->traveled + kTrainHalfLength;
+    while (covered < length) {
+        const auto moved =
+            advanceCursor(probe, std::min(kProbeStep, length - covered), catalog, rails, network);
+        if (!moved || moved->blocked || moved->traveled <= 0.0) {
+            break;
+        }
+        covered += moved->traveled;
+        remember(probe.rail);
+    }
+    remember(cursor_.rail);
+    return result;
+}
+
+/**
  * @brief Retourne la vitesse actuelle.
  * @param none Aucun paramètre.
  * @return Vitesse signée en unités par seconde.

@@ -5,7 +5,9 @@
 #include "railway/placed_rail_list.hpp"
 #include "require_value.hpp"
 
+#include <array>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 #include <string>
 
@@ -94,6 +96,61 @@ void checkCapacity() {
             "capacity overflow accepted");
 }
 
+/**
+ * @brief Vérifie le déplacement atomique d'instances : identifiants conservés, refus sans effet.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkMoves() {
+    using namespace tinytracks;
+    railway::PlacedRailList rails;
+    const railway::RailPose firstPose{0, 0, 0, 0};
+    const railway::RailPose secondPose{5000000, 0, 0, 8};
+    const auto first = requireValue(rails.add(core::TypeId{"rail.straight"}, firstPose), "first");
+    const auto second =
+        requireValue(rails.add(core::TypeId{"rail.curve_r40"}, secondPose), "second");
+    const railway::RailPose moved{-3000000, 7000000, 0, 12};
+    // Le type fourni est ignoré : seule la pose change, l'identifiant et l'ordre restent.
+    const railway::PlacedRail request{first, core::TypeId{"rail.crossing_90"}, moved};
+    require(rails.moveRails(std::span(&request, 1)).has_value(), "single move");
+    const auto *found = rails.find(first);
+    require(found != nullptr && found->type.value == "rail.straight" && found->pose.x == moved.x &&
+                found->pose.z == moved.z && found->pose.heading == 12 &&
+                rails.rails().front().id == first && rails.size() == 2,
+            "moved rail keeps its identifier, type and rank");
+
+    // Échange de deux poses : accepté car la liste n'est contrôlée qu'après tous les déplacements.
+    const std::array<railway::PlacedRail, 2> swap{railway::PlacedRail{first, {}, secondPose},
+                                                  railway::PlacedRail{second, {}, moved}};
+    require(rails.moveRails(swap).has_value() && rails.find(first)->pose.x == secondPose.x &&
+                rails.find(second)->pose.x == moved.x,
+            "atomic swap");
+
+    const auto unchanged = [&rails, first, second, &secondPose, &moved] {
+        return rails.find(first)->pose.x == secondPose.x && rails.find(second)->pose.x == moved.x &&
+               rails.size() == 2;
+    };
+    const std::array<railway::PlacedRail, 2> missing{
+        railway::PlacedRail{first, {}, firstPose},
+        railway::PlacedRail{core::InstanceId{99}, {}, firstPose}};
+    require(rails.moveRails(missing).error() == railway::RailPlacementError::NotFound &&
+                unchanged(),
+            "unknown instance refused without effect");
+    const std::array<railway::PlacedRail, 1> outside{
+        railway::PlacedRail{first, {}, {65000000, 0, 0, 0}}};
+    require(rails.moveRails(outside).error() == railway::RailPlacementError::OutOfBounds &&
+                unchanged(),
+            "move outside the board refused");
+    const std::array<railway::PlacedRail, 1> duplicate{railway::PlacedRail{first, {}, moved}};
+    require(rails.moveRails(duplicate).error() == railway::RailPlacementError::DuplicatePose &&
+                unchanged(),
+            "move onto another pose refused");
+    const std::array<railway::PlacedRail, 1> invalid{railway::PlacedRail{first, {}, {0, 0, 0, 40}}};
+    require(rails.moveRails(invalid).error() == railway::RailPlacementError::InvalidPose &&
+                unchanged(),
+            "invalid heading refused");
+}
+
 } // namespace
 
 /**
@@ -105,6 +162,7 @@ int main() {
     try {
         checkOperations();
         checkCapacity();
+        checkMoves();
         std::cout << "Placed rails, stable identifiers and limits: PASS\n";
         return 0;
     } catch (const std::exception &error) {

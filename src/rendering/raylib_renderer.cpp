@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -144,8 +145,24 @@ void fillTriangle(Vector2 first, Vector2 second, Vector2 third, Color color) {
 }
 
 /**
+ * @brief Mélange linéairement deux couleurs du thème.
+ * @param from Couleur de départ.
+ * @param to Couleur d'arrivée.
+ * @param amount Proportion de la couleur d'arrivée, bornée à [0, 1].
+ * @return Couleur Raylib opaque mélangée.
+ */
+Color mixColor(tinytracks::ui::theme::Rgba from, tinytracks::ui::theme::Rgba to,
+               double amount) noexcept {
+    const double t = std::clamp(amount, 0.0, 1.0);
+    const auto channel = [t](std::uint8_t a, std::uint8_t b) {
+        return static_cast<unsigned char>(std::lround(a + (b - a) * t));
+    };
+    return {channel(from.r, to.r), channel(from.g, to.g), channel(from.b, to.b), 255};
+}
+
+/**
  * @brief Dessine les instances ferroviaires, leurs rebonds de pose et l'aperçu animé.
- * @param frame Image contenant instances, sélection, rebonds et aperçu.
+ * @param frame Image contenant instances, sélection, rebonds, secousses et aperçu.
  * @param models Cache contenant un modèle statique sous chaque identifiant de type.
  * @return Aucun (void).
  */
@@ -167,20 +184,38 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
         DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angleDegrees,
                     {factor, factor, factor}, tint);
     };
+    namespace theme = tinytracks::ui::theme;
+    // Pulsation lente et légère : le miel de la sélection respire vers le miel pâle.
+    const double wave = 0.5 + 0.5 * std::sin(2.0 * std::numbers::pi * theme::kSelectionPulseHz *
+                                             frame.animationSeconds);
+    const Color selected =
+        mixColor(theme::kHoney, theme::kHoneyLight, theme::kSelectionPulseAmount * wave);
     for (const auto &rail : frame.rails) {
-        const double x =
+        // Une pièce soulevée est dessinée plus loin, à sa pose animée.
+        const auto liftedId = [](const tinytracks::rendering::LiftedRail &lifted) {
+            return lifted.rail.id;
+        };
+        if (std::ranges::find(frame.liftedRails, rail.id, liftedId) != frame.liftedRails.end()) {
+            continue;
+        }
+        double x =
             static_cast<double>(rail.pose.x) / static_cast<double>(tinytracks::railway::kPoseScale);
-        const double z =
+        double z =
             static_cast<double>(rail.pose.z) / static_cast<double>(tinytracks::railway::kPoseScale);
+        const auto shake =
+            std::ranges::find(frame.shakes, rail.id, &tinytracks::rendering::RailShake::rail);
+        if (shake != frame.shakes.end()) {
+            x += shake->offsetX;
+            z += shake->offsetZ;
+        }
         const float angle = -static_cast<float>(rail.pose.heading) * 360.0F /
                             static_cast<float>(tinytracks::railway::kHeadingCount);
         const auto pulse = std::ranges::find(frame.placementPulses, rail.id,
                                              &tinytracks::rendering::PlacementPulse::rail);
         const bool bouncing = pulse != frame.placementPulses.end();
-        drawRail(rail,
-                 frame.selectedRail == rail.id ? toColor(tinytracks::ui::theme::kHoney) : WHITE,
-                 angle, x, z, bouncing ? pulse->scale : 1.0, bouncing ? pulse->centerX : x,
-                 bouncing ? pulse->centerZ : z);
+        const bool chosen = std::ranges::find(frame.selection, rail.id) != frame.selection.end();
+        drawRail(rail, chosen ? selected : WHITE, angle, x, z, bouncing ? pulse->scale : 1.0,
+                 bouncing ? pulse->centerX : x, bouncing ? pulse->centerZ : z);
     }
     if (frame.preview) {
         // Teintes douces de la palette : sauge si la pose est possible, rose terre sinon. La
@@ -192,6 +227,94 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
                  frame.previewZ, frame.previewScale, frame.previewX + frame.previewCenterOffsetX,
                  frame.previewZ + frame.previewCenterOffsetZ);
     }
+}
+
+/**
+ * @brief Dessine le groupe soulevé : ombre douce au sol puis pièces au-dessus, légèrement
+ *        agrandies autour du centre du groupe.
+ * @param frame Image contenant les pièces soulevées et leur hauteur.
+ * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @return Aucun (void).
+ */
+void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
+                     const tinytracks::rendering::ResourceCache &models) {
+    namespace theme = tinytracks::ui::theme;
+    if (frame.liftedRails.empty()) {
+        return;
+    }
+    const double scale = frame.liftScale;
+    const double strength = std::clamp(frame.liftHeight / theme::kLiftHeight, 0.0, 1.0);
+    // Ombre : le modèle aplati au ras du sol, teinté d'un brun translucide. Une première couche
+    // plus large et plus pâle adoucit son bord.
+    // Le sol et la grille sont dessinés en lot différé alors que DrawModelEx dessine aussitôt :
+    // sans vidage préalable, l'ombre se mélangerait à la couleur de fond au lieu du sol. L'ombre
+    // n'écrit pas la profondeur, pour ne masquer ni le sol ni ses propres couches.
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    constexpr std::array<double, 2> kShadowSpread{1.045, 1.0};
+    constexpr std::array<double, 2> kShadowWeight{0.45, 0.75};
+    for (std::size_t layer = 0; layer < kShadowSpread.size(); ++layer) {
+        // Noir translucide : la teinte multiplie la texture du modèle, seule l'opacité compte.
+        const auto opacity = static_cast<unsigned char>(
+            std::lround(255.0 * theme::kLiftShadowAlpha * kShadowWeight[layer] * strength));
+        const Color shadow{0, 0, 0, opacity};
+        const double spread = scale * kShadowSpread[layer];
+        for (const auto &lifted : frame.liftedRails) {
+            const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
+                models.get(lifted.rail.type.value));
+            if (resource == nullptr) {
+                continue;
+            }
+            const Vector3 position{
+                static_cast<float>(frame.liftCenterX + (lifted.x - frame.liftCenterX) * spread),
+                0.012F + 0.002F * static_cast<float>(layer),
+                static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * spread)};
+            const auto factor = static_cast<float>(spread);
+            DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F},
+                        -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
+                        {factor, 0.01F, factor}, shadow);
+        }
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    const Color tint = frame.liftAllowed ? toColor(theme::kHoney) : toColor(theme::kRose);
+    for (const auto &lifted : frame.liftedRails) {
+        const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
+            models.get(lifted.rail.type.value));
+        if (resource == nullptr) {
+            continue;
+        }
+        const Vector3 position{
+            static_cast<float>(frame.liftCenterX + (lifted.x - frame.liftCenterX) * scale),
+            static_cast<float>(frame.liftHeight),
+            static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
+        const auto factor = static_cast<float>(scale);
+        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F},
+                    -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
+                    {factor, factor, factor}, tint);
+    }
+}
+
+/**
+ * @brief Dessine le rectangle de sélection : remplissage miel très transparent, bord arrondi.
+ * @param frame Image contenant le rectangle en pixels logiques.
+ * @return Aucun (void).
+ */
+void drawSelectionBox(const tinytracks::rendering::RenderFrame &frame) {
+    namespace theme = tinytracks::ui::theme;
+    if (!frame.selectionBox || frame.selectionBox->width < 1.0 ||
+        frame.selectionBox->height < 1.0) {
+        return;
+    }
+    const Rectangle rect = toRaylib(*frame.selectionBox);
+    const double layoutScale = frame.toolbar.layout.scale;
+    const auto scale = static_cast<float>(layoutScale > 0.0 ? layoutScale : 1.0);
+    const float radius = static_cast<float>(theme::kSelectionBoxRadius) * scale;
+    fillRounded(rect, radius, toColor(theme::kHoney, theme::kSelectionBoxFill));
+    const float shortest = std::min(rect.width, rect.height);
+    DrawRectangleRoundedLinesEx(rect, std::min(1.0F, 2.0F * radius / shortest), 24,
+                                static_cast<float>(theme::kSelectionBoxBorder) * scale,
+                                toColor(theme::kHoney, 0.9));
 }
 
 /**
@@ -237,6 +360,9 @@ void drawPlacementCues(const tinytracks::rendering::RenderFrame &frame) {
         }
     }
     for (const auto &pulse : frame.placementPulses) {
+        if (!pulse.ring) {
+            continue;
+        }
         const double eased = 1.0 - (1.0 - pulse.progress) * (1.0 - pulse.progress);
         const auto radius = static_cast<float>(theme::kPlaceRingRadius * (0.3 + 0.7 * eased));
         const auto color = toColor(theme::kHoney, 0.9 * (1.0 - pulse.progress));
@@ -302,6 +428,7 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
         DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, Color{184, 202, 158, 255});
         DrawGrid(static_cast<int>(frame.boardHalfExtent), 2.0F);
         drawRails(frame, models);
+        drawLiftedRails(frame, models);
         drawPlacementCues(frame);
         drawRollingStock(frame, models);
     } else {
@@ -958,6 +1085,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
                                ? dynamic_cast<const RaylibModel *>(models_.get("prototype.pastel"))
                                : nullptr;
     drawWorldScene(frame, resource ? &resource->model() : nullptr, models_);
+    drawSelectionBox(frame);
     drawToolbar(frame, thumbnails_);
     if (fontReady_) {
         drawTooltip(frame, font_);

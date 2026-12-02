@@ -66,6 +66,19 @@ public:
     [[nodiscard]] std::expected<void, RailPlacementError> remove(core::InstanceId id) noexcept;
 
     /**
+     * @brief Déplace atomiquement un ensemble d'instances en conservant leurs identifiants.
+     *
+     * Seuls l'identifiant et la pose de chaque entrée sont lus : le type d'une instance ne change
+     * jamais. Les contrôles sont ceux de add (pose valide, pivot dans le plateau, aucune pose
+     * identique à celle d'une autre instance, déplacée ou non) ; au premier refus, rien n'est
+     * modifié. L'ordre de la liste est conservé.
+     * @param moved Nouvelles poses, une entrée au plus par identifiant.
+     * @return Succès, ou erreur (NotFound, InvalidPose, OutOfBounds, DuplicatePose) sans effet.
+     */
+    [[nodiscard]] std::expected<void, RailPlacementError>
+    moveRails(std::span<const PlacedRail> moved);
+
+    /**
      * @brief Recherche linéairement une instance par son identifiant stable.
      * @param id Identifiant du rail recherché.
      * @return Pointeur non propriétaire valide jusqu'à une modification de la liste, ou nullptr.

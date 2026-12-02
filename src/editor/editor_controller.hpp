@@ -1,6 +1,7 @@
 /**
  * @file editor_controller.hpp
- * @brief Déclare le contrôleur d'édition du circuit : palette, aperçu, pose et sélection.
+ * @brief Déclare le contrôleur d'édition du circuit : palette, aperçu, pose, sélection
+ *        multiple et déplacement de groupes.
  */
 #pragma once
 
@@ -13,6 +14,8 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,6 +32,36 @@ inline constexpr std::array<std::string_view, 5> kPalettePieces{
 
 /** @brief Rayon autour du pointeur dans lequel les ports libres sont signalés, en unités. */
 inline constexpr double kFreePortHintRadius{3.0};
+
+/** @brief Motifs de refus du soulèvement d'un groupe de pièces. */
+enum class MoveError : std::uint8_t {
+    /** @brief Aucune pièce sous le point saisi. */
+    NoRail,
+    /** @brief Une pièce de la palette est tenue en main : le clic pose au lieu de saisir. */
+    PlacementMode,
+    /** @brief Le groupe contient une pièce qui porte la locomotive. */
+    CarriesTrain,
+    /** @brief Le groupe ne peut pas être figé (identifiant ou type inconnu). */
+    InvalidGroup,
+};
+
+/** @brief Refus détaillé du soulèvement d'un groupe. */
+struct MoveRefusal {
+    /** @brief Motif du refus. */
+    MoveError reason{};
+    /** @brief Pièces responsables du refus (celles qui portent la locomotive), sinon vide. */
+    std::vector<core::InstanceId> blocking;
+};
+
+/** @brief Issue du relâchement d'un groupe déplacé. */
+enum class MoveOutcome : std::uint8_t {
+    /** @brief Le groupe est posé à sa nouvelle place, identifiants conservés. */
+    Placed,
+    /** @brief Le groupe revient à sa place d'origine ; le circuit n'a pas changé. */
+    Returned,
+    /** @brief Le graphe est devenu incohérent et n'a pas pu être restauré (erreur fatale). */
+    Broken,
+};
 
 /**
  * @brief Possède le circuit en cours d'édition et applique les commandes du joueur.
@@ -55,7 +88,7 @@ public:
     void clear() noexcept;
 
     /**
-     * @brief Active un type de la palette et abandonne la sélection courante.
+     * @brief Active un type de la palette, abandonne la sélection courante et tout déplacement.
      * @param index Position dans kPalettePieces ; un index hors limites est ignoré.
      * @return Aucun (void).
      */
@@ -78,7 +111,7 @@ public:
     void rotateFine();
 
     /**
-     * @brief Supprime le rail sélectionné, s'il existe.
+     * @brief Supprime toutes les pièces sélectionnées et vide la sélection.
      * @param none Aucun paramètre.
      * @return Faux uniquement si le graphe devient incohérent après la suppression.
      */
@@ -92,15 +125,87 @@ public:
     void updatePreview(std::optional<core::Vec3> ground);
 
     /**
-     * @brief Applique un tap : pose de l'aperçu valide ou sélection du rail touché.
+     * @brief Applique un tap : pose de l'aperçu valide, ou sélection du rail touché.
+     *
+     * En mode sélection, un tap simple sélectionne la seule pièce touchée, ou vide la sélection
+     * sur le sol vide ; avec toggle (Maj), la pièce touchée est ajoutée ou retirée et un tap sur
+     * le sol vide ne change rien.
      * @param ground Point du sol touché, absent hors du plateau visible.
+     * @param toggle Vrai pour ajouter ou retirer la pièce touchée de la sélection.
      * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
      * @pre updatePreview a été appelé pour la même image.
      */
-    [[nodiscard]] bool tap(std::optional<core::Vec3> ground);
+    [[nodiscard]] bool tap(std::optional<core::Vec3> ground, bool toggle = false);
 
     /**
-     * @brief Revient en mode sélection sans type actif, aperçu ni rail sélectionné.
+     * @brief Sélectionne une liste de pièces (sélection rectangle).
+     * @param ids Pièces à sélectionner ; les identifiants inconnus et doublons sont ignorés.
+     * @param additive Vrai pour ajouter à la sélection existante, faux pour la remplacer.
+     * @return Aucun (void).
+     */
+    void selectRails(std::span<const core::InstanceId> ids, bool additive);
+
+    /**
+     * @brief Vide la sélection.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void clearSelection() noexcept;
+
+    /**
+     * @brief Recherche la pièce posée sous un point du sol.
+     * @param point Point X/Z en unités du monde.
+     * @return Dernière pièce dont l'empreinte contient le point, ou absence.
+     */
+    [[nodiscard]] std::optional<core::InstanceId> railAt(railway::RailPoint point) const;
+
+    /**
+     * @brief Soulève la sélection pour la déplacer, à partir d'un point saisi sur une pièce.
+     *
+     * Si la pièce saisie n'est pas sélectionnée, elle devient la sélection. Le soulèvement est
+     * refusé, sans rien déplacer, si une pièce du groupe porte la locomotive.
+     * @param grab Point du sol saisi, sur une pièce, en unités du monde.
+     * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
+     * @return Succès (le glissement commence) ou motif du refus.
+     */
+    [[nodiscard]] std::expected<void, MoveRefusal>
+    beginMove(railway::RailPoint grab, std::span<const core::InstanceId> locked);
+
+    /**
+     * @brief Fait suivre le pointeur au groupe soulevé, puis l'aimante et valide sa pose.
+     *
+     * Le point saisi suit le pointeur rigidement. Parmi les paires (port libre du groupe, port
+     * libre du reste du circuit) distantes de moins de kMagnetRadius, la plus proche dont la pose
+     * aimantée est valide déplace et tourne tout le groupe ; sinon le groupe reste en pose libre.
+     * @param pointer Point du sol sous le pointeur, en unités du monde.
+     * @return Aucun (void).
+     */
+    void updateMove(railway::RailPoint pointer);
+
+    /**
+     * @brief Tourne le groupe soulevé autour du point saisi.
+     * @param fine Vrai pour 22,5 degrés, faux pour un quart de tour.
+     * @return Aucun (void).
+     */
+    void rotateMove(bool fine);
+
+    /**
+     * @brief Pose le groupe soulevé s'il est valide, sinon le ramène à sa place d'origine.
+     * @param locked Pièces qui portent la locomotive à cet instant ; le groupe revient s'il en
+     *        contient une.
+     * @return Issue du relâchement ; Broken signale un graphe incohérent, à traiter comme fatal.
+     */
+    [[nodiscard]] MoveOutcome commitMove(std::span<const core::InstanceId> locked);
+
+    /**
+     * @brief Abandonne le déplacement en cours : le circuit n'a pas changé.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void cancelMove() noexcept;
+
+    /**
+     * @brief Revient en mode sélection sans type actif, aperçu, déplacement ni sélection.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -157,11 +262,67 @@ public:
     [[nodiscard]] bool previewAllowed() const noexcept;
 
     /**
-     * @brief Expose le rail sélectionné.
+     * @brief Expose la sélection, dans l'ordre où les pièces y ont été ajoutées.
      * @param none Aucun paramètre.
-     * @return Identifiant de l'instance sélectionnée ou absence.
+     * @return Vue sans doublon valable jusqu'à la prochaine commande d'édition.
      */
-    [[nodiscard]] std::optional<core::InstanceId> selectedRail() const noexcept;
+    [[nodiscard]] std::span<const core::InstanceId> selection() const noexcept;
+
+    /**
+     * @brief Indique si une pièce fait partie de la sélection.
+     * @param id Identifiant de l'instance.
+     * @return Vrai si la pièce est sélectionnée.
+     */
+    [[nodiscard]] bool isSelected(core::InstanceId id) const noexcept;
+
+    /**
+     * @brief Indique si un groupe est soulevé.
+     * @param none Aucun paramètre.
+     * @return Vrai entre beginMove réussi et commitMove ou cancelMove.
+     */
+    [[nodiscard]] bool moving() const noexcept;
+
+    /**
+     * @brief Expose les pièces soulevées à leurs poses d'origine.
+     * @param none Aucun paramètre.
+     * @return Vue dans l'ordre de la liste ; vide hors déplacement.
+     */
+    [[nodiscard]] std::span<const railway::PlacedRail> moveOrigin() const noexcept;
+
+    /**
+     * @brief Expose les pièces soulevées à leurs poses courantes (suivi et aimantation).
+     * @param none Aucun paramètre.
+     * @return Vue alignée sur moveOrigin() ; vide hors déplacement.
+     */
+    [[nodiscard]] std::span<const railway::PlacedRail> moveGroup() const noexcept;
+
+    /**
+     * @brief Indique si le groupe soulevé serait posé au relâchement.
+     * @param none Aucun paramètre.
+     * @return Vrai si les poses courantes sont valides.
+     */
+    [[nodiscard]] bool moveAllowed() const noexcept;
+
+    /**
+     * @brief Expose le raccord sur lequel le groupe soulevé est aimanté.
+     * @param none Aucun paramètre.
+     * @return Paire de ports aimantée, ou absence en pose libre.
+     */
+    [[nodiscard]] std::optional<railway::GroupSnap> moveSnap() const;
+
+    /**
+     * @brief Expose le point saisi au début du déplacement.
+     * @param none Aucun paramètre.
+     * @return Point du sol en unités du monde, à l'origine du groupe.
+     */
+    [[nodiscard]] railway::RailPoint moveGrab() const noexcept;
+
+    /**
+     * @brief Expose la rotation demandée par le joueur pendant le déplacement.
+     * @param none Aucun paramètre.
+     * @return Rotation horaire en pas de 11,25 degrés autour du point saisi.
+     */
+    [[nodiscard]] unsigned moveRotation() const noexcept;
 
     /**
      * @brief Expose le type actif de la palette.
@@ -209,7 +370,8 @@ public:
      * @brief Expose les ports libres proches du pointeur, à signaler au joueur.
      * @param none Aucun paramètre.
      * @return Ports libres à moins de kFreePortHintRadius, du plus proche au plus lointain ; vide
-     *         hors mode pose.
+     *         hors mode pose. Pendant un déplacement : ports libres du reste du circuit proches
+     *         d'un port libre du groupe.
      */
     [[nodiscard]] std::span<const railway::FreePort> nearbyFreePorts() const noexcept;
 
@@ -251,8 +413,8 @@ private:
     railway::RailNetwork network_;
     /** @brief Type actif dans la palette, ou absence en mode sélection. */
     std::optional<std::size_t> activePiece_;
-    /** @brief Rail sélectionné pour suppression. */
-    std::optional<core::InstanceId> selectedRail_;
+    /** @brief Pièces sélectionnées, sans doublon, dans leur ordre d'ajout. */
+    std::vector<core::InstanceId> selection_;
     /** @brief Aperçu courant coloré par le renderer. */
     std::optional<railway::PlacedRail> preview_;
     /** @brief Pose validée de l'aperçu, absente si l'aperçu est refusé. */
@@ -274,6 +436,20 @@ private:
      * alors celle dont la pièce est la plus proche du pointeur, et suit donc la souris.
      */
     std::optional<std::string> chosenVariant_;
+    /** @brief Scène figée du déplacement en cours, absente hors déplacement. */
+    std::optional<railway::GroupMoveScene> moveScene_;
+    /** @brief Poses courantes du groupe soulevé, alignées sur moveScene_->group. */
+    std::vector<railway::PlacedRail> moveGroup_;
+    /** @brief Point du sol saisi au début du déplacement. */
+    railway::RailPoint moveGrab_{};
+    /** @brief Dernier point du sol sous le pointeur pendant le déplacement. */
+    railway::RailPoint movePointer_{};
+    /** @brief Rotation horaire demandée autour du point saisi, en pas de 11,25 degrés. */
+    unsigned moveRotation_{};
+    /** @brief Vrai si les poses courantes du groupe sont valides. */
+    bool moveAllowed_{};
+    /** @brief Raccord aimanté du groupe, absent en pose libre. */
+    std::optional<railway::GroupSnap> moveSnap_;
 };
 
 } // namespace tinytracks::editor

@@ -1,12 +1,17 @@
 /**
  * @file editor_controller_test.cpp
- * @brief Recette sans GPU du contrôleur d'édition : palette, aperçu, pose, sélection et graphe.
+ * @brief Recette sans GPU du contrôleur d'édition : palette, aperçu, pose, sélection, graphe
+ *        et déplacement de groupes.
  */
 #include "editor/editor_controller.hpp"
 #include "railway/catalog_showcase.hpp"
+#include "railway/demo_circuit.hpp"
 #include "require_value.hpp"
+#include "simulation/train.hpp"
+#include "world/flat_board.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -14,6 +19,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -59,6 +65,17 @@ tinytracks::core::Vec3 groundAt(tinytracks::railway::RailPose pose) {
 }
 
 /**
+ * @brief Indique si la sélection contient exactement une pièce donnée.
+ * @param editor Éditeur examiné.
+ * @param id Identifiant attendu.
+ * @return Vrai si la sélection vaut {id}.
+ */
+bool selectedOnly(const tinytracks::editor::EditorController &editor,
+                  tinytracks::core::InstanceId id) {
+    return editor.selection().size() == 1 && editor.selection().front() == id;
+}
+
+/**
  * @brief Vérifie palette, rotation, aperçu libre ou refusé, pose, sélection et suppression.
  * @param catalog Catalogue réel validé.
  * @return Aucun (void).
@@ -99,7 +116,7 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
     require(editor.tap(free), "placement tap");
     require(editor.rails().size() == 1, "rail placed");
     const auto placed = editor.rails().front();
-    require(editor.selectedRail() == placed.id && editor.activePiece() == 0,
+    require(selectedOnly(editor, placed.id) && editor.activePiece() == 0,
             "placed rail selected, palette kept");
 
     // Toucher le milieu du rail : l'empreinte s'arrête juste avant les raccords.
@@ -123,15 +140,14 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
 
     // Reposer la pièce en main garde la sélection, contrairement à l'annulation.
     editor.releasePiece();
-    require(!editor.activePiece() && !editor.preview() && editor.selectedRail() == placed.id,
+    require(!editor.activePiece() && !editor.preview() && selectedOnly(editor, placed.id),
             "releasing the held piece keeps the selection");
     editor.selectPiece(0);
     editor.cancel();
-    require(!editor.activePiece() && !editor.preview() && !editor.selectedRail(),
+    require(!editor.activePiece() && !editor.preview() && editor.selection().empty(),
             "cancel returns to selection mode");
-    require(editor.tap(middle) && editor.selectedRail() == placed.id,
-            "selection tap finds the rail");
-    require(editor.removeSelected() && editor.rails().empty() && !editor.selectedRail(),
+    require(editor.tap(middle) && selectedOnly(editor, placed.id), "selection tap finds the rail");
+    require(editor.removeSelected() && editor.rails().empty() && editor.selection().empty(),
             "selected rail removed");
     require(editor.removeSelected() && editor.rails().empty(), "removal without selection");
 
@@ -445,6 +461,351 @@ void checkLinkedPortIgnored(const tinytracks::railway::RailCatalog &catalog) {
     require(editor.nearbyFreePorts().empty() && !editor.previewMagnetized(), "cancel clears hints");
 }
 
+/**
+ * @brief Calcule le centre de l'empreinte d'une instance posée.
+ * @param catalog Catalogue réel validé.
+ * @param rail Instance posée.
+ * @return Centre X/Z en unités du monde.
+ */
+tinytracks::railway::RailPoint centerOf(const tinytracks::railway::RailCatalog &catalog,
+                                        const tinytracks::railway::PlacedRail &rail) {
+    return tinytracks::railway::footprintCenter(piece(catalog, rail.type.value), rail.pose);
+}
+
+/**
+ * @brief Convertit un point X/Z en point du sol.
+ * @param point Point en unités du monde.
+ * @return Point du sol à hauteur nulle.
+ */
+tinytracks::core::Vec3 ground(tinytracks::railway::RailPoint point) {
+    return {point.x, 0.0, point.z};
+}
+
+/**
+ * @brief Recherche une instance de l'éditeur par identifiant.
+ * @param editor Éditeur examiné.
+ * @param id Identifiant attendu.
+ * @return Copie de l'instance.
+ */
+tinytracks::railway::PlacedRail railOf(const tinytracks::editor::EditorController &editor,
+                                       tinytracks::core::InstanceId id) {
+    const auto *found = editor.railList().find(id);
+    if (found == nullptr) {
+        throw std::runtime_error("rail missing");
+    }
+    return *found;
+}
+
+/**
+ * @brief Indique si deux poses sont identiques.
+ * @param first Première pose.
+ * @param second Seconde pose.
+ * @return Vrai si tous les champs sont égaux.
+ */
+bool samePose(tinytracks::railway::RailPose first, tinytracks::railway::RailPose second) {
+    return first.x == second.x && first.z == second.z && first.level == second.level &&
+           first.heading == second.heading;
+}
+
+/**
+ * @brief Vérifie la sélection simple, Maj+clic, la sélection par liste et le vidage.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkMultiSelection(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    railway::PlacedRailList list;
+    const auto a = requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(0.0, 0.0, 0)), "a");
+    const auto b = requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(10.0, 0.0, 0)), "b");
+    const auto c = requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(20.0, 0.0, 0)), "c");
+    editor::EditorController editor;
+    require(editor.load(catalog, list), "selection load");
+    const auto at = [&editor, &catalog](core::InstanceId id) {
+        return ground(centerOf(catalog, railOf(editor, id)));
+    };
+    const core::Vec3 empty{5.0, 0.0, 5.0};
+
+    require(editor.tap(at(a)) && selectedOnly(editor, a), "simple click selects one piece");
+    require(editor.tap(at(b)) && selectedOnly(editor, b), "simple click replaces the selection");
+    require(editor.tap(at(a), true) && editor.selection().size() == 2 && editor.isSelected(a) &&
+                editor.isSelected(b),
+            "shift click adds");
+    require(editor.tap(at(b), true) && selectedOnly(editor, a), "shift click removes");
+    require(editor.tap(empty, true) && selectedOnly(editor, a), "shift click on empty ground");
+    const std::array<core::InstanceId, 4> boxed{c, b, c, core::InstanceId{999}};
+    editor.selectRails(boxed, true);
+    require(editor.selection().size() == 3 && editor.selection()[0] == a &&
+                editor.selection()[1] == c && editor.selection()[2] == b,
+            "additive list selection, ordered, without duplicates or unknown ids");
+    const std::array<core::InstanceId, 1> only{c};
+    editor.selectRails(only, false);
+    require(selectedOnly(editor, c), "list selection replaces");
+    require(editor.tap(empty) && editor.selection().empty(), "click on empty ground clears");
+    editor.selectRails(boxed, false);
+    editor.clearSelection();
+    require(editor.selection().empty(), "clear selection");
+}
+
+/**
+ * @brief Vérifie la suppression de plusieurs pièces et la reconstruction du graphe.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkMultiRemoval(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    auto circuit = requireValue(railway::makeDemoCircuit(catalog), "demo circuit");
+    editor::EditorController editor;
+    require(editor.load(catalog, std::move(circuit)), "demo load");
+    const auto initial = editor.rails().size();
+    const auto links = editor.network().externalCount();
+    const std::array<core::InstanceId, 3> doomed{editor.rails()[3].id, editor.rails()[4].id,
+                                                 editor.rails()[20].id};
+    editor.selectRails(doomed, false);
+    require(editor.removeSelected(), "multiple removal");
+    require(editor.rails().size() == initial - 3 && editor.selection().empty(),
+            "three rails removed, selection emptied");
+    const auto rebuilt =
+        requireValue(railway::buildRailNetwork(catalog, editor.railList()), "rebuilt network");
+    require(editor.network().externalCount() == rebuilt.externalCount() &&
+                editor.network().externalCount() < links,
+            "network rebuilt after multiple removal");
+    for (const auto id : doomed) {
+        require(editor.railList().find(id) == nullptr, "removed rail gone");
+    }
+}
+
+/**
+ * @brief Vérifie le déplacement libre d'une pièce isolée : nouvelle pose, même identifiant.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkFreeMove(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    railway::PlacedRailList list;
+    const auto id =
+        requireValue(list.add(core::TypeId{"rail.curve_r40"}, poseAt(0.0, 0.0, 4)), "curve added");
+    editor::EditorController editor;
+    require(editor.load(catalog, list), "free move load");
+    const auto before = railOf(editor, id);
+    const auto grab = centerOf(catalog, before);
+    const auto none = editor.beginMove({30.0, 30.0}, {});
+    require(!none && none.error().reason == editor::MoveError::NoRail && !editor.moving(),
+            "grabbing empty ground refused");
+    require(editor.beginMove(grab, {}).has_value() && editor.moving() && selectedOnly(editor, id),
+            "grabbed piece becomes the selection and is lifted");
+    require(editor.moveAllowed() && samePose(editor.moveGroup().front().pose, before.pose),
+            "lifted piece starts at its origin");
+    editor.updateMove({grab.x + 5.0, grab.z + 3.0});
+    const auto expected = poseAt(5.0, 3.0, 4);
+    require(editor.moveAllowed() && !editor.moveSnap() &&
+                samePose(editor.moveGroup().front().pose, expected) &&
+                samePose(railOf(editor, id).pose, before.pose),
+            "group follows the pointer without touching the list");
+    require(editor.commitMove({}) == editor::MoveOutcome::Placed && !editor.moving(),
+            "free move placed");
+    require(editor.rails().size() == 1 && editor.rails().front().id == id &&
+                samePose(editor.rails().front().pose, expected) && selectedOnly(editor, id),
+            "same identifier at the new pose, still selected");
+
+    // Le clic sur une pièce pendant que la palette est active pose au lieu de saisir.
+    editor.selectPiece(0);
+    const auto placing = editor.beginMove(centerOf(catalog, railOf(editor, id)), {});
+    require(!placing && placing.error().reason == editor::MoveError::PlacementMode,
+            "no lift with a piece in hand");
+}
+
+/**
+ * @brief Vérifie qu'un groupe de deux pièces raccordées reste raccordé et s'aimante sur un port
+ *        libre du circuit, et que la pose crée le raccord externe.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkGroupMagnet(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    railway::PlacedRailList list;
+    const auto anchor =
+        requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(0.0, 0.0, 0)), "anchor");
+    const auto first =
+        requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(10.0, 0.0, 0)), "first");
+    const auto second =
+        requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(10.0, -2.0, 0)), "second");
+    editor::EditorController editor;
+    require(editor.load(catalog, list) && editor.network().externalCount() == 1,
+            "group pieces linked together, anchor alone");
+    const std::array<core::InstanceId, 2> group{first, second};
+    editor.selectRails(group, false);
+    const auto target = worldPort(catalog, railOf(editor, anchor), "exit");
+    const auto entry = worldPort(catalog, railOf(editor, first), "entry");
+    const auto grab = centerOf(catalog, railOf(editor, first));
+    require(editor.beginMove(grab, {}).has_value() && editor.selection().size() == 2 &&
+                editor.moveGroup().size() == 2,
+            "selected group lifted from one of its pieces");
+    // Le port d'entrée du groupe est amené à 0,36 unité de la sortie libre de l'ancre.
+    const railway::RailPoint pointer{grab.x + target.point.x - entry.point.x + 0.3,
+                                     grab.z + target.point.z - entry.point.z + 0.2};
+    editor.updateMove(pointer);
+    const auto snap = requireValue(editor.moveSnap(), "group magnetized");
+    require(snap.groupPort.rail == first && snap.groupPort.port == "entry" &&
+                snap.target.reference.rail == anchor && snap.target.reference.port == "exit",
+            "closest free pair chosen");
+    require(std::ranges::any_of(editor.nearbyFreePorts(),
+                                [anchor](const railway::FreePort &port) {
+                                    return port.reference.rail == anchor &&
+                                           port.reference.port == "exit";
+                                }),
+            "free port of the circuit hinted");
+    const auto expectedFirst = expectedSnap(catalog, "rail.straight", "entry", target);
+    const auto moved = editor.moveGroup();
+    require(editor.moveAllowed() && samePose(moved[0].pose, expectedFirst),
+            "grabbed piece snapped exactly on the free port");
+    const auto firstExit = requireValue(
+        railway::positionPort(piece(catalog, "rail.straight").ports[1].geometry, moved[0].pose),
+        "moved exit");
+    const auto secondEntry = requireValue(
+        railway::positionPort(piece(catalog, "rail.straight").ports[0].geometry, moved[1].pose),
+        "moved entry");
+    require(railway::portsMeet(firstExit, secondEntry), "group stays linked internally");
+    require(editor.commitMove({}) == editor::MoveOutcome::Placed, "group placed");
+    require(editor.rails().size() == 3 && editor.network().externalCount() == 2 &&
+                samePose(railOf(editor, first).pose, expectedFirst),
+            "placing the group creates the external link, identifiers kept");
+
+    // Quart de tour pendant le glissement : le groupe tourne autour du point saisi.
+    const auto lone = poseAt(30.0, 30.0, 0);
+    railway::PlacedRailList single;
+    const auto id = requireValue(single.add(core::TypeId{"rail.straight"}, lone), "lone");
+    editor::EditorController turning;
+    require(turning.load(catalog, single), "rotation load");
+    const auto center = centerOf(catalog, railOf(turning, id));
+    require(turning.beginMove(center, {}).has_value(), "lone piece lifted");
+    turning.rotateMove(false);
+    require(turning.moveRotation() == 8 && turning.moveGroup().front().pose.heading == 8,
+            "quarter turn while dragging");
+    const auto turned = centerOf(catalog, turning.moveGroup().front());
+    require(std::hypot(turned.x - center.x, turned.z - center.z) < 1e-5,
+            "rotation around the grabbed point");
+    turning.rotateMove(true);
+    require(turning.moveGroup().front().pose.heading == 10, "fine rotation while dragging");
+    require(turning.commitMove({}) == editor::MoveOutcome::Placed &&
+                railOf(turning, id).pose.heading == 10,
+            "rotated piece placed");
+}
+
+/**
+ * @brief Vérifie le retour à l'origine après un relâchement invalide (chevauchement, hors
+ *        plateau) et l'annulation.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkInvalidRelease(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    railway::PlacedRailList list;
+    const auto fixed =
+        requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(0.0, 0.0, 0)), "fixed");
+    const auto mobile =
+        requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(10.0, -1.0, 8)), "mobile");
+    editor::EditorController editor;
+    require(editor.load(catalog, list), "invalid release load");
+    const auto snapshot = [&editor] {
+        return std::vector<railway::PlacedRail>(editor.rails().begin(), editor.rails().end());
+    };
+    const auto before = snapshot();
+    const auto unchanged = [&editor, &before] {
+        if (editor.rails().size() != before.size()) {
+            return false;
+        }
+        for (std::size_t index = 0; index < before.size(); ++index) {
+            if (editor.rails()[index].id != before[index].id ||
+                !samePose(editor.rails()[index].pose, before[index].pose)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const auto grab = centerOf(catalog, railOf(editor, mobile));
+    const auto middle = centerOf(catalog, railOf(editor, fixed));
+
+    // Rail transversal lâché en travers du milieu du rail fixe : ports trop loin pour s'aimanter.
+    require(editor.beginMove(grab, {}).has_value(), "mobile lifted");
+    editor.updateMove(middle);
+    require(!editor.moveAllowed() && !editor.moveSnap(), "overlap refused while dragging");
+    require(editor.commitMove({}) == editor::MoveOutcome::Returned && !editor.moving() &&
+                unchanged(),
+            "overlapping release returns to the origin");
+
+    require(editor.beginMove(grab, {}).has_value(), "mobile lifted again");
+    editor.updateMove({world::FlatBoard::kHalfExtent + 6.0, 0.0});
+    require(!editor.moveAllowed(), "outside the board refused while dragging");
+    require(editor.commitMove({}) == editor::MoveOutcome::Returned && unchanged(),
+            "release outside the board returns to the origin");
+
+    require(editor.beginMove(grab, {}).has_value(), "mobile lifted a third time");
+    editor.updateMove({grab.x + 4.0, grab.z + 4.0});
+    require(editor.moveAllowed(), "free spot allowed");
+    editor.cancelMove();
+    require(!editor.moving() && unchanged() && editor.nearbyFreePorts().empty(),
+            "cancel leaves the circuit untouched");
+    require(editor.commitMove({}) == editor::MoveOutcome::Returned && unchanged(),
+            "commit without a move does nothing");
+}
+
+/**
+ * @brief Vérifie qu'une pièce qui porte la locomotive ne peut pas être soulevée.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkTrainLock(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    auto circuit = requireValue(railway::makeDemoCircuit(catalog), "demo circuit");
+    editor::EditorController editor;
+    require(editor.load(catalog, std::move(circuit)), "demo load");
+    const auto firstRail = editor.rails().front().id;
+    const auto train = requireValue(
+        simulation::Train::placeOnRail(firstRail, catalog, editor.railList(), editor.network()),
+        "train placed");
+    const auto locked = train.occupiedRails(catalog, editor.railList(), editor.network());
+    require(locked.size() >= 2 && std::ranges::find(locked, firstRail) != locked.end() &&
+                std::ranges::find(locked, train.cursor().rail) != locked.end(),
+            "rails under the locomotive enumerated");
+    const auto before = editor.rails().size();
+    const auto carried = railOf(editor, locked.back());
+    const auto refused = editor.beginMove(centerOf(catalog, carried), locked);
+    require(!refused && refused.error().reason == editor::MoveError::CarriesTrain &&
+                refused.error().blocking.size() == 1 &&
+                refused.error().blocking.front() == carried.id && !editor.moving(),
+            "lifting a piece under the locomotive refused");
+    require(editor.rails().size() == before &&
+                samePose(railOf(editor, carried.id).pose, carried.pose),
+            "refused lift leaves the circuit unchanged");
+
+    // Une sélection qui contient une pièce portant la locomotive est refusée en bloc.
+    const auto freeRail = std::ranges::find_if(editor.rails(), [&locked](const auto &rail) {
+        return std::ranges::find(locked, rail.id) == locked.end();
+    });
+    require(freeRail != editor.rails().end(), "a rail away from the locomotive");
+    const auto freeId = freeRail->id;
+    const std::array<core::InstanceId, 2> mixed{freeId, carried.id};
+    editor.selectRails(mixed, false);
+    const auto mixedRefusal = editor.beginMove(centerOf(catalog, railOf(editor, freeId)), locked);
+    require(!mixedRefusal && mixedRefusal.error().blocking.size() == 1 && !editor.moving(),
+            "group carrying the locomotive refused");
+
+    // Une pièce libre se soulève ; si la locomotive l'atteint avant le relâchement, elle revient.
+    editor.clearSelection();
+    require(editor.beginMove(centerOf(catalog, railOf(editor, freeId)), locked).has_value(),
+            "free rail lifted");
+    const std::array<core::InstanceId, 1> reached{freeId};
+    require(editor.commitMove(reached) == editor::MoveOutcome::Returned &&
+                editor.rails().size() == before,
+            "release refused once the locomotive stands on the piece");
+
+    // La suppression reste possible : la session repose alors la locomotive ailleurs.
+    const std::array<core::InstanceId, 1> doomed{carried.id};
+    editor.selectRails(doomed, false);
+    require(editor.removeSelected() && editor.rails().size() == before - 1,
+            "piece under the locomotive can still be removed");
+}
+
 } // namespace
 
 /**
@@ -466,8 +827,14 @@ int main(int argc, char **argv) {
         checkCurveVariants(catalog);
         checkBlockedMagnet(catalog);
         checkLinkedPortIgnored(catalog);
-        std::cout << "Editor palette, preview, placement, selection, network and smart magnet: "
-                     "PASS\n";
+        checkMultiSelection(catalog);
+        checkMultiRemoval(catalog);
+        checkFreeMove(catalog);
+        checkGroupMagnet(catalog);
+        checkInvalidRelease(catalog);
+        checkTrainLock(catalog);
+        std::cout << "Editor palette, preview, placement, selection, network, smart magnet and "
+                     "group moves: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -128,5 +129,109 @@ preparePlacement(const RailCatalog &catalog, const PlacedRailList &rails, const 
  */
 [[nodiscard]] std::optional<core::InstanceId>
 findRailAt(const RailCatalog &catalog, const PlacedRailList &rails, RailPoint point);
+
+/** @brief Port d'une pièce immobile pendant le déplacement d'un groupe. */
+struct StaticPort {
+    /** @brief Instance propriétaire et identifiant local du port. */
+    PortReference reference;
+    /** @brief Port absolu dans le monde. */
+    RailPort geometry;
+    /** @brief Vrai si le port ne rejoint aucun port d'une autre pièce immobile. */
+    bool free{};
+};
+
+/**
+ * @brief Scène figée au début du déplacement d'un groupe de pièces.
+ *
+ * Le groupe est « décroché » : ses raccords avec les pièces immobiles sont ignorés, si bien que
+ * les ports qui les formaient redeviennent libres des deux côtés. Les raccords internes au groupe
+ * sont conservés, puisque le groupe se déplace rigidement.
+ */
+struct GroupMoveScene {
+    /** @brief Pièces du groupe à leurs poses d'origine, dans l'ordre de la liste. */
+    std::vector<PlacedRail> group;
+    /** @brief Ports du groupe qui ne rejoignent aucun port d'une autre pièce du groupe. */
+    std::vector<PortReference> groupFreePorts;
+    /** @brief Pièces immobiles (hors groupe), dans l'ordre de la liste. */
+    std::vector<PlacedRail> rest;
+    /** @brief Empreintes monde des pièces immobiles, alignées sur rest. */
+    std::vector<std::vector<RailPoint>> restPolygons;
+    /** @brief Ports positionnés de toutes les pièces immobiles. */
+    std::vector<StaticPort> restPorts;
+};
+
+/** @brief Raccord possible d'un groupe déplacé : un port libre du groupe sur un port immobile. */
+struct GroupSnap {
+    /** @brief Port libre du groupe à raccorder. */
+    PortReference groupPort;
+    /** @brief Port libre immobile visé ; distance est l'écart actuel entre les deux ports. */
+    FreePort target;
+};
+
+/**
+ * @brief Fige la scène du déplacement d'un groupe : poses d'origine, reste du circuit et ports.
+ * @param catalog Catalogue partagé contenant ports et empreintes.
+ * @param rails Liste actuelle des rails posés.
+ * @param group Identifiants des pièces déplacées, sans doublon.
+ * @return Scène, ou absence si le groupe est vide, contient un doublon, un identifiant inconnu
+ *         ou une pièce de type inconnu.
+ */
+[[nodiscard]] std::optional<GroupMoveScene>
+makeGroupMoveScene(const RailCatalog &catalog, const PlacedRailList &rails,
+                   std::span<const core::InstanceId> group);
+
+/**
+ * @brief Applique une transformation rigide à un groupe : rotation autour d'un point puis
+ *        translation qui amène ce point sur une destination.
+ * @param group Pièces à transformer (identifiants et types conservés).
+ * @param from Centre de la rotation, en unités du monde.
+ * @param to Position finale du centre de rotation, en unités du monde.
+ * @param steps Rotation horaire en pas de 11,25 degrés, dans [0, kHeadingCount[.
+ * @return Pièces transformées dans le même ordre, ou absence si une pose n'est pas représentable.
+ */
+[[nodiscard]] std::optional<std::vector<PlacedRail>>
+transformGroup(std::span<const PlacedRail> group, RailPoint from, RailPoint to, unsigned steps);
+
+/**
+ * @brief Énumère les paires proches entre un port libre du groupe et un port libre immobile.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param scene Scène figée du déplacement.
+ * @param moved Poses courantes du groupe, dans l'ordre de scene.group.
+ * @param radius Écart maximal entre les deux ports, en unités du monde.
+ * @return Paires triées par écart croissant, puis par ordre du groupe et de la liste.
+ */
+[[nodiscard]] std::vector<GroupSnap> groupSnaps(const RailCatalog &catalog,
+                                                const GroupMoveScene &scene,
+                                                std::span<const PlacedRail> moved, double radius);
+
+/**
+ * @brief Déplace et tourne rigidement un groupe pour qu'un de ses ports rejoigne un port visé.
+ *
+ * La pièce propriétaire du port reçoit la pose de snapRailPose ; la même transformation rigide
+ * est appliquée au reste du groupe.
+ * @param catalog Catalogue partagé contenant les ports.
+ * @param moved Poses courantes du groupe.
+ * @param groupPort Port du groupe à raccorder.
+ * @param target Port absolu visé.
+ * @return Poses aimantées, ou absence si le raccord est impossible.
+ */
+[[nodiscard]] std::optional<std::vector<PlacedRail>> snapGroup(const RailCatalog &catalog,
+                                                               std::span<const PlacedRail> moved,
+                                                               const PortReference &groupPort,
+                                                               RailPort target);
+
+/**
+ * @brief Indique si un groupe peut être posé à ses poses courantes.
+ *
+ * Chaque pivot doit appartenir au plateau ; aucune pièce du groupe ne doit chevaucher une pièce
+ * immobile à laquelle elle n'est pas raccordée ; chaque port libre du groupe rencontre au plus
+ * un port immobile, lui-même libre (sinon le graphe reconstruit serait ambigu).
+ * @param catalog Catalogue partagé contenant ports et empreintes.
+ * @param scene Scène figée du déplacement.
+ * @param moved Poses courantes du groupe, dans l'ordre de scene.group.
+ * @return Vrai si la pose du groupe est autorisée.
+ */
+[[nodiscard]] bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene,
+                                       std::span<const PlacedRail> moved);
 
 } // namespace tinytracks::railway

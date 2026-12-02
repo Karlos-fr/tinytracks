@@ -52,6 +52,30 @@ struct PlacementPulse {
     double ringZ{};
     /** @brief Avancement de l'animation, de 0 (pose) à 1 (fin). */
     double progress{};
+    /** @brief Vrai si cette pièce dessine l'anneau ; une seule pièce d'un groupe posé le fait. */
+    bool ring{true};
+};
+
+/** @brief Pièce soulevée par un glissement, dessinée à une pose animée au lieu de la sienne. */
+struct LiftedRail {
+    /** @brief Instance soulevée (identifiant et type) ; sa pose n'est pas utilisée ici. */
+    railway::PlacedRail rail;
+    /** @brief Abscisse affichée du pivot, en unités du monde. */
+    double x{};
+    /** @brief Ordonnée Z affichée du pivot, en unités du monde. */
+    double z{};
+    /** @brief Cap affiché en radians, horaire depuis -Z, comme previewAngle. */
+    double angle{};
+};
+
+/** @brief Petite secousse latérale d'une pièce qui refuse d'être soulevée. */
+struct RailShake {
+    /** @brief Instance secouée. */
+    core::InstanceId rail;
+    /** @brief Décalage X courant de la pièce, en unités du monde. */
+    double offsetX{};
+    /** @brief Décalage Z courant de la pièce, en unités du monde. */
+    double offsetZ{};
 };
 
 /** @brief Données en lecture seule nécessaires à une image du socle. */
@@ -66,8 +90,8 @@ struct RenderFrame {
     std::optional<railway::PlacedRail> preview;
     /** @brief Autorisation de la pose prévisualisée. */
     bool previewAllowed{};
-    /** @brief Instance actuellement sélectionnée pour suppression. */
-    std::optional<core::InstanceId> selectedRail;
+    /** @brief Pièces sélectionnées, teintées de miel et légèrement pulsantes. */
+    std::span<const core::InstanceId> selection;
     /** @brief Vue orthographique. */
     CameraView camera;
     /** @brief État animé de la barre d'outils et de son bouton rond. */
@@ -106,6 +130,25 @@ struct RenderFrame {
     std::span<const PlacementPulse> placementPulses;
     /** @brief Temps réel écoulé depuis le démarrage, en secondes, pour les pulsations. */
     double animationSeconds{};
+    /**
+     * @brief Pièces soulevées (glissement ou retour à l'origine) ; elles ne sont pas dessinées
+     *        à leur pose de la liste mais à leur pose animée, au-dessus de leur ombre.
+     */
+    std::span<const LiftedRail> liftedRails;
+    /** @brief Hauteur de soulèvement du groupe, en unités du monde. */
+    double liftHeight{};
+    /** @brief Échelle du groupe soulevé autour de son centre, 1 au repos. */
+    double liftScale{1.0};
+    /** @brief Abscisse du centre du groupe soulevé, centre de sa mise à l'échelle. */
+    double liftCenterX{};
+    /** @brief Ordonnée Z du centre du groupe soulevé. */
+    double liftCenterZ{};
+    /** @brief Vrai si le groupe serait posé au relâchement (teinte miel), faux sinon (rose). */
+    bool liftAllowed{true};
+    /** @brief Pièces secouées par un refus de soulèvement. */
+    std::span<const RailShake> shakes;
+    /** @brief Rectangle de sélection en cours, en pixels logiques, ou absence. */
+    std::optional<ui::Rect> selectionBox;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */
