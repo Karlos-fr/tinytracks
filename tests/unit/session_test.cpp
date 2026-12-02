@@ -1,7 +1,8 @@
 /**
  * @file session_test.cpp
- * @brief Recette sans GPU de la localisation, de la barre d'outils, de la session de jeu et
- *        des gestes de sélection, de déplacement et de copier-coller.
+ * @brief Recette sans GPU de la localisation, de la barre d'outils, de la session de jeu, des
+ *        gestes de sélection, de déplacement et de copier-coller, et du menu Options branché
+ *        (Échap, modalité, réglages appliqués, sauvegardés et relus).
  */
 #include "app/game_session.hpp"
 #include "require_value.hpp"
@@ -13,6 +14,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,6 +45,10 @@ public:
     int draws{};
     /** @brief Dernière image reçue. */
     tinytracks::rendering::RenderFrame last{};
+    /** @brief Réglages de rendu actifs annoncés à la session, ou absence. */
+    std::optional<tinytracks::rendering::RenderSettings> active;
+    /** @brief Nombre d'appels à applyRenderSettings. */
+    int applied{};
 
     /**
      * @brief Mémorise l'image issue de l'orchestration.
@@ -53,6 +59,89 @@ public:
         last = frame;
         ++draws;
     }
+
+    /**
+     * @brief Mémorise les réglages de rendu demandés par la session.
+     * @param settings Ambiance et qualité demandées.
+     * @return Aucun (void).
+     */
+    void applyRenderSettings(const tinytracks::rendering::RenderSettings &settings) override {
+        active = settings;
+        ++applied;
+    }
+
+    /**
+     * @brief Annonce les réglages de rendu actifs.
+     * @param none Aucun paramètre.
+     * @return Réglages mémorisés, ou absence.
+     */
+    [[nodiscard]] std::optional<tinytracks::rendering::RenderSettings>
+    activeRenderSettings() const override {
+        return active;
+    }
+};
+
+/** @brief Stockage en mémoire à réponse différée, comme FileStorage, pour settings.json. */
+class MemoryStorage final : public tinytracks::platform::IStorage {
+public:
+    /**
+     * @brief Construit un stockage partageant ses documents avec le test.
+     * @param documents Documents par identifiant, empruntés ; ils doivent survivre au stockage.
+     * @return Aucun (constructeur).
+     */
+    explicit MemoryStorage(std::map<std::string, std::string, std::less<>> &documents)
+        : documents_(documents) {
+    }
+
+    /**
+     * @brief Prépare la lecture d'un document.
+     * @param key Identifiant du document.
+     * @return Acceptation, ou Busy si une réponse attend.
+     */
+    std::expected<void, tinytracks::platform::ServiceError>
+    requestRead(std::string_view key) override {
+        if (pending_) {
+            return std::unexpected(tinytracks::platform::ServiceError::Busy);
+        }
+        const auto found = documents_.find(key);
+        if (found == documents_.end()) {
+            pending_ = tinytracks::platform::ReadResult{
+                std::unexpected(tinytracks::platform::ServiceError::NotFound)};
+        } else {
+            pending_ = tinytracks::platform::ReadResult{found->second};
+        }
+        return {};
+    }
+
+    /**
+     * @brief Écrit un document en mémoire.
+     * @param request Identifiant et contenu.
+     * @return Acceptation, ou Busy si une réponse attend.
+     */
+    std::expected<void, tinytracks::platform::ServiceError>
+    requestWrite(tinytracks::platform::StorageWrite request) override {
+        if (pending_) {
+            return std::unexpected(tinytracks::platform::ServiceError::Busy);
+        }
+        documents_.insert_or_assign(std::string(request.key), std::string(request.content));
+        pending_ = tinytracks::platform::ReadResult{std::string{}};
+        return {};
+    }
+
+    /**
+     * @brief Transmet la réponse en attente.
+     * @param none Aucun paramètre.
+     * @return Réponse, ou absence.
+     */
+    [[nodiscard]] std::optional<tinytracks::platform::ReadResult> poll() override {
+        return std::exchange(pending_, std::nullopt);
+    }
+
+private:
+    /** @brief Documents partagés avec le test. */
+    std::map<std::string, std::string, std::less<>> &documents_;
+    /** @brief Réponse en attente. */
+    std::optional<tinytracks::platform::ReadResult> pending_;
 };
 
 /**
@@ -64,29 +153,30 @@ void checkCatalogs() {
     using namespace tinytracks::i18n;
     Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
     catalogs.setLocale(resolveLocale("FR-ca"));
-    require(catalogs.text("ui.toolbar.delete") == "Supprimer (Suppr)", "French toolbar text");
-    require(catalogs.text("ui.toolbar.copy") == "Copier (Ctrl+C)" &&
-                catalogs.text("ui.toolbar.paste") == "Coller (Ctrl+V)",
-            "French clipboard texts");
+    require(catalogs.format("ui.toolbar.delete", {{"key", "Suppr"}}).value() == "Supprimer (Suppr)",
+            "French toolbar template");
+    require(catalogs.text("ui.toolbar.copy") == "Copier ({key})" &&
+                catalogs.text("ui.toolbar.paste") == "Coller ({key})",
+            "French clipboard templates");
     require(catalogs.text("rail.crossing_90") == "Croisement 90°", "French UTF-8");
     require(catalogs.plural("ui.status.trains", 0).value() == "0 train", "French zero");
     require(catalogs.plural("ui.status.trains", 2).value() == "2 trains", "French plural");
     require(catalogs.format("ui.status.trains.one", {}).error() == FormatError::MissingArgument,
             "missing named argument");
-    require(catalogs.format("ui.toolbar.rotate", {{"extra", "1"}}).error() ==
+    require(catalogs.format("ui.toolbar.rotate", {{"key", "E"}, {"extra", "1"}}).error() ==
                 FormatError::ExtraArgument,
             "extra named argument");
     require(catalogs.text("ui.missing") == "ui.missing", "visible missing key");
     Catalogs fallback({.english = kEnglish, .french = {}, .pseudo = kPseudo});
     fallback.setLocale(Locale::French);
-    require(fallback.text("ui.toolbar.rotate") == "Rotate (right click, E; Shift: 22.5°)",
+    require(fallback.text("ui.toolbar.rotate") == "Rotate (right click, {key}; Shift: 22.5°)",
             "English fallback");
     catalogs.setLocale(resolveLocale("de-DE"));
     require(catalogs.plural("ui.status.trains", 0).value() == "0 trains", "English zero");
-    require(catalogs.text("ui.toolbar.delete") == "Delete (Del)", "English toolbar text");
-    require(catalogs.text("ui.toolbar.copy") == "Copy (Ctrl+C)" &&
-                catalogs.text("ui.toolbar.paste") == "Paste (Ctrl+V)",
-            "English clipboard texts");
+    require(catalogs.text("ui.toolbar.delete") == "Delete ({key})", "English toolbar template");
+    require(catalogs.text("ui.toolbar.copy") == "Copy ({key})" &&
+                catalogs.text("ui.toolbar.paste") == "Paste ({key})",
+            "English clipboard templates");
     catalogs.setLocale(resolveLocale("qps-ploc"));
     require(catalogs.text("ui.toolbar.rotate").starts_with("[!!"), "pseudo locale");
     require(catalogs.plural("ui.status.trains", 2)->find('2') != std::string::npos,
@@ -645,6 +735,261 @@ void checkClipboardInSession(const char *catalogPath) {
     static_cast<void>(pointerFrame(session, raw, clear[0], false, 1.0 / 60.0));
     require(renderer.last.liftedRails.empty(), "folding the toolbar drops the ghost");
 }
+
+/** @brief Durée d'une image animée de test, en secondes. */
+constexpr double kOptionsFrame{1.0 / 60.0};
+
+/**
+ * @brief Exécute une image où Échap vient d'être appuyée, puis la relâche.
+ * @param session Session testée.
+ * @param raw Entrées brutes réutilisées ; Échap est relâchée après l'image.
+ * @return Aucun (void).
+ */
+void escapeFrame(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw) {
+    raw.cancel = true;
+    raw.pressedKey = tinytracks::settings::KeyChord{tinytracks::settings::Key::Escape, false};
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.cancel = false;
+    raw.pressedKey.reset();
+}
+
+/**
+ * @brief Laisse passer des images animées sans appui, pointeur immobile.
+ * @param session Session testée.
+ * @param raw Entrées brutes réutilisées.
+ * @param count Nombre d'images.
+ * @return Aucun (void).
+ */
+void idleFrames(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw,
+                int count) {
+    for (int frame = 0; frame < count; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    }
+}
+
+/**
+ * @brief Cherche le libellé composé d'un élément du menu dans la dernière image.
+ * @param frame Dernière image reçue, menu visible.
+ * @param item Élément recherché.
+ * @return Libellé de l'élément, vide s'il est absent.
+ */
+std::string optionsItemLabel(const tinytracks::rendering::RenderFrame &frame,
+                             tinytracks::ui::OptionsItem item) {
+    if (frame.options == nullptr || frame.optionsText == nullptr) {
+        return {};
+    }
+    for (std::size_t index = 0; index < frame.options->itemCount; ++index) {
+        if (frame.options->items[index].item == item) {
+            return frame.optionsText->items[index];
+        }
+    }
+    return {};
+}
+
+/**
+ * @brief Vérifie les correspondances entre réglages du joueur et préréglages du rendu.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkRenderPreferences() {
+    using namespace tinytracks;
+    using rendering::AmbiencePreset;
+    using rendering::RenderQuality;
+    using settings::Ambience;
+    using settings::GraphicsQuality;
+    static_assert(app::toAmbiencePreset(Ambience::Evening) == AmbiencePreset::LateDay);
+    require(app::toAmbiencePreset(Ambience::GoldenAfternoon) == AmbiencePreset::GoldenAfternoon &&
+                app::toAmbiencePreset(Ambience::SoftMorning) == AmbiencePreset::SoftMorning &&
+                app::toAmbiencePreset(Ambience::Evening) == AmbiencePreset::LateDay,
+            "ambience to preset");
+    for (const auto ambience : settings::ambienceChoices()) {
+        require(app::toSettingsAmbience(app::toAmbiencePreset(ambience)) == ambience,
+                "ambience round trip");
+    }
+    for (const auto quality : settings::qualityChoices()) {
+        require(app::toGraphicsQuality(app::toRenderQuality(quality)) == quality,
+                "quality round trip");
+    }
+    require(app::toRenderQuality(GraphicsQuality::Low) == RenderQuality::Low &&
+                app::toRenderQuality(GraphicsQuality::Medium) == RenderQuality::Medium &&
+                app::toRenderQuality(GraphicsQuality::High) == RenderQuality::High,
+            "quality names match");
+    settings::Settings chosen;
+    chosen.ambience = Ambience::Evening;
+    chosen.quality = GraphicsQuality::Medium;
+    const auto render = app::toRenderSettings(chosen);
+    require(render.ambience == AmbiencePreset::LateDay && render.quality == RenderQuality::Medium,
+            "settings to render settings");
+}
+
+/**
+ * @brief Vérifie le menu Options dans la session : règle d'Échap, modalité, choix appliqués au
+ *        rendu et à la langue, réaffectation et info-bulles qui suivent la touche et la
+ *        disposition du clavier.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkOptionsInSession() {
+    using namespace tinytracks;
+    using platform::RawInput;
+    using settings::Action;
+    using settings::Key;
+    using settings::KeyChord;
+    FakeRenderer renderer;
+    renderer.active = rendering::RenderSettings{rendering::AmbiencePreset::SoftMorning,
+                                                rendering::RenderQuality::Medium};
+    app::GameSession session(renderer);
+    // Clavier AZERTY simulé : la position du Q américain porte la lettre A.
+    session.setKeyGlyphProvider([](Key key) -> std::optional<std::string> {
+        if (key == Key::Q) {
+            return std::string("A");
+        }
+        return std::nullopt;
+    });
+    RawInput raw{};
+    require(session.init("en-US") &&
+                pointerFrame(session, raw, {400.0, 300.0}, false, kOptionsFrame),
+            "options session");
+    require(session.settings().ambience == settings::Ambience::SoftMorning &&
+                session.settings().quality == settings::GraphicsQuality::Medium &&
+                renderer.applied == 0,
+            "platform render defaults adopted without a settings file");
+    require(renderer.last.options == nullptr && !session.optionsOpen(), "menu closed at start");
+
+    escapeFrame(session, raw);
+    require(session.optionsOpen() && renderer.last.options != nullptr &&
+                renderer.last.optionsText != nullptr,
+            "escape without a tool opens the menu, not closed in the same frame");
+    idleFrames(session, raw, 30);
+    require(renderer.last.options->progress == 1.0 &&
+                renderer.last.optionsText->sections[3] == "Keys" &&
+                !renderer.last.optionsText->title.empty(),
+            "menu fully open with translated texts");
+    const auto layout = renderer.last.options->layout;
+
+    // Menu modal : un clic dans le panneau, hors des éléments, n'atteint pas le plateau.
+    clickAt(session, raw, {layout.panel.x + 4.0, layout.panel.y + layout.panel.height - 4.0});
+    require(!renderer.last.selectedGround && session.optionsOpen(),
+            "modal menu keeps the pointer from the board");
+
+    clickAt(session, raw, layout.ambienceChips[2].center());
+    require(session.settings().ambience == settings::Ambience::Evening && renderer.active &&
+                renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
+                renderer.applied == 1,
+            "evening ambience applied as late day");
+    clickAt(session, raw, layout.qualityChips[2].center());
+    require(renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 2,
+            "low quality applied");
+    clickAt(session, raw, layout.languageChips[1].center());
+    require(session.settings().language == settings::LanguagePreference::French &&
+                renderer.last.optionsText->sections[3] == "Touches" && renderer.applied == 2,
+            "language switched without touching the renderer");
+
+    const ui::OptionsItem rotateSlot{ui::OptionsItemKind::Binding, 0, 0};
+    require(optionsItemLabel(renderer.last, rotateSlot) == "E", "default rotate key label");
+    clickAt(session, raw, layout.bindingSlots[0][0].center());
+    require(renderer.last.options->capturing == rotateSlot, "slot waits for a key");
+    raw.pressedKey = KeyChord{Key::Q, false};
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.pressedKey.reset();
+    require(session.settings().bindings.chords(Action::Rotate)[0] == KeyChord{Key::Q, false},
+            "rotate rebound to the Q position");
+    require(optionsItemLabel(renderer.last, rotateSlot) == "A",
+            "key label follows the keyboard layout");
+
+    escapeFrame(session, raw);
+    require(!session.optionsOpen(), "escape closes the open menu");
+    idleFrames(session, raw, 30);
+    require(renderer.last.options == nullptr, "closing animation finished");
+
+    // L'info-bulle de Tourner affiche la nouvelle touche, selon la disposition.
+    const auto toolbar = renderer.last.toolbar.layout;
+    clickAt(session, raw, toolbar.buttonCenter);
+    raw.pointer = toolbar.tiles[ui::kRotateTile].center();
+    idleFrames(session, raw, 40);
+    require(renderer.last.tooltip == "Tourner (clic droit, A ; Maj : 22,5°)",
+            "rotate tooltip follows the rebinding");
+
+    // Échap avec une pièce en main annule l'outil sans ouvrir le menu.
+    clickAt(session, raw, toolbar.tiles[1].center());
+    require(renderer.last.toolbar.tiles[1].active, "piece in hand");
+    raw.pointer = {400.0, 300.0};
+    escapeFrame(session, raw);
+    // La barre affiche l'état de l'éditeur à l'image suivante.
+    idleFrames(session, raw, 1);
+    require(!renderer.last.toolbar.tiles[1].active && !session.optionsOpen(),
+            "escape cancels the tool first");
+    escapeFrame(session, raw);
+    require(session.optionsOpen(), "second escape opens the menu");
+}
+
+/**
+ * @brief Vérifie la lecture au démarrage, l'écriture à la fermeture du menu et de la session,
+ *        et le repli avec message sur un fichier illisible.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkSettingsPersistence() {
+    using namespace tinytracks;
+    using platform::RawInput;
+    std::map<std::string, std::string, std::less<>> documents;
+    const auto makeServices = [&documents] {
+        platform::HostServices services;
+        services.storage = std::make_unique<MemoryStorage>(documents);
+        return services;
+    };
+    {
+        FakeRenderer renderer;
+        app::GameSession session(renderer);
+        RawInput raw{};
+        require(session.init("fr-FR", makeServices()) &&
+                    pointerFrame(session, raw, {400.0, 300.0}, false, kOptionsFrame),
+                "session with storage");
+        require(renderer.last.toast.empty(), "missing settings file is not an error");
+        escapeFrame(session, raw);
+        idleFrames(session, raw, 30);
+        const auto layout = renderer.last.options->layout;
+        clickAt(session, raw, layout.ambienceChips[2].center());
+        require(!documents.contains("settings"), "nothing written while the menu is open");
+        escapeFrame(session, raw);
+        require(documents.contains("settings") &&
+                    documents.at("settings").find("\"evening\"") != std::string::npos,
+                "settings written when the menu closes");
+        idleFrames(session, raw, 30);
+        escapeFrame(session, raw);
+        idleFrames(session, raw, 30);
+        clickAt(session, raw, layout.qualityChips[2].center());
+        session.shutdown();
+        require(documents.at("settings").find("\"low\"") != std::string::npos,
+                "pending settings written at shutdown");
+    }
+    {
+        FakeRenderer renderer;
+        app::GameSession session(renderer);
+        RawInput raw{};
+        require(session.init("fr-FR", makeServices()) &&
+                    pointerFrame(session, raw, {400.0, 300.0}, false, kOptionsFrame),
+                "second session");
+        require(session.settings().ambience == settings::Ambience::Evening &&
+                    session.settings().quality == settings::GraphicsQuality::Low &&
+                    renderer.active &&
+                    renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
+                    renderer.active->quality == rendering::RenderQuality::Low,
+                "saved settings loaded and applied at start");
+    }
+    {
+        documents.insert_or_assign("settings", "{ broken");
+        FakeRenderer renderer;
+        app::GameSession session(renderer);
+        RawInput raw{};
+        require(session.init("fr-FR", makeServices()), "session with a broken file");
+        idleFrames(session, raw, 10);
+        require(!renderer.last.toast.empty() && renderer.last.toastAlpha > 0.0 &&
+                    session.settings() == settings::Settings{},
+                "unreadable settings: defaults and a gentle warning");
+    }
+}
+
 } // namespace
 
 /**
@@ -661,8 +1006,11 @@ int main(int argc, char **argv) {
         checkToolbarInSession();
         checkSelectionGestures(argv[1]);
         checkClipboardInSession(argv[1]);
+        checkRenderPreferences();
+        checkOptionsInSession();
+        checkSettingsPersistence();
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
-                     "copy-paste: PASS\n";
+                     "copy-paste, options menu and settings: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

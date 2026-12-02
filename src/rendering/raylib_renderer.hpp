@@ -9,9 +9,11 @@
 #include "rendering/renderer.hpp"
 #include "rendering/toy_look.hpp"
 #include "rendering/toy_pipeline.hpp"
+#include "settings/key_bindings.hpp"
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,11 +95,19 @@ public:
     [[nodiscard]] double frameSeconds() const noexcept;
 
     /**
-     * @brief Échantillonne les entrées Raylib en données communes.
+     * @brief Échantillonne les entrées Raylib en données communes, touches selon les
+     *        affectations installées par setKeyBindings.
      * @param none Aucun paramètre.
-     * @return État brut des entrées.
+     * @return État brut des entrées, avec la première touche appuyée de l'image.
      */
     [[nodiscard]] platform::RawInput sampleInput() const noexcept;
+
+    /**
+     * @brief Installe les affectations du clavier utilisées par sampleInput.
+     * @param bindings Affectations courantes du joueur, copiées.
+     * @return Aucun (void).
+     */
+    void setKeyBindings(const settings::KeyBindings &bindings) noexcept;
 
     /**
      * @brief Traite les événements natifs pendant une suspension sans dessiner.
@@ -114,11 +124,18 @@ public:
     void draw(const RenderFrame &frame) override;
 
     /**
-     * @brief Change l'ambiance et la qualité du rendu (l'interface viendra avec P4.F).
+     * @brief Change l'ambiance et la qualité du rendu choisies dans le menu Options.
      * @param settings Ambiance et niveau de qualité à appliquer, y compris avant open().
      * @return Aucun (void).
      */
-    void applyRenderSettings(RenderSettings settings);
+    void applyRenderSettings(const RenderSettings &settings) override;
+
+    /**
+     * @brief Consulte les réglages de rendu actifs pour la session.
+     * @param none Aucun paramètre.
+     * @return Ambiance et niveau de qualité actifs (défaut de la plateforme après open()).
+     */
+    [[nodiscard]] std::optional<RenderSettings> activeRenderSettings() const override;
 
     /**
      * @brief Consulte les réglages de rendu actifs.
@@ -232,6 +249,8 @@ private:
     std::map<std::string, BoundingBox, std::less<>> bodyBounds_;
     /** @brief Réglages de rendu ; défaut de la plateforme appliqué à open() s'ils sont libres. */
     RenderSettings renderSettings_{};
+    /** @brief Affectations du clavier lues par sampleInput. */
+    settings::KeyBindings bindings_{};
     /** @brief Vrai si applyRenderSettings a fixé les réglages avant l'ouverture. */
     bool renderSettingsChosen_{};
     /** @brief Chaîne d'image « jouet », libérée avant CloseWindow. */

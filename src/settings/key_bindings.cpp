@@ -6,6 +6,7 @@
 #include "settings/key_bindings.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -316,16 +317,60 @@ std::optional<std::string_view> keyLabelKey(Key key) noexcept {
  * @return Libellé tel que « Ctrl+C », « Suppr » ou « Flèche haut ».
  */
 std::string chordLabel(KeyChord chord, const i18n::Catalogs &catalogs) {
+    return chordLabel(chord, catalogs, KeyGlyphProvider{});
+}
+
+/**
+ * @brief Compose le libellé d'une combinaison selon la disposition réelle du clavier.
+ * @param chord Combinaison à décrire.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @return Libellé tel que « Ctrl+A » sur un clavier AZERTY pour la position Key::Q.
+ */
+std::string chordLabel(KeyChord chord, const i18n::Catalogs &catalogs,
+                       const KeyGlyphProvider &glyphs) {
     const auto index = static_cast<std::size_t>(chord.key);
     if (index >= kKeyInfos.size()) {
         return {};
     }
     const auto &info = kKeyInfos[index];
-    std::string label(info.labelKey.empty() ? info.glyph : catalogs.text(info.labelKey));
+    std::string label;
+    if (!info.labelKey.empty()) {
+        label = std::string(catalogs.text(info.labelKey));
+    } else {
+        // Une touche à glyphe s'affiche selon la disposition réelle si la plateforme la connaît.
+        std::optional<std::string> local;
+        if (glyphs) {
+            local = glyphs(chord.key);
+        }
+        label = local && !local->empty() ? std::move(*local) : std::string(info.glyph);
+    }
     if (chord.control) {
         label = std::string(catalogs.text("ui.key.control")) + "+" + label;
     }
     return label;
+}
+
+/**
+ * @brief Remplit un modèle de traduction avec la touche courante d'une action.
+ * @param templateKey Clé de traduction du modèle, contenant {key}.
+ * @param chords Emplacements courants de l'action.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @return Texte formaté, ou le texte brut du modèle si le formatage échoue.
+ */
+std::string formatShortcut(std::string_view templateKey, const ActionChords &chords,
+                           const i18n::Catalogs &catalogs, const KeyGlyphProvider &glyphs) {
+    std::string key;
+    const auto assigned = std::ranges::find_if(
+        chords, [](const std::optional<KeyChord> &chord) { return chord.has_value(); });
+    if (assigned != chords.end()) {
+        key = chordLabel(**assigned, catalogs, glyphs);
+    } else {
+        key = std::string(catalogs.text(kUnboundLabelKey));
+    }
+    auto text = catalogs.format(templateKey, {{"key", std::move(key)}});
+    return text ? std::move(*text) : std::string(catalogs.text(templateKey));
 }
 
 /**

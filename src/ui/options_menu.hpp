@@ -245,6 +245,17 @@ struct OptionsNotice {
 [[nodiscard]] std::string optionsNoticeText(const OptionsNotice &notice,
                                             const i18n::Catalogs &catalogs);
 
+/**
+ * @brief Compose le texte d'un message selon la disposition réelle du clavier.
+ * @param notice Message courant.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @return Texte formaté, vide pour None ou si la traduction est invalide.
+ */
+[[nodiscard]] std::string optionsNoticeText(const OptionsNotice &notice,
+                                            const i18n::Catalogs &catalogs,
+                                            const settings::KeyGlyphProvider &glyphs);
+
 /** @brief Apparence animée d'un élément pour l'image courante. */
 struct OptionsItemView {
     /** @brief Élément décrit. */
@@ -297,6 +308,35 @@ struct OptionsMenuView {
     /** @brief Message courant. */
     OptionsNotice notice{};
 };
+
+/** @brief Textes traduits d'une image du menu, composés hors du dessin. */
+struct OptionsMenuText {
+    /** @brief Titre du panneau. */
+    std::string title;
+    /** @brief Intitulés des sections, dans l'ordre de OptionsSection. */
+    std::array<std::string, kOptionsSectionCount> sections;
+    /** @brief Libellés des actions, dans l'ordre de settings::allActions. */
+    std::array<std::string, settings::kActionCount> actions;
+    /** @brief Libellé de chaque élément, au même rang que OptionsMenuView::items. */
+    std::array<std::string, kOptionsItemCapacity> items;
+    /** @brief Texte du message courant, vide sans message. */
+    std::string notice;
+};
+
+/**
+ * @brief Compose tous les textes affichés par le menu dans la langue active.
+ *
+ * Les cases de touche affectées reçoivent settings::chordLabel selon la disposition réelle du
+ * clavier ; les autres éléments reçoivent la traduction de leur labelKey.
+ * @param view Vue de l'image, calculée par OptionsMenuController::update.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @param text Textes réécrits sur place, pour réutiliser leurs allocations d'une image à
+ *        l'autre.
+ * @return Aucun (void).
+ */
+void composeOptionsMenuText(const OptionsMenuView &view, const i18n::Catalogs &catalogs,
+                            const settings::KeyGlyphProvider &glyphs, OptionsMenuText &text);
 
 /** @brief Conséquences d'une image du menu pour la session. */
 struct OptionsMenuEvents {

@@ -7,6 +7,8 @@
 #include "core/vehicle_instance.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "rendering/camera.hpp"
+#include "rendering/toy_look.hpp"
+#include "ui/options_menu.hpp"
 #include "ui/toolbar.hpp"
 
 #include <array>
@@ -168,6 +170,17 @@ struct RenderFrame {
     std::span<const RailShake> shakes;
     /** @brief Rectangle de sélection en cours, en pixels logiques, ou absence. */
     std::optional<ui::Rect> selectionBox;
+    /**
+     * @brief Vue du menu Options, non propriétaire, ou nullptr s'il n'est pas visible ; valable
+     *        pendant l'appel à draw.
+     */
+    const ui::OptionsMenuView *options{};
+    /** @brief Textes traduits du menu, non propriétaires, non nuls si options ne l'est pas. */
+    const ui::OptionsMenuText *optionsText{};
+    /** @brief Message bref traduit (échec de lecture ou d'écriture des réglages), ou vide. */
+    std::string_view toast;
+    /** @brief Opacité du message bref, de 0 à 1. */
+    double toastAlpha{};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */
@@ -186,6 +199,26 @@ public:
      * @return Aucun (void).
      */
     virtual void draw(const RenderFrame &frame) = 0;
+
+    /**
+     * @brief Change l'ambiance et la qualité du rendu choisies par le joueur.
+     *
+     * Par défaut, le backend ignore la demande (rendu sans ambiance, tests sans GPU).
+     * @param settings Ambiance et niveau de qualité à appliquer.
+     * @return Aucun (void).
+     */
+    virtual void applyRenderSettings(const RenderSettings &settings) {
+        static_cast<void>(settings);
+    }
+
+    /**
+     * @brief Consulte les réglages de rendu actifs, par exemple le défaut de la plateforme.
+     * @param none Aucun paramètre.
+     * @return Réglages actifs, ou absence si le backend n'en a pas.
+     */
+    [[nodiscard]] virtual std::optional<RenderSettings> activeRenderSettings() const {
+        return std::nullopt;
+    }
 };
 
 } // namespace tinytracks::rendering

@@ -1,9 +1,9 @@
 {
     "ui.toolbar.toggle": "Tools",
-    "ui.toolbar.rotate": "Rotate (right click, E; Shift: 22.5°)",
-    "ui.toolbar.delete": "Delete (Del)",
-    "ui.toolbar.copy": "Copy (Ctrl+C)",
-    "ui.toolbar.paste": "Paste (Ctrl+V)",
+    "ui.toolbar.rotate": "Rotate (right click, {key}; Shift: 22.5°)",
+    "ui.toolbar.delete": "Delete ({key})",
+    "ui.toolbar.copy": "Copy ({key})",
+    "ui.toolbar.paste": "Paste ({key})",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",
     "rail.straight": "Straight",

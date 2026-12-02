@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -491,6 +492,49 @@ void testTranslations() {
     require(optionsNoticeText({}, catalogs).empty(), "no notice, no text");
 }
 
+/**
+ * @brief Vérifie la composition des textes du menu, glyphes de la disposition compris.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testComposedText() {
+    using namespace tinytracks::settings;
+    tinytracks::i18n::Catalogs catalogs({.english = tinytracks::i18n::kEnglish,
+                                         .french = tinytracks::i18n::kFrench,
+                                         .pseudo = tinytracks::i18n::kPseudo});
+    catalogs.setLocale(tinytracks::i18n::Locale::French);
+    const KeyGlyphProvider azerty = [](Key key) -> std::optional<std::string> {
+        return key == Key::Q ? std::optional<std::string>("A") : std::nullopt;
+    };
+    OptionsMenuController menu(false);
+    Settings settings;
+    static_cast<void>(settings.bindings.assign(Action::Rotate, 0, KeyChord{Key::Q, false}));
+    openFully(menu, settings);
+    OptionsMenuText text;
+    composeOptionsMenuText(menu.view(), catalogs, azerty, text);
+    require(text.title == "Options" && text.sections[3] == "Touches", "title and sections");
+    require(text.actions[0] == "Tourner la pièce", "action labels");
+    const auto label = [&menu, &text](OptionsItem item) {
+        for (std::size_t index = 0; index < menu.view().itemCount; ++index) {
+            if (menu.view().items[index].item == item) {
+                return text.items[index];
+            }
+        }
+        return std::string{};
+    };
+    require(label({OptionsItemKind::Binding, 0, 0}) == "A", "rotate keycap uses the layout");
+    require(label({OptionsItemKind::Binding, 0, 1}) == "—", "empty slot");
+    require(label({OptionsItemKind::Binding, 6, 0}) == "Ctrl+C", "copy keycap");
+    require(label({OptionsItemKind::Ambience, 2, 0}) == "Fin de journée", "ambience chip");
+    require(label({OptionsItemKind::ResetKeys, 0, 0}) == "Réinitialiser les touches",
+            "reset button");
+    require(text.notice.empty(), "no notice yet");
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 0, 0}));
+    composeOptionsMenuText(menu.view(), catalogs, azerty, text);
+    require(label({OptionsItemKind::Binding, 0, 0}) == "Appuyez sur une touche…",
+            "capturing keycap prompt");
+}
+
 } // namespace
 
 /**
@@ -506,6 +550,7 @@ int main() {
         testMouseAndCapture();
         testEscapeRoute();
         testTranslations();
+        testComposedText();
         std::cout << "Options menu: PASS\n";
         return 0;
     } catch (const std::exception &error) {

@@ -235,18 +235,66 @@ std::string_view optionsNoticeKey(OptionsNoticeKind kind) noexcept {
  * @return Texte formaté, vide pour None ou si la traduction est invalide.
  */
 std::string optionsNoticeText(const OptionsNotice &notice, const i18n::Catalogs &catalogs) {
+    return optionsNoticeText(notice, catalogs, settings::KeyGlyphProvider{});
+}
+
+/**
+ * @brief Compose le texte d'un message selon la disposition réelle du clavier.
+ * @param notice Message courant.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @return Texte formaté, vide pour None ou si la traduction est invalide.
+ */
+std::string optionsNoticeText(const OptionsNotice &notice, const i18n::Catalogs &catalogs,
+                              const settings::KeyGlyphProvider &glyphs) {
     const auto key = optionsNoticeKey(notice.kind);
     if (key.empty()) {
         return {};
     }
     i18n::Arguments arguments;
     if (notice.kind == OptionsNoticeKind::Swapped || notice.kind == OptionsNoticeKind::Unbound) {
-        arguments.emplace("key", settings::chordLabel(notice.chord, catalogs));
+        arguments.emplace("key", settings::chordLabel(notice.chord, catalogs, glyphs));
         arguments.emplace("action",
                           std::string(catalogs.text(settings::actionLabelKey(notice.action))));
     }
     auto text = catalogs.format(key, arguments);
     return text ? std::move(*text) : std::string{};
+}
+
+/**
+ * @brief Compose tous les textes affichés par le menu dans la langue active.
+ * @param view Vue de l'image.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @param text Textes réécrits sur place.
+ * @return Aucun (void).
+ */
+void composeOptionsMenuText(const OptionsMenuView &view, const i18n::Catalogs &catalogs,
+                            const settings::KeyGlyphProvider &glyphs, OptionsMenuText &text) {
+    text.title.assign(catalogs.text(kOptionsTitleKey));
+    for (std::size_t index = 0; index < kOptionsSectionCount; ++index) {
+        text.sections[index].assign(
+            catalogs.text(optionsSectionLabelKey(static_cast<OptionsSection>(index))));
+    }
+    const auto actions = settings::allActions();
+    for (std::size_t index = 0; index < actions.size() && index < text.actions.size(); ++index) {
+        text.actions[index].assign(catalogs.text(settings::actionLabelKey(actions[index])));
+    }
+    const std::size_t count = std::min(view.itemCount, text.items.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto &item = view.items[index];
+        if (item.chord) {
+            text.items[index] = settings::chordLabel(*item.chord, catalogs, glyphs);
+        } else if (!item.labelKey.empty()) {
+            text.items[index].assign(catalogs.text(item.labelKey));
+        } else {
+            text.items[index].clear();
+        }
+    }
+    for (std::size_t index = count; index < text.items.size(); ++index) {
+        text.items[index].clear();
+    }
+    text.notice = optionsNoticeText(view.notice, catalogs, glyphs);
 }
 
 /**

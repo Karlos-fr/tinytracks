@@ -1,17 +1,23 @@
 /**
  * @file game_session.hpp
- * @brief Orchestre horloge, entrées, caméra, barre d'outils, édition et simulation, sans GPU.
+ * @brief Orchestre horloge, entrées, caméra, barre d'outils, menu Options, réglages, édition et
+ *        simulation, sans GPU.
  */
 #pragma once
 
 #include "app/frame_loop.hpp"
+#include "app/render_preferences.hpp"
 #include "core/vehicle_instance.hpp"
 #include "editor/editor_controller.hpp"
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
 #include "railway/demo_circuit.hpp"
 #include "rendering/renderer.hpp"
+#include "settings/key_bindings.hpp"
+#include "settings/settings.hpp"
+#include "settings/settings_store.hpp"
 #include "simulation/simulation.hpp"
+#include "ui/options_menu.hpp"
 #include "ui/theme.hpp"
 #include "ui/toolbar.hpp"
 #include "ui/tween.hpp"
@@ -33,6 +39,20 @@
 
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
+
+#ifdef NDEBUG
+/** @brief Faux en build optimisé : la pseudo-locale n'est pas proposée au joueur. */
+inline constexpr bool kOfferPseudoLocale{false};
+#else
+/** @brief Vrai en build de débogage : la pseudo-locale est proposée dans le menu Options. */
+inline constexpr bool kOfferPseudoLocale{true};
+#endif
+
+/** @brief Durée d'affichage d'un message de stockage des réglages, fondus compris, en s. */
+inline constexpr double kToastSeconds{4.5};
+
+/** @brief Durée des fondus d'entrée et de sortie d'un message de stockage, en secondes. */
+inline constexpr double kToastFadeSeconds{0.3};
 
 /** @brief Phase du geste principal en mode sélection (aucune pièce en main). */
 enum class PointerGesture : std::uint8_t {
@@ -86,7 +106,8 @@ public:
             return false;
         }
         services_ = std::move(services);
-        catalogs_.setLocale(i18n::resolveLocale(locale));
+        systemLocale_ = std::string(locale);
+        startSettings();
         camera_ = {};
         editor_.clear();
         if (scene_ == rendering::SceneKind::Board) {
@@ -155,6 +176,7 @@ public:
         if (!batch) {
             return false;
         }
+        pollSettings();
         for (int step = 0; step < batch->steps; ++step) {
             simulation_.step(editor_.catalog(), editor_.railList(), editor_.network());
         }
@@ -166,18 +188,29 @@ public:
             effective = {};
             effective.pointer = raw.pointer;
         }
-        const auto actions = input_.map(effective);
+        auto actions = input_.map(effective);
+        routeEscape(actions);
+        // Menu visible = modal : il reçoit pointeur et clavier, le monde ne reçoit rien.
+        const bool modal = updateOptions(actions, viewport, seconds);
+        if (modal) {
+            actions = {};
+            actions.pointer = kNowhere;
+        }
         const bool hasSelection = !editor_.selection().empty();
         const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
                                                !editor_.clipboard().empty(), editor_.pasting()},
                                               actions, viewport, seconds);
-        if (actions.recenter) {
-            camera_.recenter();
+        if (!modal) {
+            if (actions.recenter) {
+                camera_.recenter();
+            }
+            applyTrainControls(actions);
+            if (!applyEditorControls(controls, actions, viewport)) {
+                return false;
+            }
         }
-        applyTrainControls(actions);
-        if (!applyEditorControls(controls, actions, viewport)) {
-            return false;
-        }
+        saveSettingsIfNeeded();
+        updateToast(seconds);
         camera_.update(seconds);
         updatePreviewAngle(seconds);
         updatePreviewMotion(seconds);
@@ -200,11 +233,43 @@ public:
     }
 
     /**
+     * @brief Consulte les réglages courants du joueur, par exemple pour la lecture du clavier.
+     * @param none Aucun paramètre.
+     * @return Référence valable jusqu'à la prochaine image ou au prochain init.
+     */
+    [[nodiscard]] const settings::Settings &settings() const noexcept {
+        return settings_;
+    }
+
+    /**
+     * @brief Installe le fournisseur des libellés de touche selon la disposition du clavier.
+     * @param glyphs Fournisseur de la plateforme, éventuellement vide (glyphes QWERTY).
+     * @return Aucun (void).
+     */
+    void setKeyGlyphProvider(settings::KeyGlyphProvider glyphs) {
+        keyGlyphs_ = std::move(glyphs);
+    }
+
+    /**
+     * @brief Indique si le menu Options est ouvert.
+     * @param none Aucun paramètre.
+     * @return Vrai entre son ouverture et sa fermeture.
+     */
+    [[nodiscard]] bool optionsOpen() const noexcept {
+        return options_.isOpen();
+    }
+
+    /**
      * @brief Arrête la session sans dépendre de la fermeture du contexte graphique.
+     *
+     * Des réglages modifiés et pas encore écrits sont sauvegardés avant la libération du
+     * stockage ; un échec est sans conséquence pour l'arrêt.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void shutdown() noexcept {
+        flushSettings();
+        settingsStore_ = settings::SettingsStore{nullptr};
         loop_.shutdown();
         services_ = {};
         editor_.clear();
@@ -213,6 +278,225 @@ public:
     }
 
 private:
+    /**
+     * @brief Repart des réglages par défaut, de la langue du système et du rendu actif, puis
+     *        lance la lecture de settings.json.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void startSettings() {
+        settings_ = {};
+        // Sans fichier, la qualité et l'ambiance restent celles choisies par la plateforme.
+        if (const auto active = renderer_.activeRenderSettings()) {
+            settings_.ambience = toSettingsAmbience(active->ambience);
+            settings_.quality = toGraphicsQuality(active->quality);
+            appliedRender_ = active;
+        } else {
+            appliedRender_.reset();
+        }
+        catalogs_.setLocale(settings::resolveLanguage(settings_.language, systemLocale_));
+        options_ = ui::OptionsMenuController{kOfferPseudoLocale};
+        settingsStore_ = settings::SettingsStore{services_.storage.get()};
+        settingsDirty_ = false;
+        toastKey_ = {};
+        toastSeconds_ = 0.0;
+        // Un refus immédiat (stockage occupé) laisse simplement les réglages par défaut.
+        settingsLoaded_ = !settingsStore_.requestLoad(settings_).has_value();
+    }
+
+    /**
+     * @brief Applique les réglages courants à la langue et au rendu.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void applySettings() {
+        catalogs_.setLocale(settings::resolveLanguage(settings_.language, systemLocale_));
+        const auto wanted = toRenderSettings(settings_);
+        // Le renderer ne reçoit que de vrais changements : une nouvelle qualité recrée ses cibles.
+        if (!appliedRender_ || appliedRender_->ambience != wanted.ambience ||
+            appliedRender_->quality != wanted.quality) {
+            renderer_.applyRenderSettings(wanted);
+            appliedRender_ = wanted;
+        }
+    }
+
+    /**
+     * @brief Récupère la réponse du stockage des réglages : application après lecture,
+     *        message en cas d'échec.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void pollSettings() {
+        auto event = settingsStore_.poll();
+        if (!event) {
+            return;
+        }
+        if (event->operation == settings::StoreOperation::Load) {
+            settingsLoaded_ = true;
+            // Un choix fait dans le menu avant la réponse (stockage Web lent) reste prioritaire.
+            if (event->status == settings::StoreStatus::Ok && !settingsDirty_) {
+                settings_ = std::move(event->settings);
+                applySettings();
+            }
+            if (event->needsWarning()) {
+                showToast("ui.options.load_failed");
+            }
+        } else if (event->needsWarning()) {
+            showToast("ui.options.save_failed");
+        }
+    }
+
+    /**
+     * @brief Écrit les réglages modifiés une fois le menu fermé et le stockage libre.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void saveSettingsIfNeeded() {
+        if (!settingsDirty_ || !settingsLoaded_ || options_.isOpen() || settingsStore_.busy()) {
+            return;
+        }
+        settingsDirty_ = false;
+        if (!settingsStore_.requestSave(settings_)) {
+            showToast("ui.options.save_failed");
+        }
+    }
+
+    /**
+     * @brief Tente d'écrire sans attendre les réglages modifiés, à l'arrêt de la session.
+     *
+     * Le stockage de bureau répond immédiatement ; un stockage asynchrone (Web) qui n'a pas
+     * encore répondu perd cette dernière écriture, sans erreur.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void flushSettings() noexcept {
+        if (!settingsDirty_) {
+            return;
+        }
+        try {
+            if (settingsStore_.busy()) {
+                static_cast<void>(settingsStore_.poll());
+            }
+            if (!settingsStore_.busy() && settingsStore_.requestSave(settings_)) {
+                static_cast<void>(settingsStore_.poll());
+            }
+        } catch (const std::exception &) {
+            // L'arrêt ne doit jamais échouer à cause des réglages.
+            static_cast<void>(0);
+        }
+        settingsDirty_ = false;
+    }
+
+    /**
+     * @brief Affiche un bref message traduit en haut de l'écran.
+     * @param key Clé de traduction du message, de durée de vie statique.
+     * @return Aucun (void).
+     */
+    void showToast(std::string_view key) noexcept {
+        toastKey_ = key;
+        toastSeconds_ = kToastSeconds;
+    }
+
+    /**
+     * @brief Fait avancer l'affichage du message bref.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateToast(double seconds) noexcept {
+        if (toastKey_.empty()) {
+            return;
+        }
+        if (std::isfinite(seconds) && seconds > 0.0) {
+            toastSeconds_ -= std::min(seconds, ui::kMaxAnimationStep);
+        }
+        if (toastSeconds_ <= 0.0) {
+            toastKey_ = {};
+            toastSeconds_ = 0.0;
+        }
+    }
+
+    /**
+     * @brief Calcule l'opacité du message bref, avec fondus d'entrée et de sortie.
+     * @param none Aucun paramètre.
+     * @return Opacité de 0 à 1.
+     */
+    [[nodiscard]] double toastAlpha() const noexcept {
+        if (toastKey_.empty()) {
+            return 0.0;
+        }
+        const double elapsed = kToastSeconds - toastSeconds_;
+        return std::clamp(std::min(elapsed, toastSeconds_) / kToastFadeSeconds, 0.0, 1.0);
+    }
+
+    /**
+     * @brief Indique si un outil est en cours : Échap l'annule au lieu d'ouvrir le menu.
+     * @param none Aucun paramètre.
+     * @return Vrai avec une pièce en main, un collage, un glissement, un rectangle ou une
+     *         sélection non vide.
+     */
+    [[nodiscard]] bool toolActive() const noexcept {
+        return editor_.activePiece().has_value() || editor_.pasting() || editor_.moving() ||
+               gesture_ == PointerGesture::Move || gesture_ == PointerGesture::Box ||
+               !editor_.selection().empty();
+    }
+
+    /**
+     * @brief Applique la règle d'Échap : capture, menu, outil, puis ouverture du menu.
+     *
+     * Échap n'est transmise au monde (actions.cancel) que pour annuler un outil. L'appui qui
+     * ouvre le menu ne lui est pas retransmis, pour qu'il ne se referme pas dans la même image.
+     * @param actions Gestes de l'image, modifiés sur place.
+     * @return Aucun (void).
+     */
+    void routeEscape(platform::InputActions &actions) {
+        if (!actions.cancel) {
+            return;
+        }
+        switch (ui::routeEscape(options_.isOpen(), options_.isCapturing(), toolActive())) {
+        case ui::EscapeRoute::OpenMenu:
+            options_.open(settings_);
+            actions.cancel = false;
+            actions.key.reset();
+            break;
+        case ui::EscapeRoute::CloseMenu:
+        case ui::EscapeRoute::CancelCapture:
+            // Le menu traite Échap comme une touche : fermeture ou fin de la capture.
+            actions.cancel = false;
+            actions.key = settings::KeyChord{settings::Key::Escape, false};
+            break;
+        case ui::EscapeRoute::CancelTool:
+            break;
+        }
+    }
+
+    /**
+     * @brief Fait vivre le menu Options et applique ses changements de réglages.
+     * @param actions Gestes de l'image (pointeur, appui, tap et première touche).
+     * @param viewport Dimensions de la surface, en pixels logiques.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Vrai si le menu capte les entrées de cette image.
+     */
+    bool updateOptions(const platform::InputActions &actions, core::Viewport viewport,
+                       double seconds) {
+        if (!options_.isVisible()) {
+            return false;
+        }
+        const ui::OptionsMenuInput input{actions.pointer, actions.pressed, actions.released,
+                                         actions.tap, actions.key};
+        const auto events = options_.update(settings_, input, viewport, seconds);
+        if (events.changed) {
+            settingsDirty_ = true;
+            applySettings();
+        } else if (events.languageChanged) {
+            applySettings();
+        }
+        if (events.closed) {
+            // Un bouton encore enfoncé à la fermeture ne doit pas agir sur le plateau.
+            suppressInput_ = true;
+        }
+        return events.consumed;
+    }
+
     /**
      * @brief Charge le catalogue partagé et le circuit de présentation dans l'éditeur.
      * @param none Aucun paramètre.
@@ -1099,7 +1383,12 @@ private:
     void draw(double interpolation) {
         updateTrainView();
         const auto &view = toolbar_.view();
-        const auto key = tooltipKey(view);
+        updateTooltipText(view);
+        const ui::OptionsMenuView *options = nullptr;
+        if (options_.isVisible()) {
+            options = &options_.view();
+            ui::composeOptionsMenuText(*options, catalogs_, keyGlyphs_, optionsText_);
+        }
         const auto &pieces = editor::kPalettePieces;
         renderer_.draw({scene_,
                         world::FlatBoard::kHalfExtent,
@@ -1110,7 +1399,7 @@ private:
                         camera_.view(),
                         view,
                         {pieces[0], pieces[1], pieces[2], pieces[3], pieces[4]},
-                        key.empty() ? std::string_view{} : catalogs_.text(key),
+                        tooltipText_,
                         selected_,
                         simulation_.ticks(),
                         interpolation,
@@ -1133,11 +1422,54 @@ private:
                         liftGhost_,
                         winks_,
                         shakes_,
-                        selectionBox_});
+                        selectionBox_,
+                        options,
+                        options != nullptr ? &optionsText_ : nullptr,
+                        toastKey_.empty() ? std::string_view{} : catalogs_.text(toastKey_),
+                        toastAlpha()});
+    }
+
+    /**
+     * @brief Compose le texte de l'info-bulle : les commandes affichent leur touche courante.
+     * @param view Vue de la barre calculée pour cette image.
+     * @return Aucun (void).
+     */
+    void updateTooltipText(const ui::ToolbarView &view) {
+        const auto key = tooltipKey(view);
+        std::optional<settings::Action> action;
+        if (view.tooltipTarget == ui::TooltipTarget::Tile) {
+            switch (ui::toolKind(view.tooltipTile)) {
+            case ui::ToolKind::Rotate:
+                action = settings::Action::Rotate;
+                break;
+            case ui::ToolKind::Delete:
+                action = settings::Action::Remove;
+                break;
+            case ui::ToolKind::Copy:
+                action = settings::Action::Copy;
+                break;
+            case ui::ToolKind::Paste:
+                action = settings::Action::Paste;
+                break;
+            case ui::ToolKind::Piece:
+                break;
+            }
+        }
+        if (key.empty()) {
+            tooltipText_.clear();
+        } else if (action) {
+            tooltipText_ = settings::formatShortcut(key, settings_.bindings.chords(*action),
+                                                    catalogs_, keyGlyphs_);
+        } else {
+            tooltipText_.assign(catalogs_.text(key));
+        }
     }
 
     /** @brief Distance au-delà de laquelle un appui devient un glissement, en pixels. */
     static constexpr double kDragThreshold{6.0};
+
+    /** @brief Position de pointeur hors de toute surface, donnée au monde sous un menu modal. */
+    static constexpr core::Vec2 kNowhere{-1.0e6, -1.0e6};
 
     /** @brief Renderer non propriétaire. */
     rendering::IRenderer &renderer_;
@@ -1248,6 +1580,30 @@ private:
     std::vector<core::InstanceId> winkRails_;
     /** @brief Clins d'œil de l'image courante, transmis au renderer. */
     std::vector<rendering::RailWink> winks_;
+    /** @brief Locale du système (ou de l'override de développement) donnée à init. */
+    std::string systemLocale_;
+    /** @brief Réglages courants du joueur. */
+    settings::Settings settings_{};
+    /** @brief Lecture et écriture de settings.json sur le stockage de services_. */
+    settings::SettingsStore settingsStore_{nullptr};
+    /** @brief Vrai une fois la lecture de settings.json terminée (ou impossible). */
+    bool settingsLoaded_{};
+    /** @brief Vrai si des réglages modifiés attendent d'être écrits. */
+    bool settingsDirty_{};
+    /** @brief Réglages de rendu transmis en dernier au renderer, ou absence. */
+    std::optional<rendering::RenderSettings> appliedRender_;
+    /** @brief Menu Options : ouverture, navigation, capture et animations. */
+    ui::OptionsMenuController options_{kOfferPseudoLocale};
+    /** @brief Textes traduits du menu, recomposés à chaque image où il est visible. */
+    ui::OptionsMenuText optionsText_;
+    /** @brief Libellés des touches selon la disposition réelle, fournis par la plateforme. */
+    settings::KeyGlyphProvider keyGlyphs_;
+    /** @brief Texte de l'info-bulle de l'image courante. */
+    std::string tooltipText_;
+    /** @brief Clé de traduction du message bref en cours, vide sans message. */
+    std::string_view toastKey_;
+    /** @brief Temps d'affichage restant du message bref, en secondes. */
+    double toastSeconds_{};
 };
 
 } // namespace tinytracks::app

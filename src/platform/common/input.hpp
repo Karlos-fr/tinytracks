@@ -5,9 +5,11 @@
 #pragma once
 
 #include "core/geometry.hpp"
+#include "settings/key_bindings.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 /**
  * @brief Contrats et traitements communs aux plateformes.
@@ -50,6 +52,11 @@ struct RawInput {
     bool copy{};
     /** @brief Collage ponctuel du presse-papiers (Ctrl+V, Ctrl gauche ou droit). */
     bool paste{};
+    /**
+     * @brief Première touche appuyée à cette image avec l'état de Ctrl, réservées comprises,
+     *        pour la navigation et la capture du menu Options ; absence si aucune.
+     */
+    std::optional<settings::KeyChord> pressedKey;
 };
 
 /** @brief Actions indépendantes du type de périphérique. */
@@ -94,6 +101,8 @@ struct InputActions {
     bool copy{};
     /** @brief Collage du presse-papiers demandé. */
     bool paste{};
+    /** @brief Première touche appuyée à cette image avec l'état de Ctrl, ou absence. */
+    std::optional<settings::KeyChord> key;
 };
 
 /** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
@@ -128,6 +137,7 @@ public:
         result.fine = raw.fine;
         result.copy = raw.copy;
         result.paste = raw.paste;
+        result.key = raw.pressedKey;
         result.touch = touch || wasTouch;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
                                raw.pointer.y - previous_.pointer.y};

@@ -4,6 +4,7 @@
  */
 #include "raylib_renderer.hpp"
 
+#include "platform/common/keyboard_bindings.hpp"
 #include "railway/rail_catalog.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "simulation/train.hpp"
@@ -62,6 +63,24 @@ std::string environmentValue(const char *name) {
     return value != nullptr ? std::string(value) : std::string();
 #endif
 }
+
+// La table neutre des codes de touche doit rester identique à l'énumération de Raylib.
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::A) == KEY_A);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Z) == KEY_Z);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Digit0) == KEY_ZERO);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Up) == KEY_UP);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Right) == KEY_RIGHT);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Delete) == KEY_DELETE);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::PageDown) ==
+              KEY_PAGE_DOWN);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::F12) == KEY_F12);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Grave) == KEY_GRAVE);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Escape) == KEY_ESCAPE);
+static_assert(tinytracks::platform::raylibKeyCode(tinytracks::settings::Key::Alt) == KEY_LEFT_ALT);
+static_assert(tinytracks::platform::kKeypadEnterCode == KEY_KP_ENTER);
+static_assert(tinytracks::platform::kRightShiftCode == KEY_RIGHT_SHIFT);
+static_assert(tinytracks::platform::kRightControlCode == KEY_RIGHT_CONTROL);
+static_assert(tinytracks::platform::kRightAltCode == KEY_RIGHT_ALT);
 
 /** @brief Vitesse de convergence du flou et de la grille vers leur cible, en s^-1. */
 constexpr float kEasingRate = 6.0F;
@@ -996,6 +1015,409 @@ void drawToolbar(const tinytracks::rendering::RenderFrame &frame,
     drawRailIcon(center, scale * buttonScale, toColor(theme::kCreamLight));
 }
 
+/** @brief Alignement horizontal d'un libellé dans sa case. */
+enum class TextAlign : std::uint8_t {
+    /** @brief Aligné à gauche de la case. */
+    Left,
+    /** @brief Centré dans la case. */
+    Center,
+};
+
+/**
+ * @brief Arrondit une taille de texte de référence à l'échelle de l'interface.
+ * @param reference Taille à l'échelle 1, en pixels logiques.
+ * @param scale Échelle de l'interface.
+ * @return Taille entière en pixels, au moins 1.
+ */
+float uiTextSize(double reference, float scale) noexcept {
+    return std::max(1.0F, std::round(static_cast<float>(reference) * scale));
+}
+
+/**
+ * @brief Agrandit ou réduit un rectangle d'interface autour de son centre.
+ * @param bounds Rectangle au repos, en pixels logiques.
+ * @param scale Facteur d'échelle animé (1 au repos).
+ * @return Rectangle Raylib mis à l'échelle.
+ */
+Rectangle scaledAround(tinytracks::ui::Rect bounds, double scale) noexcept {
+    const auto center = bounds.center();
+    return centeredRect({static_cast<float>(center.x), static_cast<float>(center.y)},
+                        static_cast<float>(bounds.width * scale),
+                        static_cast<float>(bounds.height * scale));
+}
+
+/**
+ * @brief Dessine un libellé sur une ligne, réduit si nécessaire pour tenir dans sa case.
+ * @param font Police de l'interface.
+ * @param text Texte UTF-8 à dessiner ; rien n'est dessiné s'il est vide.
+ * @param box Case qui contient le texte, centré verticalement.
+ * @param size Taille souhaitée, en pixels.
+ * @param minSize Taille minimale acceptée avant débordement.
+ * @param color Couleur du texte.
+ * @param align Alignement horizontal dans la case.
+ * @return Aucun (void).
+ */
+void drawFittedText(const Font &font, const std::string &text, Rectangle box, float size,
+                    float minSize, Color color, TextAlign align) {
+    if (text.empty() || color.a == 0) {
+        return;
+    }
+    float fitted = size;
+    Vector2 measured = MeasureTextEx(font, text.c_str(), fitted, 0.0F);
+    while (measured.x > box.width && fitted > minSize) {
+        fitted = std::max(minSize, fitted - 1.0F);
+        measured = MeasureTextEx(font, text.c_str(), fitted, 0.0F);
+    }
+    const float x = align == TextAlign::Center ? box.x + (box.width - measured.x) * 0.5F : box.x;
+    const float y = box.y + (box.height - measured.y) * 0.5F;
+    DrawTextEx(font, text.c_str(), {std::round(x), std::round(y)}, fitted, 0.0F, color);
+}
+
+/**
+ * @brief Dessine un message sur une ou deux lignes centrées, coupé entre deux mots.
+ * @param font Police de l'interface.
+ * @param text Texte UTF-8 du message.
+ * @param box Zone du message.
+ * @param size Taille souhaitée, en pixels.
+ * @param color Couleur du texte.
+ * @return Aucun (void).
+ */
+void drawWrappedText(const Font &font, const std::string &text, Rectangle box, float size,
+                     Color color) {
+    if (text.empty() || color.a == 0) {
+        return;
+    }
+    if (MeasureTextEx(font, text.c_str(), size, 0.0F).x <= box.width) {
+        drawFittedText(font, text, box, size, size, color, TextAlign::Center);
+        return;
+    }
+    // Coupure à l'espace le plus proche du milieu : deux lignes de longueurs voisines.
+    const std::size_t middle = text.size() / 2;
+    std::size_t cut = std::string::npos;
+    for (std::size_t offset = 0; offset < middle; ++offset) {
+        if (text[middle + offset] == ' ') {
+            cut = middle + offset;
+            break;
+        }
+        if (text[middle - offset] == ' ') {
+            cut = middle - offset;
+            break;
+        }
+    }
+    if (cut == std::string::npos) {
+        drawFittedText(font, text, box, size, size * 0.6F, color, TextAlign::Center);
+        return;
+    }
+    const float lineSize = std::max(1.0F, std::round(size * 0.9F));
+    const float half = box.height * 0.5F;
+    drawFittedText(font, text.substr(0, cut), {box.x, box.y, box.width, half}, lineSize,
+                   lineSize * 0.7F, color, TextAlign::Center);
+    drawFittedText(font, text.substr(cut + 1), {box.x, box.y + half, box.width, half}, lineSize,
+                   lineSize * 0.7F, color, TextAlign::Center);
+}
+
+/**
+ * @brief Dessine l'anneau de focus clavier autour d'un élément du menu.
+ * @param rect Élément mis à l'échelle.
+ * @param radius Rayon des coins de l'élément, en pixels.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawFocusRing(Rectangle rect, float radius, float scale, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    const float gap = 3.0F * scale;
+    const Rectangle ring{rect.x - gap, rect.y - gap, rect.width + 2.0F * gap,
+                         rect.height + 2.0F * gap};
+    const float shortest = std::min(ring.width, ring.height);
+    DrawRectangleRoundedLinesEx(ring, std::min(1.0F, 2.0F * (radius + gap) / shortest), 24,
+                                2.0F * scale, toColor(theme::kSageDark, alpha));
+}
+
+/**
+ * @brief Dessine une pastille de choix (langue, ambiance, qualité) du menu Options.
+ * @param item Apparence animée de la pastille.
+ * @param label Libellé traduit.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @return Aucun (void).
+ */
+void drawOptionsChip(const tinytracks::ui::OptionsItemView &item, const std::string &label,
+                     const Font &font, float scale, double alpha, bool keyboardFocus) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    const float radius = rect.height * 0.5F;
+    if (item.hovered || item.selected) {
+        drawSoftShadow(rect, radius, scale * 0.6F, alpha * (item.selected ? 0.8 : 0.6));
+    }
+    const auto fill = item.selected  ? theme::kHoneyLight
+                      : item.hovered ? theme::kCreamLight
+                                     : theme::kCream;
+    fillRounded(rect, radius, toColor(fill, alpha));
+    const float shortest = std::min(rect.width, rect.height);
+    if (item.selected) {
+        const float ring = 2.5F * scale;
+        DrawRectangleRoundedLinesEx(
+            {rect.x + ring * 0.5F, rect.y + ring * 0.5F, rect.width - ring, rect.height - ring},
+            1.0F, 24, ring, toColor(theme::kHoney, alpha));
+    } else {
+        DrawRectangleRoundedLinesEx(rect, std::min(1.0F, 2.0F * radius / shortest), 24,
+                                    1.5F * scale, toColor(theme::kWood, alpha * 0.55));
+    }
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, radius, scale, alpha);
+    }
+    const float pad = 8.0F * scale;
+    drawFittedText(font, label, {rect.x + pad, rect.y, rect.width - 2.0F * pad, rect.height},
+                   uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
+                   uiTextSize(theme::kOptionsMinTextSize, scale), toColor(theme::kTextBrown, alpha),
+                   TextAlign::Center);
+}
+
+/**
+ * @brief Dessine une case de touche en forme de touche de clavier, pulsante pendant la capture.
+ * @param item Apparence animée de la case.
+ * @param label Libellé de la combinaison, du message de capture ou de l'absence de touche.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @param pulse Pulsation de la capture, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawKeycap(const tinytracks::ui::OptionsItemView &item, const std::string &label,
+                const Font &font, float scale, double alpha, bool keyboardFocus, double pulse) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    const float radius = static_cast<float>(theme::kOptionsChipRadius) * scale;
+    const float depth = static_cast<float>(theme::kKeycapDepth) * scale;
+    // Socle plus sombre sous la touche ; la touche survolée s'enfonce un peu moins.
+    fillRounded(rect, radius, toColor(theme::kWood, alpha * 0.8));
+    const Rectangle top{rect.x, rect.y, rect.width, rect.height - depth};
+    Color face = toColor(item.hovered ? theme::kCreamLight : theme::kCream, alpha);
+    if (item.capturing) {
+        face = mixColor(theme::kHoneyLight, theme::kHoney, 0.25 + 0.45 * pulse);
+        face.a = static_cast<unsigned char>(std::lround(255.0 * std::clamp(alpha, 0.0, 1.0)));
+    }
+    fillRounded(top, radius, face);
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, radius, scale, alpha);
+    }
+    const bool unbound = !item.chord && !item.capturing;
+    const auto ink = unbound ? theme::kDisabled : theme::kTextBrown;
+    const float pad = 6.0F * scale;
+    if (item.capturing) {
+        // L'invitation est plus longue qu'une touche : elle passe sur deux lignes au besoin.
+        drawWrappedText(font, label, {top.x + pad, top.y, top.width - 2.0F * pad, top.height},
+                        uiTextSize(theme::kOptionsSectionTextSize, scale), toColor(ink, alpha));
+        return;
+    }
+    drawFittedText(font, label, {top.x + pad, top.y, top.width - 2.0F * pad, top.height},
+                   uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
+                   uiTextSize(theme::kOptionsMinTextSize, scale), toColor(ink, alpha),
+                   TextAlign::Center);
+}
+
+/**
+ * @brief Dessine le bouton « Réinitialiser les touches » en pilule sauge.
+ * @param item Apparence animée du bouton.
+ * @param label Libellé traduit.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @return Aucun (void).
+ */
+void drawOptionsButton(const tinytracks::ui::OptionsItemView &item, const std::string &label,
+                       const Font &font, float scale, double alpha, bool keyboardFocus) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    const float radius = rect.height * 0.5F;
+    drawSoftShadow(rect, radius, scale * 0.7F, alpha * (item.hovered ? 0.9 : 0.6));
+    fillRounded(rect, radius, toColor(item.hovered ? theme::kSageDark : theme::kSage, alpha));
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, radius, scale, alpha);
+    }
+    const float pad = 12.0F * scale;
+    drawFittedText(font, label, {rect.x + pad, rect.y, rect.width - 2.0F * pad, rect.height},
+                   uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
+                   uiTextSize(theme::kOptionsMinTextSize, scale),
+                   toColor(theme::kCreamLight, alpha), TextAlign::Center);
+}
+
+/**
+ * @brief Dessine le bouton rond Fermer, marqué d'une croix aux bouts arrondis.
+ * @param item Apparence animée du bouton.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @return Aucun (void).
+ */
+void drawCloseButton(const tinytracks::ui::OptionsItemView &item, float scale, double alpha,
+                     bool keyboardFocus) {
+    namespace theme = tinytracks::ui::theme;
+    const auto center = item.bounds.center();
+    const Vector2 middle{static_cast<float>(center.x), static_cast<float>(center.y)};
+    const float radius =
+        static_cast<float>(std::min(item.bounds.width, item.bounds.height) * 0.5 * item.scale);
+    drawSoftCircleShadow(middle, radius, scale * 0.7F, alpha * 0.7);
+    DrawCircleV(middle, radius, toColor(item.hovered ? theme::kRose : theme::kCreamLight, alpha));
+    if (item.focused && keyboardFocus) {
+        DrawRing(middle, radius + 2.0F * scale, radius + 4.0F * scale, 0.0F, 360.0F, 32,
+                 toColor(theme::kSageDark, alpha));
+    }
+    const float arm = radius * 0.38F;
+    const float thick = 3.0F * scale;
+    const Color ink = toColor(item.hovered ? theme::kCreamLight : theme::kTextBrown, alpha);
+    for (const float sign : {1.0F, -1.0F}) {
+        const Vector2 from{middle.x - arm, middle.y - sign * arm};
+        const Vector2 to{middle.x + arm, middle.y + sign * arm};
+        DrawLineEx(from, to, thick, ink);
+        DrawCircleV(from, thick * 0.5F, ink);
+        DrawCircleV(to, thick * 0.5F, ink);
+    }
+}
+
+/**
+ * @brief Dessine le menu Options : voile, panneau crème rebondissant, choix, touches, boutons
+ *        et message, selon la disposition et les animations du contrôleur.
+ * @param frame Image contenant la vue du menu et ses textes traduits.
+ * @param font Police de l'interface.
+ * @return Aucun (void).
+ */
+void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font &font) {
+    namespace theme = tinytracks::ui::theme;
+    using tinytracks::ui::OptionsItemKind;
+    if (frame.options == nullptr || frame.optionsText == nullptr) {
+        return;
+    }
+    const auto &view = *frame.options;
+    const auto &text = *frame.optionsText;
+    const auto &layout = view.layout;
+    if (!view.visible || !layout.visible || view.alpha <= 0.0) {
+        return;
+    }
+    const double alpha = view.alpha;
+    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), toColor(theme::kVeil, alpha));
+    const auto scale = static_cast<float>(layout.scale);
+    const auto center = layout.panel.center();
+    // Le panneau grandit autour de son centre avec un léger rebond : toute la géométrie au
+    // repos est dessinée sous cette transformation.
+    rlPushMatrix();
+    rlTranslatef(static_cast<float>(center.x), static_cast<float>(center.y), 0.0F);
+    rlScalef(static_cast<float>(view.panelScale), static_cast<float>(view.panelScale), 1.0F);
+    rlTranslatef(-static_cast<float>(center.x), -static_cast<float>(center.y), 0.0F);
+    const Rectangle panel = toRaylib(layout.panel);
+    const float panelRadius = static_cast<float>(theme::kOptionsPanelRadius) * scale;
+    drawSoftShadow(panel, panelRadius, scale * 1.6F, alpha);
+    fillRounded(panel, panelRadius, toColor(theme::kCreamLight, alpha));
+    // Liseré miel intérieur : la touche « jouet » du panneau.
+    const float inset = 5.0F * scale;
+    const Rectangle inner{panel.x + inset, panel.y + inset, panel.width - 2.0F * inset,
+                          panel.height - 2.0F * inset};
+    DrawRectangleRoundedLinesEx(
+        inner, std::min(1.0F, 2.0F * (panelRadius - inset) / std::min(inner.width, inner.height)),
+        24, 2.0F * scale, toColor(theme::kHoneyLight, alpha));
+
+    // Titre précédé d'une pastille sauge, comme le bouton de la barre d'outils.
+    const Rectangle title = toRaylib(layout.title);
+    const float dot = 7.0F * scale;
+    DrawCircleV({title.x + dot, title.y + title.height * 0.5F}, dot, toColor(theme::kSage, alpha));
+    drawFittedText(
+        font, text.title, {title.x + 3.0F * dot, title.y, title.width - 3.0F * dot, title.height},
+        uiTextSize(theme::kOptionsTitleTextSize, scale), uiTextSize(theme::kOptionsTextSize, scale),
+        toColor(theme::kTextBrown, alpha), TextAlign::Left);
+    for (std::size_t index = 0; index < layout.sectionHeaders.size(); ++index) {
+        drawFittedText(font, text.sections[index], toRaylib(layout.sectionHeaders[index]),
+                       uiTextSize(theme::kOptionsSectionTextSize, scale),
+                       uiTextSize(theme::kOptionsMinTextSize, scale),
+                       toColor(theme::kSageDark, alpha), TextAlign::Left);
+    }
+    for (std::size_t index = 0; index < layout.bindingLabels.size(); ++index) {
+        drawFittedText(font, text.actions[index], toRaylib(layout.bindingLabels[index]),
+                       uiTextSize(theme::kOptionsTextSize, scale),
+                       uiTextSize(theme::kOptionsMinTextSize, scale),
+                       toColor(theme::kTextBrown, alpha), TextAlign::Left);
+    }
+    // Les éléments grossis (survol) passent au-dessus de leurs voisins.
+    for (const bool front : {false, true}) {
+        for (std::size_t index = 0; index < view.itemCount; ++index) {
+            const auto &item = view.items[index];
+            if ((item.scale > 1.001) != front) {
+                continue;
+            }
+            const std::string &label = text.items[index];
+            switch (item.item.kind) {
+            case OptionsItemKind::Language:
+            case OptionsItemKind::Ambience:
+            case OptionsItemKind::Quality:
+                drawOptionsChip(item, label, font, scale, alpha, view.keyboardFocus);
+                break;
+            case OptionsItemKind::Binding:
+                drawKeycap(item, label, font, scale, alpha, view.keyboardFocus, view.capturePulse);
+                break;
+            case OptionsItemKind::ResetKeys:
+                drawOptionsButton(item, label, font, scale, alpha, view.keyboardFocus);
+                break;
+            case OptionsItemKind::Close:
+                drawCloseButton(item, scale, alpha, view.keyboardFocus);
+                break;
+            }
+        }
+    }
+    if (!text.notice.empty() && view.notice.alpha > 0.0) {
+        const double noticeAlpha = alpha * view.notice.alpha;
+        const Rectangle notice = toRaylib(layout.notice);
+        fillRounded(notice, notice.height * 0.5F, toColor(theme::kHoneyLight, noticeAlpha));
+        const float pad = 14.0F * scale;
+        drawWrappedText(font, text.notice,
+                        {notice.x + pad, notice.y + 2.0F * scale, notice.width - 2.0F * pad,
+                         notice.height - 4.0F * scale},
+                        uiTextSize(theme::kOptionsSectionTextSize, scale),
+                        toColor(theme::kTextBrown, noticeAlpha));
+    }
+    rlPopMatrix();
+}
+
+/**
+ * @brief Dessine le message bref de stockage des réglages, en pilule crème en haut de l'écran.
+ * @param frame Image contenant le texte traduit et son opacité.
+ * @param font Police de l'interface.
+ * @return Aucun (void).
+ */
+void drawToast(const tinytracks::rendering::RenderFrame &frame, const Font &font) {
+    namespace theme = tinytracks::ui::theme;
+    if (frame.toast.empty() || frame.toastAlpha <= 0.0) {
+        return;
+    }
+    const auto screenWidth = static_cast<float>(GetScreenWidth());
+    const auto screenHeight = static_cast<float>(GetScreenHeight());
+    const float scale =
+        std::clamp(screenHeight / static_cast<float>(theme::kReferenceHeight),
+                   static_cast<float>(theme::kMinScale), static_cast<float>(theme::kMaxScale));
+    const std::string message(frame.toast);
+    const float size = uiTextSize(theme::kToastTextSize, scale);
+    const float pad = 16.0F * scale;
+    const float maxWidth = std::max(1.0F, screenWidth - 4.0F * pad);
+    const Vector2 measured = MeasureTextEx(font, message.c_str(), size, 0.0F);
+    const float width = std::min(measured.x, maxWidth) + 2.0F * pad;
+    const float height = measured.y + pad;
+    // Glisse de quelques pixels vers le bas en apparaissant.
+    const float slide = static_cast<float>(1.0 - frame.toastAlpha) * 8.0F * scale;
+    const Rectangle pill{std::round((screenWidth - width) * 0.5F),
+                         std::round(static_cast<float>(theme::kMargin) * scale - slide), width,
+                         height};
+    drawSoftShadow(pill, height * 0.5F, scale, frame.toastAlpha);
+    fillRounded(pill, height * 0.5F, toColor(theme::kCreamLight, frame.toastAlpha));
+    DrawCircleV({pill.x + pad * 0.6F, pill.y + height * 0.5F}, 4.0F * scale,
+                toColor(theme::kRose, frame.toastAlpha));
+    drawFittedText(font, message, {pill.x + pad, pill.y, pill.width - 2.0F * pad, height}, size,
+                   uiTextSize(theme::kOptionsMinTextSize, scale),
+                   toColor(theme::kTextBrown, frame.toastAlpha), TextAlign::Center);
+}
+
 /** @brief Cadrage d'une vignette : caméra orthographique ajustée à la boîte d'une pièce. */
 struct ThumbnailShot {
     /** @brief Caméra orthographique dont fovy est la hauteur visible, en unités du monde. */
@@ -1340,11 +1762,11 @@ void RaylibRenderer::close() noexcept {
 }
 
 /**
- * @brief Change l'ambiance et la qualité du rendu (l'interface viendra avec P4.F).
+ * @brief Change l'ambiance et la qualité du rendu choisies dans le menu Options.
  * @param settings Ambiance et niveau de qualité à appliquer, y compris avant open().
  * @return Aucun (void).
  */
-void RaylibRenderer::applyRenderSettings(RenderSettings settings) {
+void RaylibRenderer::applyRenderSettings(const RenderSettings &settings) {
     renderSettings_ = settings;
     renderSettingsChosen_ = true;
     if (pipeline_.ready()) {
@@ -1358,6 +1780,15 @@ void RaylibRenderer::applyRenderSettings(RenderSettings settings) {
  * @return Ambiance et niveau de qualité.
  */
 const RenderSettings &RaylibRenderer::renderSettings() const noexcept {
+    return renderSettings_;
+}
+
+/**
+ * @brief Consulte les réglages de rendu actifs pour la session.
+ * @param none Aucun paramètre.
+ * @return Ambiance et niveau de qualité actifs.
+ */
+std::optional<RenderSettings> RaylibRenderer::activeRenderSettings() const {
     return renderSettings_;
 }
 
@@ -1408,6 +1839,10 @@ double RaylibRenderer::frameSeconds() const noexcept {
  * @return État brut des entrées.
  */
 platform::RawInput RaylibRenderer::sampleInput() const noexcept {
+    // Le dessin est suspendu tant que la fenêtre n'existe pas : aucune entrée à lire.
+    if (!open_) {
+        return {};
+    }
     platform::RawInput raw{};
     raw.touchCount = GetTouchPointCount();
     const Vector2 position = raw.touchCount > 0 ? GetTouchPosition(0) : GetMousePosition();
@@ -1420,19 +1855,35 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     raw.panDown = IsMouseButtonDown(MOUSE_BUTTON_MIDDLE);
     raw.orbitDown = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
     raw.wheel = GetMouseWheelMove();
-    raw.recenter = IsKeyPressed(KEY_R);
-    raw.cancel = IsKeyPressed(KEY_ESCAPE);
-    raw.rotate = IsKeyPressed(KEY_E);
-    raw.fine = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
-    raw.remove = IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE);
-    const bool control = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
-    raw.copy = control && IsKeyPressed(KEY_C);
-    raw.paste = control && IsKeyPressed(KEY_V);
-    // Conduite au clavier seulement ; la répétition permet de monter la consigne en continu.
-    raw.trainAccelerate = IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP);
-    raw.trainDecelerate = IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN);
-    raw.trainStop = IsKeyPressed(KEY_SPACE);
+    // Touches réaffectables : l'état de chaque touche connue est relu, puis traduit selon les
+    // affectations ; la répétition automatique fait monter la consigne de vitesse en continu.
+    platform::KeyboardSample keys;
+    for (std::size_t index = 0; index < settings::kKeyCount; ++index) {
+        const int code = platform::kRaylibKeyCodes[index];
+        keys.pressed.set(index, IsKeyPressed(code));
+        keys.repeated.set(index, IsKeyPressedRepeat(code));
+    }
+    keys.control = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    keys.shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    keys.escape = IsKeyPressed(KEY_ESCAPE);
+    platform::applyKeyboard(bindings_, keys, raw);
+    // Première touche connue de la file de l'image, pour la navigation et la capture du menu.
+    for (int code = GetKeyPressed(); code != KEY_NULL; code = GetKeyPressed()) {
+        if (const auto key = platform::keyFromRaylibCode(code)) {
+            raw.pressedKey = settings::KeyChord{*key, keys.control};
+            break;
+        }
+    }
     return raw;
+}
+
+/**
+ * @brief Installe les affectations du clavier utilisées par sampleInput.
+ * @param bindings Affectations courantes du joueur, copiées.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::setKeyBindings(const settings::KeyBindings &bindings) noexcept {
+    bindings_ = bindings;
 }
 
 /**
@@ -1570,6 +2021,9 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
     drawToolbar(frame, thumbnails_);
     if (fontReady_) {
         drawTooltip(frame, font_);
+        // Le menu Options passe par-dessus tout le jeu, le message de stockage par-dessus lui.
+        drawOptionsMenu(frame, font_);
+        drawToast(frame, font_);
     }
     EndDrawing();
 }

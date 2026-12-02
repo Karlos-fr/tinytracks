@@ -56,6 +56,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp"
+    "${PROJECT_SOURCE_DIR}/src/platform/common/keyboard_bindings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/key_bindings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/settings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/settings_store.cpp"
@@ -297,7 +298,7 @@ if(TINYTRACKS_BUILD_APP)
         "${PROJECT_SOURCE_DIR}/src/rendering/raylib_model.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/toy_pipeline.cpp")
     target_include_directories(tinytracks_render PUBLIC "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(tinytracks_render PUBLIC tinytracks_render_logic)
+    target_link_libraries(tinytracks_render PUBLIC tinytracks_render_logic tinytracks_core)
     target_link_libraries(tinytracks_render PRIVATE raylib nlohmann_json::nlohmann_json)
     if(WIN32)
         target_link_libraries(tinytracks_render PRIVATE winmm)
@@ -307,7 +308,8 @@ if(TINYTRACKS_BUILD_APP)
 
     add_library(tinytracks_app STATIC
         "${PROJECT_SOURCE_DIR}/src/app/application.cpp"
-        "${PROJECT_SOURCE_DIR}/src/platform/common/host_services.cpp")
+        "${PROJECT_SOURCE_DIR}/src/platform/common/host_services.cpp"
+        "${PROJECT_SOURCE_DIR}/src/platform/desktop/key_glyphs.cpp")
     target_include_directories(tinytracks_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(tinytracks_app PRIVATE tinytracks_core tinytracks_render raylib)
     if(ANDROID)

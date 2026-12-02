@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -335,12 +336,52 @@ struct BindingChange {
 [[nodiscard]] std::optional<std::string_view> keyLabelKey(Key key) noexcept;
 
 /**
+ * @brief Fournisseur injectable du texte gravé sur une touche selon la disposition réelle.
+ *
+ * Il n'est consulté que pour les touches affichées par leur glyphe (lettres, chiffres, signes,
+ * touches de fonction) : sur un clavier AZERTY, la touche Key::Q (position du Q américain)
+ * doit s'afficher « A ». Il retourne un texte UTF-8 court, ou absence pour garder le glyphe
+ * QWERTY par défaut. Un fournisseur vide équivaut à toujours retourner absence. Il est fourni
+ * par la plateforme (platform/) : le cœur n'appelle jamais d'API système.
+ */
+using KeyGlyphProvider = std::function<std::optional<std::string>(Key key)>;
+
+/**
  * @brief Compose le libellé affichable d'une combinaison dans la langue active.
  * @param chord Combinaison à décrire.
  * @param catalogs Traductions empruntées le temps de l'appel.
  * @return Libellé tel que « Ctrl+C », « Suppr » ou « Flèche haut ».
  */
 [[nodiscard]] std::string chordLabel(KeyChord chord, const i18n::Catalogs &catalogs);
+
+/**
+ * @brief Compose le libellé d'une combinaison selon la disposition réelle du clavier.
+ * @param chord Combinaison à décrire.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @return Libellé tel que « Ctrl+A » sur un clavier AZERTY pour la position Key::Q.
+ */
+[[nodiscard]] std::string chordLabel(KeyChord chord, const i18n::Catalogs &catalogs,
+                                     const KeyGlyphProvider &glyphs);
+
+/** @brief Clé de traduction du libellé d'un emplacement sans touche. */
+inline constexpr std::string_view kUnboundLabelKey{"ui.options.keys.unbound"};
+
+/**
+ * @brief Remplit un modèle de traduction « … ({key}) … » avec la touche courante d'une action.
+ *
+ * Le paramètre {key} reçoit le libellé du premier emplacement affecté (principal, sinon
+ * secondaire), ou le texte de kUnboundLabelKey si l'action n'a aucune touche ; les info-bulles
+ * suivent ainsi la réaffectation.
+ * @param templateKey Clé de traduction du modèle, qui doit contenir {key} et rien d'autre.
+ * @param chords Emplacements courants de l'action.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Fournisseur des glyphes de la disposition active, éventuellement vide.
+ * @return Texte formaté, ou le texte brut du modèle si le formatage échoue.
+ */
+[[nodiscard]] std::string formatShortcut(std::string_view templateKey, const ActionChords &chords,
+                                         const i18n::Catalogs &catalogs,
+                                         const KeyGlyphProvider &glyphs);
 
 /**
  * @brief Énumère les actions réaffectables dans l'ordre d'affichage du menu.

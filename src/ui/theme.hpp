@@ -158,4 +158,23 @@ inline constexpr double kGhostGlow{0.35};
 /** @brief Gonflement relatif maximal d'une pièce copiée au sommet d'un éclat. */
 inline constexpr double kWinkScale{0.05};
 
+/** @brief Voile brun chaud posé sur le jeu derrière le menu Options (opacité maximale). */
+inline constexpr Rgba kVeil{58, 44, 32, 120};
+/** @brief Rayon des coins du panneau Options à l'échelle 1, en pixels logiques. */
+inline constexpr double kOptionsPanelRadius{24.0};
+/** @brief Rayon des coins des pastilles et des cases du menu à l'échelle 1. */
+inline constexpr double kOptionsChipRadius{12.0};
+/** @brief Taille du titre du menu Options à l'échelle 1, en pixels logiques. */
+inline constexpr double kOptionsTitleTextSize{32.0};
+/** @brief Taille des intitulés de section du menu à l'échelle 1. */
+inline constexpr double kOptionsSectionTextSize{16.0};
+/** @brief Taille des libellés des pastilles, actions et boutons à l'échelle 1. */
+inline constexpr double kOptionsTextSize{17.0};
+/** @brief Taille minimale d'un libellé réduit pour tenir dans sa case, à l'échelle 1. */
+inline constexpr double kOptionsMinTextSize{11.0};
+/** @brief Épaisseur du « socle » des cases de touche, qui évoque une touche de clavier. */
+inline constexpr double kKeycapDepth{3.0};
+/** @brief Taille du texte du message bref de stockage à l'échelle 1. */
+inline constexpr double kToastTextSize{16.0};
+
 } // namespace tinytracks::ui::theme

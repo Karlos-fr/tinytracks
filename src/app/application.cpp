@@ -5,6 +5,7 @@
 #include "application.hpp"
 #include "app/game_session.hpp"
 #include "core/project_info.hpp"
+#include "platform/common/key_glyphs.hpp"
 #include "rendering/backend_info.hpp"
 #include "rendering/raylib_renderer.hpp"
 
@@ -106,6 +107,8 @@ void frameWeb(void *data) {
             return;
         }
     }
+    // Les touches suivent les affectations courantes, éventuellement modifiées à l'image passée.
+    session.renderer.setKeyBindings(session.game.settings().bindings);
     static_cast<void>(session.game.frame(session.renderer.frameSeconds(),
                                          session.renderer.sampleInput(),
                                          session.renderer.viewport(), {true, true, false}));
@@ -136,6 +139,7 @@ int runLinkProbe() {
 int runApplication(rendering::SceneKind scene) {
 #ifdef __EMSCRIPTEN__
     auto session = std::make_unique<WebSession>(scene);
+    session->game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
     if (!session->renderer.open() ||
         !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
@@ -150,11 +154,14 @@ int runApplication(rendering::SceneKind scene) {
         return EXIT_FAILURE;
     }
     GameSession game(renderer, scene);
+    game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
     if (!game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }
     while (!renderer.shouldClose()) {
         const auto lifecycle = renderer.lifecycle();
+        // Les touches suivent les affectations courantes, éventuellement modifiées à l'image passée.
+        renderer.setKeyBindings(game.settings().bindings);
         if (!game.frame(renderer.frameSeconds(), renderer.sampleInput(), renderer.viewport(),
                         lifecycle)) {
             renderer.idle();

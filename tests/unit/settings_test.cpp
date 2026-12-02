@@ -1,9 +1,11 @@
 /**
  * @file settings_test.cpp
- * @brief Vérifie les touches réaffectables, la lecture stricte de settings.json et son
- *        stockage par les services de fichiers, sans GPU.
+ * @brief Vérifie les touches réaffectables, leurs libellés selon la disposition du clavier, la
+ *        table des codes Raylib, la lecture du clavier selon les affectations, la lecture stricte
+ *        de settings.json et son stockage par les services de fichiers, sans GPU.
  */
 #include "i18n/catalog_data.hpp"
+#include "platform/common/keyboard_bindings.hpp"
 #include "platform/desktop/file_services.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
@@ -13,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -180,6 +183,123 @@ void testLabels() {
     catalogs.setLocale(Locale::English);
     require(chordLabel(chord(Key::Backspace), catalogs) == "Backspace", "EN backspace");
     require(chordLabel(chord(Key::Digit7), catalogs) == "7", "digit glyph");
+}
+
+/**
+ * @brief Vérifie les libellés selon la disposition réelle et le modèle {key} des info-bulles.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testLayoutLabels() {
+    using namespace tinytracks::i18n;
+    Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
+    catalogs.setLocale(Locale::French);
+    // Disposition AZERTY simulée : A et Q sont échangées, les touches nommées restent traduites.
+    const KeyGlyphProvider azerty = [](Key key) -> std::optional<std::string> {
+        if (key == Key::Q) {
+            return std::string("A");
+        }
+        if (key == Key::A) {
+            return std::string("Q");
+        }
+        if (key == Key::Delete) {
+            return std::string("jamais consulté");
+        }
+        return std::nullopt;
+    };
+    require(chordLabel(chord(Key::Q), catalogs, azerty) == "A", "AZERTY letter");
+    require(chordLabel(chord(Key::A, true), catalogs, azerty) == "Ctrl+Q", "AZERTY chord");
+    require(chordLabel(chord(Key::Delete), catalogs, azerty) == "Suppr",
+            "named keys ignore the layout");
+    require(chordLabel(chord(Key::E), catalogs, azerty) == "E", "unknown glyph keeps QWERTY");
+    require(chordLabel(chord(Key::E), catalogs, KeyGlyphProvider{}) == "E", "empty provider");
+
+    KeyBindings bindings;
+    require(formatShortcut("ui.toolbar.delete", bindings.chords(Action::Remove), catalogs, {}) ==
+                "Supprimer (Suppr)",
+            "tooltip template uses the primary key");
+    require(formatShortcut("ui.toolbar.copy", bindings.chords(Action::Copy), catalogs, {}) ==
+                "Copier (Ctrl+C)",
+            "tooltip template with Ctrl");
+    static_cast<void>(bindings.assign(Action::Rotate, 0, chord(Key::Q)));
+    require(formatShortcut("ui.toolbar.rotate", bindings.chords(Action::Rotate), catalogs,
+                           azerty) == "Tourner (clic droit, A ; Maj : 22,5°)",
+            "tooltip follows rebinding and layout");
+    static_cast<void>(bindings.clear(Action::Paste, 0));
+    require(formatShortcut("ui.toolbar.paste", bindings.chords(Action::Paste), catalogs, {}) ==
+                "Coller (—)",
+            "unbound action shows the unbound mark");
+    static_cast<void>(bindings.assign(Action::Paste, 1, chord(Key::P, true)));
+    require(formatShortcut("ui.toolbar.paste", bindings.chords(Action::Paste), catalogs, {}) ==
+                "Coller (Ctrl+P)",
+            "secondary key used when the primary is empty");
+}
+
+/**
+ * @brief Vérifie la table des codes Raylib et la traduction du clavier en commandes.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testKeyboardMapping() {
+    namespace platform = tinytracks::platform;
+    for (std::size_t index = 0; index < kKeyCount; ++index) {
+        const auto key = static_cast<Key>(index);
+        const int code = platform::raylibKeyCode(key);
+        require(code != platform::kNoKeyCode && platform::keyFromRaylibCode(code) == key,
+                "key code round trip");
+    }
+    require(platform::raylibKeyCode(Key::A) == 65 && platform::raylibKeyCode(Key::Up) == 265 &&
+                platform::raylibKeyCode(Key::Escape) == 256,
+            "GLFW key codes");
+    require(platform::keyFromRaylibCode(platform::kRightControlCode) == Key::Control &&
+                platform::keyFromRaylibCode(platform::kRightShiftCode) == Key::Shift &&
+                platform::keyFromRaylibCode(platform::kKeypadEnterCode) == Key::Enter &&
+                !platform::keyFromRaylibCode(platform::kNoKeyCode) &&
+                !platform::keyFromRaylibCode(320),
+            "right modifiers, keypad enter and unknown codes");
+
+    const auto index = [](Key key) { return static_cast<std::size_t>(key); };
+    KeyBindings bindings;
+    platform::KeyboardSample sample;
+    sample.pressed.set(index(Key::E));
+    platform::RawInput raw;
+    platform::applyKeyboard(bindings, sample, raw);
+    require(raw.rotate && !raw.remove && !raw.cancel, "default E rotates");
+    sample.control = true;
+    raw = {};
+    platform::applyKeyboard(bindings, sample, raw);
+    require(!raw.rotate, "a chord without Ctrl does not fire while Ctrl is held");
+    sample = {};
+    sample.pressed.set(index(Key::C));
+    raw = {};
+    platform::applyKeyboard(bindings, sample, raw);
+    require(!raw.copy, "C alone does not copy");
+    sample.control = true;
+    raw = {};
+    platform::applyKeyboard(bindings, sample, raw);
+    require(raw.copy && !raw.paste, "Ctrl+C copies");
+
+    sample = {};
+    sample.repeated.set(index(Key::Up));
+    sample.repeated.set(index(Key::Space));
+    raw = {};
+    platform::applyKeyboard(bindings, sample, raw);
+    require(raw.trainAccelerate && !raw.trainStop, "only speed commands repeat");
+
+    static_cast<void>(bindings.assign(Action::Rotate, 0, chord(Key::Q)));
+    sample = {};
+    sample.pressed.set(index(Key::E));
+    sample.pressed.set(index(Key::Backspace));
+    sample.shift = true;
+    sample.escape = true;
+    raw = {};
+    platform::applyKeyboard(bindings, sample, raw);
+    require(!raw.rotate && raw.remove && raw.fine && raw.cancel,
+            "rebound key, secondary slot, Shift and Escape");
+    sample.pressed.set(index(Key::Q));
+    raw = {};
+    platform::applyKeyboard(bindings, sample, raw);
+    require(raw.rotate, "new rotate key");
 }
 
 /**
@@ -406,6 +526,8 @@ int main() {
         testDefaults();
         testRebinding();
         testLabels();
+        testLayoutLabels();
+        testKeyboardMapping();
         testLanguage();
         testJsonRoundTrip();
         testJsonRejections();
