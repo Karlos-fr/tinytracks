@@ -1,6 +1,7 @@
 /**
  * @file demo_circuit.hpp
- * @brief Déclare le circuit de démonstration : une boucle qui se recoupe par trois croisements.
+ * @brief Déclare le circuit de démonstration (une boucle qui se recoupe par trois croisements) et
+ *        les circuits de recette de développement (aiguillages, étage, rampe, pont, huit).
  */
 #pragma once
 
@@ -31,6 +32,11 @@ enum class DemoLayout : std::uint8_t {
      *        voie au sol, réservée au développement.
      */
     Bridge,
+    /**
+     * @brief Huit dont une diagonale monte d'un étage et franchit l'autre sur un pont, à la
+     *        manière d'une boucle infinie, réservé au développement.
+     */
+    InfinityLoop,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -126,5 +132,33 @@ makeRampDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeBridgeDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le huit de recette du relief (P6.G), à la manière d'une boucle infinie : une
+ *        branche au sol et une branche qui monte d'un étage, franchit la première sur un pont à
+ *        leur croisement puis redescend.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=infinity). Les deux branches de
+ * 46 unités se croisent à angle droit à l'origine du plateau : la branche au sol en X = 0, la
+ * branche haute en Z = 0. Départ à l'extrémité sud de la branche au sol (Z = 23), cap au nord :
+ * 23 droits au sol ; boucle nord-est, tournant à droite, de trois quarts de cercle (4 courbes
+ * R40 chacun) séparés par un côté de 9 droits vers l'est (Z = -28) et un de 9 droits vers le sud
+ * (X = 28) ; branche haute vers l'ouest : 10 rampes montantes (40 plaques, un étage), 3 droits en
+ * hauteur centrés sur l'origine, 10 rampes retournées qui redescendent ; boucle sud-ouest,
+ * symétrique et tournant à gauche, qui referme le huit sur le premier droit. Soit 106 pièces :
+ * 62 droits, 20 rampes et 24 courbes, sans extrémité libre. Le huit s'étend selon la diagonale
+ * nord-est / sud-ouest (X et Z de -28 à 28), que la caméra initiale montre à l'horizontale.
+ *
+ * Les 3 droits en hauteur forment une portée pontée de 6 unités au-dessus de la branche au sol,
+ * avec une pile de 37 plaques à chaque about (X = -3 et X = 3), contre le haut de chaque rampe,
+ * à 3 unités de la voie du dessous. La voie au sol n'est pas pontée : la séparation exigée sous
+ * le pont est kMinStackSeparationPlates (38 plaques), couverte par l'étage de 40 plaques ;
+ * kBridgeClearancePlates (45) ne s'applique qu'à une voie posée au-dessus d'un rail ponté. Le
+ * premier rail est le premier droit au sol, où la locomotive est posée.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeInfinityLoopDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

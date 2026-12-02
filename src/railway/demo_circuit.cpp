@@ -1,7 +1,7 @@
 /**
  * @file demo_circuit.cpp
  * @brief Construit pièce par pièce la boucle de démonstration à trois croisements et les
- *        circuits de recette de développement (aiguillages, étage, rampe).
+ *        circuits de recette de développement (aiguillages, étage, rampe, pont, huit).
  */
 #include "railway/demo_circuit.hpp"
 
@@ -407,6 +407,81 @@ std::expected<PlacedRailList, DemoCircuitError> makeBridgeDemoCircuit(const Rail
         return std::unexpected(DemoCircuitError::PlacementRejected);
     }
     return rails;
+}
+
+/**
+ * @brief Construit le huit de recette du relief (P6.G) : une branche au sol et une branche qui
+ *        monte d'un étage, franchit la première sur un pont et redescend.
+ * @param catalog Catalogue validé contenant rail.straight, rail.ramp et rail.curve_r40.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError>
+makeInfinityLoopDemoCircuit(const RailCatalog &catalog) {
+    // Rampes par étage : 10 pièces de 4 plaques.
+    constexpr int kRampsPerStorey{10};
+    // Droits en hauteur entre la montée et la descente, tous pontés.
+    constexpr int kHighStraights{3};
+    // Pièces de chaque branche croisée ; la branche au sol a la même longueur que la haute.
+    constexpr int kBranchPieces{2 * kRampsPerStorey + kHighStraights};
+    // Droits de chacun des deux côtés d'une boucle.
+    constexpr int kLobeSidePieces{9};
+    // Courbes R40 d'un quart de tour (4 × 22,5 degrés).
+    constexpr int kQuarterCurves{4};
+    // Fermeture : une boucle tourne de 270 degrés en trois quarts de cercle de rayon 5 séparés
+    // par deux côtés parallèles aux branches. Elle relie les extrémités des deux branches si leur
+    // demi-longueur, en unités, vaut le rayon plus la longueur d'un côté (2 unités par droit) :
+    // 23 = 5 + 2 × 9. Tout le tracé reste alors sur des droites X ou Z entières.
+    static_assert(kBranchPieces == 5 + 2 * kLobeSidePieces);
+    // Port virtuel de départ : extrémité sud de la branche au sol, en X = 0, cap au nord (0).
+    Builder builder{
+        catalog,
+        {},
+        {{0.0, static_cast<double>(kBranchPieces)}, kMinAltitudePlates, 0, catalog.gauge}};
+    std::optional<DemoCircuitError> error;
+    const auto repeat = [&builder, &error](int count, std::string_view type, std::string_view join,
+                                           std::string_view out) {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, join, out);
+        }
+    };
+    // Boucle d'un côté du huit : trois quarts de tour séparés par deux côtés droits. Les courbes
+    // accrochées par leur entrée tournent à droite (boucle est), par leur sortie à gauche (ouest).
+    const auto lobe = [&repeat](std::string_view join, std::string_view out) {
+        repeat(kQuarterCurves, "rail.curve_r40", join, out);
+        repeat(kLobeSidePieces, "rail.straight", "entry", "exit");
+        repeat(kQuarterCurves, "rail.curve_r40", join, out);
+        repeat(kLobeSidePieces, "rail.straight", "entry", "exit");
+        repeat(kQuarterCurves, "rail.curve_r40", join, out);
+    };
+    // Branche au sol vers le nord, sous le pont en son milieu (origine du plateau).
+    repeat(kBranchPieces, "rail.straight", "entry", "exit");
+    lobe("entry", "exit");
+    // Branche haute vers l'ouest : montée, droits pontés au-dessus de l'origine, descente.
+    repeat(kRampsPerStorey, "rail.ramp", "entry", "exit");
+    const std::size_t firstHigh = builder.rails.size();
+    repeat(kHighStraights, "rail.straight", "entry", "exit");
+    repeat(kRampsPerStorey, "rail.ramp", "exit", "entry");
+    lobe("exit", "entry");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    const auto &first = builder.rails.rails().front();
+    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto start = straight == nullptr
+                           ? std::nullopt
+                           : positionPort(straight->ports.front().geometry, first.pose);
+    if (!start || !portsMeet(*start, builder.open)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    const auto all = builder.rails.rails();
+    std::vector<core::InstanceId> bridged;
+    for (std::size_t index = 0; index < static_cast<std::size_t>(kHighStraights); ++index) {
+        bridged.push_back(all[firstHigh + index].id);
+    }
+    if (!builder.rails.setBridged(bridged, true)) {
+        return std::unexpected(DemoCircuitError::PlacementRejected);
+    }
+    return std::move(builder.rails);
 }
 
 } // namespace tinytracks::railway

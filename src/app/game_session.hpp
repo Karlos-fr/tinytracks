@@ -561,6 +561,8 @@ private:
                                 ? railway::makeRampDemoCircuit(catalog)
                             : demoLayout_ == railway::DemoLayout::Bridge
                                 ? railway::makeBridgeDemoCircuit(catalog)
+                            : demoLayout_ == railway::DemoLayout::InfinityLoop
+                                ? railway::makeInfinityLoopDemoCircuit(catalog)
                                 : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
