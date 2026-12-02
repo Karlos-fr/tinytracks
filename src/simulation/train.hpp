@@ -1,0 +1,288 @@
+/**
+ * @file train.hpp
+ * @brief Déclare le curseur de voie, son avance sur le graphe et la locomotive simulée.
+ */
+#pragma once
+
+#include "core/identifiers.hpp"
+#include "core/vehicle_instance.hpp"
+#include "railway/placed_rail_list.hpp"
+#include "railway/rail_catalog.hpp"
+#include "railway/rail_network.hpp"
+#include "railway/route_geometry.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <string_view>
+
+/** @brief État logique du jeu avancé indépendamment du rendu. */
+namespace tinytracks::simulation {
+
+/** @brief Accélération de la locomotive, en unités par seconde carrée. */
+inline constexpr double kTrainAcceleration = 1.5;
+/** @brief Vitesse maximale, en avant comme en arrière, en unités par seconde. */
+inline constexpr double kTrainMaxSpeed = 3.0;
+/** @brief Pas de la vitesse de consigne à chaque commande accélérer ou ralentir. */
+inline constexpr double kTrainSpeedStep = 0.5;
+/** @brief Demi-longueur de la locomotive hors tampons, en unités. */
+inline constexpr double kTrainHalfLength = 1.75;
+/** @brief Distance entre le centre de la locomotive et le pivot de chaque bogie. */
+inline constexpr double kTrainBogieOffset = 1.15;
+/** @brief Rayon des roues, en unités ; l'angle de roulis vaut la distance divisée par lui. */
+inline constexpr double kWheelRadius = 0.11;
+/** @brief Distance entre le pivot d'un bogie et chacun de ses deux essieux montés. */
+inline constexpr double kWheelsetOffset = 0.21;
+/** @brief Hauteur du centre des essieux : dessus du rail (0,1) plus le rayon des roues. */
+inline constexpr double kWheelsetHeight = 0.21;
+/** @brief Nombre maximal de pièces traversées par un appel d'avance, contre les boucles. */
+inline constexpr std::size_t kMaxPiecesPerAdvance = 64;
+/** @brief Nombre de pièces dessinées pour une locomotive : caisse, 2 bogies, 4 essieux. */
+inline constexpr std::size_t kTrainPartCount = 7;
+/** @brief Identifiant du modèle de la caisse de la locomotive diesel. */
+inline constexpr std::string_view kLocomotiveModelId = "loco_diesel";
+/** @brief Identifiant du modèle de bogie commun. */
+inline constexpr std::string_view kBogieModelId = "bogie";
+/** @brief Identifiant du modèle d'essieu monté, origine au centre de l'axe. */
+inline constexpr std::string_view kWheelsetModelId = "wheelset";
+
+/** @brief Position sur la voie : une route d'un rail posé, un sens et une distance. */
+struct TrackCursor {
+    /** @brief Instance de rail qui porte la route. */
+    core::InstanceId rail;
+    /** @brief Indice de la route dans les routes de la pièce du catalogue. */
+    std::size_t route{};
+    /** @brief Sens de parcours de la route. */
+    railway::TravelDirection direction{railway::TravelDirection::Forward};
+    /** @brief Distance depuis le début de la route dans ce sens, comme pour sampleRoute. */
+    double distance{};
+};
+
+/** @brief Route et rail résolus depuis un curseur, pointeurs non propriétaires. */
+struct ResolvedRoute {
+    /** @brief Rail posé qui porte la route. */
+    const railway::PlacedRail *rail{};
+    /** @brief Route du catalogue désignée par le curseur. */
+    const railway::CatalogRoute *route{};
+};
+
+/** @brief Bilan d'une avance le long de la voie. */
+struct AdvanceResult {
+    /** @brief Distance réellement parcourue, positive, inférieure ou égale à la demande. */
+    double traveled{};
+    /** @brief Vrai si le mouvement s'est arrêté avant la distance demandée (voie interrompue). */
+    bool blocked{};
+};
+
+/** @brief Position et direction dans le monde, au sol. */
+struct WorldPose {
+    /** @brief Abscisse monde. */
+    double x{};
+    /** @brief Ordonnée monde. */
+    double z{};
+    /** @brief Cap en radians, horaire depuis -Z : direction (sin angle, -cos angle). */
+    double angle{};
+};
+
+/** @brief Poses de la caisse et des deux bogies de la locomotive. */
+struct TrainPlacement {
+    /** @brief Milieu des deux bogies, orienté du bogie arrière vers le bogie avant. */
+    WorldPose body;
+    /** @brief Bogie avant, orienté selon la voie. */
+    WorldPose frontBogie;
+    /** @brief Bogie arrière, orienté selon la voie. */
+    WorldPose rearBogie;
+};
+
+/** @brief Motifs de refus de pose de la locomotive. */
+enum class TrainPlacementError : std::uint8_t {
+    /** @brief Le rail demandé n'existe pas ou son type est inconnu. */
+    UnknownRail,
+    /** @brief La voie ne peut pas contenir la locomotive à partir de ce rail. */
+    TrackTooShort,
+};
+
+/**
+ * @brief Retrouve le rail et la route désignés par un curseur.
+ * @param cursor Curseur à résoudre.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @return Rail et route, ou absence si l'instance, son type ou la route n'existent plus.
+ */
+[[nodiscard]] std::optional<ResolvedRoute> resolveCursor(const TrackCursor &cursor,
+                                                         const railway::RailCatalog &catalog,
+                                                         const railway::PlacedRailList &rails);
+
+/**
+ * @brief Inverse un curseur : même point de la voie, sens opposé.
+ * @param cursor Curseur à inverser.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @return Curseur de distance longueur - distance et de sens opposé, ou absence si invalide.
+ */
+[[nodiscard]] std::optional<TrackCursor> reverseCursor(const TrackCursor &cursor,
+                                                       const railway::RailCatalog &catalog,
+                                                       const railway::PlacedRailList &rails);
+
+/**
+ * @brief Avance un curseur le long de la voie, d'une route à la suivante.
+ *
+ * Au bout d'une route, le voisin est cherché par les arêtes externes du graphe. À l'entrée d'un
+ * aiguillage, la route retenue est celle de l'état initial de la pièce : les aiguillages restent
+ * figés sur cet état jusqu'à leur commande (P6.A). Un delta négatif recule : le curseur est
+ * inversé, avancé, puis ré-inversé.
+ * @param cursor Curseur modifié seulement en cas de succès.
+ * @param delta Distance signée, finie, en unités de monde.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @param network Graphe des raccords du circuit.
+ * @return Distance parcourue et état de blocage, ou absence si le curseur n'est plus valide.
+ */
+[[nodiscard]] std::optional<AdvanceResult> advanceCursor(TrackCursor &cursor, double delta,
+                                                         const railway::RailCatalog &catalog,
+                                                         const railway::PlacedRailList &rails,
+                                                         const railway::RailNetwork &network);
+
+/**
+ * @brief Calcule la position et la direction monde d'un curseur.
+ * @param cursor Curseur à échantillonner.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @return Pose monde dans le sens du curseur, ou absence si le curseur est invalide.
+ */
+[[nodiscard]] std::optional<WorldPose> sampleCursor(const TrackCursor &cursor,
+                                                    const railway::RailCatalog &catalog,
+                                                    const railway::PlacedRailList &rails);
+
+/**
+ * @brief Locomotive qui suit la voie à partir du curseur de son centre.
+ *
+ * L'avant de la locomotive est du côté du sens du curseur ; une vitesse négative la fait reculer.
+ */
+class Train {
+public:
+    /**
+     * @brief Pose une locomotive à l'arrêt sur la première route d'un rail.
+     * @param rail Instance qui porte l'arrière de la locomotive, sens Forward.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @return Locomotive posée, ou motif du refus.
+     */
+    [[nodiscard]] static std::expected<Train, TrainPlacementError>
+    placeOnRail(core::InstanceId rail, const railway::RailCatalog &catalog,
+                const railway::PlacedRailList &rails, const railway::RailNetwork &network);
+
+    /**
+     * @brief Augmente la vitesse de consigne d'un pas, dans la limite de la vitesse maximale.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void accelerate() noexcept;
+
+    /**
+     * @brief Diminue la vitesse de consigne d'un pas ; elle peut devenir négative (recul).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void decelerate() noexcept;
+
+    /**
+     * @brief Met la vitesse de consigne à zéro ; la vitesse y revient avec l'accélération.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void stop() noexcept;
+
+    /**
+     * @brief Avance la locomotive d'un pas de temps.
+     * @param dt Durée du pas en secondes, finie et positive ou nulle.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @return Faux si la voie sous la locomotive n'existe plus : elle doit être retirée.
+     */
+    [[nodiscard]] bool step(double dt, const railway::RailCatalog &catalog,
+                            const railway::PlacedRailList &rails,
+                            const railway::RailNetwork &network);
+
+    /**
+     * @brief Calcule les poses monde de la caisse et des bogies.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @return Poses, ou absence si un bogie n'est plus sur la voie.
+     */
+    [[nodiscard]] std::optional<TrainPlacement>
+    placement(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+              const railway::RailNetwork &network) const;
+
+    /**
+     * @brief Produit les sept pièces à dessiner : caisse, deux bogies, quatre essieux montés.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @return Pièces dans cet ordre, ou absence si un bogie n'est plus sur la voie.
+     */
+    [[nodiscard]] std::optional<std::array<core::VehicleInstance, kTrainPartCount>>
+    vehicleInstances(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                     const railway::RailNetwork &network) const;
+
+    /**
+     * @brief Retourne la vitesse actuelle.
+     * @param none Aucun paramètre.
+     * @return Vitesse signée en unités par seconde.
+     */
+    [[nodiscard]] double speed() const noexcept;
+
+    /**
+     * @brief Retourne la vitesse de consigne.
+     * @param none Aucun paramètre.
+     * @return Consigne signée en unités par seconde.
+     */
+    [[nodiscard]] double targetSpeed() const noexcept;
+
+    /**
+     * @brief Retourne le curseur du centre de la locomotive.
+     * @param none Aucun paramètre.
+     * @return Curseur courant.
+     */
+    [[nodiscard]] const TrackCursor &cursor() const noexcept;
+
+    /**
+     * @brief Retourne la distance totale parcourue, sans signe.
+     * @param none Aucun paramètre.
+     * @return Somme des déplacements en unités de monde.
+     */
+    [[nodiscard]] double odometer() const noexcept;
+
+    /**
+     * @brief Retourne l'angle de roulis des roues.
+     * @param none Aucun paramètre.
+     * @return Distance signée parcourue vers l'avant divisée par kWheelRadius, dans [0, 2 pi).
+     */
+    [[nodiscard]] double rollAngle() const noexcept;
+
+private:
+    /**
+     * @brief Construit une locomotive immobile à la position donnée.
+     * @param cursor Curseur du centre.
+     * @return Aucun (constructeur).
+     */
+    explicit Train(TrackCursor cursor) noexcept;
+
+    /** @brief Curseur du centre de la locomotive. */
+    TrackCursor cursor_;
+    /** @brief Vitesse actuelle signée, en unités par seconde. */
+    double speed_{};
+    /** @brief Vitesse de consigne signée, en unités par seconde. */
+    double targetSpeed_{};
+    /** @brief Distance totale parcourue, sans signe. */
+    double odometer_{};
+    /** @brief Angle de roulis réduit modulo 2 pi pour éviter la perte de précision. */
+    double rollAngle_{};
+};
+
+} // namespace tinytracks::simulation

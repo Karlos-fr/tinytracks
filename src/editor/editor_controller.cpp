@@ -159,6 +159,24 @@ std::span<const railway::PlacedRail> EditorController::rails() const noexcept {
 }
 
 /**
+ * @brief Expose la liste des rails posés, pour la simulation.
+ * @param none Aucun paramètre.
+ * @return Référence valable jusqu'à la prochaine modification du circuit.
+ */
+const railway::PlacedRailList &EditorController::railList() const noexcept {
+    return rails_;
+}
+
+/**
+ * @brief Expose le catalogue des pièces du circuit, pour la simulation.
+ * @param none Aucun paramètre.
+ * @return Référence valable jusqu'au prochain chargement ou à l'effacement.
+ */
+const railway::RailCatalog &EditorController::catalog() const noexcept {
+    return catalog_;
+}
+
+/**
  * @brief Expose le graphe des routes et raccords du circuit courant.
  * @param none Aucun paramètre.
  * @return Référence valable jusqu'à la prochaine modification du circuit.

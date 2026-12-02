@@ -54,7 +54,8 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
-    "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp")
+    "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -159,6 +160,12 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_editor_controller_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_editor_controller_tests)
     add_test(NAME tinytracks_editor_controller_tests COMMAND tinytracks_editor_controller_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    add_executable(tinytracks_train_tests "${PROJECT_SOURCE_DIR}/tests/unit/train_test.cpp")
+    target_link_libraries(tinytracks_train_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_train_tests)
+    add_test(NAME tinytracks_train_tests COMMAND tinytracks_train_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)

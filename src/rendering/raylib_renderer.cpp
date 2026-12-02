@@ -5,13 +5,16 @@
 #include "raylib_renderer.hpp"
 
 #include "railway/rail_catalog.hpp"
+#include "simulation/train.hpp"
 
 #include <raylib.h>
+#include <raymath.h>
 
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <string>
 #include <system_error>
 
@@ -104,6 +107,37 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
 }
 
 /**
+ * @brief Dessine les pièces de matériel roulant : caisse, bogies et essieux montés.
+ *
+ * Le lacet suit la convention des rails : un cap a se dessine avec l'angle Raylib -a autour de Y.
+ * Le roulis est appliqué d'abord, dans model.transform, autour de l'axe X local : la rotation
+ * Raylib d'angle -roulis envoie le haut de la roue vers -Z, l'avant du modèle, donc la roue roule
+ * vers l'avant quand le roulis croît. DrawModelEx ne gère qu'un axe, d'où cette composition.
+ * @param frame Image contenant les pièces à dessiner.
+ * @param models Cache contenant les modèles loco_diesel, bogie et wheelset.
+ * @return Aucun (void).
+ */
+void drawRollingStock(const tinytracks::rendering::RenderFrame &frame,
+                      const tinytracks::rendering::ResourceCache &models) {
+    for (const auto &part : frame.rollingStock) {
+        const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
+            models.get(std::string(part.model)));
+        if (resource == nullptr) {
+            continue;
+        }
+        // Copie superficielle : les handles GPU restent possédés par le cache.
+        Model model = resource->model();
+        model.transform =
+            MatrixMultiply(model.transform, MatrixRotateX(-static_cast<float>(part.roll)));
+        const float yawDegrees = -static_cast<float>(part.yaw * 180.0 / std::numbers::pi);
+        DrawModelEx(
+            model,
+            {static_cast<float>(part.x), static_cast<float>(part.y), static_cast<float>(part.z)},
+            {0.0F, 1.0F, 0.0F}, yawDegrees, {1.0F, 1.0F, 1.0F}, WHITE);
+    }
+}
+
+/**
  * @brief Dessine le plateau jouable ou le diorama graphique demandé.
  * @param frame Données de caméra et sélection de contrôle.
  * @param prototype Modèle GPU optionnel du décor de référence.
@@ -123,6 +157,7 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
         DrawPlane({0.0F, -0.03F, 0.0F}, {side, side}, Color{184, 202, 158, 255});
         DrawGrid(static_cast<int>(frame.boardHalfExtent), 2.0F);
         drawRails(frame, models);
+        drawRollingStock(frame, models);
     } else {
         DrawCube({0.0F, -0.22F, 0.0F}, 9.0F, 0.44F, 6.0F, Color{184, 202, 158, 255});
         if (prototype != nullptr) {
@@ -194,6 +229,25 @@ void drawMenu(const tinytracks::rendering::RenderFrame &frame) {
     }
 }
 
+/**
+ * @brief Dessine la ligne d'état et le rappel des touches de la locomotive, en bas à droite.
+ * @param frame Textes traduits de l'image.
+ * @return Aucun (void).
+ */
+void drawTrainStatus(const tinytracks::rendering::RenderFrame &frame) {
+    constexpr int kMargin = 12;
+    constexpr int kSize = 18;
+    const std::string status(frame.trainStatus);
+    const std::string help(frame.trainHelp);
+    const int bottom = GetScreenHeight() - kMargin;
+    const int right = GetScreenWidth() - kMargin;
+    const Color color{51, 65, 66, 255};
+    DrawText(help.c_str(), right - MeasureText(help.c_str(), kSize - 4), bottom - (kSize - 4),
+             kSize - 4, color);
+    DrawText(status.c_str(), right - MeasureText(status.c_str(), kSize),
+             bottom - (kSize - 4) - kSize - 4, kSize, color);
+}
+
 } // namespace
 
 /** @brief Implémentation de la fenêtre et du renderer Raylib. */
@@ -240,6 +294,27 @@ bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
 }
 
 /**
+ * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté.
+ * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+ * @return Vrai si les trois modèles sont chargés ; sinon tout le cache ferroviaire est libéré.
+ */
+bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirectory) {
+    const std::filesystem::path root(applicationDirectory);
+    for (const auto id : {simulation::kLocomotiveModelId, simulation::kBogieModelId,
+                          simulation::kWheelsetModelId}) {
+        const auto path = root / "assets/models" / (std::string(id) + ".glb");
+        std::error_code fileError;
+        if (!std::filesystem::is_regular_file(path, fileError) ||
+            !models_.acquire(std::string(id), path.string())) {
+            releaseRailModels();
+            return false;
+        }
+        railModelIds_.push_back(std::string(id));
+    }
+    return true;
+}
+
+/**
  * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -279,6 +354,11 @@ bool RaylibRenderer::open() {
         }
         if (!loadRailModels(GetApplicationDirectory())) {
             TraceLog(LOG_ERROR, "TinyTracks: catalogue GLB ferroviaire indisponible");
+            close();
+            return false;
+        }
+        if (!loadRollingStockModels(GetApplicationDirectory())) {
+            TraceLog(LOG_ERROR, "TinyTracks: modeles du materiel roulant indisponibles");
             close();
             return false;
         }
@@ -371,6 +451,10 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     raw.cancel = IsKeyPressed(KEY_ESCAPE);
     raw.rotate = IsKeyPressed(KEY_E);
     raw.remove = IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE);
+    // Conduite au clavier seulement ; la répétition permet de monter la consigne en continu.
+    raw.trainAccelerate = IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP);
+    raw.trainDecelerate = IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN);
+    raw.trainStop = IsKeyPressed(KEY_SPACE);
     return raw;
 }
 
@@ -402,6 +486,9 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
                                : nullptr;
     drawWorldScene(frame, resource ? &resource->model() : nullptr, models_);
     drawMenu(frame);
+    if (frame.scene == SceneKind::Board) {
+        drawTrainStatus(frame);
+    }
     EndDrawing();
 }
 

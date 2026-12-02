@@ -118,6 +118,13 @@ private:
     bool loadRailModels(std::string_view applicationDirectory);
 
     /**
+     * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté.
+     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+     * @return Vrai si les trois modèles sont chargés ; sinon le cache ferroviaire est libéré.
+     */
+    bool loadRollingStockModels(std::string_view applicationDirectory);
+
+    /**
      * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
      * @param none Aucun paramètre.
      * @return Aucun (void).

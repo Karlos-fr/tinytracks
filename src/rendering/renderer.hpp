@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "core/vehicle_instance.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "rendering/camera.hpp"
 #include "ui/menu.hpp"
@@ -71,6 +72,12 @@ struct RenderFrame {
     std::uint64_t simulationTicks{};
     /** @brief Interpolation du pas courant. */
     double interpolation{};
+    /** @brief Matériel roulant à dessiner après les rails, vide sans locomotive. */
+    std::span<const core::VehicleInstance> rollingStock;
+    /** @brief Ligne d'état traduite de la locomotive, vitesse comprise. */
+    std::string_view trainStatus;
+    /** @brief Rappel traduit des touches de conduite. */
+    std::string_view trainHelp;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

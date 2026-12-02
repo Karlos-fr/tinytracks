@@ -38,6 +38,12 @@ struct RawInput {
     bool rotate{};
     /** @brief Suppression ponctuelle de la pièce sélectionnée. */
     bool remove{};
+    /** @brief Commande ponctuelle d'accélération de la locomotive (flèche haut, clavier). */
+    bool trainAccelerate{};
+    /** @brief Commande ponctuelle de ralentissement puis de recul (flèche bas, clavier). */
+    bool trainDecelerate{};
+    /** @brief Commande ponctuelle d'arrêt de la locomotive (barre d'espace, clavier). */
+    bool trainStop{};
 };
 
 /** @brief Actions indépendantes du type de périphérique. */
@@ -66,6 +72,12 @@ struct InputActions {
     bool rotate{};
     /** @brief Suppression de la pièce sélectionnée demandée. */
     bool remove{};
+    /** @brief Accélération de la locomotive demandée. */
+    bool trainAccelerate{};
+    /** @brief Ralentissement ou recul de la locomotive demandé. */
+    bool trainDecelerate{};
+    /** @brief Arrêt de la locomotive demandé. */
+    bool trainStop{};
 };
 
 /** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
@@ -94,6 +106,9 @@ public:
         result.cancel = raw.cancel;
         result.rotate = raw.rotate;
         result.remove = raw.remove;
+        result.trainAccelerate = raw.trainAccelerate;
+        result.trainDecelerate = raw.trainDecelerate;
+        result.trainStop = raw.trainStop;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
                                raw.pointer.y - previous_.pointer.y};
         if (result.pressed) {

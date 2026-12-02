@@ -108,10 +108,18 @@ class Vehicle:
         assert mesh.is_watertight and mesh.is_winding_consistent, f'{self.name}: maillage ouvert'
         self.parts.setdefault((node, role), []).append(mesh)
 
-    def scene(self):
-        """Construit la scène GLB : un nœud par couple (nœud logique, matériau)."""
+    def scene(self, bogies=True, wheels=True):
+        """Construit la scène GLB : un nœud par couple (nœud logique, matériau).
+
+        Sans bogies, la scène ne contient que la caisse et sa charge ; sans roues, elle
+        exclut les essieux montés. Le jeu dessine séparément le bogie commun, orienté selon
+        la voie, et les essieux montés, qui tournent en roulant.
+        """
         scene = tm.Scene()
         for (node, role), meshes in self.parts.items():
+            if (not bogies and node.startswith(('bogie', 'wheels'))) or \
+                    (not wheels and node.startswith('wheels')):
+                continue
             mesh = tm.util.concatenate(meshes)
             mesh.visual = tm.visual.TextureVisuals(material=material(role))
             scene.add_geometry(mesh, node_name=f'{node}.{role}', geom_name=f'{node}.{role}')
@@ -132,6 +140,29 @@ FRAME_X = GAUGE / 2 + WHEEL_WIDTH / 2 + .03
 """Position des longerons de bogie, à l'extérieur des roues."""
 
 
+def wheelset(vehicle, center, node):
+    """Ajoute un essieu monté (axe, deux roues à boudin, moyeux) centré sur son axe.
+
+    Chaque face extérieure porte une barre radiale et un maneton décentré, pour que la
+    rotation des roues soit visible quand le jeu les fait tourner autour de l'axe X.
+    """
+    x0, y0, z0 = center
+    vehicle.add('metal', cylinder((x0, y0, z0), .018, 2 * FRAME_X, 'x', 12), node)
+    for side in (-1, 1):
+        outer = side * (GAUGE / 2 + WHEEL_WIDTH / 2)
+        # Bande de roulement, boudin intérieur et moyeu extérieur.
+        vehicle.add('wheel', cylinder((x0 + side * GAUGE / 2, y0, z0), WHEEL_RADIUS, WHEEL_WIDTH,
+                                      'x', 28), node)
+        vehicle.add('wheel', cylinder((x0 + side * (GAUGE / 2 - WHEEL_WIDTH / 2 - .005), y0, z0),
+                                      WHEEL_RADIUS + FLANGE, .01, 'x', 28), node)
+        vehicle.add('metal', cylinder((x0 + outer + side * .004, y0, z0), .045, .008, 'x', 16),
+                    node)
+        vehicle.add('metal', block((x0 + outer + side * .003, y0 + .045, z0), (.006, .07, .018),
+                                   .002), node)
+        vehicle.add('trim', cylinder((x0 + outer + side * .009, y0 + .065, z0), .012, .012, 'x',
+                                     10), node)
+
+
 def bogie(vehicle, z0, index):
     """Ajoute un bogie à deux essieux centré en z0, dans son propre nœud orientable.
 
@@ -142,17 +173,10 @@ def bogie(vehicle, z0, index):
     node = f'bogie_{index}'
     wheel_y = RAIL_TOP + WHEEL_RADIUS
     frame_len = AXLE_SPACING + .24
-    for dz in (-AXLE_SPACING / 2, AXLE_SPACING / 2):
+    for k, dz in enumerate((-AXLE_SPACING / 2, AXLE_SPACING / 2)):
         z = z0 + dz
-        vehicle.add('metal', cylinder((0, wheel_y, z), .018, 2 * FRAME_X, 'x', 12), node)
+        wheelset(vehicle, (0, wheel_y, z), f'wheels_{index}_{k}')
         for side in (-1, 1):
-            # Bande de roulement, boudin intérieur et moyeu extérieur.
-            vehicle.add('wheel', cylinder((side * GAUGE / 2, wheel_y, z), WHEEL_RADIUS,
-                                          WHEEL_WIDTH, 'x', 28), node)
-            vehicle.add('wheel', cylinder((side * (GAUGE / 2 - WHEEL_WIDTH / 2 - .005), wheel_y, z),
-                                          WHEEL_RADIUS + FLANGE, .01, 'x', 28), node)
-            vehicle.add('metal', cylinder((side * (GAUGE / 2 + WHEEL_WIDTH / 2 + .004), wheel_y, z),
-                                          .045, .008, 'x', 16), node)
             # Boîte d'essieu et ressort sur le longeron.
             vehicle.add('black', block((side * (FRAME_X + .02), wheel_y, z), (.03, .08, .08), .008),
                         node)
@@ -351,22 +375,40 @@ def open_wagon():
     return v
 
 
+def bogie_model():
+    """Construit le bogie commun, centré sur son pivot (origine au sol, axe vertical en Z = 0)."""
+    v = Vehicle('bogie', AXLE_SPACING + .24, [0.])
+    bogie(v, 0., 0)
+    return v
+
+
 def main():
-    """Exporte les trois véhicules et un descriptif de leurs cotes."""
+    """Exporte les caisses sans bogies, le bogie commun et un descriptif des cotes."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     manifest = []
+    common = bogie_model()
+    bounds = common.scene().bounds
+    # La bande de roulement repose sur le rail ; seul le boudin descend plus bas.
+    assert abs(bounds[0][1] - (RAIL_TOP - FLANGE)) < 1e-6, 'bogie : roues hors du rail'
+    common.scene(wheels=False).export(args.output / 'bogie.glb')
+    # Essieu monté commun, origine sur son axe : le jeu le place à Y = RAIL_TOP + WHEEL_RADIUS
+    # (0,21), à ±AXLE_SPACING / 2 (0,21) du centre de chaque bogie, le long de la voie.
+    axle = Vehicle('wheelset', 2 * WHEEL_RADIUS, [])
+    wheelset(axle, (0., 0., 0.), 'wheels')
+    axle.scene().export(args.output / 'wheelset.glb')
     for vehicle in (locomotive(), container_wagon(), open_wagon()):
-        scene = vehicle.scene()
-        bounds = scene.bounds
-        # La bande de roulement repose sur le rail ; seul le boudin descend plus bas.
-        assert abs(bounds[0][1] - (RAIL_TOP - FLANGE)) < 1e-6, f'{vehicle.name}: roues hors du rail'
-        assert bounds[1][0] - bounds[0][0] < GAUGE + .3, f'{vehicle.name}: trop large'
-        scene.export(args.output / f'{vehicle.name}.glb')
+        complete = vehicle.scene()
+        assert complete.bounds[1][0] - complete.bounds[0][0] < GAUGE + .3, \
+            f'{vehicle.name}: trop large'
+        body = vehicle.scene(bogies=False)
+        assert body.bounds[0][1] > RAIL_TOP + 2 * WHEEL_RADIUS - .1, \
+            f'{vehicle.name}: caisse trop basse pour les bogies'
+        body.export(args.output / f'{vehicle.name}.glb')
         desc = vehicle.describe()
-        desc['bounds'] = bounds.tolist()
+        desc['bounds'] = body.bounds.tolist()
         manifest.append(desc)
         print(vehicle.name, desc['triangles'], flush=True)
     (args.output / 'rolling_stock.json').write_text(json.dumps(manifest, indent=2) + '\n')

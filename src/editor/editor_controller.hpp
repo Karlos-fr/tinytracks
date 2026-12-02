@@ -100,6 +100,20 @@ public:
     [[nodiscard]] std::span<const railway::PlacedRail> rails() const noexcept;
 
     /**
+     * @brief Expose la liste des rails posés, pour la simulation.
+     * @param none Aucun paramètre.
+     * @return Référence valable jusqu'à la prochaine modification du circuit.
+     */
+    [[nodiscard]] const railway::PlacedRailList &railList() const noexcept;
+
+    /**
+     * @brief Expose le catalogue des pièces du circuit, pour la simulation.
+     * @param none Aucun paramètre.
+     * @return Référence valable jusqu'au prochain chargement ou à l'effacement.
+     */
+    [[nodiscard]] const railway::RailCatalog &catalog() const noexcept;
+
+    /**
      * @brief Expose le graphe des routes et raccords du circuit courant.
      * @param none Aucun paramètre.
      * @return Référence valable jusqu'à la prochaine modification du circuit.

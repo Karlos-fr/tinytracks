@@ -1,0 +1,33 @@
+/**
+ * @file vehicle_instance.hpp
+ * @brief Décrit une pièce de matériel roulant à dessiner, indépendante du moteur graphique.
+ */
+#pragma once
+
+#include <string_view>
+
+/** @brief Types métier communs et indépendants du rendu. */
+namespace tinytracks::core {
+
+/** @brief Pièce de matériel roulant positionnée dans le monde (caisse, bogie ou essieu monté). */
+struct VehicleInstance {
+    /** @brief Identifiant du modèle dans le cache de ressources, par exemple loco_diesel. */
+    std::string_view model;
+    /** @brief Abscisse monde de l'origine du modèle. */
+    double x{};
+    /** @brief Hauteur monde de l'origine du modèle. */
+    double y{};
+    /** @brief Ordonnée monde de l'origine du modèle. */
+    double z{};
+    /** @brief Cap en radians, horaire vu de dessus depuis -Z (direction (sin yaw, -cos yaw)). */
+    double yaw{};
+    /**
+     * @brief Angle de roulis autour de l'axe X local, en radians dans [0, 2 pi).
+     *
+     * Positif quand le véhicule avance vers son avant : le haut de la roue se déplace alors vers
+     * l'avant. Zéro pour les pièces qui ne tournent pas.
+     */
+    double roll{};
+};
+
+} // namespace tinytracks::core

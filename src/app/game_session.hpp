@@ -5,6 +5,7 @@
 #pragma once
 
 #include "app/frame_loop.hpp"
+#include "core/vehicle_instance.hpp"
 #include "editor/editor_controller.hpp"
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
@@ -13,9 +14,15 @@
 #include "simulation/simulation.hpp"
 #include "world/flat_board.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -66,6 +73,8 @@ public:
         menu_.reset();
         selected_.reset();
         simulation_.reset();
+        vehicleCount_ = 0;
+        ensureTrain();
         suppressInput_ = false;
         return true;
     }
@@ -101,8 +110,10 @@ public:
             return false;
         }
         for (int step = 0; step < batch->steps; ++step) {
-            simulation_.step();
+            simulation_.step(editor_.catalog(), editor_.railList(), editor_.network());
         }
+        // Un rail supprimé sous la locomotive la retire : on la repose sur la première voie libre.
+        ensureTrain();
         platform::RawInput effective = raw;
         if (suppressInput_) {
             suppressInput_ = raw.touchCount > 0 || raw.primaryDown || raw.panDown || raw.orbitDown;
@@ -113,6 +124,7 @@ public:
         const auto layout = ui::makeMenuLayout(viewport);
         const auto controls = menu_.process(layout, actions);
         applyViewControls(controls, actions);
+        applyTrainControls(actions);
         if (!applyEditorControls(controls, actions, viewport)) {
             return false;
         }
@@ -162,6 +174,72 @@ private:
         } catch (const std::exception &) {
             return false;
         }
+    }
+
+    /**
+     * @brief Pose la locomotive sur le premier rail qui peut la contenir, si elle est absente.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void ensureTrain() {
+        if (simulation_.train()) {
+            return;
+        }
+        for (const auto &rail : editor_.rails()) {
+            if (simulation_.placeTrain(rail.id, editor_.catalog(), editor_.railList(),
+                                       editor_.network())) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * @brief Transmet les commandes clavier de conduite à la locomotive.
+     *
+     * Le tactile n'a pas encore de commande de conduite : il viendra avec l'interface de jeu.
+     * @param actions Gestes normalisés de cette image.
+     * @return Aucun (void).
+     */
+    void applyTrainControls(const platform::InputActions &actions) {
+        if (actions.trainAccelerate) {
+            simulation_.accelerateTrain();
+        }
+        if (actions.trainDecelerate) {
+            simulation_.decelerateTrain();
+        }
+        if (actions.trainStop) {
+            simulation_.stopTrain();
+        }
+    }
+
+    /**
+     * @brief Prépare les pièces de matériel roulant et la ligne d'état traduite de l'image.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateTrainView() {
+        vehicleCount_ = 0;
+        const auto &train = simulation_.train();
+        if (train) {
+            const auto parts =
+                train->vehicleInstances(editor_.catalog(), editor_.railList(), editor_.network());
+            if (parts) {
+                vehicles_ = *parts;
+                vehicleCount_ = vehicles_.size();
+            }
+        }
+        if (!train) {
+            trainStatus_ = std::string(catalogs_.text("ui.train.absent"));
+            return;
+        }
+        std::array<char, 32> speed{};
+        std::snprintf(speed.data(), speed.size(), "%.1f", train->speed());
+        std::string speedText = speed.data();
+        if (catalogs_.locale() == i18n::Locale::French) {
+            std::ranges::replace(speedText, '.', ',');
+        }
+        const auto text = catalogs_.format("ui.train.status", {{"speed", speedText}});
+        trainStatus_ = text ? *text : std::string(catalogs_.text("ui.train.status"));
     }
 
     /**
@@ -234,6 +312,7 @@ private:
      * @return Aucun (void).
      */
     void draw(const ui::MenuLayout &layout, double interpolation) {
+        updateTrainView();
         const auto &pieces = editor::kPalettePieces;
         renderer_.draw(
             {scene_,
@@ -258,7 +337,10 @@ private:
              camera_.zoomFraction(),
              selected_,
              simulation_.ticks(),
-             interpolation});
+             interpolation,
+             std::span<const core::VehicleInstance>(vehicles_.data(), vehicleCount_),
+             trainStatus_,
+             catalogs_.text("ui.train.help")});
     }
 
     /** @brief Renderer non propriétaire. */
@@ -284,6 +366,12 @@ private:
         {.english = i18n::kEnglish, .french = i18n::kFrench, .pseudo = i18n::kPseudo}};
     /** @brief Point du sol touché au dernier tap, affiché comme marqueur de picking. */
     std::optional<core::Vec3> selected_;
+    /** @brief Pièces de la locomotive à dessiner, valides sur les vehicleCount_ premières. */
+    std::array<core::VehicleInstance, simulation::kTrainPartCount> vehicles_{};
+    /** @brief Nombre de pièces valides dans vehicles_, zéro sans locomotive. */
+    std::size_t vehicleCount_{};
+    /** @brief Ligne d'état traduite de la locomotive, recalculée à chaque image. */
+    std::string trainStatus_;
     /** @brief Attend la fin des gestes maintenus pendant la suspension. */
     bool suppressInput_{};
 };
