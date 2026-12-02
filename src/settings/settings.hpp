@@ -1,0 +1,209 @@
+/**
+ * @file settings.hpp
+ * @brief Déclare les réglages du joueur (langue, ambiance, qualité, touches) et leur
+ *        sérialisation JSON stricte, indépendante du monde et du moteur.
+ */
+#pragma once
+
+#include "i18n/catalog.hpp"
+#include "settings/key_bindings.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+
+/** @brief Réglages du joueur, séparés des données de monde. */
+namespace tinytracks::settings {
+
+/** @brief Langue choisie par le joueur. */
+enum class LanguagePreference : std::uint8_t {
+    /** @brief Langue du système, anglais si elle n'est pas disponible (par défaut). */
+    System,
+    /** @brief Français. */
+    French,
+    /** @brief Anglais. */
+    English,
+    /** @brief Pseudo-locale de contrôle des dimensions, proposée seulement en débogage. */
+    Pseudo,
+};
+
+/** @brief Ambiance lumineuse du plateau. */
+enum class Ambience : std::uint8_t {
+    /** @brief Après-midi doré (par défaut). */
+    GoldenAfternoon,
+    /** @brief Matin doux. */
+    SoftMorning,
+    /** @brief Fin de journée. */
+    Evening,
+};
+
+/** @brief Niveau de qualité graphique demandé au rendu. */
+enum class GraphicsQuality : std::uint8_t {
+    /** @brief Haute : valeur par défaut sur bureau. */
+    High,
+    /** @brief Moyenne. */
+    Medium,
+    /** @brief Basse. */
+    Low,
+};
+
+/** @brief Version entière du format de settings.json. */
+inline constexpr std::int64_t kSettingsFormatVersion{1};
+
+/** @brief Taille maximale acceptée pour settings.json, en octets. */
+inline constexpr std::size_t kMaxSettingsBytes{std::size_t{16} * 1024};
+
+/** @brief Réglages du joueur ; les valeurs par défaut sont celles d'une première partie. */
+struct Settings {
+    /** @brief Langue de l'interface. */
+    LanguagePreference language{LanguagePreference::System};
+    /** @brief Ambiance lumineuse. */
+    Ambience ambience{Ambience::GoldenAfternoon};
+    /** @brief Qualité graphique. */
+    GraphicsQuality quality{GraphicsQuality::High};
+    /** @brief Affectations des actions réaffectables. */
+    KeyBindings bindings{};
+
+    /**
+     * @brief Compare deux jeux de réglages.
+     * @param other Réglages comparés.
+     * @return Vrai si tous les champs sont identiques.
+     */
+    [[nodiscard]] bool operator==(const Settings &other) const noexcept = default;
+};
+
+/** @brief Motifs stables de refus d'un settings.json. */
+enum class SettingsErrorCode : std::uint8_t {
+    /** @brief Document plus grand que kMaxSettingsBytes. */
+    TooLarge,
+    /** @brief JSON mal formé, clé dupliquée ou encodage invalide. */
+    Syntax,
+    /** @brief La racine ou une section n'est pas un objet JSON. */
+    NotObject,
+    /** @brief format_version absent ou différent de kSettingsFormatVersion. */
+    UnsupportedVersion,
+    /** @brief Propriété inconnue. */
+    UnknownField,
+    /** @brief Valeur du mauvais type JSON. */
+    WrongType,
+    /** @brief Chaîne qui ne correspond à aucune valeur connue (langue, ambiance, qualité). */
+    UnknownValue,
+    /** @brief Nom d'action inconnu dans key_bindings. */
+    UnknownAction,
+    /** @brief Nom de touche ou de combinaison inconnu. */
+    UnknownKey,
+    /** @brief Touche réservée (Échap, Maj, Ctrl seul, Alt). */
+    ReservedKey,
+    /** @brief Combinaison affectée deux fois. */
+    Conflict,
+    /** @brief Plus de kSlotsPerAction combinaisons pour une action. */
+    TooManyKeys,
+};
+
+/** @brief Refus d'un settings.json, avec la propriété fautive pour le diagnostic. */
+struct SettingsError {
+    /** @brief Motif stable. */
+    SettingsErrorCode code{SettingsErrorCode::Syntax};
+    /** @brief Chemin ASCII de la propriété fautive (« key_bindings.copy »), vide si global. */
+    std::string field;
+};
+
+/**
+ * @brief Donne le nom stable d'une préférence de langue.
+ * @param language Préférence connue.
+ * @return « system », « fr », « en » ou « pseudo » ; vide si inconnue.
+ */
+[[nodiscard]] std::string_view languageName(LanguagePreference language) noexcept;
+
+/**
+ * @brief Donne le nom stable d'une ambiance.
+ * @param ambience Ambiance connue.
+ * @return « golden_afternoon », « soft_morning » ou « evening » ; vide si inconnue.
+ */
+[[nodiscard]] std::string_view ambienceName(Ambience ambience) noexcept;
+
+/**
+ * @brief Donne le nom stable d'un niveau de qualité.
+ * @param quality Niveau connu.
+ * @return « high », « medium » ou « low » ; vide si inconnu.
+ */
+[[nodiscard]] std::string_view qualityName(GraphicsQuality quality) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une préférence de langue.
+ * @param language Préférence connue.
+ * @return Clé « ui.options.language.<nom> », vide si inconnue.
+ */
+[[nodiscard]] std::string_view languageLabelKey(LanguagePreference language) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une ambiance.
+ * @param ambience Ambiance connue.
+ * @return Clé « ui.options.ambience.<nom> », vide si inconnue.
+ */
+[[nodiscard]] std::string_view ambienceLabelKey(Ambience ambience) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'un niveau de qualité.
+ * @param quality Niveau connu.
+ * @return Clé « ui.options.quality.<nom> », vide si inconnu.
+ */
+[[nodiscard]] std::string_view qualityLabelKey(GraphicsQuality quality) noexcept;
+
+/**
+ * @brief Énumère les langues proposées dans le menu.
+ * @param includePseudo Vrai pour ajouter la pseudo-locale (builds de débogage).
+ * @return Vue statique : Système, Français, English, puis Pseudo si demandé.
+ */
+[[nodiscard]] std::span<const LanguagePreference> languageChoices(bool includePseudo) noexcept;
+
+/**
+ * @brief Énumère les ambiances dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique des trois ambiances.
+ */
+[[nodiscard]] std::span<const Ambience> ambienceChoices() noexcept;
+
+/**
+ * @brief Énumère les niveaux de qualité dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique : haute, moyenne, basse.
+ */
+[[nodiscard]] std::span<const GraphicsQuality> qualityChoices() noexcept;
+
+/**
+ * @brief Résout la langue effective de l'interface.
+ * @param language Préférence du joueur.
+ * @param systemLocale Identifiant de locale du système (« fr_FR.UTF-8 », « en-US »…).
+ * @return Locale du catalogue : celle du système pour System, sinon celle choisie.
+ */
+[[nodiscard]] i18n::Locale resolveLanguage(LanguagePreference language,
+                                           std::string_view systemLocale);
+
+/**
+ * @brief Écrit les réglages en JSON UTF-8 lisible, indenté de quatre espaces.
+ * @param settings Réglages à écrire.
+ * @return Document complet terminé par un saut de ligne, avec format_version.
+ */
+[[nodiscard]] std::string serializeSettings(const Settings &settings);
+
+/**
+ * @brief Lit un settings.json en validation stricte.
+ *
+ * Les propriétés absentes prennent la valeur de fallback ; une action absente de
+ * key_bindings garde ses combinaisons de fallback, une action présente les remplace toutes
+ * (tableau de zéro à deux combinaisons). Le résultat complet doit respecter l'invariant de
+ * KeyBindings. Aucune valeur partielle n'est retournée en cas d'erreur : l'appelant garde
+ * ses réglages courants.
+ * @param text Document JSON UTF-8, au plus kMaxSettingsBytes octets.
+ * @param fallback Valeurs utilisées pour les propriétés absentes.
+ * @return Réglages complets, ou refus typé.
+ */
+[[nodiscard]] std::expected<Settings, SettingsError> parseSettings(std::string_view text,
+                                                                   const Settings &fallback);
+
+} // namespace tinytracks::settings

@@ -1,0 +1,544 @@
+/**
+ * @file options_menu.hpp
+ * @brief Logique du menu Options sans dessin : disposition selon le viewport, navigation souris
+ *        et clavier, capture d'une nouvelle touche, animations et vue en lecture seule.
+ */
+#pragma once
+
+#include "core/geometry.hpp"
+#include "i18n/catalog.hpp"
+#include "settings/key_bindings.hpp"
+#include "settings/settings.hpp"
+#include "ui/toolbar.hpp"
+#include "ui/tween.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+/** @brief Composants d'interface indépendants du moteur graphique. */
+namespace tinytracks::ui {
+
+/** @brief Marge intérieure du panneau à l'échelle 1, en pixels logiques. */
+inline constexpr double kOptionsPadding{20.0};
+/** @brief Hauteur de la ligne de titre à l'échelle 1. */
+inline constexpr double kOptionsTitleHeight{44.0};
+/** @brief Espace entre le titre et les colonnes à l'échelle 1. */
+inline constexpr double kOptionsTitleGap{12.0};
+/** @brief Hauteur d'un intitulé de section à l'échelle 1. */
+inline constexpr double kOptionsSectionHeight{26.0};
+/** @brief Hauteur d'une ligne de choix ou de touche à l'échelle 1. */
+inline constexpr double kOptionsRowHeight{36.0};
+/** @brief Espace vertical entre deux lignes à l'échelle 1. */
+inline constexpr double kOptionsRowGap{6.0};
+/** @brief Espace supplémentaire entre deux sections d'une colonne à l'échelle 1. */
+inline constexpr double kOptionsSectionGap{14.0};
+/** @brief Largeur d'une colonne à l'échelle 1. */
+inline constexpr double kOptionsColumnWidth{420.0};
+/** @brief Espace entre les deux colonnes à l'échelle 1. */
+inline constexpr double kOptionsColumnGap{24.0};
+/** @brief Espace horizontal entre deux pastilles de choix à l'échelle 1. */
+inline constexpr double kOptionsChipGap{6.0};
+/** @brief Largeur d'une case de touche à l'échelle 1. */
+inline constexpr double kOptionsSlotWidth{110.0};
+/** @brief Diamètre du bouton Fermer à l'échelle 1. */
+inline constexpr double kOptionsCloseSize{36.0};
+/** @brief Hauteur du bouton « Réinitialiser les touches » et du message à l'échelle 1. */
+inline constexpr double kOptionsButtonHeight{40.0};
+/** @brief Échelle en dessous de laquelle le menu n'est pas affiché (surface trop petite). */
+inline constexpr double kOptionsMinScale{0.4};
+/** @brief Durée de l'ouverture ou de la fermeture, en secondes. */
+inline constexpr double kOptionsOpenSeconds{0.3};
+/** @brief Échelle du panneau au début de l'ouverture (il grandit avec un léger rebond). */
+inline constexpr double kOptionsClosedScale{0.85};
+/** @brief Durée d'affichage d'un message, fondus compris, en secondes. */
+inline constexpr double kOptionsNoticeSeconds{2.6};
+/** @brief Durée des fondus d'entrée et de sortie d'un message, en secondes. */
+inline constexpr double kOptionsNoticeFadeSeconds{0.25};
+/** @brief Échelle d'un élément survolé. */
+inline constexpr double kOptionsHoverScale{1.05};
+/** @brief Échelle d'un élément pressé. */
+inline constexpr double kOptionsPressScale{0.96};
+/** @brief Période de la pulsation de la case en attente d'une touche, en secondes. */
+inline constexpr double kOptionsCapturePulsePeriod{1.1};
+/** @brief Nombre maximal de langues proposées (Pseudo comprise). */
+inline constexpr std::size_t kOptionsMaxLanguages{4};
+/** @brief Nombre d'ambiances proposées. */
+inline constexpr std::size_t kOptionsAmbienceCount{3};
+/** @brief Nombre de niveaux de qualité proposés. */
+inline constexpr std::size_t kOptionsQualityCount{3};
+/** @brief Nombre de lignes navigables : trois choix, une par action, Réinitialiser, Fermer. */
+inline constexpr std::size_t kOptionsRowCount{3 + settings::kActionCount + 2};
+/** @brief Nombre maximal d'éléments interactifs du menu. */
+inline constexpr std::size_t kOptionsItemCapacity{
+    kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount +
+    settings::kActionCount * settings::kSlotsPerAction + 2};
+/** @brief Clé de traduction du titre du menu. */
+inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
+
+/** @brief Sections du menu, dans l'ordre d'affichage. */
+enum class OptionsSection : std::uint8_t {
+    /** @brief Langue de l'interface. */
+    Language,
+    /** @brief Ambiance lumineuse. */
+    Ambience,
+    /** @brief Qualité graphique. */
+    Quality,
+    /** @brief Affectation des touches. */
+    Keys,
+};
+
+/** @brief Nombre de sections du menu. */
+inline constexpr std::size_t kOptionsSectionCount{4};
+
+/**
+ * @brief Donne la clé de traduction de l'intitulé d'une section.
+ * @param section Section connue.
+ * @return Clé « ui.options.section.<nom> », vide si inconnue.
+ */
+[[nodiscard]] std::string_view optionsSectionLabelKey(OptionsSection section) noexcept;
+
+/** @brief Géométrie du menu complètement ouvert, recalculée selon le viewport. */
+struct OptionsMenuLayout {
+    /** @brief Faux si la surface est trop petite ou invalide pour afficher le menu. */
+    bool visible{};
+    /** @brief Facteur d'échelle appliqué aux dimensions de référence. */
+    double scale{1.0};
+    /** @brief Panneau centré dans le viewport. */
+    Rect panel{};
+    /** @brief Zone du titre, en haut à gauche du panneau. */
+    Rect title{};
+    /** @brief Bouton rond Fermer, en haut à droite (rectangle englobant). */
+    Rect close{};
+    /** @brief Intitulés des sections, dans l'ordre de OptionsSection. */
+    std::array<Rect, kOptionsSectionCount> sectionHeaders{};
+    /** @brief Nombre de pastilles de langue utilisées (3, ou 4 avec Pseudo). */
+    std::size_t languageCount{};
+    /** @brief Pastilles de langue, dans l'ordre de settings::languageChoices. */
+    std::array<Rect, kOptionsMaxLanguages> languageChips{};
+    /** @brief Pastilles d'ambiance, dans l'ordre de settings::ambienceChoices. */
+    std::array<Rect, kOptionsAmbienceCount> ambienceChips{};
+    /** @brief Pastilles de qualité, dans l'ordre de settings::qualityChoices. */
+    std::array<Rect, kOptionsQualityCount> qualityChips{};
+    /** @brief Libellés des actions, dans l'ordre de settings::allActions. */
+    std::array<Rect, settings::kActionCount> bindingLabels{};
+    /** @brief Cases des touches : [action][emplacement principal ou secondaire]. */
+    std::array<std::array<Rect, settings::kSlotsPerAction>, settings::kActionCount> bindingSlots{};
+    /** @brief Bouton « Réinitialiser les touches », sous la liste des touches. */
+    Rect resetKeys{};
+    /** @brief Zone des messages (échange, touche réservée), en bas de la colonne gauche. */
+    Rect notice{};
+};
+
+/**
+ * @brief Dimensionne le menu en deux colonnes centrées, sans déborder du viewport.
+ *
+ * L'échelle vaut 1 pour 600 pixels de haut, bornée comme la barre d'outils, puis réduite pour
+ * que le panneau tienne avec une marge ; en dessous de kOptionsMinScale le menu est masqué.
+ * @param viewport Dimensions de la surface affichée, en pixels logiques.
+ * @param includePseudo Vrai pour réserver une quatrième pastille de langue (Pseudo).
+ * @return Disposition visible, ou invisible sur une surface trop petite ou invalide.
+ */
+[[nodiscard]] OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport,
+                                                      bool includePseudo) noexcept;
+
+/** @brief Nature d'un élément interactif du menu. */
+enum class OptionsItemKind : std::uint8_t {
+    /** @brief Pastille de langue, index dans settings::languageChoices. */
+    Language,
+    /** @brief Pastille d'ambiance, index dans settings::ambienceChoices. */
+    Ambience,
+    /** @brief Pastille de qualité, index dans settings::qualityChoices. */
+    Quality,
+    /** @brief Case de touche : index d'action dans settings::allActions et emplacement. */
+    Binding,
+    /** @brief Bouton « Réinitialiser les touches ». */
+    ResetKeys,
+    /** @brief Bouton Fermer. */
+    Close,
+};
+
+/** @brief Élément interactif désigné par sa nature, son index et son emplacement. */
+struct OptionsItem {
+    /** @brief Nature de l'élément. */
+    OptionsItemKind kind{OptionsItemKind::Close};
+    /** @brief Index du choix ou de l'action ; zéro pour les boutons. */
+    std::size_t index{};
+    /** @brief Emplacement de touche (0 ou 1) ; zéro hors des cases de touche. */
+    std::size_t slot{};
+
+    /**
+     * @brief Compare deux éléments.
+     * @param other Élément comparé.
+     * @return Vrai s'ils désignent le même élément.
+     */
+    [[nodiscard]] constexpr bool operator==(const OptionsItem &other) const noexcept = default;
+};
+
+/**
+ * @brief Donne le rectangle d'un élément dans une disposition.
+ * @param layout Disposition de l'image.
+ * @param item Élément valide pour cette disposition.
+ * @return Rectangle de l'élément, vide si l'élément n'existe pas.
+ */
+[[nodiscard]] Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexcept;
+
+/** @brief Entrées utiles au menu pendant une image. */
+struct OptionsMenuInput {
+    /** @brief Position du pointeur, en pixels logiques. */
+    core::Vec2 pointer{};
+    /** @brief Début de l'interaction principale. */
+    bool pressed{};
+    /** @brief Fin de l'interaction principale. */
+    bool released{};
+    /** @brief Clic ou tap sans glissement à la fin de l'interaction. */
+    bool tap{};
+    /**
+     * @brief Première touche appuyée à cette image, réservées comprises (Échap, Maj, Ctrl,
+     *        Alt), avec l'état de Ctrl ; absence si aucune.
+     */
+    std::optional<settings::KeyChord> key;
+};
+
+/** @brief Nature du message affiché en bas du menu. */
+enum class OptionsNoticeKind : std::uint8_t {
+    /** @brief Aucun message. */
+    None,
+    /** @brief Conflit résolu : l'action déplacée a repris l'ancienne touche. */
+    Swapped,
+    /** @brief Conflit résolu : l'action déplacée n'a plus de touche. */
+    Unbound,
+    /** @brief Touche réservée refusée pendant la capture. */
+    Reserved,
+    /** @brief Toutes les touches ont retrouvé leurs valeurs par défaut. */
+    ResetDone,
+};
+
+/** @brief Message courant du menu et son fondu. */
+struct OptionsNotice {
+    /** @brief Nature du message. */
+    OptionsNoticeKind kind{OptionsNoticeKind::None};
+    /** @brief Action déplacée (Swapped, Unbound). */
+    settings::Action action{settings::Action::Rotate};
+    /** @brief Combinaison qui a changé de propriétaire (Swapped, Unbound). */
+    settings::KeyChord chord{};
+    /** @brief Opacité du message, de 0 à 1. */
+    double alpha{};
+};
+
+/**
+ * @brief Donne la clé de traduction d'un message.
+ * @param kind Nature du message.
+ * @return Clé « ui.options.keys.<nom> », vide pour None.
+ */
+[[nodiscard]] std::string_view optionsNoticeKey(OptionsNoticeKind kind) noexcept;
+
+/**
+ * @brief Compose le texte d'un message dans la langue active.
+ * @param notice Message courant.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @return Texte formaté, vide pour None ou si la traduction est invalide.
+ */
+[[nodiscard]] std::string optionsNoticeText(const OptionsNotice &notice,
+                                            const i18n::Catalogs &catalogs);
+
+/** @brief Apparence animée d'un élément pour l'image courante. */
+struct OptionsItemView {
+    /** @brief Élément décrit. */
+    OptionsItem item{};
+    /** @brief Rectangle au repos, avant échelle animée. */
+    Rect bounds{};
+    /** @brief Échelle animée autour du centre (1 au repos). */
+    double scale{1.0};
+    /** @brief Vrai si le pointeur survole l'élément. */
+    bool hovered{};
+    /** @brief Vrai si l'élément a le focus clavier. */
+    bool focused{};
+    /** @brief Vrai pour la pastille correspondant au réglage courant. */
+    bool selected{};
+    /** @brief Vrai pour la case en attente d'une nouvelle touche. */
+    bool capturing{};
+    /**
+     * @brief Clé de traduction du libellé ; vide pour une case de touche affectée, dont le
+     *        libellé se compose avec settings::chordLabel(chord).
+     */
+    std::string_view labelKey;
+    /** @brief Combinaison affichée par une case de touche affectée. */
+    std::optional<settings::KeyChord> chord;
+};
+
+/** @brief Vue en lecture seule du menu, transmise au futur dessin. */
+struct OptionsMenuView {
+    /** @brief Disposition complètement ouverte de l'image. */
+    OptionsMenuLayout layout{};
+    /** @brief Vrai si le menu est ouvert ou en cours d'ouverture. */
+    bool open{};
+    /** @brief Vrai si quelque chose doit être dessiné (ouvert ou en cours de fermeture). */
+    bool visible{};
+    /** @brief Avancement linéaire de l'ouverture, de 0 (fermé) à 1 (ouvert). */
+    double progress{};
+    /** @brief Échelle du panneau autour de son centre, avec rebond easeOutBack à l'ouverture. */
+    double panelScale{kOptionsClosedScale};
+    /** @brief Opacité du panneau et du voile d'arrière-plan, de 0 à 1. */
+    double alpha{};
+    /** @brief Apparence des éléments ; seuls les itemCount premiers sont significatifs. */
+    std::array<OptionsItemView, kOptionsItemCapacity> items{};
+    /** @brief Nombre d'éléments significatifs. */
+    std::size_t itemCount{};
+    /** @brief Vrai si le focus clavier doit être souligné (dernière action au clavier). */
+    bool keyboardFocus{};
+    /** @brief Case en attente d'une nouvelle touche, ou absence. */
+    std::optional<OptionsItem> capturing;
+    /** @brief Pulsation de la case en attente, de 0 à 1. */
+    double capturePulse{};
+    /** @brief Message courant. */
+    OptionsNotice notice{};
+};
+
+/** @brief Conséquences d'une image du menu pour la session. */
+struct OptionsMenuEvents {
+    /** @brief Vrai si le menu capte pointeur et clavier : le monde ne doit pas les traiter. */
+    bool consumed{};
+    /** @brief Vrai si un réglage a changé à cette image (à appliquer, puis à sauvegarder). */
+    bool changed{};
+    /** @brief Vrai si la langue a changé à cette image (catalogue à resélectionner). */
+    bool languageChanged{};
+    /** @brief Vrai si le menu s'est fermé à cette image. */
+    bool closed{};
+};
+
+/** @brief Traitement attendu d'un appui sur Échap, selon l'état du jeu. */
+enum class EscapeRoute : std::uint8_t {
+    /** @brief Le menu attend une touche : Échap annule la capture, le menu reste ouvert. */
+    CancelCapture,
+    /** @brief Le menu est ouvert : Échap le ferme. */
+    CloseMenu,
+    /** @brief Un outil est en cours (pièce en main, collage, déplacement, sélection) : Échap
+     *         l'annule, sans ouvrir le menu. */
+    CancelTool,
+    /** @brief Rien n'est en cours : Échap ouvre le menu. */
+    OpenMenu,
+};
+
+/**
+ * @brief Applique la règle d'Échap : capture, puis menu ouvert, puis outil, puis ouverture.
+ * @param menuOpen Vrai si le menu Options est ouvert.
+ * @param capturing Vrai si le menu attend une nouvelle touche.
+ * @param toolActive Vrai si un outil est en cours : pièce en main, collage, déplacement ou
+ *        sélection non vide.
+ * @return Traitement à appliquer à cet appui.
+ */
+[[nodiscard]] EscapeRoute routeEscape(bool menuOpen, bool capturing, bool toolActive) noexcept;
+
+/**
+ * @brief Contrôleur du menu Options : ouverture animée, navigation, capture et vue.
+ *
+ * Le menu est modal : tant qu'il est visible, il capte le pointeur et le clavier. Les
+ * réglages sont modifiés en place et signalés par OptionsMenuEvents::changed ; le contrôleur
+ * ne lit ni n'écrit aucun fichier. Les animations avancent avec le temps réel de l'image.
+ *
+ * Clavier, hors capture : flèches haut/bas ou Tab pour changer de ligne, flèches
+ * gauche/droite pour changer d'élément dans la ligne, Entrée ou Espace pour activer, Échap
+ * pour fermer. Pendant une capture : Échap annule, Ctrl seul est ignoré (début de
+ * combinaison), Maj et Alt sont refusées avec un message, toute autre touche est affectée.
+ */
+class OptionsMenuController {
+public:
+    /**
+     * @brief Construit un menu fermé.
+     * @param includePseudo Vrai pour proposer la pseudo-locale (builds de débogage).
+     * @return Aucun (constructeur).
+     */
+    explicit OptionsMenuController(bool includePseudo = false) noexcept;
+
+    /**
+     * @brief Ouvre le menu, focus sur la langue courante, sans capture ni message.
+     * @param settings Réglages courants, pour placer le focus sur la pastille choisie.
+     * @return Aucun (void).
+     */
+    void open(const settings::Settings &settings) noexcept;
+
+    /**
+     * @brief Ferme le menu en annulant toute capture.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void close() noexcept;
+
+    /**
+     * @brief Indique si le menu est ouvert (ou en cours d'ouverture).
+     * @param none Aucun paramètre.
+     * @return Vrai entre open et close.
+     */
+    [[nodiscard]] bool isOpen() const noexcept;
+
+    /**
+     * @brief Indique si le menu doit être dessiné (ouvert ou en cours de fermeture).
+     * @param none Aucun paramètre.
+     * @return Vrai tant que l'animation de fermeture n'est pas terminée.
+     */
+    [[nodiscard]] bool isVisible() const noexcept;
+
+    /**
+     * @brief Indique si le menu attend une nouvelle touche.
+     * @param none Aucun paramètre.
+     * @return Vrai pendant une capture.
+     */
+    [[nodiscard]] bool isCapturing() const noexcept;
+
+    /**
+     * @brief Traite les entrées de l'image, modifie les réglages et fait avancer les animations.
+     * @param settings Réglages courants, modifiés en place par les choix du joueur.
+     * @param input Entrées de l'image (pointeur et première touche appuyée).
+     * @param viewport Dimensions de la surface, en pixels logiques.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Conséquences de l'image pour la session.
+     */
+    [[nodiscard]] OptionsMenuEvents update(settings::Settings &settings,
+                                           const OptionsMenuInput &input, core::Viewport viewport,
+                                           double seconds);
+
+    /**
+     * @brief Consulte l'état à dessiner, calculé lors du dernier update.
+     * @param none Aucun paramètre.
+     * @return Vue en lecture seule, valable jusqu'au prochain update.
+     */
+    [[nodiscard]] const OptionsMenuView &view() const noexcept;
+
+private:
+    /**
+     * @brief Donne le nombre d'éléments d'une ligne navigable.
+     * @param row Ligne, de 0 à kOptionsRowCount - 1.
+     * @return Nombre de colonnes de la ligne.
+     */
+    [[nodiscard]] std::size_t rowSize(std::size_t row) const noexcept;
+
+    /**
+     * @brief Donne l'élément situé à une ligne et une colonne.
+     * @param row Ligne, de 0 à kOptionsRowCount - 1.
+     * @param column Colonne, bornée à la taille de la ligne.
+     * @return Élément correspondant.
+     */
+    [[nodiscard]] OptionsItem itemAt(std::size_t row, std::size_t column) const noexcept;
+
+    /**
+     * @brief Donne la position flat d'un élément dans l'ordre de navigation.
+     * @param item Élément valide.
+     * @return Index de 0 à itemCount() - 1.
+     */
+    [[nodiscard]] std::size_t flatIndex(OptionsItem item) const noexcept;
+
+    /**
+     * @brief Donne le nombre d'éléments interactifs.
+     * @param none Aucun paramètre.
+     * @return Nombre d'éléments selon la présence de Pseudo.
+     */
+    [[nodiscard]] std::size_t itemCount() const noexcept;
+
+    /**
+     * @brief Donne l'élément d'une position flat.
+     * @param index Position de 0 à itemCount() - 1.
+     * @return Élément correspondant.
+     */
+    [[nodiscard]] OptionsItem itemFromFlat(std::size_t index) const noexcept;
+
+    /**
+     * @brief Place le focus sur une ligne, sur la pastille choisie pour les lignes de choix.
+     * @param row Ligne de destination.
+     * @param settings Réglages courants.
+     * @return Aucun (void).
+     */
+    void focusRow(std::size_t row, const settings::Settings &settings) noexcept;
+
+    /**
+     * @brief Trouve l'élément sous le pointeur.
+     * @param layout Disposition de l'image.
+     * @param pointer Position en pixels logiques.
+     * @return Élément survolé, ou absence.
+     */
+    [[nodiscard]] std::optional<OptionsItem> hitTest(const OptionsMenuLayout &layout,
+                                                     core::Vec2 pointer) const noexcept;
+
+    /**
+     * @brief Applique l'effet d'un élément activé au clic ou au clavier.
+     * @param item Élément activé.
+     * @param settings Réglages modifiés en place.
+     * @param events Conséquences de l'image, complétées sur place.
+     * @return Aucun (void).
+     */
+    void activate(OptionsItem item, settings::Settings &settings, OptionsMenuEvents &events);
+
+    /**
+     * @brief Traite une touche pendant une capture.
+     * @param chord Touche appuyée avec l'état de Ctrl.
+     * @param settings Réglages modifiés en place.
+     * @param events Conséquences de l'image, complétées sur place.
+     * @return Aucun (void).
+     */
+    void handleCapture(settings::KeyChord chord, settings::Settings &settings,
+                       OptionsMenuEvents &events);
+
+    /**
+     * @brief Traite une touche de navigation hors capture.
+     * @param chord Touche appuyée avec l'état de Ctrl.
+     * @param settings Réglages modifiés en place.
+     * @param events Conséquences de l'image, complétées sur place.
+     * @return Aucun (void).
+     */
+    void handleNavigation(settings::KeyChord chord, settings::Settings &settings,
+                          OptionsMenuEvents &events);
+
+    /**
+     * @brief Affiche un nouveau message, qui remplace le précédent.
+     * @param kind Nature du message.
+     * @param action Action concernée, le cas échéant.
+     * @param chord Combinaison concernée, le cas échéant.
+     * @return Aucun (void).
+     */
+    void showNotice(OptionsNoticeKind kind, settings::Action action,
+                    settings::KeyChord chord) noexcept;
+
+    /**
+     * @brief Compose la vue en lecture seule de l'image.
+     * @param layout Disposition de l'image.
+     * @param settings Réglages courants.
+     * @return Aucun (void).
+     */
+    void buildView(const OptionsMenuLayout &layout, const settings::Settings &settings) noexcept;
+
+    /** @brief Vrai si la pseudo-locale est proposée. */
+    bool includePseudo_{};
+    /** @brief Vrai entre open et close. */
+    bool open_{};
+    /** @brief Avancement linéaire de l'ouverture, de 0 à 1. */
+    double progress_{};
+    /** @brief Ligne du focus clavier. */
+    std::size_t focusRow_{};
+    /** @brief Colonne du focus clavier dans sa ligne. */
+    std::size_t focusColumn_{};
+    /** @brief Vrai si la dernière interaction est clavier. */
+    bool keyboardFocus_{};
+    /** @brief Case en attente d'une nouvelle touche. */
+    std::optional<OptionsItem> capturing_;
+    /** @brief Élément pressé dont le relâchement activera l'effet. */
+    std::optional<OptionsItem> pressedItem_;
+    /** @brief Vrai si le geste en cours a commencé hors du panneau (clic extérieur). */
+    bool pressedOutside_{};
+    /** @brief Élément survolé à l'image courante. */
+    std::optional<OptionsItem> hovered_;
+    /** @brief Ressorts d'échelle des éléments, dans l'ordre flat. */
+    std::array<SpringState, kOptionsItemCapacity> springs_{};
+    /** @brief Message courant. */
+    OptionsNotice notice_{};
+    /** @brief Temps restant d'affichage du message, en secondes. */
+    double noticeSeconds_{};
+    /** @brief Phase de la pulsation de capture, en secondes. */
+    double pulseSeconds_{};
+    /** @brief Vue de la dernière image. */
+    OptionsMenuView view_{};
+};
+
+} // namespace tinytracks::ui

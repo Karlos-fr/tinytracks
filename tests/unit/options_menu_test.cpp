@@ -1,0 +1,515 @@
+/**
+ * @file options_menu_test.cpp
+ * @brief Vérifie la logique du menu Options sans dessin : disposition, ouverture animée,
+ *        navigation souris et clavier, capture de touche, règle d'Échap et traductions.
+ */
+#include "i18n/catalog_data.hpp"
+#include "ui/options_menu.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using namespace tinytracks::ui;
+using tinytracks::core::Vec2;
+using tinytracks::core::Viewport;
+using tinytracks::settings::Action;
+using tinytracks::settings::Key;
+using tinytracks::settings::KeyChord;
+using tinytracks::settings::Settings;
+
+/** @brief Surface de bureau de référence, en pixels logiques. */
+constexpr Viewport kDesktop{1280.0, 720.0};
+
+/** @brief Durée d'une image de test, en secondes. */
+constexpr double kFrame{1.0 / 60.0};
+
+/**
+ * @brief Signale une condition de test non satisfaite.
+ * @param condition Condition attendue.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void require(bool condition, const char *message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/**
+ * @brief Indique si un rectangle est entièrement contenu dans un autre.
+ * @param inner Rectangle intérieur.
+ * @param outer Rectangle extérieur.
+ * @return Vrai si inner est inclus dans outer.
+ */
+bool inside(const Rect &inner, const Rect &outer) {
+    return inner.width > 0.0 && inner.height > 0.0 && inner.x >= outer.x - 1e-9 &&
+           inner.y >= outer.y - 1e-9 && inner.x + inner.width <= outer.x + outer.width + 1e-9 &&
+           inner.y + inner.height <= outer.y + outer.height + 1e-9;
+}
+
+/**
+ * @brief Indique si deux rectangles se chevauchent.
+ * @param first Premier rectangle.
+ * @param second Second rectangle.
+ * @return Vrai si leurs intérieurs se recouvrent.
+ */
+bool overlaps(const Rect &first, const Rect &second) {
+    return first.x < second.x + second.width && second.x < first.x + first.width &&
+           first.y < second.y + second.height && second.y < first.y + first.height;
+}
+
+/**
+ * @brief Fait avancer le menu d'une image sans entrée.
+ * @param menu Menu testé.
+ * @param settings Réglages modifiés par le menu.
+ * @param seconds Durée de l'image.
+ * @return Conséquences de l'image.
+ */
+OptionsMenuEvents idle(OptionsMenuController &menu, Settings &settings, double seconds = kFrame) {
+    return menu.update(settings, {}, kDesktop, seconds);
+}
+
+/**
+ * @brief Appuie sur une touche pendant une image.
+ * @param menu Menu testé.
+ * @param settings Réglages modifiés par le menu.
+ * @param key Touche appuyée.
+ * @param control Vrai si Ctrl est maintenu.
+ * @return Conséquences de l'image.
+ */
+OptionsMenuEvents press(OptionsMenuController &menu, Settings &settings, Key key,
+                        bool control = false) {
+    OptionsMenuInput input{};
+    input.key = KeyChord{key, control};
+    return menu.update(settings, input, kDesktop, kFrame);
+}
+
+/**
+ * @brief Clique en un point : appui puis relâchement sans glissement.
+ * @param menu Menu testé.
+ * @param settings Réglages modifiés par le menu.
+ * @param point Position du clic, en pixels logiques.
+ * @return Conséquences de l'image du relâchement, fusionnées avec celles de l'appui.
+ */
+OptionsMenuEvents click(OptionsMenuController &menu, Settings &settings, Vec2 point) {
+    OptionsMenuInput down{};
+    down.pointer = point;
+    down.pressed = true;
+    const auto first = menu.update(settings, down, kDesktop, kFrame);
+    OptionsMenuInput up{};
+    up.pointer = point;
+    up.released = true;
+    up.tap = true;
+    auto second = menu.update(settings, up, kDesktop, kFrame);
+    second.changed = second.changed || first.changed;
+    second.closed = second.closed || first.closed;
+    return second;
+}
+
+/**
+ * @brief Clique au centre d'un élément du menu.
+ * @param menu Menu testé.
+ * @param settings Réglages modifiés par le menu.
+ * @param item Élément visé.
+ * @return Conséquences du clic.
+ */
+OptionsMenuEvents clickItem(OptionsMenuController &menu, Settings &settings, OptionsItem item) {
+    return click(menu, settings, optionsItemBounds(menu.view().layout, item).center());
+}
+
+/**
+ * @brief Ouvre le menu et laisse l'animation se terminer.
+ * @param menu Menu testé.
+ * @param settings Réglages courants.
+ * @return Aucun (void).
+ */
+void openFully(OptionsMenuController &menu, Settings &settings) {
+    menu.open(settings);
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(idle(menu, settings));
+    }
+}
+
+/**
+ * @brief Cherche la vue d'un élément.
+ * @param view Vue du menu.
+ * @param item Élément recherché.
+ * @return Vue de l'élément.
+ */
+const OptionsItemView &itemView(const OptionsMenuView &view, OptionsItem item) {
+    for (std::size_t index = 0; index < view.itemCount; ++index) {
+        if (view.items[index].item == item) {
+            return view.items[index];
+        }
+    }
+    throw std::runtime_error("item missing from view");
+}
+
+/**
+ * @brief Indique si une clé existe dans un catalogue.
+ * @param catalog Catalogue généré.
+ * @param key Clé recherchée.
+ * @return Vrai si la clé est présente.
+ */
+bool hasKey(std::span<const tinytracks::i18n::TranslationEntry> catalog, std::string_view key) {
+    for (const auto &entry : catalog) {
+        if (entry.key == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Exige qu'une clé existe en anglais et en français.
+ * @param key Clé de traduction.
+ * @return Aucun (void).
+ */
+void requireTranslated(std::string_view key) {
+    using tinytracks::i18n::kEnglish;
+    using tinytracks::i18n::kFrench;
+    if (key.empty() || !hasKey(kEnglish, key) || !hasKey(kFrench, key)) {
+        throw std::runtime_error("missing translation: " + std::string(key));
+    }
+}
+
+/**
+ * @brief Vérifie la disposition selon le viewport.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testLayout() {
+    const auto layout = makeOptionsMenuLayout(kDesktop, false);
+    require(layout.visible && std::abs(layout.scale - 1.2) < 1e-9, "desktop scale");
+    require(std::abs(layout.panel.center().x - 640.0) < 1e-9 &&
+                std::abs(layout.panel.center().y - 360.0) < 1e-9,
+            "panel centered");
+    require(inside(layout.panel, Rect{0.0, 0.0, kDesktop.width, kDesktop.height}),
+            "panel inside viewport");
+    require(layout.languageCount == 3, "three languages without pseudo");
+    require(inside(layout.close, layout.panel) && inside(layout.resetKeys, layout.panel) &&
+                inside(layout.notice, layout.panel) && inside(layout.title, layout.panel),
+            "buttons inside panel");
+    for (std::size_t index = 0; index + 1 < layout.languageCount; ++index) {
+        require(!overlaps(layout.languageChips[index], layout.languageChips[index + 1]),
+                "chips do not overlap");
+    }
+    for (std::size_t action = 0; action < tinytracks::settings::kActionCount; ++action) {
+        const auto &slots = layout.bindingSlots[action];
+        require(inside(slots[0], layout.panel) && inside(slots[1], layout.panel),
+                "slots inside panel");
+        require(!overlaps(slots[0], slots[1]) && !overlaps(layout.bindingLabels[action], slots[0]),
+                "label and slots separate");
+        if (action > 0) {
+            require(!overlaps(slots[0], layout.bindingSlots[action - 1][0]), "rows separate");
+        }
+    }
+    require(!overlaps(layout.resetKeys, layout.bindingSlots.back()[0]), "reset below keys");
+    require(!overlaps(layout.notice, layout.qualityChips[0]), "notice below choices");
+
+    const auto narrow = makeOptionsMenuLayout({800.0, 600.0}, true);
+    require(narrow.visible && narrow.scale < 1.0 && narrow.languageCount == 4,
+            "narrow scale and pseudo chip");
+    require(inside(narrow.panel, Rect{0.0, 0.0, 800.0, 600.0}), "narrow panel fits");
+    require(!makeOptionsMenuLayout({200.0, 150.0}, false).visible, "tiny surface hidden");
+    require(!makeOptionsMenuLayout({NAN, 600.0}, false).visible, "invalid surface hidden");
+}
+
+/**
+ * @brief Vérifie l'ouverture animée, la fermeture et la modalité.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testOpenClose() {
+    OptionsMenuController menu;
+    Settings settings;
+    require(!menu.isOpen() && !menu.isVisible(), "closed at start");
+    OptionsMenuInput stray{};
+    stray.pressed = true;
+    require(!menu.update(settings, stray, kDesktop, kFrame).consumed, "closed menu is inert");
+
+    menu.open(settings);
+    const auto first = idle(menu, settings);
+    require(first.consumed && menu.isVisible(), "open menu is modal");
+    require(menu.view().progress > 0.0 && menu.view().progress < 1.0, "opening animated");
+    double peak = 0.0;
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(idle(menu, settings));
+        peak = std::max(peak, menu.view().panelScale);
+    }
+    require(peak > 1.0, "easeOutBack overshoot");
+    require(menu.view().progress == 1.0 && std::abs(menu.view().panelScale - 1.0) < 1e-9,
+            "fully open");
+
+    const auto closing = press(menu, settings, Key::Escape);
+    require(closing.closed && !menu.isOpen() && menu.isVisible() && closing.consumed,
+            "escape closes with fade");
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(idle(menu, settings));
+    }
+    require(!menu.isVisible() && !idle(menu, settings).consumed, "fully closed");
+
+    openFully(menu, settings);
+    const auto outside = click(menu, settings, {5.0, 5.0});
+    require(outside.closed && !menu.isOpen(), "click outside closes");
+
+    openFully(menu, settings);
+    const auto shrink = menu.update(settings, {}, {150.0, 100.0}, kFrame);
+    require(shrink.closed && !menu.isOpen(), "too small surface closes the menu");
+}
+
+/**
+ * @brief Vérifie la navigation au clavier et les choix.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testKeyboard() {
+    OptionsMenuController menu;
+    Settings settings;
+    openFully(menu, settings);
+    const OptionsItem system{OptionsItemKind::Language, 0, 0};
+    require(itemView(menu.view(), system).focused && itemView(menu.view(), system).selected,
+            "focus on current language");
+    require(!menu.view().keyboardFocus, "focus hidden before keyboard use");
+    static_cast<void>(press(menu, settings, Key::Right));
+    require(menu.view().keyboardFocus, "focus shown after keyboard use");
+    const auto french = press(menu, settings, Key::Enter);
+    require(french.changed && french.languageChanged &&
+                settings.language == tinytracks::settings::LanguagePreference::French,
+            "enter selects French");
+    require(!press(menu, settings, Key::Enter).changed, "same choice is not a change");
+
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Ambience, 0, 0}).focused,
+            "down to ambience, focus on current value");
+    static_cast<void>(press(menu, settings, Key::Right));
+    static_cast<void>(press(menu, settings, Key::Right));
+    static_cast<void>(press(menu, settings, Key::Right));
+    const auto evening = press(menu, settings, Key::Space);
+    require(evening.changed && !evening.languageChanged &&
+                settings.ambience == tinytracks::settings::Ambience::Evening,
+            "right is clamped, space selects evening");
+
+    static_cast<void>(press(menu, settings, Key::Tab));
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).focused,
+            "tab and down reach the first key");
+    static_cast<void>(press(menu, settings, Key::Enter));
+    require(menu.isCapturing(), "enter starts capture");
+    require(itemView(menu.view(), {OptionsItemKind::Binding, 0, 0}).labelKey ==
+                "ui.options.keys.press",
+            "capture label");
+    static_cast<void>(press(menu, settings, Key::Up));
+    require(!menu.isCapturing() &&
+                settings.bindings.chords(Action::Rotate)[0] == KeyChord{Key::Up, false},
+            "arrow captured as a key, not as navigation");
+    require(settings.bindings.chords(Action::TrainAccelerate)[0] == KeyChord{Key::E, false},
+            "accelerate took the old key E");
+    require(menu.view().notice.kind == OptionsNoticeKind::Swapped &&
+                menu.view().notice.action == Action::TrainAccelerate,
+            "swap notice");
+
+    // Haut depuis la première ligne : retour cyclique sur Fermer.
+    for (int step = 0; step < 4; ++step) {
+        static_cast<void>(press(menu, settings, Key::Up));
+    }
+    require(itemView(menu.view(), {OptionsItemKind::Close, 0, 0}).focused, "wrap to close");
+    require(press(menu, settings, Key::Enter).closed && !menu.isOpen(), "enter on close");
+    require(!press(menu, settings, Key::Enter).changed, "closed menu ignores keys");
+}
+
+/**
+ * @brief Vérifie la souris, la capture, son annulation et la réinitialisation.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testMouseAndCapture() {
+    OptionsMenuController menu;
+    Settings settings;
+    openFully(menu, settings);
+    const OptionsItem low{OptionsItemKind::Quality, 2, 0};
+    OptionsMenuInput hover{};
+    hover.pointer = optionsItemBounds(menu.view().layout, low).center();
+    for (int frame = 0; frame < 20; ++frame) {
+        static_cast<void>(menu.update(settings, hover, kDesktop, kFrame));
+    }
+    require(itemView(menu.view(), low).hovered && itemView(menu.view(), low).scale > 1.01,
+            "hover grows the chip");
+    require(clickItem(menu, settings, low).changed &&
+                settings.quality == tinytracks::settings::GraphicsQuality::Low,
+            "click selects low quality");
+    require(itemView(menu.view(), low).selected, "selected chip");
+
+    const OptionsItem rotate{OptionsItemKind::Binding, 0, 0};
+    static_cast<void>(clickItem(menu, settings, rotate));
+    require(menu.isCapturing() && menu.view().capturing == rotate, "click starts capture");
+    static_cast<void>(press(menu, settings, Key::Escape));
+    require(!menu.isCapturing() && menu.isOpen(), "escape cancels capture only");
+    require(settings.bindings == tinytracks::settings::KeyBindings::defaults(),
+            "cancelled capture keeps keys");
+
+    static_cast<void>(clickItem(menu, settings, rotate));
+    static_cast<void>(press(menu, settings, Key::Control, true));
+    require(menu.isCapturing(), "control alone waits for the main key");
+    static_cast<void>(press(menu, settings, Key::Shift));
+    require(menu.isCapturing() && menu.view().notice.kind == OptionsNoticeKind::Reserved,
+            "shift refused with a notice");
+    const auto swapped = press(menu, settings, Key::R);
+    require(swapped.changed && !menu.isCapturing(), "R assigned");
+    require(settings.bindings.chords(Action::Rotate)[0] == KeyChord{Key::R, false} &&
+                settings.bindings.chords(Action::RecenterCamera)[0] == KeyChord{Key::E, false},
+            "R and E swapped");
+    require(menu.view().notice.kind == OptionsNoticeKind::Swapped &&
+                menu.view().notice.action == Action::RecenterCamera &&
+                menu.view().notice.chord == KeyChord{Key::R, false},
+            "swap notice describes the move");
+
+    const OptionsItem copySecond{OptionsItemKind::Binding, 6, 1};
+    static_cast<void>(clickItem(menu, settings, copySecond));
+    static_cast<void>(press(menu, settings, Key::K, true));
+    require(settings.bindings.chords(Action::Copy)[1] == KeyChord{Key::K, true},
+            "Ctrl+K captured as a chord");
+    require(itemView(menu.view(), copySecond).chord == KeyChord{Key::K, true} &&
+                itemView(menu.view(), copySecond).labelKey.empty(),
+            "slot shows its chord");
+
+    const OptionsItem stopFirst{OptionsItemKind::Binding, 5, 0};
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 0, 1}));
+    static_cast<void>(press(menu, settings, Key::Space));
+    require(menu.view().notice.kind == OptionsNoticeKind::Unbound &&
+                itemView(menu.view(), stopFirst).labelKey == "ui.options.keys.unbound",
+            "taking a key from an empty slot unbinds the other action");
+
+    // Un clic hors du panneau pendant une capture l'annule sans fermer le menu.
+    static_cast<void>(clickItem(menu, settings, rotate));
+    const auto outside = click(menu, settings, {5.0, 5.0});
+    require(!outside.closed && menu.isOpen() && !menu.isCapturing(),
+            "outside click cancels capture only");
+
+    const auto reset = clickItem(menu, settings, {OptionsItemKind::ResetKeys, 0, 0});
+    require(reset.changed && settings.bindings == tinytracks::settings::KeyBindings::defaults(),
+            "reset restores default keys");
+    require(menu.view().notice.kind == OptionsNoticeKind::ResetDone, "reset notice");
+    for (int frame = 0; frame < 200; ++frame) {
+        static_cast<void>(idle(menu, settings));
+    }
+    require(menu.view().notice.kind == OptionsNoticeKind::None, "notice fades away");
+
+    // Un glissement qui quitte l'élément n'active rien.
+    OptionsMenuInput down{};
+    down.pointer =
+        optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 1, 0}).center();
+    down.pressed = true;
+    static_cast<void>(menu.update(settings, down, kDesktop, kFrame));
+    OptionsMenuInput up{};
+    up.pointer = optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 2, 0}).center();
+    up.released = true;
+    require(!menu.update(settings, up, kDesktop, kFrame).changed &&
+                settings.ambience == tinytracks::settings::Ambience::GoldenAfternoon,
+            "drag off an item does nothing");
+
+    require(clickItem(menu, settings, {OptionsItemKind::Close, 0, 0}).closed, "close button");
+}
+
+/**
+ * @brief Vérifie la règle d'Échap documentée pour la session.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testEscapeRoute() {
+    require(routeEscape(false, false, true) == EscapeRoute::CancelTool, "tool first");
+    require(routeEscape(false, false, false) == EscapeRoute::OpenMenu, "then open menu");
+    require(routeEscape(true, false, true) == EscapeRoute::CloseMenu, "open menu closes");
+    require(routeEscape(true, true, true) == EscapeRoute::CancelCapture, "capture cancelled");
+}
+
+/**
+ * @brief Vérifie que toutes les clés de traduction utilisées existent en FR et EN.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testTranslations() {
+    using namespace tinytracks::settings;
+    requireTranslated(kOptionsTitleKey);
+    requireTranslated("ui.options.load_failed");
+    requireTranslated("ui.options.save_failed");
+    for (std::size_t section = 0; section < kOptionsSectionCount; ++section) {
+        requireTranslated(optionsSectionLabelKey(static_cast<OptionsSection>(section)));
+    }
+    for (const auto language : languageChoices(true)) {
+        requireTranslated(languageLabelKey(language));
+    }
+    for (const auto ambience : ambienceChoices()) {
+        requireTranslated(ambienceLabelKey(ambience));
+    }
+    for (const auto quality : qualityChoices()) {
+        requireTranslated(qualityLabelKey(quality));
+    }
+    for (const auto action : allActions()) {
+        requireTranslated(actionLabelKey(action));
+    }
+    for (std::size_t index = 0; index < kKeyCount; ++index) {
+        if (const auto key = keyLabelKey(static_cast<Key>(index))) {
+            requireTranslated(*key);
+        }
+    }
+    for (const auto kind : {OptionsNoticeKind::Swapped, OptionsNoticeKind::Unbound,
+                            OptionsNoticeKind::Reserved, OptionsNoticeKind::ResetDone}) {
+        requireTranslated(optionsNoticeKey(kind));
+    }
+    OptionsMenuController menu(true);
+    Settings settings;
+    openFully(menu, settings);
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 1, 1}));
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Binding, 2, 1}));
+    require(menu.view().itemCount == kOptionsItemCapacity, "pseudo adds a language item");
+    for (std::size_t index = 0; index < menu.view().itemCount; ++index) {
+        const auto &item = menu.view().items[index];
+        if (!item.chord) {
+            requireTranslated(item.labelKey);
+        }
+    }
+
+    using namespace tinytracks::i18n;
+    Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
+    catalogs.setLocale(Locale::French);
+    const OptionsNotice swapped{OptionsNoticeKind::Swapped, Action::RecenterCamera,
+                                KeyChord{Key::Up, false}, 1.0};
+    const auto french = optionsNoticeText(swapped, catalogs);
+    require(french.find("Flèche haut") != std::string::npos &&
+                french.find("« Recentrer la caméra »") != std::string::npos,
+            "French swap notice formatted");
+    catalogs.setLocale(Locale::English);
+    const OptionsNotice reserved{OptionsNoticeKind::Reserved, Action::Rotate, {}, 1.0};
+    require(!optionsNoticeText(reserved, catalogs).empty(), "English reserved notice");
+    require(optionsNoticeText({}, catalogs).empty(), "no notice, no text");
+}
+
+} // namespace
+
+/**
+ * @brief Exécute les contrôles du menu Options.
+ * @param none Aucun paramètre.
+ * @return Zéro si les contrôles réussissent.
+ */
+int main() {
+    try {
+        testLayout();
+        testOpenClose();
+        testKeyboard();
+        testMouseAndCapture();
+        testEscapeRoute();
+        testTranslations();
+        std::cout << "Options menu: PASS\n";
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

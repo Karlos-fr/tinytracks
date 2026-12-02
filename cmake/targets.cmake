@@ -56,7 +56,11 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp"
-    "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp")
+    "${PROJECT_SOURCE_DIR}/src/settings/key_bindings.cpp"
+    "${PROJECT_SOURCE_DIR}/src/settings/settings.cpp"
+    "${PROJECT_SOURCE_DIR}/src/settings/settings_store.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -118,6 +122,17 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_toolbar_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_toolbar_tests)
     add_test(NAME tinytracks_toolbar_tests COMMAND tinytracks_toolbar_tests)
+
+    add_executable(tinytracks_settings_tests "${PROJECT_SOURCE_DIR}/tests/unit/settings_test.cpp")
+    target_link_libraries(tinytracks_settings_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_settings_tests)
+    add_test(NAME tinytracks_settings_tests COMMAND tinytracks_settings_tests)
+
+    add_executable(tinytracks_options_menu_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/options_menu_test.cpp")
+    target_link_libraries(tinytracks_options_menu_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_options_menu_tests)
+    add_test(NAME tinytracks_options_menu_tests COMMAND tinytracks_options_menu_tests)
 
     add_executable(tinytracks_platform_tests "${PROJECT_SOURCE_DIR}/tests/unit/platform_services_test.cpp")
     target_link_libraries(tinytracks_platform_tests PRIVATE tinytracks_core)
