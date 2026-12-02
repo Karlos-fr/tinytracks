@@ -1,44 +1,60 @@
-# TinyTracks — Plan de réalisation simplifié
+# TinyTracks — Plan de réalisation
 
-> Décision du 1er décembre 2026 : priorité au jeu jouable sous Linux, avant les optimisations, l'exhaustivité du catalogue et les portages.
-> Le [plan historique figé](https://github.com/Karlos-fr/tinytracks/blob/35a414e2d7793a13e627855d305451f96ec03d52/PLAN_DE_REALISATION.md) conserve toutes les décisions et preuves de recette antérieures.
+> Décision du 2 décembre 2026 : pas de réécriture. Remise à plat ciblée du code existant, retour à l'objectif quatre plateformes avec Windows natif comme poste de jeu quotidien, premier train puis validation du rendu avant toute extension.
+> Plans figés : [plan historique](https://github.com/Karlos-fr/tinytracks/blob/35a414e2d7793a13e627855d305451f96ec03d52/PLAN_DE_REALISATION.md) et [plan simplifié du 1er décembre](https://github.com/Karlos-fr/tinytracks/blob/e575116/PLAN_DE_REALISATION.md). Ils conservent les décisions et preuves de recette antérieures.
 
 ## 1. Vision et périmètre
 
-Un petit bac à sable de trains miniatures en 3D, chaleureux et relaxant. Construire un circuit à la souris, faire rouler une locomotive, basculer les aiguillages et contempler le décor. Pas d'économie, de serveur ni de simulation ferroviaire professionnelle.
+Un petit bac à sable de trains miniatures en 3D façon jouet, mignon, chaleureux et relaxant. Construire un circuit à la souris ou au doigt, faire rouler une locomotive, basculer les aiguillages et contempler le décor. Pas d'économie, de serveur ni de simulation ferroviaire professionnelle.
 
-La qualité des modèles V4 reste un objectif : traverses qui suivent les courbes, cœur d'aiguillage soigné, mécanisme réellement animé. Simplifier le logiciel ne signifie pas dégrader le rendu.
+- **Plateformes** : Windows, Linux, Android et navigateur Web, avec une seule base de code et une seule logique de jeu.
+- **Objectifs de conception** (non mesurés) : 60 FPS visés, simulation à pas fixe de 60 Hz, fonctionnement hors ligne après chargement.
+- **Direction artistique** : la 3D façon jouet est retenue. Les modèles de rails générés (V4) en sont la référence ; l'ancienne piste pixel art 2D est abandonnée.
+- **Risque principal** : la qualité du rendu et le ressenti des interactions, pas la simulation. Ce risque est traité tôt (phase 5), pas en fin de projet.
 
-## 2. Architecture minimale
+La qualité des modèles V4 reste un objectif : traverses qui suivent les courbes, cœur d'aiguillage soigné, mécanisme réellement animé.
 
-- C++23, Raylib, CMake, Linux natif ; réutiliser caméra, menu FR/EN, chargeur GLB, cache et services. Windows, Android et WebAssembly restent des portages futurs.
-- Plateau plat borné, initialement 128 × 128 unités centrées sur l'origine, 512 rails maximum pour la première recette ; limites provisoires ajustables. Aucun monde infini, découpage dynamique, index multi-zones ou streaming sur le chemin critique.
-- Une liste de pièces posées avec identifiant stable, type du catalogue, position et orientation. Réutiliser les identifiants et transformations déjà éprouvés plutôt que les réécrire. Un seul catalogue JSON partagé avec le générateur. Pas de seconde représentation persistante.
-- Deux ou trois ports et une ou deux routes par pièce du premier kit. Recherche linéaire des ports voisins ; connexions réciproques et exclusives. Aimantation oblique, jauge et tolérances existantes. Refuser les doublons et chevauchements manifestes ; une boîte englobante ne constitue pas un test de collision précis.
-- Une locomotive suit une droite, un arc ou une composition tangente, à vitesse exprimée en unités/s ; marche arrière, arrêt en bout de voie et choix de branche. Pas de moteur physique généraliste, réservations complexes, déterminisme interplateforme ou validation mécanique exhaustive avant le premier train.
-- Réutiliser le pas de temps et le cache GPU existants. Optimiser sur des mesures, pas par anticipation.
-- AGENTS.md reste applicable sans dérogation : documentation française, contrôle documentaire, tests locaux, aucun GitHub Actions, sauvegardes validées quand elles seront développées, cases cochées après recette réelle, assets intégrés au build sans ZIP.
+## 2. Architecture
 
-## 3. Reprise des travaux existants
+- C++23, Raylib, CMake. Simulation indépendante du rendu et testable sans fenêtre ; adaptations plateforme isolées dans `src/platform/` et `platforms/`.
+- Plateau plat borné, initialement 128 × 128 unités centrées sur l'origine, 512 rails maximum ; limites provisoires ajustables. Aucun monde infini, découpage dynamique ou streaming.
+- Une liste de pièces posées avec identifiant stable, type du catalogue, position et orientation. Un seul catalogue JSON partagé avec le générateur de modèles.
+- Construction par ports et routes internes, circulation sur le graphe, déplacement sur des courbes paramétriques. Pas de moteur physique ni de pathfinding pour la première version.
+- Shaders écrits d'emblée pour le plus petit dénominateur commun (GLSL ES 3.00 / WebGL2), avec variante desktop seulement si nécessaire.
+- Optimiser sur des mesures, pas par anticipation.
+- AGENTS.md reste applicable sans dérogation, y compris l'intégralité des règles documentaires.
+- Travail exclusivement sur `main`, sans branche (décision du propriétaire).
+
+## 3. Plateformes et recette
+
+| Plateforme | Rôle | Chaîne disponible sur le poste |
+|---|---|---|
+| Windows | Poste de jeu quotidien, recette manuelle du ressenti | MSVC 2022 Build Tools |
+| Linux | Recette automatisée, dont l'interface sous Xvfb | Ubuntu sous WSL2 |
+| Android | Vérification à chaque jalon | SDK et NDK Android |
+| Web | Vérification à chaque jalon | Emscripten (emsdk) |
+
+- **Chaque tâche** : contrôle AGENTS.md, tests métier, build et CTest sous Windows ; recette Linux lorsque la tâche est graphique et qu'un test X11 la couvre.
+- **Chaque jalon** : matrice des quatre plateformes, au minimum build, lancement et affichage de la scène ; plus une session de jeu du propriétaire sous Windows, qui juge le ressenti (agréable, lisible, apaisant). Une plateforme non vérifiée est signalée comme telle.
+- La recette complète de chaque portage (stockage, cycle de vie Android, tactile, performances) reste en phase 9.
+
+## 4. Reprise des travaux existants
 
 | Composant | Décision |
 |---|---|
-| Application, caméra, menu FR/EN, renderer, cache GLB | Conserver ; diorama statique navigable déjà disponible |
-| Phases 0 et 1 historiques | P0 clôturée ; P1 Linux 11/14, P1.01, P1.03 et P1.13 ouvertes. Conserver les preuves, terminer les contrôles au jalon Linux |
-| Monde par zones (src/world/) | Geler ; non raccordé à la scène. Remplacer son rôle dans l'éditeur par une liste plate ; retirer le code inutile seulement après intégration et recette |
-| Géométrie cardinale (track_geometry.hpp) | Conserver les régressions ; ne pas créer un second catalogue joueur |
-| Poses et raccords obliques (rail_pose.hpp) | Réutiliser les transformations et l'alignement déjà testés ; ne pas étendre footprintZones |
-| Catalogue JSON et lecteur C++ | Conserver les quatre références V4 : droit 2, courbe R72/45°, aiguillages droits R40/R104 |
-| Générateurs art/prototypes/p203/ | Conserver ; intégrer les exports réels au jeu, sans refaire les modèles validés |
-| Plateformes non Linux | Conserver le code et reporter la recette et les nouveaux développements |
+| Application, caméra, menu FR/EN, renderer, cache GLB | Conserver |
+| Services plateforme, stockage Web, projet Android, presets CMake | Conserver ; remettre en état de build en P3.C |
+| Liste des rails, poses, raccords obliques, graphe, éditeur | Conserver ; tests intacts |
+| Géométrie cardinale (`track_geometry.hpp`, `world/grid.hpp`) | Conserver : utilisée par `rail_pose.hpp` |
+| Monde par zones (`world/world.hpp`, `world/world.cpp`, test associé) | Supprimer en P3.A : jamais raccordé au jeu |
+| `GameSession` | Découper en P3.B avant l'ajout des trains |
+| Catalogue JSON et générateurs `art/prototypes/p203/` | Conserver ; ajouter les pièces au besoin, sans refaire les modèles validés |
 
-Les patchs non poussés d'index multi-zones ne sont plus prioritaires. La correction indépendante des empreintes V4 peut être reprise si utile. Aucun ancien test n'est supprimé pour masquer un défaut.
+Aucun ancien test n'est supprimé pour masquer un défaut ; seuls disparaissent les tests du code retiré.
 
-## 4. Backlog actif
+## 5. Backlog actif
 
 ### Phase 1 — Socle jouable Linux
-
-Le socle existe ; pas de réécriture.
 
 - [x] P1.A — Build Linux depuis un checkout complet et tests existants ; terminer les contrôles P1.01/P1.03/P1.13. Documenter les blocages réels.
 
@@ -62,41 +78,61 @@ Le socle existe ; pas de réécriture.
 - [x] P2.D — Connexions simples entre ports et routes internes. Recette : construire à la souris un ovale et une dérivation, sans rail manquant ni chevauchement manifeste.
 
   **Recette Linux du 1er décembre 2026** — Le graphe reconstruit les routes internes et les raccords externes réciproques après chaque édition, avec exclusivité de chaque port. La recette métier assemble un ovale fermé de huit courbes et une dérivation R40 reliée à deux droits : 11 instances, 10 raccords externes et 12 routes internes, sans rail manquant. Les interactions de pose restent exercées par les recettes souris X11 réelles. Le build qualité GCC 14.2/LLVM 20.1.2 passe **23/23 CTest** ; le cœur Debug passe **17/17 CTest** sous ASan/UBSan avec détection de fuites.
-- [ ] P2.E — Ajouter seulement les variantes indispensables constatées en jouant : droit court, courbe symétrique, aiguillage gauche (miroir vérifié), butoir si nécessaire. Pas de génération industrielle préalable.
 
-Jalon : construire un circuit fermé et une dérivation à la souris dans le vrai jeu Linux.
+L'ancienne P2.E (variantes du catalogue) est réduite à l'aiguillage gauche et déplacée en P4.A.
 
-### Phase 3 — Faire rouler le train
+### Phase 3 — Remise à plat et quatre plateformes
 
-- [ ] P3.A — Position, tangente et longueur sur les routes du petit kit : droite, arc, composition d'aiguillage. Continuité et sens inverse vérifiés.
-- [ ] P3.B — Une locomotive visible, posée sur une voie, démarrage/arrêt, vitesse et marche arrière ; suit la route et s'arrête aux extrémités libres.
-- [ ] P3.C — Clic sur aiguillage, deux états stables et transition animée des lames, tringle et levier ; refuser la bascule sous la locomotive et l'entrée pendant la transition. Vérifier les deux sens et les deux branches dans le jeu.
-- [ ] P3.D — Circuit de démonstration accessible ; cinq minutes de circulation continue, deux branches, marche arrière et extrémité ouverte. Premier wagon seulement après fonctionnement de la locomotive.
+- [ ] P3.A — Supprimer le monde par zones (`world/world.hpp`, `world/world.cpp`, `tests/unit/world_test.cpp`) et ses cibles CMake. Recette : build et CTest Windows et Linux sans régression des autres tests.
+- [ ] P3.B — Découper `GameSession` : contrôleur d'édition (palette, aperçu, pose, sélection, suppression) et emplacement de la simulation à pas fixe dans `src/simulation/`, avec un orchestrateur réduit. Comportement inchangé. Recette : tests existants, nouveaux tests du contrôleur d'édition, recette souris Linux.
+- [ ] P3.C — Rétablir la matrice : build Windows natif (MSVC) avec CTest et lancement du jeu ; build Android (APK lancé sur émulateur ou appareil) ; build Web (page lancée dans un navigateur) ; Linux sous WSL2. Documenter les commandes réellement exécutées dans `docs/BUILD.md`. Recette : plateau et rails affichés sur les quatre plateformes, écarts consignés.
 
-**Jalon prioritaire : premier jeu réellement jouable**, avec captures réelles et recette Linux.
+Jalon : même jeu qu'en P2.D sur les quatre plateformes, avec un code prêt à recevoir la simulation.
 
-### Phase 4 — Sauvegarde et décoration
+### Phase 4 — Faire rouler le train
 
-- [ ] P4.A — Sauvegarde/chargement JSON versionné, validation et reconstruction des connexions ; refus des données invalides sans détruire la partie en cours.
-- [ ] P4.B — Annuler/rétablir poses et suppressions ; déplacement simple.
-- [ ] P4.C — Décors originaux, arbres, maisons, gares, tunnels/ponts décoratifs si utiles ; terrain et palette.
+- [ ] P4.A — Aiguillage gauche, miroir vérifié de l'aiguillage droit, dans le catalogue, le générateur et la palette. Aucune autre variante avant d'en constater le besoin en jouant.
+- [ ] P4.B — Position, tangente et longueur sur les routes du kit : droite, arc, composition d'aiguillage. Continuité et sens inverse vérifiés.
+- [ ] P4.C — Une locomotive visible posée sur la voie : démarrage, arrêt, vitesse en unités/s, marche arrière ; suit la route et s'arrête aux extrémités libres.
 
-### Phase 5 — Ambiance et finition
+Jalon : une locomotive tourne sur un ovale construit à la souris ; matrice quatre plateformes et session de jeu sous Windows.
 
-- [ ] P5.A — Éclairage chaleureux, cycle jour/nuit, pluie/neige simples, mode contemplation.
-- [ ] P5.B — Sons de train, de pose et de bascule, ambiance facultative et réglages.
-- [ ] P5.C — Modèles et UI soignés, variantes de locomotives, wagons, décorations saisonnières et guirlandes.
+### Phase 5 — Essai de rendu
 
-### Phase 6 — Distribution et évolutions
+- [ ] P5.A — Rendu façon jouet : éclairage chaud, ombres douces, palette, matériaux plastique, flou de maquette si utile. Shaders compatibles WebGL2 dès l'écriture.
+- [ ] P5.B — Ressenti des interactions : animations de pose avec rebond, emboîtement, retour visuel de la sélection, accélération et freinage doux de la locomotive.
 
-- [ ] P6.A — Recette Linux complète, mesures sur circuits réels, optimisation des seuls goulots constatés, paquet distribuable avec assets.
-- [ ] P6.B — Porter vers Windows, Android et WebAssembly ; recetter séparément.
-- [ ] P6.C — Étendre selon les besoins : catalogue multi-rayons, S, croisements, communications, ponts et rampes fonctionnels, plusieurs trains, signalisation et automatismes. Index spatial uniquement si les mesures l'exigent.
+Jalon : décision explicite du propriétaire sur la direction visuelle obtenue avec Raylib (poursuivre ou ajuster), captures sur les quatre plateformes et mesure du FPS sur chacune.
 
-## 5. Recette et traçabilité
+### Phase 6 — Aiguillages et circuit de démonstration
 
-Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métier, build local disponible, recette Linux de l'interaction réelle lorsque graphique, puis commit et mise à jour du backlog. Les preuves isolées historiques ne valident pas l'intégration. Aucune nouvelle tâche n'est cochée par ce recadrage.
+- [ ] P6.A — Clic sur aiguillage, deux états stables et transition animée des lames, tringle et levier ; refuser la bascule sous la locomotive et l'entrée pendant la transition. Vérifier les deux sens et les deux branches dans le jeu.
+- [ ] P6.B — Circuit de démonstration accessible ; cinq minutes de circulation continue, deux branches, marche arrière et extrémité ouverte. Premier wagon seulement après fonctionnement de la locomotive.
 
-Correspondance historique : P2.01/P2.02/P2.05/P2.06 → P2.A/C/D ; P2.03/P2.07 → P2.B/E ; P2.08/P2.11/P2.12 → P2.C/D et P5.B ; P2.04 et ancienne phase 3 → nouvelle phase 3 ; P2.09/P2.10 et ancienne phase 4 → nouvelle phase 4 ; anciennes phases 5 à 8 → nouvelles phases 5 et 6. Les éléments reportés ne sont ni cochés ni perdus.
+**Jalon prioritaire : premier jeu réellement jouable** sur les quatre plateformes.
 
-La prochaine étape est l'ajout ciblé des variantes indispensables de P2.E. La recette des portages reste prévue en P6.B.
+### Phase 7 — Confort
+
+- [ ] P7.A — Sauvegarde et chargement JSON versionné, validation et reconstruction des connexions ; refus des données invalides sans détruire la partie en cours. Stockage via les services existants, dont IndexedDB sur le Web.
+- [ ] P7.B — Annuler/rétablir poses et suppressions ; déplacement simple.
+
+### Phase 8 — Décor, ambiance et son
+
+- [ ] P8.A — Décors originaux : arbres, maisons, gares, tunnels et ponts décoratifs si utiles ; terrain et palette.
+- [ ] P8.B — Cycle jour/nuit, pluie et neige simples, lumières des fenêtres et des locomotives, mode contemplation.
+- [ ] P8.C — Sons de train, de pose et de bascule, ambiance facultative et réglages.
+- [ ] P8.D — Variantes de locomotives et wagons, décorations saisonnières et guirlandes.
+
+### Phase 9 — Distribution et évolutions
+
+- [ ] P9.A — Recette complète de chaque plateforme (stockage, cycle de vie Android, tactile, performances mesurées) et optimisation des seuls goulots constatés.
+- [ ] P9.B — Paquets distribuables avec assets pour Windows, Linux, Android et Web.
+- [ ] P9.C — Étendre selon les besoins : catalogue multi-rayons, S, croisements, communications, ponts et rampes fonctionnels, plusieurs trains, signalisation et automatismes. Index spatial uniquement si les mesures l'exigent.
+
+## 6. Recette et traçabilité
+
+Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métier, build local, recette réelle de l'interaction lorsque graphique, puis commit sur `main` et mise à jour du backlog. Les preuves isolées historiques ne valident pas l'intégration. Aucune nouvelle tâche n'est cochée par ce recadrage.
+
+Correspondance avec le plan du 1er décembre : P2.E → P4.A (réduite) ; P3.A/P3.B → P4.B/P4.C ; P3.C/P3.D → P6.A/P6.B ; P4.A/P4.B → P7.A/P7.B ; P4.C → P8.A ; P5.A/P5.B/P5.C → P8.B/P8.C/P8.D et, pour le rendu et le ressenti, P5.A/P5.B ; P6.A/P6.B/P6.C → P9.A/P9.B/P9.C. Les éléments reportés ne sont ni cochés ni perdus.
+
+La prochaine étape est P3.A.
