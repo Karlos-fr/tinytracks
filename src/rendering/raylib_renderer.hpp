@@ -8,6 +8,8 @@
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
 
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,7 +105,7 @@ public:
     void idle() noexcept;
 
     /**
-     * @brief Dessine la scène de démonstration et son menu traduit.
+     * @brief Dessine la scène puis la barre d'outils et son info-bulle traduite.
      * @param frame Données de présentation de l'image.
      * @return Aucun (void).
      */
@@ -125,6 +127,30 @@ private:
     bool loadRollingStockModels(std::string_view applicationDirectory);
 
     /**
+     * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
+     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+     * @return Vrai si la police est chargée et possède son atlas de glyphes.
+     */
+    bool loadFont(std::string_view applicationDirectory);
+
+    /**
+     * @brief Rend une vignette 3D transparente de chaque pièce du catalogue chargée.
+     *
+     * Chaque pièce est cadrée par sa boîte englobante sous une caméra orthographique de
+     * trois-quarts, dans une RenderTexture dont les mipmaps adoucissent la réduction.
+     * @param none Aucun paramètre.
+     * @return Vrai si toutes les vignettes ont été créées.
+     */
+    bool renderThumbnails();
+
+    /**
+     * @brief Libère la police et les vignettes de l'interface ; à appeler avant CloseWindow.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void releaseInterface() noexcept;
+
+    /**
      * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
      * @param none Aucun paramètre.
      * @return Aucun (void).
@@ -141,6 +167,14 @@ private:
     bool prototypeReady_{};
     /** @brief Identifiants catalogue des modèles ferroviaires détenus par le cache. */
     std::vector<std::string> railModelIds_;
+    /** @brief Identifiants catalogue des pièces de voie, dont on rend les vignettes. */
+    std::vector<std::string> pieceIds_;
+    /** @brief Police de l'interface, valide si fontReady_ est vrai. */
+    Font font_{};
+    /** @brief Vrai si font_ a été chargée et doit être libérée. */
+    bool fontReady_{};
+    /** @brief Vignettes des pièces, indexées par identifiant catalogue, possédées ici. */
+    std::map<std::string, RenderTexture2D, std::less<>> thumbnails_;
 };
 
 } // namespace tinytracks::rendering

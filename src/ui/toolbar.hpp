@@ -1,0 +1,573 @@
+/**
+ * @file toolbar.hpp
+ * @brief Disposition, capture du pointeur et animations de la barre d'outils, sans Raylib.
+ */
+#pragma once
+
+#include "core/geometry.hpp"
+#include "platform/common/input.hpp"
+#include "ui/theme.hpp"
+#include "ui/tween.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <numbers>
+#include <optional>
+
+/** @brief Composants d'interface indépendants du moteur graphique. */
+namespace tinytracks::ui {
+
+/** @brief Rectangle en pixels logiques, origine en haut à gauche. */
+struct Rect {
+    /** @brief Abscisse du bord gauche. */
+    double x{};
+    /** @brief Ordonnée du bord supérieur. */
+    double y{};
+    /** @brief Largeur du rectangle. */
+    double width{};
+    /** @brief Hauteur du rectangle. */
+    double height{};
+
+    /**
+     * @brief Teste si un point est dans le rectangle semi-ouvert.
+     * @param point Position écran en pixels logiques.
+     * @return Vrai si le point est à l'intérieur.
+     */
+    [[nodiscard]] bool contains(core::Vec2 point) const noexcept {
+        return point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
+    }
+
+    /**
+     * @brief Calcule le centre du rectangle.
+     * @param none Aucun paramètre.
+     * @return Centre en pixels logiques.
+     */
+    [[nodiscard]] core::Vec2 center() const noexcept {
+        return {x + width * 0.5, y + height * 0.5};
+    }
+};
+
+/** @brief Nombre de tuiles de pièces, dans l'ordre de editor::kPalettePieces. */
+inline constexpr std::size_t kPieceTileCount{5};
+/** @brief Index de la tuile « Tourner ». */
+inline constexpr std::size_t kRotateTile{kPieceTileCount};
+/** @brief Index de la tuile « Supprimer ». */
+inline constexpr std::size_t kDeleteTile{kPieceTileCount + 1};
+/** @brief Nombre total de tuiles de la barre. */
+inline constexpr std::size_t kToolTileCount{kPieceTileCount + 2};
+
+/** @brief Nature d'une tuile de la barre d'outils. */
+enum class ToolKind : std::uint8_t {
+    /** @brief Choix d'une pièce de voie à poser. */
+    Piece,
+    /** @brief Rotation de la pièce à poser. */
+    Rotate,
+    /** @brief Suppression de la pièce sélectionnée. */
+    Delete,
+};
+
+/**
+ * @brief Donne la nature d'une tuile d'après sa position dans la barre.
+ * @param tile Index de tuile, de 0 à kToolTileCount - 1.
+ * @return Pièce pour les cinq premières, puis Tourner et Supprimer.
+ */
+[[nodiscard]] constexpr ToolKind toolKind(std::size_t tile) noexcept {
+    if (tile < kPieceTileCount) {
+        return ToolKind::Piece;
+    }
+    return tile == kRotateTile ? ToolKind::Rotate : ToolKind::Delete;
+}
+
+/** @brief Géométrie de la barre complètement dépliée, recalculée selon le viewport. */
+struct ToolbarLayout {
+    /** @brief Faux si la surface est trop petite pour afficher l'interface. */
+    bool visible{};
+    /** @brief Facteur d'échelle appliqué à toutes les dimensions de référence du thème. */
+    double scale{1.0};
+    /** @brief Centre du bouton rond, en pixels logiques. */
+    core::Vec2 buttonCenter{};
+    /** @brief Rayon du bouton rond au repos, en pixels logiques. */
+    double buttonRadius{};
+    /** @brief Panneau en forme de pilule complètement déplié. */
+    Rect panel{};
+    /** @brief Largeur du panneau replié, égale à sa hauteur (disque autour du bouton). */
+    double collapsedWidth{};
+    /** @brief Tuiles au repos : cinq pièces, Tourner puis Supprimer. */
+    std::array<Rect, kToolTileCount> tiles{};
+    /** @brief Trait vertical séparant les pièces des commandes. */
+    Rect separator{};
+};
+
+/**
+ * @brief Dimensionne la barre selon la hauteur de la fenêtre, sans déborder en largeur.
+ *
+ * L'échelle vaut 1 pour 600 pixels de haut, bornée par le thème, puis réduite si la barre
+ * dépliée ne tient pas dans la largeur.
+ * @param viewport Dimensions de la surface affichée, en pixels logiques.
+ * @return Disposition visible, ou invisible sur une surface trop petite ou invalide.
+ */
+[[nodiscard]] inline ToolbarLayout makeToolbarLayout(core::Viewport viewport) noexcept {
+    if (!std::isfinite(viewport.width) || !std::isfinite(viewport.height) ||
+        viewport.width < 120.0 || viewport.height < 80.0) {
+        return {};
+    }
+    // Largeur nécessaire à l'échelle 1 : marges, disque du bouton, tuiles, séparateur et bout.
+    constexpr double kPanelHeight = theme::kTileSize + 2.0 * theme::kPanelPadding;
+    constexpr double kNeededWidth =
+        2.0 * theme::kMargin + kPanelHeight + kToolTileCount * theme::kTileSize +
+        kToolTileCount * theme::kTileGap + theme::kSeparatorWidth + theme::kPanelEndPadding;
+    double scale =
+        std::clamp(viewport.height / theme::kReferenceHeight, theme::kMinScale, theme::kMaxScale);
+    scale = std::max(std::min(scale, viewport.width / kNeededWidth), theme::kNarrowScale);
+
+    ToolbarLayout layout{};
+    layout.visible = true;
+    layout.scale = scale;
+    const double margin = theme::kMargin * scale;
+    const double height = kPanelHeight * scale;
+    const double tile = theme::kTileSize * scale;
+    const double gap = theme::kTileGap * scale;
+    const double tileY = margin + theme::kPanelPadding * scale;
+    layout.buttonCenter = {margin + height * 0.5, margin + height * 0.5};
+    layout.buttonRadius = theme::kButtonDiameter * 0.5 * scale;
+    layout.collapsedWidth = height;
+    double x = margin + height;
+    for (std::size_t index = 0; index < kPieceTileCount; ++index) {
+        layout.tiles[index] = {x, tileY, tile, tile};
+        x += tile + gap;
+    }
+    layout.separator = {x, margin + height * 0.25, theme::kSeparatorWidth * scale, height * 0.5};
+    x += layout.separator.width + gap;
+    layout.tiles[kRotateTile] = {x, tileY, tile, tile};
+    x += tile + gap;
+    layout.tiles[kDeleteTile] = {x, tileY, tile, tile};
+    x += tile;
+    layout.panel = {margin, margin, x + theme::kPanelEndPadding * scale - margin, height};
+    return layout;
+}
+
+/** @brief État du jeu dont dépend l'apparence de la barre. */
+struct ToolbarContext {
+    /** @brief Pièce actuellement choisie dans la palette, ou absence. */
+    std::optional<std::size_t> activePiece;
+    /** @brief Vrai si une pièce est sélectionnée et peut donc être supprimée. */
+    bool deleteEnabled{};
+};
+
+/** @brief Commandes produites par la barre pendant une image. */
+struct ToolbarActions {
+    /** @brief Vrai si le pointeur appartient à l'interface : le monde ne doit pas le traiter. */
+    bool consumed{};
+    /** @brief Vrai si le bouton rond a ouvert ou fermé la barre. */
+    bool toggled{};
+    /** @brief Pièce choisie, index dans editor::kPalettePieces. */
+    std::optional<std::size_t> piece;
+    /** @brief Rotation de la pièce à poser demandée. */
+    bool rotate{};
+    /** @brief Suppression de la sélection demandée (jamais émise sans sélection). */
+    bool remove{};
+};
+
+/** @brief Élément dont l'info-bulle est affichée. */
+enum class TooltipTarget : std::uint8_t {
+    /** @brief Aucune info-bulle. */
+    None,
+    /** @brief Bouton rond d'ouverture de la barre. */
+    Button,
+    /** @brief Une tuile de la barre, désignée par ToolbarView::tooltipTile. */
+    Tile,
+};
+
+/** @brief Apparence animée d'une tuile pour l'image courante. */
+struct ToolbarTileView {
+    /** @brief Rectangle de la tuile au repos, avant échelle et remontée. */
+    Rect bounds{};
+    /** @brief Nature de la tuile. */
+    ToolKind kind{ToolKind::Piece};
+    /** @brief Échelle animée autour du centre de la tuile (1 au repos). */
+    double scale{1.0};
+    /** @brief Remontée vers le haut, en pixels logiques. */
+    double lift{};
+    /** @brief Vrai si le pointeur survole la tuile. */
+    bool hovered{};
+    /** @brief Vrai pour la pièce actuellement choisie (anneau miel). */
+    bool active{};
+    /** @brief Faux pour une commande indisponible, dessinée grisée. */
+    bool enabled{true};
+};
+
+/** @brief Vue en lecture seule de la barre, transmise au renderer. */
+struct ToolbarView {
+    /** @brief Disposition complètement dépliée de l'image. */
+    ToolbarLayout layout{};
+    /** @brief Vrai si la barre est ouverte ou en cours d'ouverture. */
+    bool open{};
+    /** @brief Échelle animée du bouton rond. */
+    double buttonScale{1.0};
+    /** @brief Panneau à sa largeur animée de l'image. */
+    Rect panel{};
+    /** @brief Opacité du panneau, de 0 (replié et caché) à 1. */
+    double panelAlpha{};
+    /** @brief Opacité du contenu du panneau (tuiles et séparateur), de 0 à 1. */
+    double contentAlpha{};
+    /** @brief Apparence des sept tuiles. */
+    std::array<ToolbarTileView, kToolTileCount> tiles{};
+    /** @brief Élément décrit par l'info-bulle, conservé pendant son fondu de sortie. */
+    TooltipTarget tooltipTarget{TooltipTarget::None};
+    /** @brief Index de la tuile décrite lorsque tooltipTarget vaut Tile. */
+    std::size_t tooltipTile{};
+    /** @brief Opacité de l'info-bulle, de 0 à 1. */
+    double tooltipAlpha{};
+    /** @brief Point haut-centre où se trouve la pointe de l'info-bulle, en pixels logiques. */
+    core::Vec2 tooltipAnchor{};
+    /** @brief Glissement vertical restant de l'info-bulle, en pixels logiques (vers le bas). */
+    double tooltipOffset{};
+};
+
+/**
+ * @brief Contrôleur de la barre d'outils : capture, actions, survol, info-bulles et animations.
+ *
+ * Toutes les animations avancent avec le temps réel de l'image, indépendamment du pas fixe de la
+ * simulation. Un geste commencé sur l'interface lui appartient jusqu'au relâchement.
+ */
+class ToolbarController {
+public:
+    /**
+     * @brief Traite les entrées de l'image et fait avancer les animations.
+     * @param context État du jeu affiché par la barre (pièce active, sélection).
+     * @param input Actions normalisées de cette image.
+     * @param viewport Dimensions de la surface, en pixels logiques.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Commandes à appliquer et indication de capture du pointeur.
+     */
+    [[nodiscard]] ToolbarActions update(const ToolbarContext &context,
+                                        const platform::InputActions &input,
+                                        core::Viewport viewport, double seconds) noexcept {
+        ToolbarActions result{};
+        const auto layout = makeToolbarLayout(viewport);
+        const double dt =
+            std::isfinite(seconds) && seconds > 0.0 ? std::min(seconds, kMaxAnimationStep) : 0.0;
+        if (!layout.visible) {
+            releasePointer();
+            view_ = {};
+            return result;
+        }
+        const Hit hit = hitTest(layout, input.pointer);
+        if (input.cancel) {
+            result.consumed = capturing_;
+            capturing_ = false;
+        }
+        if (input.pressed && hit.kind != HitKind::None) {
+            capture_ = hit;
+            capturing_ = true;
+            tooltipSuppressed_ = true;
+        }
+        result.consumed = result.consumed || capturing_ || hit.kind != HitKind::None;
+        if (input.released && capturing_) {
+            if (input.tap && hit == capture_) {
+                trigger(hit, context, result);
+            }
+            capturing_ = false;
+        }
+        updateHover(capturing_ && !(hit == capture_) ? Hit{} : hit, dt);
+        unfold_ = approachLinear(unfold_, open_ ? 1.0 : 0.0, theme::kUnfoldSeconds, dt);
+        // La pièce choisie à cette image est affichée active sans attendre l'image suivante.
+        ToolbarContext shown = context;
+        if (result.piece) {
+            shown.activePiece = result.piece;
+        }
+        animate(shown, hit, dt);
+        buildView(layout, shown);
+        return result;
+    }
+
+    /**
+     * @brief Consulte l'état à dessiner, calculé lors du dernier update.
+     * @param none Aucun paramètre.
+     * @return Vue en lecture seule, valable jusqu'au prochain update.
+     */
+    [[nodiscard]] const ToolbarView &view() const noexcept {
+        return view_;
+    }
+
+    /**
+     * @brief Indique si la barre est ouverte (ou en cours d'ouverture).
+     * @param none Aucun paramètre.
+     * @return Vrai après une ouverture par le bouton rond.
+     */
+    [[nodiscard]] bool isOpen() const noexcept {
+        return open_;
+    }
+
+    /**
+     * @brief Libère le pointeur et oublie le survol, par exemple lors d'une suspension.
+     *
+     * L'ouverture de la barre est conservée.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void releasePointer() noexcept {
+        capturing_ = false;
+        capture_ = {};
+        hovered_ = {};
+        hoverSeconds_ = 0.0;
+        tooltipAlpha_ = 0.0;
+        tooltipShown_ = {};
+        tooltipSuppressed_ = false;
+    }
+
+    /**
+     * @brief Revient à l'état initial : barre fermée, animations au repos.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void reset() noexcept {
+        *this = ToolbarController{};
+    }
+
+private:
+    /** @brief Nature de l'élément sous le pointeur. */
+    enum class HitKind : std::uint8_t {
+        /** @brief Hors de l'interface. */
+        None,
+        /** @brief Bouton rond. */
+        Button,
+        /** @brief Fond du panneau, entre les tuiles. */
+        Panel,
+        /** @brief Une tuile, désignée par Hit::tile. */
+        Tile,
+    };
+
+    /** @brief Élément de l'interface désigné par le pointeur. */
+    struct Hit {
+        /** @brief Nature de l'élément. */
+        HitKind kind{HitKind::None};
+        /** @brief Index de tuile, significatif seulement pour HitKind::Tile. */
+        std::size_t tile{};
+
+        /**
+         * @brief Compare deux éléments désignés.
+         * @param other Élément comparé.
+         * @return Vrai s'ils désignent le même élément.
+         */
+        [[nodiscard]] bool operator==(const Hit &other) const noexcept {
+            return kind == other.kind && (kind != HitKind::Tile || tile == other.tile);
+        }
+    };
+
+    /**
+     * @brief Calcule la largeur animée du panneau d'après l'avancement du dépliement.
+     * @param layout Disposition dépliée de l'image.
+     * @return Panneau à sa largeur courante, avec dépassement easeOutBack.
+     */
+    [[nodiscard]] Rect animatedPanel(const ToolbarLayout &layout) const noexcept {
+        Rect panel = layout.panel;
+        panel.width = layout.collapsedWidth +
+                      (layout.panel.width - layout.collapsedWidth) * easeOutBack(unfold_);
+        return panel;
+    }
+
+    /**
+     * @brief Opacité du contenu, qui apparaît pendant la seconde partie du dépliement.
+     * @param none Aucun paramètre.
+     * @return Opacité de 0 à 1.
+     */
+    [[nodiscard]] double contentAlpha() const noexcept {
+        return std::clamp((unfold_ - 0.3) / 0.7, 0.0, 1.0);
+    }
+
+    /**
+     * @brief Détermine l'élément de l'interface situé sous le pointeur.
+     * @param layout Disposition dépliée de l'image.
+     * @param pointer Position du pointeur en pixels logiques.
+     * @return Bouton, tuile, fond du panneau ou aucun élément.
+     */
+    [[nodiscard]] Hit hitTest(const ToolbarLayout &layout, core::Vec2 pointer) const noexcept {
+        if (!std::isfinite(pointer.x) || !std::isfinite(pointer.y)) {
+            return {};
+        }
+        const double dx = pointer.x - layout.buttonCenter.x;
+        const double dy = pointer.y - layout.buttonCenter.y;
+        if (dx * dx + dy * dy <= layout.buttonRadius * layout.buttonRadius) {
+            return {HitKind::Button, 0};
+        }
+        if (unfold_ <= 0.0 || !animatedPanel(layout).contains(pointer)) {
+            return {};
+        }
+        // Les tuiles ne réagissent que sur une barre ouverte dont le contenu est lisible.
+        if (open_ && contentAlpha() >= 0.5) {
+            for (std::size_t index = 0; index < kToolTileCount; ++index) {
+                if (layout.tiles[index].contains(pointer)) {
+                    return {HitKind::Tile, index};
+                }
+            }
+        }
+        return {HitKind::Panel, 0};
+    }
+
+    /**
+     * @brief Produit la commande associée à un élément cliqué.
+     * @param hit Élément pressé puis relâché sans glissement.
+     * @param context État du jeu, pour n'autoriser la suppression qu'avec une sélection.
+     * @param result Commandes de l'image, complétées sur place.
+     * @return Aucun (void).
+     */
+    void trigger(const Hit &hit, const ToolbarContext &context, ToolbarActions &result) noexcept {
+        if (hit.kind == HitKind::Button) {
+            open_ = !open_;
+            result.toggled = true;
+            return;
+        }
+        if (hit.kind != HitKind::Tile) {
+            return;
+        }
+        switch (toolKind(hit.tile)) {
+        case ToolKind::Piece:
+            result.piece = hit.tile;
+            break;
+        case ToolKind::Rotate:
+            result.rotate = true;
+            break;
+        case ToolKind::Delete:
+            result.remove = context.deleteEnabled;
+            break;
+        }
+    }
+
+    /**
+     * @brief Met à jour le survol, sa minuterie et le fondu de l'info-bulle.
+     * @param hovered Élément survolé, ou aucun pendant un geste capturé ailleurs.
+     * @param dt Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateHover(const Hit &hovered, double dt) noexcept {
+        const bool describable = hovered.kind == HitKind::Button || hovered.kind == HitKind::Tile;
+        if (!(hovered == hovered_)) {
+            // Passer d'une tuile à sa voisine pendant qu'une bulle est visible l'enchaîne sans
+            // nouvelle attente, comme dans les barres d'outils habituelles.
+            const bool warm = tooltipAlpha_ > 0.5 && describable;
+            hovered_ = hovered;
+            hoverSeconds_ = warm ? theme::kTooltipDelay : 0.0;
+            tooltipSuppressed_ = false;
+        } else {
+            hoverSeconds_ += dt;
+        }
+        const bool wanted =
+            describable && !tooltipSuppressed_ && hoverSeconds_ >= theme::kTooltipDelay;
+        if (wanted) {
+            tooltipShown_ = hovered_;
+        }
+        tooltipAlpha_ =
+            approachLinear(tooltipAlpha_, wanted ? 1.0 : 0.0, theme::kTooltipFadeSeconds, dt);
+        if (tooltipAlpha_ <= 0.0 && !wanted) {
+            tooltipShown_ = {};
+        }
+    }
+
+    /**
+     * @brief Fait avancer les ressorts du bouton et des tuiles ainsi que la respiration.
+     * @param context État du jeu (tuile active, suppression disponible).
+     * @param hit Élément actuellement sous le pointeur.
+     * @param dt Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void animate(const ToolbarContext &context, const Hit &hit, double dt) noexcept {
+        const bool buttonPressed =
+            capturing_ && capture_.kind == HitKind::Button && hit == capture_;
+        double buttonTarget = 1.0;
+        if (buttonPressed) {
+            buttonTarget = theme::kButtonPressScale;
+        } else if (hovered_.kind == HitKind::Button) {
+            buttonTarget = theme::kButtonHoverScale;
+        }
+        advanceSpring(button_, buttonTarget, theme::kSpringStiffness, theme::kSpringDamping, dt);
+        for (std::size_t index = 0; index < kToolTileCount; ++index) {
+            const Hit self{HitKind::Tile, index};
+            const bool enabled = index != kDeleteTile || context.deleteEnabled;
+            double target = 1.0;
+            if (capturing_ && capture_ == self && hit == self) {
+                target = theme::kTilePressScale;
+            } else if (hovered_ == self && enabled) {
+                target = theme::kTileHoverScale;
+            }
+            advanceSpring(tiles_[index], target, theme::kSpringStiffness, theme::kSpringDamping,
+                          dt);
+        }
+        breathSeconds_ = std::fmod(breathSeconds_ + dt, theme::kBreathPeriod);
+    }
+
+    /**
+     * @brief Compose la vue en lecture seule de l'image.
+     * @param layout Disposition dépliée de l'image.
+     * @param context État du jeu affiché par la barre.
+     * @return Aucun (void).
+     */
+    void buildView(const ToolbarLayout &layout, const ToolbarContext &context) noexcept {
+        view_.layout = layout;
+        view_.open = open_;
+        view_.buttonScale = button_.value;
+        view_.panel = animatedPanel(layout);
+        view_.panelAlpha = std::clamp(unfold_ * 5.0, 0.0, 1.0);
+        view_.contentAlpha = contentAlpha();
+        const double breath =
+            1.0 + theme::kBreathAmplitude *
+                      std::sin(2.0 * std::numbers::pi * breathSeconds_ / theme::kBreathPeriod);
+        for (std::size_t index = 0; index < kToolTileCount; ++index) {
+            auto &tile = view_.tiles[index];
+            const bool active = toolKind(index) == ToolKind::Piece && context.activePiece == index;
+            tile.bounds = layout.tiles[index];
+            tile.kind = toolKind(index);
+            tile.hovered = hovered_ == Hit{HitKind::Tile, index};
+            tile.active = active;
+            tile.enabled = index != kDeleteTile || context.deleteEnabled;
+            tile.scale = tiles_[index].value * (active ? breath : 1.0);
+            const double hoverAmount = (tiles_[index].value - 1.0) / (theme::kTileHoverScale - 1.0);
+            tile.lift = theme::kTileLift * layout.scale * std::clamp(hoverAmount, 0.0, 1.5);
+        }
+        view_.tooltipTarget = tooltipShown_.kind == HitKind::Button ? TooltipTarget::Button
+                              : tooltipShown_.kind == HitKind::Tile ? TooltipTarget::Tile
+                                                                    : TooltipTarget::None;
+        view_.tooltipTile = tooltipShown_.tile;
+        view_.tooltipAlpha = view_.tooltipTarget == TooltipTarget::None ? 0.0 : tooltipAlpha_;
+        const double anchorX = tooltipShown_.kind == HitKind::Tile
+                                   ? layout.tiles[tooltipShown_.tile].center().x
+                                   : layout.buttonCenter.x;
+        view_.tooltipAnchor = {anchorX, layout.panel.y + layout.panel.height +
+                                            theme::kTooltipGap * layout.scale};
+        view_.tooltipOffset = (1.0 - view_.tooltipAlpha) * theme::kTooltipSlide * layout.scale;
+    }
+
+    /** @brief Vrai si la barre est ouverte ou en cours d'ouverture. */
+    bool open_{};
+    /** @brief Avancement linéaire du dépliement, de 0 (replié) à 1 (déplié). */
+    double unfold_{};
+    /** @brief Vrai si un geste commencé sur l'interface est en cours. */
+    bool capturing_{};
+    /** @brief Élément propriétaire du geste en cours. */
+    Hit capture_{};
+    /** @brief Élément survolé lors de la dernière image. */
+    Hit hovered_{};
+    /** @brief Durée de survol continu de hovered_, en secondes. */
+    double hoverSeconds_{};
+    /** @brief Élément décrit par l'info-bulle, conservé pendant le fondu de sortie. */
+    Hit tooltipShown_{};
+    /** @brief Opacité courante de l'info-bulle, de 0 à 1. */
+    double tooltipAlpha_{};
+    /** @brief Masque l'info-bulle après un clic jusqu'à ce que le pointeur change d'élément. */
+    bool tooltipSuppressed_{};
+    /** @brief Ressort de l'échelle du bouton rond. */
+    SpringState button_{1.0, 0.0};
+    /** @brief Ressorts de l'échelle des tuiles. */
+    std::array<SpringState, kToolTileCount> tiles_{
+        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0},
+        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0}};
+    /** @brief Phase de la respiration de la tuile active, en secondes dans [0, période[. */
+    double breathSeconds_{};
+    /** @brief Vue calculée lors du dernier update. */
+    ToolbarView view_{};
+};
+
+} // namespace tinytracks::ui

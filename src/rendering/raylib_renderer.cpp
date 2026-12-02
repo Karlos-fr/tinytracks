@@ -1,22 +1,28 @@
 /**
  * @file raylib_renderer.cpp
- * @brief Dessine le premier plateau navigable et le menu au moyen de Raylib.
+ * @brief Dessine le plateau, la barre d'outils animée et ses vignettes au moyen de Raylib.
  */
 #include "raylib_renderer.hpp"
 
 #include "railway/rail_catalog.hpp"
 #include "simulation/train.hpp"
+#include "ui/theme.hpp"
 
 #include <raylib.h>
 #include <raymath.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <numbers>
 #include <string>
 #include <system_error>
+#include <vector>
 
 namespace {
 
@@ -31,7 +37,7 @@ Vector3 toRaylib(tinytracks::core::Vec3 vector) noexcept {
 }
 
 /**
- * @brief Convertit un rectangle de layout en rectangle Raylib.
+ * @brief Convertit un rectangle d'interface en rectangle Raylib.
  * @param rect Rectangle en pixels logiques.
  * @return Rectangle Raylib.
  */
@@ -41,37 +47,98 @@ Rectangle toRaylib(tinytracks::ui::Rect rect) noexcept {
 }
 
 /**
- * @brief Dessine un texte UTF-8 centré en réduisant sa taille si le layout l'exige.
- * @param text Texte traduit.
- * @param bounds Rectangle réservé au libellé.
- * @param nominalSize Taille nominale en pixels.
- * @param color Couleur du texte.
- * @return Aucun (void).
+ * @brief Convertit une couleur du thème en couleur Raylib, en atténuant son opacité.
+ * @param color Couleur RGBA 8 bits du thème.
+ * @param alpha Facteur d'opacité supplémentaire, borné à [0, 1].
+ * @return Couleur Raylib.
  */
-void drawLabel(std::string_view text, tinytracks::ui::Rect bounds, double nominalSize,
-               Color color) {
-    const std::string owned(text);
-    int size = std::max(8, static_cast<int>(nominalSize));
-    while (size > 8 && MeasureText(owned.c_str(), size) > bounds.width - 6.0) {
-        --size;
-    }
-    const int width = MeasureText(owned.c_str(), size);
-    DrawText(owned.c_str(), static_cast<int>(bounds.x + (bounds.width - width) * 0.5),
-             static_cast<int>(bounds.y + (bounds.height - size) * 0.5), size, color);
+Color toColor(tinytracks::ui::theme::Rgba color, double alpha = 1.0) noexcept {
+    const double factor = std::clamp(alpha, 0.0, 1.0);
+    return {color.r, color.g, color.b,
+            static_cast<unsigned char>(std::lround(static_cast<double>(color.a) * factor))};
 }
 
 /**
- * @brief Dessine un bouton du menu avec son libellé traduit.
- * @param bounds Rectangle interactif du bouton.
- * @param text Texte traduit.
- * @param size Taille nominale du texte.
- * @param background Couleur de fond reflétant l'état du bouton.
+ * @brief Construit un rectangle de taille donnée centré sur un point.
+ * @param center Centre en pixels logiques.
+ * @param width Largeur en pixels logiques.
+ * @param height Hauteur en pixels logiques.
+ * @return Rectangle Raylib centré.
+ */
+Rectangle centeredRect(Vector2 center, float width, float height) noexcept {
+    return {center.x - width * 0.5F, center.y - height * 0.5F, width, height};
+}
+
+/**
+ * @brief Dessine un rectangle aux coins arrondis d'un rayon exprimé en pixels.
+ * @param rect Rectangle à remplir.
+ * @param radius Rayon des coins en pixels, réduit si le rectangle est trop petit.
+ * @param color Couleur de remplissage.
  * @return Aucun (void).
  */
-void drawButton(tinytracks::ui::Rect bounds, std::string_view text, double size,
-                Color background = Color{235, 231, 217, 255}) {
-    DrawRectangleRounded(toRaylib(bounds), 0.22F, 8, background);
-    drawLabel(text, bounds, size, Color{51, 65, 66, 255});
+void fillRounded(Rectangle rect, float radius, Color color) {
+    const float shortest = std::min(rect.width, rect.height);
+    if (shortest <= 0.0F || color.a == 0) {
+        return;
+    }
+    DrawRectangleRounded(rect, std::min(1.0F, 2.0F * radius / shortest), 24, color);
+}
+
+/**
+ * @brief Dessine une ombre portée douce sous un rectangle arrondi, en trois couches.
+ * @param rect Rectangle qui projette l'ombre.
+ * @param radius Rayon des coins en pixels.
+ * @param scale Échelle de l'interface, pour le décalage et le flou.
+ * @param alpha Opacité globale de l'élément, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawSoftShadow(Rectangle rect, float radius, float scale, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    const float offset = static_cast<float>(theme::kShadowOffset) * scale;
+    // Couches de plus en plus larges et transparentes : un flou bon marché, sans shader.
+    constexpr std::array<float, 3> kSpread{0.0F, 1.5F, 3.0F};
+    constexpr std::array<double, 3> kWeight{0.5, 0.3, 0.2};
+    for (std::size_t layer = 0; layer < kSpread.size(); ++layer) {
+        const float spread = kSpread[layer] * scale;
+        fillRounded({rect.x - spread, rect.y + offset - spread * 0.5F, rect.width + 2.0F * spread,
+                     rect.height + 2.0F * spread},
+                    radius + spread, toColor(theme::kShadow, alpha * kWeight[layer] * 1.6));
+    }
+}
+
+/**
+ * @brief Dessine une ombre portée douce sous un disque.
+ * @param center Centre du disque.
+ * @param radius Rayon du disque en pixels.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité globale, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawSoftCircleShadow(Vector2 center, float radius, float scale, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    const float offset = static_cast<float>(theme::kShadowOffset) * scale;
+    constexpr std::array<float, 3> kSpread{0.0F, 1.5F, 3.0F};
+    constexpr std::array<double, 3> kWeight{0.5, 0.3, 0.2};
+    for (std::size_t layer = 0; layer < kSpread.size(); ++layer) {
+        DrawCircleV({center.x, center.y + offset}, radius + kSpread[layer] * scale,
+                    toColor(theme::kShadow, alpha * kWeight[layer] * 1.6));
+    }
+}
+
+/**
+ * @brief Dessine un triangle quel que soit le sens de ses sommets.
+ *
+ * Raylib élimine les triangles 2D dans le sens horaire ; dessiner les deux ordres évite d'avoir
+ * à raisonner sur l'orientation, un seul des deux étant effectivement rasterisé.
+ * @param first Premier sommet.
+ * @param second Deuxième sommet.
+ * @param third Troisième sommet.
+ * @param color Couleur de remplissage.
+ * @return Aucun (void).
+ */
+void fillTriangle(Vector2 first, Vector2 second, Vector2 third, Color color) {
+    DrawTriangle(first, second, third, color);
+    DrawTriangle(first, third, second, color);
 }
 
 /**
@@ -98,11 +165,14 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
                     tint);
     };
     for (const auto &rail : frame.rails) {
-        drawRail(rail, frame.selectedRail == rail.id ? Color{255, 210, 80, 255} : WHITE);
+        drawRail(rail,
+                 frame.selectedRail == rail.id ? toColor(tinytracks::ui::theme::kHoney) : WHITE);
     }
     if (frame.preview) {
-        drawRail(*frame.preview,
-                 frame.previewAllowed ? Color{120, 255, 150, 180} : Color{255, 90, 90, 180});
+        // Teintes douces de la palette : sauge si la pose est possible, rose terre sinon.
+        drawRail(*frame.preview, frame.previewAllowed
+                                     ? toColor(tinytracks::ui::theme::kSage, 0.75)
+                                     : toColor(tinytracks::ui::theme::kRose, 0.75));
     }
 }
 
@@ -193,59 +263,269 @@ void drawWorldScene(const tinytracks::rendering::RenderFrame &frame, const Model
 }
 
 /**
- * @brief Dessine les widgets du socle selon leur layout commun.
- * @param frame Données de menu, textes et valeur du zoom.
+ * @brief Dessine l'icône du bouton rond : un petit tronçon de voie stylisé (rails et traverses).
+ * @param center Centre du bouton.
+ * @param size Échelle d'affichage du bouton (échelle d'interface × animation).
+ * @param color Couleur de l'icône.
  * @return Aucun (void).
  */
-void drawMenu(const tinytracks::rendering::RenderFrame &frame) {
-    const auto &menu = frame.menu;
-    if (!menu.visible) {
-        return;
+void drawRailIcon(Vector2 center, float size, Color color) {
+    const float tieWidth = 4.0F * size;
+    const float tieHeight = 20.0F * size;
+    for (const float offset : {-9.0F, 0.0F, 9.0F}) {
+        fillRounded(centeredRect({center.x + offset * size, center.y}, tieWidth, tieHeight),
+                    tieWidth * 0.5F, color);
     }
-    DrawRectangleRounded(toRaylib(menu.panel), 0.08F, 8, Color{65, 87, 85, 245});
-    drawLabel(frame.title, menu.title, menu.textSize * 1.15, RAYWHITE);
-    drawButton(menu.language, frame.language, menu.textSize);
-    drawButton(menu.recenter, frame.recenter, menu.textSize);
-    drawButton(menu.orbit, frame.orbit, menu.textSize);
-    drawLabel(frame.zoomLabel, menu.zoomLabel, menu.textSize, RAYWHITE);
-    const auto track = toRaylib(menu.zoomTrack);
-    DrawRectangleRounded(
-        {track.x, track.y + track.height * 0.38F, track.width, track.height * 0.24F}, 0.9F, 8,
-        Color{166, 188, 167, 255});
-    DrawCircleV({track.x + track.width * static_cast<float>(frame.zoomFraction),
-                 track.y + track.height * 0.5F},
-                track.height * 0.32F, Color{242, 206, 132, 255});
-    if (menu.editorVisible) {
-        drawLabel(frame.paletteLabel, menu.paletteTitle, menu.textSize * 0.85, RAYWHITE);
-        for (std::size_t index = 0; index < menu.pieces.size(); ++index) {
-            const Color background =
-                frame.activePiece == index ? Color{242, 206, 132, 255} : Color{235, 231, 217, 255};
-            drawButton(menu.pieces[index], frame.pieceLabels[index], menu.textSize * 0.78,
-                       background);
-        }
-        drawButton(menu.rotatePiece, frame.rotatePieceLabel, menu.textSize * 0.82);
-        drawButton(menu.deletePiece, frame.deletePieceLabel, menu.textSize * 0.82,
-                   frame.selectedRail ? Color{242, 206, 132, 255} : Color{190, 190, 180, 255});
+    const float railLength = 28.0F * size;
+    const float railThickness = 3.6F * size;
+    for (const float offset : {-5.5F, 5.5F}) {
+        fillRounded(centeredRect({center.x, center.y + offset * size}, railLength, railThickness),
+                    railThickness * 0.5F, color);
     }
 }
 
 /**
- * @brief Dessine la ligne d'état et le rappel des touches de la locomotive, en bas à droite.
- * @param frame Textes traduits de l'image.
+ * @brief Dessine une flèche circulaire tournant dans le sens horaire.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
  * @return Aucun (void).
  */
-void drawTrainStatus(const tinytracks::rendering::RenderFrame &frame) {
-    constexpr int kMargin = 12;
-    constexpr int kSize = 18;
-    const std::string status(frame.trainStatus);
-    const std::string help(frame.trainHelp);
-    const int bottom = GetScreenHeight() - kMargin;
-    const int right = GetScreenWidth() - kMargin;
-    const Color color{51, 65, 66, 255};
-    DrawText(help.c_str(), right - MeasureText(help.c_str(), kSize - 4), bottom - (kSize - 4),
-             kSize - 4, color);
-    DrawText(status.c_str(), right - MeasureText(status.c_str(), kSize),
-             bottom - (kSize - 4) - kSize - 4, kSize, color);
+void drawRotateIcon(Vector2 center, float size, Color color) {
+    const float radius = 10.0F * size;
+    const float thickness = 3.6F * size;
+    constexpr float kStart = 20.0F;
+    constexpr float kEnd = 290.0F;
+    DrawRing(center, radius - thickness * 0.5F, radius + thickness * 0.5F, kStart, kEnd, 40, color);
+    DrawCircleV({center.x + radius * std::cos(kStart * DEG2RAD),
+                 center.y + radius * std::sin(kStart * DEG2RAD)},
+                thickness * 0.5F, color);
+    // Pointe de flèche à l'extrémité de l'arc, orientée selon la tangente (sens horaire à l'écran).
+    const float angle = kEnd * DEG2RAD;
+    const Vector2 radial{std::cos(angle), std::sin(angle)};
+    const Vector2 tangent{-radial.y, radial.x};
+    const Vector2 base{center.x + radial.x * radius, center.y + radial.y * radius};
+    const float head = 6.5F * size;
+    const float length = 7.0F * size;
+    fillTriangle({base.x + radial.x * head, base.y + radial.y * head},
+                 {base.x - radial.x * head, base.y - radial.y * head},
+                 {base.x + tangent.x * length, base.y + tangent.y * length}, color);
+}
+
+/**
+ * @brief Dessine une petite corbeille aux formes arrondies.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param background Couleur du fond, utilisée pour creuser les rainures du corps.
+ * @return Aucun (void).
+ */
+void drawTrashIcon(Vector2 center, float size, Color color, Color background) {
+    const Rectangle body =
+        centeredRect({center.x, center.y + 3.5F * size}, 17.0F * size, 19.0F * size);
+    fillRounded(body, 4.0F * size, color);
+    fillRounded(centeredRect({center.x, center.y - 8.5F * size}, 24.0F * size, 4.0F * size),
+                2.0F * size, color);
+    fillRounded(centeredRect({center.x, center.y - 11.5F * size}, 9.0F * size, 5.0F * size),
+                2.0F * size, color);
+    for (const float offset : {-4.0F, 0.0F, 4.0F}) {
+        fillRounded(centeredRect({center.x + offset * size, center.y + 4.0F * size}, 2.0F * size,
+                                 11.0F * size),
+                    1.0F * size, background);
+    }
+}
+
+/**
+ * @brief Dessine une tuile de la barre : fond, anneau actif et contenu (vignette ou icône).
+ * @param tile Apparence animée de la tuile.
+ * @param thumbnail Vignette de la pièce, ou nullptr pour une commande.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du contenu du panneau, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawTile(const tinytracks::ui::ToolbarTileView &tile, const Texture2D *thumbnail, float scale,
+              double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    using tinytracks::ui::ToolKind;
+    const auto center = tile.bounds.center();
+    const float zoom = static_cast<float>(tile.scale);
+    const Vector2 middle{static_cast<float>(center.x), static_cast<float>(center.y - tile.lift)};
+    const float side = static_cast<float>(tile.bounds.width) * zoom;
+    const Rectangle rect = centeredRect(middle, side, side);
+    const float radius = static_cast<float>(theme::kCornerRadius) * scale * zoom;
+    if (tile.hovered || tile.active) {
+        drawSoftShadow(rect, radius, scale * 0.7F, alpha);
+    }
+    const auto background = tile.active ? theme::kHoneyLight : theme::kCreamLight;
+    fillRounded(rect, radius, toColor(background, alpha));
+    if (tile.active) {
+        const float ring = 3.0F * scale;
+        DrawRectangleRoundedLinesEx(
+            {rect.x + ring * 0.5F, rect.y + ring * 0.5F, rect.width - ring, rect.height - ring},
+            std::min(1.0F, 2.0F * radius / side), 24, ring, toColor(theme::kHoney, alpha));
+    }
+    const float iconScale = scale * zoom;
+    if (tile.kind == ToolKind::Piece) {
+        if (thumbnail != nullptr) {
+            const float inner = side * 0.86F;
+            const auto width = static_cast<float>(thumbnail->width);
+            const auto height = static_cast<float>(thumbnail->height);
+            // Les RenderTexture sont stockées à l'envers : hauteur source négative.
+            DrawTexturePro(*thumbnail, {0.0F, 0.0F, width, -height},
+                           centeredRect(middle, inner, inner), {0.0F, 0.0F}, 0.0F,
+                           toColor({255, 255, 255, 255}, alpha));
+        }
+        return;
+    }
+    if (tile.kind == ToolKind::Rotate) {
+        drawRotateIcon(middle, iconScale, toColor(theme::kTextBrown, alpha));
+        return;
+    }
+    const auto ink = !tile.enabled  ? theme::kDisabled
+                     : tile.hovered ? theme::kRose
+                                    : theme::kTextBrown;
+    drawTrashIcon(middle, iconScale, toColor(ink, alpha), toColor(background, alpha));
+}
+
+/**
+ * @brief Dessine l'info-bulle traduite sous l'élément survolé, avec sa pointe.
+ * @param frame Image contenant la vue de la barre et le texte traduit.
+ * @param font Police de l'interface.
+ * @return Aucun (void).
+ */
+void drawTooltip(const tinytracks::rendering::RenderFrame &frame, const Font &font) {
+    namespace theme = tinytracks::ui::theme;
+    const auto &view = frame.toolbar;
+    if (view.tooltipAlpha <= 0.0 || frame.tooltip.empty()) {
+        return;
+    }
+    const auto scale = static_cast<float>(view.layout.scale);
+    const double alpha = view.tooltipAlpha;
+    const std::string text(frame.tooltip);
+    const float fontSize = std::round(static_cast<float>(theme::kTooltipTextSize) * scale);
+    const Vector2 measured = MeasureTextEx(font, text.c_str(), fontSize, 0.0F);
+    const float padX = 12.0F * scale;
+    const float padY = 6.0F * scale;
+    const float tip = 7.0F * scale;
+    const float width = measured.x + 2.0F * padX;
+    const float height = measured.y + 2.0F * padY;
+    const auto anchorX = static_cast<float>(view.tooltipAnchor.x);
+    const auto anchorY = static_cast<float>(view.tooltipAnchor.y + view.tooltipOffset);
+    const float margin = 4.0F * scale;
+    const float right = std::max(margin, static_cast<float>(GetScreenWidth()) - width - margin);
+    const float x = std::clamp(anchorX - width * 0.5F, margin, right);
+    const Rectangle bubble{std::round(x), std::round(anchorY + tip), std::round(width),
+                           std::round(height)};
+    const float radius = 10.0F * scale;
+    drawSoftShadow(bubble, radius, scale * 0.8F, alpha);
+    const Color fill = toColor(theme::kCreamLight, alpha);
+    fillRounded(bubble, radius, fill);
+    fillTriangle({anchorX, anchorY + 0.5F}, {anchorX - tip, bubble.y + 1.0F},
+                 {anchorX + tip, bubble.y + 1.0F}, fill);
+    DrawTextEx(font, text.c_str(), {bubble.x + padX, std::round(bubble.y + padY)}, fontSize, 0.0F,
+               toColor(theme::kTextBrown, alpha));
+}
+
+/**
+ * @brief Dessine le panneau dépliable, ses tuiles et le bouton rond par-dessus.
+ * @param frame Image contenant la vue de la barre et les identifiants des pièces.
+ * @param thumbnails Vignettes des pièces indexées par identifiant catalogue.
+ * @return Aucun (void).
+ */
+void drawToolbar(const tinytracks::rendering::RenderFrame &frame,
+                 const std::map<std::string, RenderTexture2D, std::less<>> &thumbnails) {
+    namespace theme = tinytracks::ui::theme;
+    const auto &view = frame.toolbar;
+    const auto &layout = view.layout;
+    if (!layout.visible) {
+        return;
+    }
+    const auto scale = static_cast<float>(layout.scale);
+    if (view.panelAlpha > 0.0) {
+        const Rectangle panel = toRaylib(view.panel);
+        // Pilule : l'extrémité gauche est concentrique au bouton rond.
+        const float radius = panel.height * 0.5F;
+        drawSoftShadow(panel, radius, scale, view.panelAlpha);
+        fillRounded(panel, radius, toColor(theme::kCream, view.panelAlpha));
+    }
+    if (view.contentAlpha > 0.0) {
+        // Découpe horizontale seulement : une tuile grossie peut dépasser en hauteur.
+        BeginScissorMode(static_cast<int>(view.panel.x), 0,
+                         static_cast<int>(std::ceil(view.panel.width)), GetScreenHeight());
+        const Rectangle separator = toRaylib(layout.separator);
+        fillRounded(separator, separator.width * 0.5F,
+                    toColor(theme::kWood, view.contentAlpha * 0.7));
+        // Les tuiles survolées sont dessinées en dernier pour passer au-dessus de leurs voisines.
+        for (const bool front : {false, true}) {
+            for (std::size_t index = 0; index < view.tiles.size(); ++index) {
+                const auto &tile = view.tiles[index];
+                const bool raised = tile.hovered || tile.scale > 1.001;
+                if (raised != front) {
+                    continue;
+                }
+                const Texture2D *thumbnail = nullptr;
+                if (index < frame.pieceModels.size()) {
+                    const auto found = thumbnails.find(frame.pieceModels[index]);
+                    if (found != thumbnails.end()) {
+                        thumbnail = &found->second.texture;
+                    }
+                }
+                drawTile(tile, thumbnail, scale, view.contentAlpha);
+            }
+        }
+        EndScissorMode();
+    }
+    const Vector2 center{static_cast<float>(layout.buttonCenter.x),
+                         static_cast<float>(layout.buttonCenter.y)};
+    const float buttonScale = static_cast<float>(view.buttonScale);
+    const float radius = static_cast<float>(layout.buttonRadius) * buttonScale;
+    drawSoftCircleShadow(center, radius, scale, 1.0);
+    DrawCircleV(center, radius, toColor(view.open ? theme::kSageDark : theme::kSage));
+    drawRailIcon(center, scale * buttonScale, toColor(theme::kCreamLight));
+}
+
+/** @brief Cadrage d'une vignette : caméra orthographique ajustée à la boîte d'une pièce. */
+struct ThumbnailShot {
+    /** @brief Caméra orthographique dont fovy est la hauteur visible, en unités du monde. */
+    Camera3D camera{};
+};
+
+/**
+ * @brief Cadre une boîte englobante sous une caméra orthographique de trois-quarts.
+ * @param box Boîte englobante du modèle, en unités du monde.
+ * @param yaw Azimut de l'observateur autour de Y, en radians.
+ * @param pitch Inclinaison de l'observateur au-dessus du sol, en radians.
+ * @return Caméra centrée sur la projection de la boîte, avec une petite marge.
+ */
+ThumbnailShot frameBox(const BoundingBox &box, float yaw, float pitch) {
+    const Vector3 toViewer{std::cos(pitch) * std::sin(yaw), std::sin(pitch),
+                           std::cos(pitch) * std::cos(yaw)};
+    const Vector3 forward = Vector3Negate(toViewer);
+    const Vector3 right = Vector3Normalize(Vector3CrossProduct(forward, {0.0F, 1.0F, 0.0F}));
+    const Vector3 up = Vector3CrossProduct(right, forward);
+    const Vector3 middle = Vector3Scale(Vector3Add(box.min, box.max), 0.5F);
+    // Étendue de la boîte projetée sur les axes de l'écran.
+    float minU = 0.0F;
+    float maxU = 0.0F;
+    float minV = 0.0F;
+    float maxV = 0.0F;
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vector3 point{(corner & 1) != 0 ? box.max.x : box.min.x,
+                            (corner & 2) != 0 ? box.max.y : box.min.y,
+                            (corner & 4) != 0 ? box.max.z : box.min.z};
+        const Vector3 offset = Vector3Subtract(point, middle);
+        const float u = Vector3DotProduct(offset, right);
+        const float v = Vector3DotProduct(offset, up);
+        minU = std::min(minU, u);
+        maxU = std::max(maxU, u);
+        minV = std::min(minV, v);
+        maxV = std::max(maxV, v);
+    }
+    const Vector3 target = Vector3Add(middle, Vector3Add(Vector3Scale(right, (minU + maxU) * 0.5F),
+                                                         Vector3Scale(up, (minV + maxV) * 0.5F)));
+    const float extent = std::max(0.01F, std::max(maxU - minU, maxV - minV) * 1.06F);
+    return {Camera3D{Vector3Add(target, Vector3Scale(toViewer, 50.0F)), target, up, extent,
+                     CAMERA_ORTHOGRAPHIC}};
 }
 
 } // namespace
@@ -285,6 +565,7 @@ bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
                 return false;
             }
             railModelIds_.push_back(piece.id);
+            pieceIds_.push_back(piece.id);
         }
     } catch (const std::exception &) {
         releaseRailModels();
@@ -324,6 +605,110 @@ void RaylibRenderer::releaseRailModels() noexcept {
         models_.release(id);
     }
     railModelIds_.clear();
+    pieceIds_.clear();
+}
+
+/**
+ * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
+ * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+ * @return Vrai si la police est chargée et possède son atlas de glyphes.
+ */
+bool RaylibRenderer::loadFont(std::string_view applicationDirectory) {
+    const auto path = std::filesystem::path(applicationDirectory) / "assets/fonts/fredoka.ttf";
+    std::error_code fileError;
+    if (!std::filesystem::is_regular_file(path, fileError)) {
+        return false;
+    }
+    // ASCII, Latin-1 et Latin étendu A, plus la ponctuation typographique française usuelle.
+    std::vector<int> codepoints;
+    const auto addRange = [&codepoints](int first, int last) {
+        for (int codepoint = first; codepoint <= last; ++codepoint) {
+            codepoints.push_back(codepoint);
+        }
+    };
+    addRange(0x20, 0x7E);
+    addRange(0xA0, 0xFF);
+    addRange(0x100, 0x17F);
+    for (const int extra : {0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2026, 0x20AC}) {
+        codepoints.push_back(extra);
+    }
+    constexpr int kAtlasSize = 64;
+    font_ = LoadFontEx(path.string().c_str(), kAtlasSize, codepoints.data(),
+                       static_cast<int>(codepoints.size()));
+    if (font_.texture.id == 0 || font_.glyphCount <= 0 || font_.glyphs == nullptr) {
+        UnloadFont(font_);
+        font_ = {};
+        return false;
+    }
+    SetTextureFilter(font_.texture, TEXTURE_FILTER_BILINEAR);
+    fontReady_ = true;
+    return true;
+}
+
+/**
+ * @brief Rend une vignette 3D transparente de chaque pièce du catalogue chargée.
+ * @param none Aucun paramètre.
+ * @return Vrai si toutes les vignettes ont été créées.
+ */
+bool RaylibRenderer::renderThumbnails() {
+    constexpr int kThumbnailSize = 256;
+    // Inclinaison de trois-quarts assez haute pour distinguer courbes et aiguillages.
+    constexpr float kPitch = 0.95F;
+    // Décalage d'azimut appliqué au meilleur cadrage, en radians.
+    constexpr float kYawOffset = 12.0F * DEG2RAD;
+    for (const auto &id : pieceIds_) {
+        const auto *resource = dynamic_cast<const RaylibModel *>(models_.get(id));
+        if (resource == nullptr) {
+            return false;
+        }
+        const Model &model = resource->model();
+        const BoundingBox box = GetModelBoundingBox(model);
+        // On cherche l'azimut qui remplit le mieux la vignette carrée (pièce dans l'axe de la
+        // tuile), puis on le décale un peu pour une pose de trois-quarts plus vivante.
+        float bestYaw = 0.0F;
+        float bestSize = frameBox(box, 0.0F, kPitch).camera.fovy;
+        for (int step = 1; step < 72; ++step) {
+            const float yaw = static_cast<float>(step) * 2.5F * DEG2RAD;
+            const float size = frameBox(box, yaw, kPitch).camera.fovy;
+            if (size < bestSize * 0.999F) {
+                bestYaw = yaw;
+                bestSize = size;
+            }
+        }
+        const Camera3D camera = frameBox(box, bestYaw + kYawOffset, kPitch).camera;
+        const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
+        if (!IsRenderTextureValid(texture)) {
+            return false;
+        }
+        auto &stored = thumbnails_.emplace(id, texture).first->second;
+        BeginTextureMode(stored);
+        // Fond transparent teinté crème : le filtrage des bords tend vers le fond des tuiles.
+        ClearBackground(toColor(ui::theme::kCreamLight, 0.0));
+        BeginMode3D(camera);
+        DrawModel(model, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
+        EndMode3D();
+        EndTextureMode();
+        GenTextureMipmaps(&stored.texture);
+        SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
+    }
+    return true;
+}
+
+/**
+ * @brief Libère la police et les vignettes de l'interface ; à appeler avant CloseWindow.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::releaseInterface() noexcept {
+    for (const auto &entry : thumbnails_) {
+        UnloadRenderTexture(entry.second);
+    }
+    thumbnails_.clear();
+    if (fontReady_) {
+        UnloadFont(font_);
+        font_ = {};
+        fontReady_ = false;
+    }
 }
 
 /**
@@ -362,6 +747,16 @@ bool RaylibRenderer::open() {
             close();
             return false;
         }
+        if (!loadFont(GetApplicationDirectory())) {
+            TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
+            close();
+            return false;
+        }
+        if (!renderThumbnails()) {
+            TraceLog(LOG_ERROR, "TinyTracks: vignettes des pieces impossibles a creer");
+            close();
+            return false;
+        }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
@@ -380,6 +775,7 @@ bool RaylibRenderer::open() {
 void RaylibRenderer::close() noexcept {
     if (open_) {
         // Détruire les ressources GPU AVANT le contexte Raylib.
+        releaseInterface();
         releaseRailModels();
         models_.release("prototype.pastel");
         prototypeReady_ = false;
@@ -480,14 +876,14 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         return;
     }
     BeginDrawing();
-    ClearBackground(Color{232, 235, 220, 255});
+    ClearBackground(toColor(ui::theme::kBackground));
     const auto *resource = prototypeReady_
                                ? dynamic_cast<const RaylibModel *>(models_.get("prototype.pastel"))
                                : nullptr;
     drawWorldScene(frame, resource ? &resource->model() : nullptr, models_);
-    drawMenu(frame);
-    if (frame.scene == SceneKind::Board) {
-        drawTrainStatus(frame);
+    drawToolbar(frame, thumbnails_);
+    if (fontReady_) {
+        drawTooltip(frame, font_);
     }
     EndDrawing();
 }

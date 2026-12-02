@@ -1,6 +1,6 @@
 /**
  * @file game_session.hpp
- * @brief Orchestre horloge, entrées, caméra, menu, édition et simulation sans API graphique.
+ * @brief Orchestre horloge, entrées, caméra, barre d'outils, édition et simulation, sans GPU.
  */
 #pragma once
 
@@ -12,17 +12,15 @@
 #include "railway/demo_circuit.hpp"
 #include "rendering/renderer.hpp"
 #include "simulation/simulation.hpp"
+#include "ui/toolbar.hpp"
 #include "world/flat_board.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <optional>
 #include <span>
 #include <stdexcept>
-#include <string>
 #include <string_view>
 #include <utility>
 
@@ -70,7 +68,7 @@ public:
             }
         }
         input_.reset();
-        menu_.reset();
+        toolbar_.reset();
         selected_.reset();
         simulation_.reset();
         vehicleCount_ = 0;
@@ -96,7 +94,7 @@ public:
         if (!lifecycle.active || !lifecycle.graphicsReady) {
             loop_.pause();
             input_.reset();
-            menu_.reset();
+            toolbar_.releasePointer();
             return false;
         }
         if (loop_.state() == AppState::Paused) {
@@ -121,15 +119,18 @@ public:
             effective.pointer = raw.pointer;
         }
         const auto actions = input_.map(effective);
-        const auto layout = ui::makeMenuLayout(viewport);
-        const auto controls = menu_.process(layout, actions);
-        applyViewControls(controls, actions);
+        const auto controls =
+            toolbar_.update({editor_.activePiece(), editor_.selectedRail().has_value()}, actions,
+                            viewport, seconds);
+        if (actions.recenter) {
+            camera_.recenter();
+        }
         applyTrainControls(actions);
         if (!applyEditorControls(controls, actions, viewport)) {
             return false;
         }
         camera_.update(seconds);
-        draw(layout, batch->interpolation);
+        draw(batch->interpolation);
         return true;
     }
 
@@ -152,7 +153,7 @@ public:
         services_ = {};
         editor_.clear();
         input_.reset();
-        menu_.reset();
+        toolbar_.reset();
     }
 
 private:
@@ -214,83 +215,73 @@ private:
     }
 
     /**
-     * @brief Prépare les pièces de matériel roulant et la ligne d'état traduite de l'image.
+     * @brief Prépare les pièces de matériel roulant de l'image.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void updateTrainView() {
         vehicleCount_ = 0;
         const auto &train = simulation_.train();
-        if (train) {
-            const auto parts =
-                train->vehicleInstances(editor_.catalog(), editor_.railList(), editor_.network());
-            if (parts) {
-                vehicles_ = *parts;
-                vehicleCount_ = vehicles_.size();
-            }
-        }
         if (!train) {
-            trainStatus_ = std::string(catalogs_.text("ui.train.absent"));
             return;
         }
-        std::array<char, 32> speed{};
-        std::snprintf(speed.data(), speed.size(), "%.1f", train->speed());
-        std::string speedText = speed.data();
-        if (catalogs_.locale() == i18n::Locale::French) {
-            std::ranges::replace(speedText, '.', ',');
+        const auto parts =
+            train->vehicleInstances(editor_.catalog(), editor_.railList(), editor_.network());
+        if (parts) {
+            vehicles_ = *parts;
+            vehicleCount_ = vehicles_.size();
         }
-        const auto text = catalogs_.format("ui.train.status", {{"speed", speedText}});
-        trainStatus_ = text ? *text : std::string(catalogs_.text("ui.train.status"));
     }
 
     /**
-     * @brief Applique la langue et les commandes de caméra issues du menu et du clavier.
-     * @param controls Actions produites par le menu pour cette image.
-     * @param actions Gestes normalisés de cette image.
-     * @return Aucun (void).
+     * @brief Retourne la clé de traduction de l'info-bulle à afficher.
+     * @param view Vue de la barre calculée pour cette image.
+     * @return Clé stable, ou chaîne vide sans info-bulle.
      */
-    void applyViewControls(const ui::MenuActions &controls, const platform::InputActions &actions) {
-        if (controls.toggleLanguage) {
-            catalogs_.setLocale(catalogs_.locale() == i18n::Locale::French ? i18n::Locale::English
-                                                                           : i18n::Locale::French);
+    [[nodiscard]] static std::string_view tooltipKey(const ui::ToolbarView &view) noexcept {
+        if (view.tooltipTarget == ui::TooltipTarget::Button) {
+            return "ui.toolbar.toggle";
         }
-        if (controls.recenter || actions.recenter) {
-            camera_.recenter();
+        if (view.tooltipTarget != ui::TooltipTarget::Tile) {
+            return {};
         }
-        if (controls.orbit) {
-            camera_.orbit({-65.0, 0.0});
+        switch (ui::toolKind(view.tooltipTile)) {
+        case ui::ToolKind::Piece:
+            return editor::kPalettePieces[view.tooltipTile];
+        case ui::ToolKind::Rotate:
+            return "ui.toolbar.rotate";
+        case ui::ToolKind::Delete:
+            return "ui.toolbar.delete";
         }
-        if (controls.zoom) {
-            camera_.setZoomFraction(*controls.zoom);
-        }
+        return {};
     }
 
     /**
-     * @brief Transmet palette, rotation, suppression, aperçu, tap et annulation à l'éditeur.
-     * @param controls Actions produites par le menu pour cette image.
+     * @brief Transmet palette, rotation, suppression, aperçu, caméra, tap et annulation.
+     * @param controls Actions produites par la barre d'outils pour cette image.
      * @param actions Gestes normalisés de cette image.
      * @param viewport Dimensions de la surface, pour le picking du sol.
      * @return Faux si l'éditeur signale un graphe incohérent.
      */
-    bool applyEditorControls(const ui::MenuActions &controls, const platform::InputActions &actions,
-                             core::Viewport viewport) {
+    bool applyEditorControls(const ui::ToolbarActions &controls,
+                             const platform::InputActions &actions, core::Viewport viewport) {
         if (controls.piece) {
             editor_.selectPiece(*controls.piece);
         }
-        if (controls.rotatePiece || actions.rotate) {
+        if (controls.rotate || actions.rotate) {
             editor_.rotate();
         }
-        if ((controls.deletePiece || actions.remove) && !editor_.removeSelected()) {
+        if ((controls.remove || actions.remove) && !editor_.removeSelected()) {
             return false;
         }
-        // Un pointeur capturé par le menu ne doit ni prévisualiser ni agir sur le plateau.
+        // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau.
         const auto ground =
             controls.consumed ? std::nullopt : camera_.pickGround(actions.pointer, viewport);
         editor_.updatePreview(ground);
         if (!controls.consumed) {
             camera_.pan(actions.pan, viewport);
             camera_.orbit(actions.orbit);
-            camera_.zoom(actions.zoom);
+            camera_.zoomAt(actions.zoom, actions.pointer, viewport);
             if (actions.tap) {
                 // Le point touché est relu après le mouvement de caméra de cette image.
                 selected_ = camera_.pickGround(actions.pointer, viewport);
@@ -308,40 +299,28 @@ private:
 
     /**
      * @brief Transmet au renderer l'état en lecture seule de l'image courante.
-     * @param layout Disposition du menu calculée pour cette image.
      * @param interpolation Fraction de pas restante, dans [0, 1[.
      * @return Aucun (void).
      */
-    void draw(const ui::MenuLayout &layout, double interpolation) {
+    void draw(double interpolation) {
         updateTrainView();
+        const auto &view = toolbar_.view();
+        const auto key = tooltipKey(view);
         const auto &pieces = editor::kPalettePieces;
-        renderer_.draw(
-            {scene_,
-             world::FlatBoard::kHalfExtent,
-             editor_.rails(),
-             editor_.preview(),
-             editor_.previewAllowed(),
-             editor_.selectedRail(),
-             camera_.view(),
-             layout,
-             catalogs_.text("ui.menu.title"),
-             catalogs_.text("ui.menu.language"),
-             catalogs_.text("ui.menu.recenter"),
-             catalogs_.text("ui.menu.orbit"),
-             catalogs_.text("ui.menu.zoom"),
-             catalogs_.text("ui.editor.palette"),
-             {catalogs_.text(pieces[0]), catalogs_.text(pieces[1]), catalogs_.text(pieces[2]),
-              catalogs_.text(pieces[3]), catalogs_.text(pieces[4])},
-             catalogs_.text("ui.editor.rotate"),
-             catalogs_.text("ui.editor.delete"),
-             editor_.activePiece(),
-             camera_.zoomFraction(),
-             selected_,
-             simulation_.ticks(),
-             interpolation,
-             std::span<const core::VehicleInstance>(vehicles_.data(), vehicleCount_),
-             trainStatus_,
-             catalogs_.text("ui.train.help")});
+        renderer_.draw({scene_,
+                        world::FlatBoard::kHalfExtent,
+                        editor_.rails(),
+                        editor_.preview(),
+                        editor_.previewAllowed(),
+                        editor_.selectedRail(),
+                        camera_.view(),
+                        view,
+                        {pieces[0], pieces[1], pieces[2], pieces[3], pieces[4]},
+                        key.empty() ? std::string_view{} : catalogs_.text(key),
+                        selected_,
+                        simulation_.ticks(),
+                        interpolation,
+                        std::span<const core::VehicleInstance>(vehicles_.data(), vehicleCount_)});
     }
 
     /** @brief Renderer non propriétaire. */
@@ -360,8 +339,8 @@ private:
     platform::InputMapper input_;
     /** @brief Caméra de la scène. */
     rendering::CameraController camera_;
-    /** @brief Contrôleur de capture du menu. */
-    ui::MenuController menu_;
+    /** @brief Barre d'outils : capture du pointeur, actions et animations. */
+    ui::ToolbarController toolbar_;
     /** @brief Catalogues générés et intégrés au programme. */
     i18n::Catalogs catalogs_{
         {.english = i18n::kEnglish, .french = i18n::kFrench, .pseudo = i18n::kPseudo}};
@@ -371,8 +350,6 @@ private:
     std::array<core::VehicleInstance, simulation::kTrainPartCount> vehicles_{};
     /** @brief Nombre de pièces valides dans vehicles_, zéro sans locomotive. */
     std::size_t vehicleCount_{};
-    /** @brief Ligne d'état traduite de la locomotive, recalculée à chaque image. */
-    std::string trainStatus_;
     /** @brief Attend la fin des gestes maintenus pendant la suspension. */
     bool suppressInput_{};
 };

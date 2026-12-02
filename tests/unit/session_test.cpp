@@ -1,6 +1,6 @@
 /**
  * @file session_test.cpp
- * @brief Recette sans GPU de la localisation, du menu et de la composition applicative.
+ * @brief Recette sans GPU de la localisation, de la barre d'outils et de la session de jeu.
  */
 #include "app/game_session.hpp"
 #include "require_value.hpp"
@@ -50,28 +50,60 @@ void checkCatalogs() {
     using namespace tinytracks::i18n;
     Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
     catalogs.setLocale(resolveLocale("FR-ca"));
-    require(catalogs.text("ui.menu.language") == "Langue : français", "French UTF-8");
+    require(catalogs.text("ui.toolbar.delete") == "Supprimer (Suppr)", "French toolbar text");
+    require(catalogs.text("rail.crossing_90") == "Croisement 90°", "French UTF-8");
     require(catalogs.plural("ui.status.trains", 0).value() == "0 train", "French zero");
     require(catalogs.plural("ui.status.trains", 2).value() == "2 trains", "French plural");
     require(catalogs.format("ui.status.trains.one", {}).error() == FormatError::MissingArgument,
             "missing named argument");
-    require(catalogs.format("ui.menu.title", {{"extra", "1"}}).error() ==
+    require(catalogs.format("ui.toolbar.rotate", {{"extra", "1"}}).error() ==
                 FormatError::ExtraArgument,
             "extra named argument");
     require(catalogs.text("ui.missing") == "ui.missing", "visible missing key");
     Catalogs fallback({.english = kEnglish, .french = {}, .pseudo = kPseudo});
     fallback.setLocale(Locale::French);
-    require(fallback.text("ui.menu.language") == "Language: English", "English fallback");
+    require(fallback.text("ui.toolbar.rotate") == "Rotate (E)", "English fallback");
     catalogs.setLocale(resolveLocale("de-DE"));
     require(catalogs.plural("ui.status.trains", 0).value() == "0 trains", "English zero");
+    require(catalogs.text("ui.toolbar.delete") == "Delete (Del)", "English toolbar text");
     catalogs.setLocale(resolveLocale("qps-ploc"));
-    require(catalogs.text("ui.menu.title").starts_with("[!!"), "pseudo locale");
+    require(catalogs.text("ui.toolbar.rotate").starts_with("[!!"), "pseudo locale");
     require(catalogs.plural("ui.status.trains", 2)->find('2') != std::string::npos,
             "pseudo parameters");
 }
 
 /**
- * @brief Vérifie la capture UI, la bascule à chaud et le cycle de vie de l'application.
+ * @brief Exécute une image de session avec un pointeur et un bouton principal donnés.
+ * @param session Session testée.
+ * @param raw Entrées brutes, dont le pointeur et le bouton sont modifiés.
+ * @param pointer Position du pointeur en pixels logiques.
+ * @param down Vrai si le bouton principal est enfoncé.
+ * @param seconds Durée réelle de l'image, en secondes.
+ * @return Vrai si une image a été dessinée.
+ */
+bool pointerFrame(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw,
+                  tinytracks::core::Vec2 pointer, bool down, double seconds = 0.0) {
+    raw.pointer = pointer;
+    raw.primaryDown = down;
+    return session.frame(seconds, raw, {800.0, 600.0}, {});
+}
+
+/**
+ * @brief Clique sur un point en trois images : survol, appui et relâchement.
+ * @param session Session testée.
+ * @param raw Entrées brutes réutilisées.
+ * @param pointer Position du clic en pixels logiques.
+ * @return Aucun (void).
+ */
+void clickAt(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw,
+             tinytracks::core::Vec2 pointer) {
+    static_cast<void>(pointerFrame(session, raw, pointer, false));
+    static_cast<void>(pointerFrame(session, raw, pointer, true));
+    static_cast<void>(pointerFrame(session, raw, pointer, false));
+}
+
+/**
+ * @brief Vérifie la capture UI, le tap dans le monde et le cycle de vie de l'application.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -87,28 +119,16 @@ void checkSession() {
     require(renderer.last.scene == tinytracks::rendering::SceneKind::Board &&
                 renderer.last.boardHalfExtent == tinytracks::world::FlatBoard::kHalfExtent,
             "bounded board is the default scene");
-    const auto menu = renderer.last.menu;
-    raw.pointer = {menu.language.x + 5.0, menu.language.y + 5.0};
-    raw.primaryDown = true;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    raw.primaryDown = false;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    require(renderer.last.language == "Langue : français" && !renderer.last.selectedGround,
-            "language button captures pointer");
-    raw.pointer = {menu.zoomTrack.x + 1.0, menu.zoomTrack.y + 1.0};
-    raw.primaryDown = true;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    raw.pointer.x = menu.zoomTrack.x + menu.zoomTrack.width + 100.0;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    raw.primaryDown = false;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    require(renderer.last.zoomFraction > 0.99 && !renderer.last.selectedGround,
-            "slider retains capture outside panel");
-    raw.pointer = {400.0, 300.0};
-    raw.primaryDown = true;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
-    raw.primaryDown = false;
-    static_cast<void>(session.frame(0.0, raw, viewport, {}));
+    require(renderer.last.toolbar.layout.visible && !renderer.last.toolbar.open,
+            "toolbar button visible, bar folded");
+    require(renderer.last.pieceModels[0] == "rail.straight" &&
+                renderer.last.pieceModels[4] == "rail.crossing_90",
+            "tiles name their catalogue models");
+    const auto layout = renderer.last.toolbar.layout;
+    clickAt(session, raw, layout.buttonCenter);
+    require(renderer.last.toolbar.open && !renderer.last.selectedGround,
+            "round button captures the pointer");
+    clickAt(session, raw, {400.0, 300.0});
     const auto selectedBeforePause = tinytracks::testing::requireValue(
         renderer.last.selectedGround, "world tap selects without placement");
     const int draws = renderer.draws;
@@ -125,10 +145,6 @@ void checkSession() {
                 renderer.last.selectedGround->z == selectedBeforePause.z,
             "no phantom tap after resume");
     require(!session.frame(0.0, raw, viewport, {true, true, true}), "quit request");
-    const auto small = tinytracks::ui::makeMenuLayout({240.0, 160.0});
-    require(small.visible && small.panel.x + small.panel.width < 240.0 &&
-                small.panel.y + small.panel.height < 160.0,
-            "responsive small viewport");
 
     FakeRenderer demoRenderer;
     tinytracks::app::GameSession demo(demoRenderer, tinytracks::rendering::SceneKind::Diorama);
@@ -137,6 +153,52 @@ void checkSession() {
             "diorama remains a distinct demonstration");
 }
 
+/**
+ * @brief Vérifie le choix de pièce, l'aperçu, le glissement hors tuile et l'info-bulle traduite.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkToolbarInSession() {
+    using tinytracks::platform::RawInput;
+    using tinytracks::ui::kRotateTile;
+    FakeRenderer renderer;
+    tinytracks::app::GameSession session(renderer);
+    RawInput raw{};
+    require(session.init("fr-FR") && pointerFrame(session, raw, {400.0, 300.0}, false),
+            "French session");
+    const auto layout = renderer.last.toolbar.layout;
+    clickAt(session, raw, layout.buttonCenter);
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    require(renderer.last.toolbar.contentAlpha == 1.0, "bar unfolds with real frame time");
+    // Glisser depuis une tuile vers le monde n'active pas la pièce et ne touche pas le plateau.
+    static_cast<void>(pointerFrame(session, raw, layout.tiles[2].center(), true));
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, true));
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
+    require(!renderer.last.toolbar.tiles[2].active && !renderer.last.selectedGround,
+            "drag-off neither picks nor taps");
+    clickAt(session, raw, layout.tiles[1].center());
+    require(renderer.last.toolbar.tiles[1].active && !renderer.last.preview,
+            "tile picks the curve without previewing under the bar");
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
+    require(renderer.last.preview && renderer.last.preview->type.value == "rail.curve_r40",
+            "preview follows the pointer on the board");
+    require(!renderer.last.toolbar.tiles[tinytracks::ui::kDeleteTile].enabled,
+            "delete greyed without selection");
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, layout.tiles[kRotateTile].center(), false, 1.0 / 60.0));
+    }
+    require(renderer.last.toolbar.tooltipTarget == tinytracks::ui::TooltipTarget::Tile &&
+                renderer.last.toolbar.tooltipTile == kRotateTile &&
+                renderer.last.tooltip == "Tourner (E)",
+            "translated tooltip after hovering");
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, layout.tiles[0].center(), false, 1.0 / 60.0));
+    }
+    require(renderer.last.tooltip == "Droit", "piece tooltip uses the catalogue name");
+}
 } // namespace
 
 /**
@@ -148,7 +210,8 @@ int main() {
     try {
         checkCatalogs();
         checkSession();
-        std::cout << "Catalogs, UI capture, application session: PASS\n";
+        checkToolbarInSession();
+        std::cout << "Catalogs, toolbar capture, application session: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

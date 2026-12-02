@@ -145,6 +145,20 @@ void checkCamera() {
     require(std::abs(camera.view().target.x) <= tinytracks::world::FlatBoard::kHalfExtent &&
                 std::abs(camera.view().target.z) <= tinytracks::world::FlatBoard::kHalfExtent,
             "bounded camera target");
+    // Le zoom à la molette garde immobile le point du sol situé sous le curseur.
+    tinytracks::rendering::CameraController focused;
+    const tinytracks::core::Vec2 cursor{620.0, 180.0};
+    const auto aimed = requireValue(focused.pickGround(cursor, viewport), "aimed ground");
+    focused.zoomAt(0.6, cursor, viewport);
+    for (int i = 0; i < 10; ++i) {
+        focused.update(0.25);
+    }
+    const auto kept = requireValue(focused.pickGround(cursor, viewport), "zoomed ground");
+    require(focused.view().verticalSize < 12.0 && std::abs(kept.x - aimed.x) < 1e-6 &&
+                std::abs(kept.z - aimed.z) < 1e-6,
+            "zoom toward cursor");
+    focused.zoomAt(0.3, {std::numeric_limits<double>::quiet_NaN(), 0.0}, viewport);
+    require(std::isfinite(focused.view().target.x), "invalid cursor zoom stays finite");
     require(tinytracks::world::FlatBoard::contains({-64.0, 0.0, 64.0}), "board edges");
     require(!tinytracks::world::FlatBoard::contains({64.01, 0.0, 0.0}), "outside board");
 }

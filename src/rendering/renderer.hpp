@@ -7,7 +7,7 @@
 #include "core/vehicle_instance.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "rendering/camera.hpp"
-#include "ui/menu.hpp"
+#include "ui/toolbar.hpp"
 
 #include <array>
 #include <cstdint>
@@ -42,30 +42,12 @@ struct RenderFrame {
     std::optional<core::InstanceId> selectedRail;
     /** @brief Vue orthographique. */
     CameraView camera;
-    /** @brief Layout du menu. */
-    ui::MenuLayout menu;
-    /** @brief Titre traduit. */
-    std::string_view title;
-    /** @brief Libellé traduit du bouton de langue. */
-    std::string_view language;
-    /** @brief Libellé traduit du recentrage. */
-    std::string_view recenter;
-    /** @brief Libellé traduit de la rotation. */
-    std::string_view orbit;
-    /** @brief Libellé traduit du zoom. */
-    std::string_view zoomLabel;
-    /** @brief Titre traduit de la palette. */
-    std::string_view paletteLabel;
-    /** @brief Noms traduits des cinq types de rails de la palette. */
-    std::array<std::string_view, 5> pieceLabels;
-    /** @brief Libellé traduit de la rotation de pièce. */
-    std::string_view rotatePieceLabel;
-    /** @brief Libellé traduit de la suppression. */
-    std::string_view deletePieceLabel;
-    /** @brief Type actif dans la palette, ou absence. */
-    std::optional<std::size_t> activePiece;
-    /** @brief Valeur du curseur de zoom. */
-    double zoomFraction{};
+    /** @brief État animé de la barre d'outils et de son bouton rond. */
+    ui::ToolbarView toolbar;
+    /** @brief Identifiants catalogue des cinq pièces, pour choisir les vignettes des tuiles. */
+    std::array<std::string_view, ui::kPieceTileCount> pieceModels;
+    /** @brief Texte traduit de l'info-bulle désignée par toolbar.tooltipTarget. */
+    std::string_view tooltip;
     /** @brief Position sélectionnée au sol, sans modification du monde. */
     std::optional<core::Vec3> selectedGround;
     /** @brief Nombre de pas fixes exécutés depuis le démarrage. */
@@ -74,10 +56,6 @@ struct RenderFrame {
     double interpolation{};
     /** @brief Matériel roulant à dessiner après les rails, vide sans locomotive. */
     std::span<const core::VehicleInstance> rollingStock;
-    /** @brief Ligne d'état traduite de la locomotive, vitesse comprise. */
-    std::string_view trainStatus;
-    /** @brief Rappel traduit des touches de conduite. */
-    std::string_view trainHelp;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

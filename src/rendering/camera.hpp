@@ -1,6 +1,6 @@
 /**
  * @file camera.hpp
- * @brief Caméra orthographique et picking au sol sans dépendance à Raylib.
+ * @brief Caméra orthographique pilotée à la souris, amortie, et picking au sol sans Raylib.
  */
 #pragma once
 
@@ -24,7 +24,11 @@ struct CameraView {
     double verticalSize{};
 };
 
-/** @brief Caméra orbitale orthographique lissée et bornée en inclinaison et zoom. */
+/**
+ * @brief Caméra orbitale orthographique lissée et bornée en inclinaison et zoom.
+ *
+ * Les gestes modifient une pose souhaitée ; la pose affichée la rejoint par lissage exponentiel.
+ */
 class CameraController {
 public:
     /**
@@ -75,36 +79,45 @@ public:
     }
 
     /**
-     * @brief Rapproche ou éloigne la caméra sans changer sa projection.
+     * @brief Rapproche ou éloigne la caméra autour de sa cible, sans changer sa projection.
      * @param amount Variation logarithmique, positive pour rapprocher.
      * @return Aucun (void).
      */
     void zoom(double amount) noexcept {
         if (std::isfinite(amount)) {
-            desiredSize_ =
-                std::clamp(desiredSize_ * std::exp(-std::clamp(amount, -5.0, 5.0)), 2.0, 80.0);
+            desiredSize_ = std::clamp(desiredSize_ * std::exp(-std::clamp(amount, -5.0, 5.0)),
+                                      kMinSize, kMaxSize);
         }
     }
 
     /**
-     * @brief Positionne le zoom à partir d'un curseur logarithmique.
-     * @param fraction Position normalisée, zéro éloigné et un rapproché.
+     * @brief Zoome vers le point du sol situé sous le pointeur, qui reste ainsi immobile.
+     *
+     * Le calcul utilise la pose souhaitée pour que plusieurs crans de molette successifs
+     * convergent vers le même point malgré l'amorti de la pose affichée.
+     * @param amount Variation logarithmique, positive pour rapprocher.
+     * @param pixel Position du pointeur dans le viewport, en pixels logiques.
+     * @param viewport Dimensions du viewport en pixels logiques.
      * @return Aucun (void).
      */
-    void setZoomFraction(double fraction) noexcept {
-        if (std::isfinite(fraction)) {
-            desiredSize_ = std::clamp(
-                80.0 * std::exp(-std::clamp(fraction, 0.0, 1.0) * std::log(40.0)), 2.0, 80.0);
+    void zoomAt(double amount, core::Vec2 pixel, core::Viewport viewport) noexcept {
+        const double before = desiredSize_;
+        zoom(amount);
+        if (!(viewport.width > 0.0 && viewport.height > 0.0) || !std::isfinite(viewport.width) ||
+            !std::isfinite(viewport.height) || !std::isfinite(pixel.x) || !std::isfinite(pixel.y) ||
+            desiredSize_ == before) {
+            return;
         }
-    }
-
-    /**
-     * @brief Consulte le zoom cible pour synchroniser un curseur.
-     * @param none Aucun paramètre.
-     * @return Position normalisée du zoom souhaité.
-     */
-    [[nodiscard]] double zoomFraction() const noexcept {
-        return std::clamp(std::log(80.0 / desiredSize_) / std::log(40.0), 0.0, 1.0);
+        // Décalage au sol du point visé par rapport à la cible, proportionnel à la hauteur visible.
+        const double scale = before / viewport.height;
+        const double horizontal = (pixel.x - viewport.width * 0.5) * scale;
+        const double vertical = (pixel.y - viewport.height * 0.5) * scale / std::sin(desiredPitch_);
+        const double shrink = 1.0 - desiredSize_ / before;
+        desiredTarget_.x +=
+            (std::cos(desiredYaw_) * horizontal + std::sin(desiredYaw_) * vertical) * shrink;
+        desiredTarget_.z +=
+            (-std::sin(desiredYaw_) * horizontal + std::cos(desiredYaw_) * vertical) * shrink;
+        clampTarget();
     }
 
     /**
@@ -128,14 +141,19 @@ public:
         if (!std::isfinite(seconds) || seconds <= 0.0) {
             return;
         }
-        const double weight = 1.0 - std::exp(-12.0 * std::min(seconds, 0.25));
-        target_.x += (desiredTarget_.x - target_.x) * weight;
-        target_.z += (desiredTarget_.z - target_.z) * weight;
+        const double clamped = std::min(seconds, 0.25);
+        // Lissage exponentiel : le déplacement suit le pointeur de près, le zoom et l'orbite
+        // glissent un peu plus longtemps, ce qui adoucit les crans de molette sans mollesse.
+        const double panWeight = 1.0 - std::exp(-kPanRate * clamped);
+        const double orbitWeight = 1.0 - std::exp(-kOrbitRate * clamped);
+        const double zoomWeight = 1.0 - std::exp(-kZoomRate * clamped);
+        target_.x += (desiredTarget_.x - target_.x) * panWeight;
+        target_.z += (desiredTarget_.z - target_.z) * panWeight;
         yaw_ = std::remainder(yaw_ + std::remainder(desiredYaw_ - yaw_, 2.0 * std::numbers::pi) *
-                                         weight,
+                                         orbitWeight,
                               2.0 * std::numbers::pi);
-        pitch_ += (desiredPitch_ - pitch_) * weight;
-        size_ += (desiredSize_ - size_) * weight;
+        pitch_ += (desiredPitch_ - pitch_) * orbitWeight;
+        size_ += (desiredSize_ - size_) * zoomWeight;
     }
 
     /**
@@ -173,6 +191,17 @@ public:
     }
 
 private:
+    /** @brief Hauteur visible minimale (zoom le plus proche), en unités du monde. */
+    static constexpr double kMinSize{2.0};
+    /** @brief Hauteur visible maximale (zoom le plus éloigné), en unités du monde. */
+    static constexpr double kMaxSize{80.0};
+    /** @brief Vitesse de convergence du déplacement, en s^-1. */
+    static constexpr double kPanRate{22.0};
+    /** @brief Vitesse de convergence de l'orbite, en s^-1. */
+    static constexpr double kOrbitRate{16.0};
+    /** @brief Vitesse de convergence du zoom, en s^-1. */
+    static constexpr double kZoomRate{12.0};
+
     /**
      * @brief Ramène la cible souhaitée dans les limites configurées.
      * @param none Aucun paramètre.

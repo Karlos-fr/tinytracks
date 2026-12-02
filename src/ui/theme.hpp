@@ -1,0 +1,107 @@
+/**
+ * @file theme.hpp
+ * @brief Palette « cosy » et dimensions de référence de l'interface, sans dépendance graphique.
+ */
+#pragma once
+
+#include <cstdint>
+
+/** @brief Thème visuel commun de l'interface, exprimé en données neutres. */
+namespace tinytracks::ui::theme {
+
+/** @brief Couleur RGBA sur 8 bits par composante, convertie par le backend graphique. */
+struct Rgba {
+    /** @brief Composante rouge, de 0 à 255. */
+    std::uint8_t r{};
+    /** @brief Composante verte, de 0 à 255. */
+    std::uint8_t g{};
+    /** @brief Composante bleue, de 0 à 255. */
+    std::uint8_t b{};
+    /** @brief Opacité, de 0 (transparent) à 255 (opaque). */
+    std::uint8_t a{255};
+};
+
+/** @brief Crème des panneaux (#FFF6E8), légèrement translucide. */
+inline constexpr Rgba kCream{255, 246, 232, 240};
+/** @brief Crème plus clair du fond des tuiles et des info-bulles. */
+inline constexpr Rgba kCreamLight{255, 251, 244, 255};
+/** @brief Fond de la fenêtre : crème un peu plus soutenu que les panneaux. */
+inline constexpr Rgba kBackground{240, 228, 208, 255};
+/** @brief Vert sauge (#8FB996) du bouton principal. */
+inline constexpr Rgba kSage{143, 185, 150, 255};
+/** @brief Vert sauge foncé (#5E8C6A) du bouton lorsque la barre est ouverte. */
+inline constexpr Rgba kSageDark{94, 140, 106, 255};
+/** @brief Bois clair (#C9A27E) des séparateurs. */
+inline constexpr Rgba kWood{201, 162, 126, 255};
+/** @brief Miel (#F2B544), accent de l'élément actif. */
+inline constexpr Rgba kHoney{242, 181, 68, 255};
+/** @brief Fond miel pâle d'une tuile active. */
+inline constexpr Rgba kHoneyLight{255, 236, 200, 255};
+/** @brief Brun (#4A3F35) des textes et icônes. */
+inline constexpr Rgba kTextBrown{74, 63, 53, 255};
+/** @brief Rose terre doux (#E58A7B) de la suppression survolée. */
+inline constexpr Rgba kRose{229, 138, 123, 255};
+/** @brief Brun très atténué d'une commande indisponible. */
+inline constexpr Rgba kDisabled{74, 63, 53, 80};
+/** @brief Ombre portée brune translucide. */
+inline constexpr Rgba kShadow{60, 45, 30, 55};
+
+/** @brief Hauteur de fenêtre, en pixels, pour laquelle l'échelle de l'interface vaut 1. */
+inline constexpr double kReferenceHeight{600.0};
+/** @brief Échelle minimale de l'interface sur une petite fenêtre. */
+inline constexpr double kMinScale{0.75};
+/** @brief Échelle maximale de l'interface sur une grande fenêtre. */
+inline constexpr double kMaxScale{1.6};
+/** @brief Échelle plancher imposée par une fenêtre trop étroite pour la barre complète. */
+inline constexpr double kNarrowScale{0.4};
+/** @brief Marge extérieure du panneau, en pixels à l'échelle 1. */
+inline constexpr double kMargin{10.0};
+/** @brief Diamètre du bouton rond, en pixels à l'échelle 1. */
+inline constexpr double kButtonDiameter{52.0};
+/** @brief Côté d'une tuile carrée, en pixels à l'échelle 1. */
+inline constexpr double kTileSize{58.0};
+/** @brief Espace entre deux tuiles, en pixels à l'échelle 1. */
+inline constexpr double kTileGap{8.0};
+/** @brief Marge intérieure verticale du panneau autour des tuiles, à l'échelle 1. */
+inline constexpr double kPanelPadding{8.0};
+/** @brief Marge intérieure droite du panneau, plus large pour l'extrémité arrondie. */
+inline constexpr double kPanelEndPadding{12.0};
+/** @brief Épaisseur du séparateur vertical, en pixels à l'échelle 1. */
+inline constexpr double kSeparatorWidth{2.0};
+/** @brief Rayon des coins arrondis des tuiles et bulles, en pixels à l'échelle 1. */
+inline constexpr double kCornerRadius{14.0};
+/** @brief Décalage vertical de l'ombre portée, en pixels à l'échelle 1. */
+inline constexpr double kShadowOffset{3.0};
+/** @brief Taille nominale du texte des info-bulles, en pixels à l'échelle 1. */
+inline constexpr double kTooltipTextSize{18.0};
+/** @brief Écart entre le panneau et la pointe de l'info-bulle, à l'échelle 1. */
+inline constexpr double kTooltipGap{4.0};
+/** @brief Glissement vertical de l'info-bulle pendant son fondu, à l'échelle 1. */
+inline constexpr double kTooltipSlide{4.0};
+/** @brief Remontée d'une tuile survolée, en pixels à l'échelle 1. */
+inline constexpr double kTileLift{2.0};
+
+/** @brief Durée du dépliement ou du repli de la barre, en secondes. */
+inline constexpr double kUnfoldSeconds{0.28};
+/** @brief Délai de survol avant l'apparition d'une info-bulle, en secondes. */
+inline constexpr double kTooltipDelay{0.35};
+/** @brief Durée du fondu d'une info-bulle, en secondes. */
+inline constexpr double kTooltipFadeSeconds{0.14};
+/** @brief Échelle du bouton rond survolé. */
+inline constexpr double kButtonHoverScale{1.08};
+/** @brief Échelle du bouton rond enfoncé, avant son rebond. */
+inline constexpr double kButtonPressScale{0.92};
+/** @brief Échelle d'une tuile survolée. */
+inline constexpr double kTileHoverScale{1.1};
+/** @brief Échelle d'une tuile enfoncée. */
+inline constexpr double kTilePressScale{0.95};
+/** @brief Amplitude relative de la respiration de la tuile active. */
+inline constexpr double kBreathAmplitude{0.02};
+/** @brief Période de la respiration de la tuile active, en secondes. */
+inline constexpr double kBreathPeriod{2.6};
+/** @brief Raideur des ressorts des widgets, en s^-2. */
+inline constexpr double kSpringStiffness{420.0};
+/** @brief Amortissement des ressorts des widgets, en s^-1 (rapport d'amortissement ~0,55). */
+inline constexpr double kSpringDamping{22.0};
+
+} // namespace tinytracks::ui::theme

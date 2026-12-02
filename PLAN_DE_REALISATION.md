@@ -110,12 +110,29 @@ Jalon : même jeu qu'en P2.D sur les quatre plateformes, avec un code prêt à r
 
   **Recette Windows du 2 décembre 2026** — Module `simulation/train` : curseur de voie qui passe d'une pièce à l'autre par les raccords du graphe (aiguillages figés sur leur état initial jusqu'à P6.A), locomotive de 3,5 unités avec vitesse et consigne signées en unités/s (accélération 1,5 u/s², maximum 3 u/s), arrêt exact quand l'extrémité du train atteint une voie libre, retrait puis nouvelle pose si son rail est supprimé. Les modèles sont séparés en caisse sans bogies, bogie commun et essieu monté : chaque bogie suit l'orientation de la voie sous lui et les quatre essieux tournent d'un angle égal à la distance parcourue divisée par le rayon de roue. Commandes clavier : flèche haut, flèche bas (jusqu'à la marche arrière) et Espace ; ligne d'état traduite. Le test `tinytracks_train_tests` couvre le cercle de 16 courbes sans arrêt et à bogies sur le cercle, l'arrêt aux deux bouts d'une ligne, la traversée d'un aiguillage dans les deux sens et d'un croisement, les commandes, la pose refusée, le retrait, la position de la caisse, des bogies et des essieux et l'angle de roulis. Contrôle documentaire 69 fichiers et 0 violation, **21/21 CTest** sous MSVC 2022, formatage clang-format appliqué. Jeu lancé et piloté au clavier : la locomotive accélère à 2 u/s, suit la courbe, l'aiguillage et le croisement, puis s'arrête seule en bout de voie (captures vérifiées). Non vérifié : rotation des roues à l'œil (bogies masqués par la caisse à la caméra par défaut), commande tactile absente, positions non interpolées entre deux pas. Linux, Android et Web non vérifiés.
 
+
+### Interface « cosy juicy chill » (décision du propriétaire du 2 décembre 2026)
+
+Remplacer l'interface de mise au point par une interface douce, vivante et apaisante : police arrondie, palette chaleureuse, coins arrondis, animations courtes à rebond, aucune information inutile à l'écran. Tâches successives, chacune recettée sous Windows et validée par le propriétaire.
+
+- [x] P4.D — Thème et barre d'outils : police Fredoka (OFL, versionnée avec sa licence), palette et widgets arrondis animés ; suppression du panneau gauche, des boutons de caméra et du texte d'état ; caméra entièrement à la souris avec amorti ; petit bouton rond en haut à gauche qui déplie une barre d'outils imagée (vignettes 3D des pièces rendues depuis leurs modèles, rotation, suppression) avec info-bulles traduites.
+
+  **Recette Windows du 2 décembre 2026, validée par le propriétaire** — Modules `ui/theme`, `ui/tween` (ressorts amortis, easeOutBack, fondus) et `ui/toolbar` (disposition, capture du pointeur, animations, info-bulles) sans Raylib ; l'ancien menu est supprimé. Police Fredoka chargée à 64 px, vignettes 3D des pièces rendues au démarrage depuis leurs GLB, bouton rond qui déplie la barre avec rebond, tuiles à ressort, anneau miel qui respire sur la pièce active, info-bulles traduites en fondu, Supprimer grisé sans sélection ; aperçu de pose sauge ou rose terre et rail sélectionné en miel. Caméra à la souris seule (clic droit orbite, clic du milieu déplacement, molette vers le curseur) avec amorti ; ligne d'état du train retirée en attendant P4.G. Contrôle documentaire 75 fichiers et 0 violation, **23/23 CTest** dont `tinytracks_toolbar_tests`, formatage clang-format appliqué ; captures FR/EN vérifiées. `tools/test_linux_ui.py` réécrit pour la nouvelle disposition sans être exécuté ; Linux, Android et Web non vérifiés.
+- [ ] P4.E — Sélection simple et multiple dans un même outil (clic, Maj+clic, rectangle de sélection), suppression de la sélection, copier-coller d'un groupe de pièces qui suit la souris en fantôme puis se pose avec aimantation.
+- [ ] P4.F — Menu Options ouvert par Échap (Échap annule d'abord l'outil en cours) : langue et réaffectation des touches clavier, réglages sauvegardés séparément du monde.
+- [ ] P4.G — Compteur de vitesse « juicy » dans un coin, à l'image d'un cadran de locomotive : aiguille amortie, indication de marche arrière, petite fumée animée selon la vitesse.
+
 Jalon : une locomotive tourne sur un ovale construit à la souris ; session de jeu sous Windows.
 
 ### Phase 5 — Essai de rendu
 
-- [ ] P5.A — Rendu façon jouet : éclairage chaud, ombres douces, palette, matériaux plastique, flou de maquette si utile. Shaders compatibles WebGL2 dès l'écriture.
-- [ ] P5.B — Ressenti des interactions : animations de pose avec rebond, emboîtement, retour visuel de la sélection, accélération et freinage doux de la locomotive.
+- [ ] P5.A — Rendu façon jouet (décisions du propriétaire du 2 décembre 2026). Concept : des trains miniatures posés dans des décors du quotidien, à l'échelle du jouet, en intérieur comme en extérieur. Shaders compatibles WebGL2 dès l'écriture. Étapes, chacune validée sur captures avec mesure du FPS :
+  1. Shader d'éclairage stylisé : ambiance à deux tons (ciel chaud, sol plus froid), soleil doré en éclairage enveloppant (half-Lambert), liseré lumineux ; aspect plastique brillant d'après la rugosité des GLB (métal mat pour rails et roues). Pas de PBR physique complet.
+  2. Ombres projetées douces par carte d'ombre du soleil, filtrée (PCF), centrée sur la zone visible ; ombres de contact sous véhicules et traverses ; occlusion ambiante précalculée dans les générateurs plutôt que SSAO.
+  3. Flou de maquette (tilt-shift) en bande d'écran, étalonnage chaud, vignettage discret, lissage MSAA. La caméra reste orthographique et libre comme aujourd'hui.
+  4. Décors-supports remplaçant le plateau vert uni et sa grille (grille visible seulement en construction) : intérieurs (table en bois et tapis de feutrine, sol de chambre avec parquet et tapis) et extérieurs (par exemple jardin, bac à sable, terrasse), au choix du joueur.
+  Halo lumineux (bloom) réservé aux ambiances de nuit (P8.B).
+- [ ] P5.B — Ressenti des interactions : animations de pose avec rebond, emboîtement, retour visuel de la sélection, accélération et freinage doux de la locomotive. Idées retenues le 2 décembre 2026, à traiter plus tard : pièce posée qui tombe de quelques centimètres et rebondit avec un « clac », petites bouffées de poussière à la pose, fumée de la locomotive, aperçu de pose qui ondule doucement.
 
 Jalon : décision explicite du propriétaire sur la direction visuelle obtenue avec Raylib (poursuivre ou ajuster), captures et mesure du FPS sous Windows ; les shaders restent écrits compatibles WebGL2.
 
@@ -135,7 +152,7 @@ Jalon : décision explicite du propriétaire sur la direction visuelle obtenue a
 
 ### Phase 8 — Décor, ambiance et son
 
-- [ ] P8.A — Décors originaux : arbres, maisons, gares, tunnels et ponts décoratifs si utiles ; terrain et palette.
+- [ ] P8.A — Décors originaux : arbres, maisons, gares, tunnels et ponts décoratifs si utiles ; terrain et palette. Objets du quotidien géants à l'échelle des trains, cohérents avec les décors-supports de P5.A (livres, tasses, crayons, pots de fleurs, cailloux, etc.).
 - [ ] P8.B — Cycle jour/nuit, pluie et neige simples, lumières des fenêtres et des locomotives, mode contemplation.
 - [ ] P8.C — Sons de train, de pose et de bascule, ambiance facultative et réglages.
 - [ ] P8.D — Variantes de locomotives et wagons, décorations saisonnières et guirlandes.

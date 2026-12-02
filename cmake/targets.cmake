@@ -101,6 +101,11 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_session_tests)
     add_test(NAME tinytracks_session_tests COMMAND tinytracks_session_tests)
 
+    add_executable(tinytracks_toolbar_tests "${PROJECT_SOURCE_DIR}/tests/unit/toolbar_test.cpp")
+    target_link_libraries(tinytracks_toolbar_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_toolbar_tests)
+    add_test(NAME tinytracks_toolbar_tests COMMAND tinytracks_toolbar_tests)
+
     add_executable(tinytracks_platform_tests "${PROJECT_SOURCE_DIR}/tests/unit/platform_services_test.cpp")
     target_link_libraries(tinytracks_platform_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_platform_tests)

@@ -1,0 +1,388 @@
+/**
+ * @file toolbar_test.cpp
+ * @brief Recette sans GPU de la barre d'outils : disposition, capture, actions, bulles, ressorts.
+ */
+#include "platform/common/input.hpp"
+#include "ui/theme.hpp"
+#include "ui/toolbar.hpp"
+#include "ui/tween.hpp"
+
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+
+namespace {
+
+/**
+ * @brief Vérifie une condition même en configuration Release.
+ * @param condition Condition attendue.
+ * @param message Diagnostic technique si elle est fausse.
+ * @return Aucun (void).
+ */
+void require(bool condition, const char *message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/**
+ * @brief Compare deux réels avec une tolérance absolue.
+ * @param actual Valeur obtenue.
+ * @param expected Valeur attendue.
+ * @param tolerance Écart maximal admis.
+ * @return Vrai si l'écart est dans la tolérance.
+ */
+bool near(double actual, double expected, double tolerance = 1e-9) {
+    return std::abs(actual - expected) <= tolerance;
+}
+
+/** @brief Viewport de référence de la fenêtre native, à l'échelle 1. */
+constexpr tinytracks::core::Viewport kViewport{960.0, 600.0};
+
+/** @brief Banc d'essai pilotant la barre avec des entrées brutes, comme la session. */
+class Bench {
+public:
+    /** @brief Contrôleur testé. */
+    tinytracks::ui::ToolbarController toolbar;
+    /** @brief Contexte de jeu transmis à chaque image. */
+    tinytracks::ui::ToolbarContext context;
+    /** @brief Entrées brutes courantes (pointeur et bouton principal). */
+    tinytracks::platform::RawInput raw;
+
+    /**
+     * @brief Exécute une image avec les entrées courantes.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Actions produites par la barre.
+     */
+    tinytracks::ui::ToolbarActions step(double seconds = 1.0 / 60.0) {
+        return toolbar.update(context, mapper_.map(raw), kViewport, seconds);
+    }
+
+    /**
+     * @brief Laisse s'écouler du temps sans changer les entrées.
+     * @param seconds Durée totale, découpée en images de 1/60 s.
+     * @return Aucun (void).
+     */
+    void wait(double seconds) {
+        for (double elapsed = 0.0; elapsed < seconds - 1e-9; elapsed += 1.0 / 60.0) {
+            static_cast<void>(step());
+        }
+    }
+
+    /**
+     * @brief Place le pointeur sans appuyer.
+     * @param point Position écran en pixels logiques.
+     * @return Actions de l'image de déplacement.
+     */
+    tinytracks::ui::ToolbarActions hover(tinytracks::core::Vec2 point) {
+        raw.pointer = point;
+        return step();
+    }
+
+    /**
+     * @brief Clique sur un point : déplacement, appui puis relâchement.
+     * @param point Position écran en pixels logiques.
+     * @return Actions de l'image de relâchement.
+     */
+    tinytracks::ui::ToolbarActions click(tinytracks::core::Vec2 point) {
+        static_cast<void>(hover(point));
+        raw.primaryDown = true;
+        static_cast<void>(step());
+        raw.primaryDown = false;
+        return step();
+    }
+
+    /**
+     * @brief Ouvre la barre par le bouton rond et attend la fin du dépliement.
+     * @param none Aucun paramètre.
+     * @return Actions de l'image de relâchement du clic.
+     */
+    tinytracks::ui::ToolbarActions open() {
+        const auto actions = click(toolbar.view().layout.buttonCenter);
+        wait(0.4);
+        return actions;
+    }
+
+private:
+    /** @brief Normalisation des gestes partagée avec la session. */
+    tinytracks::platform::InputMapper mapper_;
+};
+
+/**
+ * @brief Vérifie la disposition selon le viewport : échelle, positions et bornes.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkLayout() {
+    using tinytracks::ui::makeToolbarLayout;
+    namespace theme = tinytracks::ui::theme;
+    const auto base = makeToolbarLayout(kViewport);
+    require(base.visible && near(base.scale, 1.0), "reference scale at 600 px");
+    require(near(base.buttonCenter.x, 47.0) && near(base.buttonCenter.y, 47.0) &&
+                near(base.buttonRadius, theme::kButtonDiameter * 0.5),
+            "round button in the top-left corner");
+    require(near(base.panel.x, theme::kMargin) && near(base.panel.height, 74.0) &&
+                near(base.collapsedWidth, base.panel.height),
+            "pill panel concentric with the button");
+    require(near(base.tiles[0].x, 84.0) && near(base.tiles[0].width, theme::kTileSize) &&
+                near(base.tiles[1].x - base.tiles[0].x, theme::kTileSize + theme::kTileGap),
+            "square tiles spaced by the theme gap");
+    require(base.separator.x > base.tiles[4].x + base.tiles[4].width &&
+                base.tiles[tinytracks::ui::kRotateTile].x > base.separator.x + base.separator.width,
+            "separator between pieces and commands");
+    require(base.panel.x + base.panel.width <= kViewport.width &&
+                base.tiles[tinytracks::ui::kDeleteTile].x +
+                        base.tiles[tinytracks::ui::kDeleteTile].width <
+                    base.panel.x + base.panel.width,
+            "panel contains every tile");
+    const auto tall = makeToolbarLayout({1920.0, 1200.0});
+    require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
+    const auto small = makeToolbarLayout({640.0, 400.0});
+    require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
+    const auto narrow = makeToolbarLayout({400.0, 600.0});
+    require(narrow.visible && narrow.scale < 1.0 &&
+                narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
+            "narrow window shrinks the bar to fit");
+    require(!makeToolbarLayout({100.0, 60.0}).visible, "tiny surface hides the interface");
+    require(!makeToolbarLayout({std::numeric_limits<double>::quiet_NaN(), 600.0}).visible,
+            "invalid viewport hides the interface");
+}
+
+/**
+ * @brief Vérifie l'ouverture animée, le dépassement easeOutBack et la fermeture.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkOpenClose() {
+    Bench bench;
+    static_cast<void>(bench.step());
+    const auto layout = bench.toolbar.view().layout;
+    require(!bench.toolbar.isOpen() && bench.toolbar.view().panelAlpha == 0.0,
+            "toolbar starts folded");
+    const auto toggled = bench.click(layout.buttonCenter);
+    require(toggled.toggled && toggled.consumed && bench.toolbar.isOpen(), "button opens");
+    double widest = 0.0;
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(bench.step());
+        widest = std::max(widest, bench.toolbar.view().panel.width);
+    }
+    const auto &view = bench.toolbar.view();
+    require(widest > layout.panel.width + 1.0, "unfold overshoots like easeOutBack");
+    require(near(view.panel.width, layout.panel.width, 1e-6) && near(view.contentAlpha, 1.0) &&
+                near(view.panelAlpha, 1.0),
+            "unfold completes within its duration");
+    require(bench.click(layout.buttonCenter).toggled && !bench.toolbar.isOpen(), "button closes");
+    bench.wait(0.1);
+    require(bench.toolbar.view().panelAlpha > 0.0 && bench.toolbar.view().contentAlpha < 1.0,
+            "fold is animated");
+    bench.wait(0.3);
+    require(bench.toolbar.view().panelAlpha == 0.0 && bench.toolbar.view().contentAlpha == 0.0,
+            "fold completes");
+}
+
+/**
+ * @brief Vérifie la capture du pointeur et les actions des tuiles.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkCaptureAndActions() {
+    using namespace tinytracks::ui;
+    Bench bench;
+    static_cast<void>(bench.step());
+    const auto layout = bench.toolbar.view().layout;
+    require(!bench.hover({500.0, 400.0}).consumed, "world pointer is not captured");
+    require(bench.hover(layout.buttonCenter).consumed, "button hover is captured");
+    const auto closedTile = bench.click(layout.tiles[2].center());
+    require(!closedTile.consumed && !closedTile.piece, "folded bar ignores its tiles");
+    static_cast<void>(bench.open());
+    const auto picked = bench.click(layout.tiles[3].center());
+    require(picked.consumed && picked.piece == 3U, "tile picks its piece");
+    require(bench.click(layout.tiles[kRotateTile].center()).rotate, "rotate tile");
+    const auto between = bench.click({layout.tiles[0].x - 4.0, layout.buttonCenter.y + 20.0});
+    require(between.consumed && !between.piece && !between.rotate, "panel background is inert");
+    // Un appui sur une tuile glissé jusqu'au monde reste capturé et n'active rien.
+    static_cast<void>(bench.hover(layout.tiles[1].center()));
+    bench.raw.primaryDown = true;
+    static_cast<void>(bench.step());
+    require(bench.hover({600.0, 400.0}).consumed, "captured drag stays on the interface");
+    bench.raw.primaryDown = false;
+    const auto dropped = bench.step();
+    require(dropped.consumed && !dropped.piece, "drag-off cancels the tile");
+    require(!bench.step().consumed, "capture ends with the gesture");
+    // Échap libère une capture en cours.
+    static_cast<void>(bench.hover(layout.tiles[0].center()));
+    bench.raw.primaryDown = true;
+    static_cast<void>(bench.step());
+    bench.raw.cancel = true;
+    bench.raw.pointer = {600.0, 400.0};
+    require(bench.step().consumed, "cancel consumes the released capture");
+    bench.raw.cancel = false;
+    require(!bench.step().consumed, "cancel releases the capture");
+    bench.raw.primaryDown = false;
+    static_cast<void>(bench.step());
+}
+
+/**
+ * @brief Vérifie que Supprimer n'agit et ne réagit qu'avec une sélection.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkDelete() {
+    using namespace tinytracks::ui;
+    Bench bench;
+    static_cast<void>(bench.step());
+    static_cast<void>(bench.open());
+    const auto target = bench.toolbar.view().layout.tiles[kDeleteTile].center();
+    require(!bench.toolbar.view().tiles[kDeleteTile].enabled, "delete greyed without selection");
+    require(!bench.click(target).remove, "delete inert without selection");
+    bench.wait(0.5);
+    require(near(bench.toolbar.view().tiles[kDeleteTile].scale, 1.0, 1e-3),
+            "disabled delete does not bounce");
+    bench.context.deleteEnabled = true;
+    static_cast<void>(bench.step());
+    require(bench.toolbar.view().tiles[kDeleteTile].enabled, "delete enabled with selection");
+    require(bench.click(target).remove, "delete removes the selection");
+}
+
+/**
+ * @brief Vérifie le délai, le fondu, le glissement et l'enchaînement des info-bulles.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkTooltip() {
+    using namespace tinytracks::ui;
+    namespace theme = tinytracks::ui::theme;
+    Bench bench;
+    static_cast<void>(bench.step());
+    static_cast<void>(bench.open());
+    const auto layout = bench.toolbar.view().layout;
+    static_cast<void>(bench.hover(layout.tiles[0].center()));
+    bench.wait(0.25);
+    require(bench.toolbar.view().tooltipAlpha == 0.0, "no tooltip before the delay");
+    bench.wait(0.15);
+    const auto &view = bench.toolbar.view();
+    require(view.tooltipTarget == TooltipTarget::Tile && view.tooltipTile == 0 &&
+                view.tooltipAlpha > 0.0,
+            "tooltip appears after the delay");
+    bench.wait(0.3);
+    require(near(view.tooltipAlpha, 1.0) && near(view.tooltipOffset, 0.0) &&
+                near(view.tooltipAnchor.x, layout.tiles[0].center().x) &&
+                view.tooltipAnchor.y > layout.panel.y + layout.panel.height,
+            "tooltip settles under its tile");
+    static_cast<void>(bench.hover(layout.tiles[kRotateTile].center()));
+    require(view.tooltipTarget == TooltipTarget::Tile && view.tooltipTile == kRotateTile,
+            "visible tooltip follows the pointer without a new delay");
+    static_cast<void>(bench.hover({600.0, 400.0}));
+    require(view.tooltipAlpha > 0.0 && view.tooltipAlpha < 1.0 && view.tooltipTile == kRotateTile &&
+                view.tooltipOffset > 0.0,
+            "tooltip fades and slides out");
+    bench.wait(theme::kTooltipFadeSeconds + 0.05);
+    require(view.tooltipAlpha == 0.0 && view.tooltipTarget == TooltipTarget::None,
+            "tooltip disappears");
+    static_cast<void>(bench.click(layout.tiles[1].center()));
+    bench.wait(1.0);
+    require(view.tooltipAlpha == 0.0, "a click hides the tooltip until the pointer leaves");
+    static_cast<void>(bench.hover(layout.buttonCenter));
+    bench.wait(0.5);
+    require(view.tooltipTarget == TooltipTarget::Button, "round button has its tooltip");
+}
+
+/**
+ * @brief Vérifie les utilitaires d'animation et les ressorts des widgets.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkAnimations() {
+    using namespace tinytracks::ui;
+    namespace theme = tinytracks::ui::theme;
+    require(near(easeOutBack(0.0), 0.0) && near(easeOutBack(1.0), 1.0) && easeOutBack(0.7) > 1.0 &&
+                near(easeOutBack(2.0), 1.0),
+            "easeOutBack bounds and overshoot");
+    require(near(approachLinear(0.0, 1.0, 0.5, 0.05), 0.1) &&
+                near(approachLinear(0.95, 1.0, 0.5, 0.05), 1.0) &&
+                near(approachLinear(0.05, 0.0, 0.5, 0.05), 0.0),
+            "linear fade never overshoots");
+    require(near(approachLinear(0.0, 1.0, 0.5, 10.0), kMaxAnimationStep / 0.5),
+            "long frames do not jump to the end of a fade");
+    SpringState spring{};
+    double peak = 0.0;
+    for (int frame = 0; frame < 120; ++frame) {
+        advanceSpring(spring, 1.0, theme::kSpringStiffness, theme::kSpringDamping, 1.0 / 60.0);
+        peak = std::max(peak, spring.value);
+    }
+    require(peak > 1.01 && isSpringSettled(spring, 1.0, 1e-3), "spring bounces then settles");
+    advanceSpring(spring, 5.0, theme::kSpringStiffness, theme::kSpringDamping, 1000.0);
+    require(std::isfinite(spring.value) && spring.value < 5.0, "long frames are clamped");
+    const SpringState before = spring;
+    advanceSpring(spring, std::numeric_limits<double>::quiet_NaN(), 1.0, 1.0, 1.0);
+    require(spring.value == before.value, "invalid target ignored");
+
+    Bench bench;
+    static_cast<void>(bench.step());
+    static_cast<void>(bench.open());
+    const auto layout = bench.toolbar.view().layout;
+    static_cast<void>(bench.hover(layout.buttonCenter));
+    bench.wait(1.0);
+    require(near(bench.toolbar.view().buttonScale, theme::kButtonHoverScale, 1e-3),
+            "button grows on hover");
+    bench.raw.primaryDown = true;
+    bench.wait(1.0);
+    require(near(bench.toolbar.view().buttonScale, theme::kButtonPressScale, 1e-3),
+            "button shrinks while pressed");
+    bench.raw.primaryDown = false;
+    double peak2 = 0.0;
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(bench.step());
+        peak2 = std::max(peak2, bench.toolbar.view().buttonScale);
+    }
+    require(peak2 > theme::kButtonHoverScale, "button pops back with a bounce");
+    static_cast<void>(bench.click(layout.buttonCenter));
+    bench.wait(0.5);
+    static_cast<void>(bench.hover(layout.tiles[2].center()));
+    bench.wait(1.0);
+    const auto &tile = bench.toolbar.view().tiles[2];
+    require(near(tile.scale, theme::kTileHoverScale, 1e-3) &&
+                near(tile.lift, theme::kTileLift, 1e-2) && tile.hovered,
+            "hovered tile grows and rises");
+    static_cast<void>(bench.hover({600.0, 400.0}));
+    bench.wait(1.0);
+    require(near(tile.scale, 1.0, 1e-3) && near(tile.lift, 0.0, 1e-2) && !tile.hovered,
+            "tile returns to rest");
+    bench.context.activePiece = 4;
+    double smallest = 2.0;
+    double largest = 0.0;
+    for (int frame = 0; frame < 200; ++frame) {
+        static_cast<void>(bench.step());
+        smallest = std::min(smallest, bench.toolbar.view().tiles[4].scale);
+        largest = std::max(largest, bench.toolbar.view().tiles[4].scale);
+    }
+    require(bench.toolbar.view().tiles[4].active && !bench.toolbar.view().tiles[3].active,
+            "active piece is marked");
+    require(largest - smallest > 0.03 && largest <= 1.0 + theme::kBreathAmplitude + 1e-6 &&
+                smallest >= 1.0 - theme::kBreathAmplitude - 1e-6,
+            "active tile breathes gently");
+}
+
+} // namespace
+
+/**
+ * @brief Exécute les recettes de la barre d'outils sans dépendance au GPU.
+ * @param none Aucun paramètre.
+ * @return Zéro en cas de succès.
+ */
+int main() {
+    try {
+        checkLayout();
+        checkOpenClose();
+        checkCaptureAndActions();
+        checkDelete();
+        checkTooltip();
+        checkAnimations();
+        std::cout << "Toolbar layout, capture, actions, tooltips, springs: PASS\n";
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
