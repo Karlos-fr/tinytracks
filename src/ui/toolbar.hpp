@@ -56,8 +56,12 @@ inline constexpr std::size_t kPieceTileCount{5};
 inline constexpr std::size_t kRotateTile{kPieceTileCount};
 /** @brief Index de la tuile « Supprimer ». */
 inline constexpr std::size_t kDeleteTile{kPieceTileCount + 1};
+/** @brief Index de la tuile « Copier », après le second séparateur. */
+inline constexpr std::size_t kCopyTile{kPieceTileCount + 2};
+/** @brief Index de la tuile « Coller ». */
+inline constexpr std::size_t kPasteTile{kPieceTileCount + 3};
 /** @brief Nombre total de tuiles de la barre. */
-inline constexpr std::size_t kToolTileCount{kPieceTileCount + 2};
+inline constexpr std::size_t kToolTileCount{kPieceTileCount + 4};
 
 /** @brief Nature d'une tuile de la barre d'outils. */
 enum class ToolKind : std::uint8_t {
@@ -67,18 +71,31 @@ enum class ToolKind : std::uint8_t {
     Rotate,
     /** @brief Suppression de la pièce sélectionnée. */
     Delete,
+    /** @brief Copie de la sélection dans le presse-papiers. */
+    Copy,
+    /** @brief Collage du presse-papiers en fantôme sous le pointeur. */
+    Paste,
 };
 
 /**
  * @brief Donne la nature d'une tuile d'après sa position dans la barre.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
- * @return Pièce pour les cinq premières, puis Tourner et Supprimer.
+ * @return Pièce pour les cinq premières, puis Tourner, Supprimer, Copier et Coller.
  */
 [[nodiscard]] constexpr ToolKind toolKind(std::size_t tile) noexcept {
     if (tile < kPieceTileCount) {
         return ToolKind::Piece;
     }
-    return tile == kRotateTile ? ToolKind::Rotate : ToolKind::Delete;
+    switch (tile) {
+    case kRotateTile:
+        return ToolKind::Rotate;
+    case kDeleteTile:
+        return ToolKind::Delete;
+    case kCopyTile:
+        return ToolKind::Copy;
+    default:
+        return ToolKind::Paste;
+    }
 }
 
 /** @brief Géométrie de la barre complètement dépliée, recalculée selon le viewport. */
@@ -95,10 +112,13 @@ struct ToolbarLayout {
     Rect panel{};
     /** @brief Largeur du panneau replié, égale à sa hauteur (disque autour du bouton). */
     double collapsedWidth{};
-    /** @brief Tuiles au repos : cinq pièces, Tourner puis Supprimer. */
+    /** @brief Tuiles au repos : cinq pièces, Tourner, Supprimer, Copier puis Coller. */
     std::array<Rect, kToolTileCount> tiles{};
     /** @brief Trait vertical séparant les pièces des commandes. */
     Rect separator{};
+    /** @brief Trait vertical séparant les commandes d'édition (Tourner, Supprimer) du
+     *         presse-papiers (Copier, Coller). */
+    Rect clipboardSeparator{};
 };
 
 /**
@@ -114,11 +134,12 @@ struct ToolbarLayout {
         viewport.width < 120.0 || viewport.height < 80.0) {
         return {};
     }
-    // Largeur nécessaire à l'échelle 1 : marges, disque du bouton, tuiles, séparateur et bout.
+    // Largeur nécessaire à l'échelle 1 : marges, disque du bouton, tuiles suivies chacune d'un
+    // espace (la dernière exceptée), deux séparateurs suivis d'un espace, et bout arrondi.
     constexpr double kPanelHeight = theme::kTileSize + 2.0 * theme::kPanelPadding;
     constexpr double kNeededWidth =
         2.0 * theme::kMargin + kPanelHeight + kToolTileCount * theme::kTileSize +
-        kToolTileCount * theme::kTileGap + theme::kSeparatorWidth + theme::kPanelEndPadding;
+        kToolTileCount * theme::kTileGap + 2.0 * theme::kSeparatorWidth + theme::kPanelEndPadding;
     double scale =
         std::clamp(viewport.height / theme::kReferenceHeight, theme::kMinScale, theme::kMaxScale);
     scale = std::max(std::min(scale, viewport.width / kNeededWidth), theme::kNarrowScale);
@@ -144,6 +165,13 @@ struct ToolbarLayout {
     layout.tiles[kRotateTile] = {x, tileY, tile, tile};
     x += tile + gap;
     layout.tiles[kDeleteTile] = {x, tileY, tile, tile};
+    x += tile + gap;
+    layout.clipboardSeparator = {x, margin + height * 0.25, theme::kSeparatorWidth * scale,
+                                 height * 0.5};
+    x += layout.clipboardSeparator.width + gap;
+    layout.tiles[kCopyTile] = {x, tileY, tile, tile};
+    x += tile + gap;
+    layout.tiles[kPasteTile] = {x, tileY, tile, tile};
     x += tile;
     layout.panel = {margin, margin, x + theme::kPanelEndPadding * scale - margin, height};
     return layout;
@@ -155,7 +183,35 @@ struct ToolbarContext {
     std::optional<std::size_t> activePiece;
     /** @brief Vrai si une pièce est sélectionnée et peut donc être supprimée. */
     bool deleteEnabled{};
+    /** @brief Vrai si la sélection n'est pas vide et peut donc être copiée. */
+    bool copyEnabled{};
+    /** @brief Vrai si le presse-papiers n'est pas vide et peut donc être collé. */
+    bool pasteEnabled{};
+    /** @brief Vrai si un collage est en cours (tuile Coller active, anneau miel). */
+    bool pasteActive{};
 };
+
+/**
+ * @brief Indique si une tuile de commande est disponible dans un contexte donné.
+ * @param tile Index de tuile, de 0 à kToolTileCount - 1.
+ * @param context État du jeu affiché par la barre.
+ * @return Vrai pour les pièces et Tourner ; selon la sélection ou le presse-papiers sinon.
+ */
+[[nodiscard]] constexpr bool toolEnabled(std::size_t tile, const ToolbarContext &context) noexcept {
+    switch (toolKind(tile)) {
+    case ToolKind::Delete:
+        return context.deleteEnabled;
+    case ToolKind::Copy:
+        return context.copyEnabled;
+    case ToolKind::Paste:
+        // Un collage en cours se repose en recliquant sur sa tuile.
+        return context.pasteEnabled || context.pasteActive;
+    case ToolKind::Piece:
+    case ToolKind::Rotate:
+        break;
+    }
+    return true;
+}
 
 /** @brief Commandes produites par la barre pendant une image. */
 struct ToolbarActions {
@@ -169,6 +225,10 @@ struct ToolbarActions {
     bool rotate{};
     /** @brief Suppression de la sélection demandée (jamais émise sans sélection). */
     bool remove{};
+    /** @brief Copie de la sélection demandée (jamais émise sans sélection). */
+    bool copy{};
+    /** @brief Collage demandé, ou fantôme à reposer si un collage est en cours. */
+    bool paste{};
 };
 
 /** @brief Élément dont l'info-bulle est affichée. */
@@ -193,7 +253,7 @@ struct ToolbarTileView {
     double lift{};
     /** @brief Vrai si le pointeur survole la tuile. */
     bool hovered{};
-    /** @brief Vrai pour la pièce actuellement choisie (anneau miel). */
+    /** @brief Vrai pour la pièce choisie ou le collage en cours (anneau miel). */
     bool active{};
     /** @brief Faux pour une commande indisponible, dessinée grisée. */
     bool enabled{true};
@@ -213,7 +273,7 @@ struct ToolbarView {
     double panelAlpha{};
     /** @brief Opacité du contenu du panneau (tuiles et séparateur), de 0 à 1. */
     double contentAlpha{};
-    /** @brief Apparence des sept tuiles. */
+    /** @brief Apparence des neuf tuiles. */
     std::array<ToolbarTileView, kToolTileCount> tiles{};
     /** @brief Élément décrit par l'info-bulle, conservé pendant son fondu de sortie. */
     TooltipTarget tooltipTarget{TooltipTarget::None};
@@ -434,6 +494,12 @@ private:
         case ToolKind::Delete:
             result.remove = context.deleteEnabled;
             break;
+        case ToolKind::Copy:
+            result.copy = context.copyEnabled;
+            break;
+        case ToolKind::Paste:
+            result.paste = toolEnabled(hit.tile, context);
+            break;
         }
     }
 
@@ -486,7 +552,7 @@ private:
         advanceSpring(button_, buttonTarget, theme::kSpringStiffness, theme::kSpringDamping, dt);
         for (std::size_t index = 0; index < kToolTileCount; ++index) {
             const Hit self{HitKind::Tile, index};
-            const bool enabled = index != kDeleteTile || context.deleteEnabled;
+            const bool enabled = toolEnabled(index, context);
             double target = 1.0;
             if (capturing_ && capture_ == self && hit == self) {
                 target = theme::kTilePressScale;
@@ -517,12 +583,14 @@ private:
                       std::sin(2.0 * std::numbers::pi * breathSeconds_ / theme::kBreathPeriod);
         for (std::size_t index = 0; index < kToolTileCount; ++index) {
             auto &tile = view_.tiles[index];
-            const bool active = toolKind(index) == ToolKind::Piece && context.activePiece == index;
+            const bool active =
+                (toolKind(index) == ToolKind::Piece && context.activePiece == index) ||
+                (index == kPasteTile && context.pasteActive);
             tile.bounds = layout.tiles[index];
             tile.kind = toolKind(index);
             tile.hovered = hovered_ == Hit{HitKind::Tile, index};
             tile.active = active;
-            tile.enabled = index != kDeleteTile || context.deleteEnabled;
+            tile.enabled = toolEnabled(index, context);
             tile.scale = tiles_[index].value * (active ? breath : 1.0);
             const double hoverAmount = (tiles_[index].value - 1.0) / (theme::kTileHoverScale - 1.0);
             tile.lift = theme::kTileLift * layout.scale * std::clamp(hoverAmount, 0.0, 1.5);
@@ -562,7 +630,8 @@ private:
     SpringState button_{1.0, 0.0};
     /** @brief Ressorts de l'échelle des tuiles. */
     std::array<SpringState, kToolTileCount> tiles_{
-        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0},
+        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0},
+        SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0},
         SpringState{1.0, 0.0}, SpringState{1.0, 0.0}, SpringState{1.0, 0.0}};
     /** @brief Phase de la respiration de la tuile active, en secondes dans [0, période[. */
     double breathSeconds_{};

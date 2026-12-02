@@ -70,6 +70,34 @@ std::expected<core::InstanceId, RailPlacementError> PlacedRailList::add(core::Ty
 }
 
 /**
+ * @brief Ajoute atomiquement un ensemble de rails : tous sont créés, ou aucun.
+ * @param pieces Rails à créer (types et poses).
+ * @return Identifiants créés dans l'ordre des entrées, ou première erreur sans modification.
+ */
+std::expected<std::vector<core::InstanceId>, RailPlacementError>
+PlacedRailList::addRails(std::span<const PlacedRail> pieces) {
+    if (pieces.size() > kCapacity - std::min(rails_.size(), kCapacity)) {
+        return std::unexpected(RailPlacementError::CapacityReached);
+    }
+    // Les ajouts passent par add, qui valide chaque entrée contre les précédentes ; au premier
+    // refus, la liste et le compteur d'identifiants sont restaurés.
+    const auto savedRails = rails_;
+    const auto savedNextId = nextId_;
+    std::vector<core::InstanceId> ids;
+    ids.reserve(pieces.size());
+    for (const auto &piece : pieces) {
+        const auto id = add(piece.type, piece.pose);
+        if (!id) {
+            rails_ = savedRails;
+            nextId_ = savedNextId;
+            return std::unexpected(id.error());
+        }
+        ids.push_back(*id);
+    }
+    return ids;
+}
+
+/**
  * @brief Retire l'instance désignée sans réutiliser son identifiant.
  * @param id Identifiant stable du rail à retirer.
  * @return Succès ou erreur NotFound sans modification de la liste.

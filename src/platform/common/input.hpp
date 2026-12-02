@@ -46,6 +46,10 @@ struct RawInput {
     bool trainStop{};
     /** @brief Modificateur de précision maintenu (Maj) : rotation fine de 22,5 degrés. */
     bool fine{};
+    /** @brief Copie ponctuelle de la sélection (Ctrl+C, Ctrl gauche ou droit). */
+    bool copy{};
+    /** @brief Collage ponctuel du presse-papiers (Ctrl+V, Ctrl gauche ou droit). */
+    bool paste{};
 };
 
 /** @brief Actions indépendantes du type de périphérique. */
@@ -86,6 +90,10 @@ struct InputActions {
     bool fine{};
     /** @brief Vrai si le geste vient d'un écran tactile (un glissement y déplace la caméra). */
     bool touch{};
+    /** @brief Copie de la sélection demandée. */
+    bool copy{};
+    /** @brief Collage du presse-papiers demandé. */
+    bool paste{};
 };
 
 /** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
@@ -118,6 +126,8 @@ public:
         result.trainDecelerate = raw.trainDecelerate;
         result.trainStop = raw.trainStop;
         result.fine = raw.fine;
+        result.copy = raw.copy;
+        result.paste = raw.paste;
         result.touch = touch || wasTouch;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
                                raw.pointer.y - previous_.pointer.y};

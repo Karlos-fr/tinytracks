@@ -6,6 +6,8 @@
 #include "require_value.hpp"
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <span>
 #include <stdexcept>
@@ -151,6 +153,46 @@ void checkMoves() {
             "invalid heading refused");
 }
 
+/**
+ * @brief Vérifie l'ajout atomique d'un groupe : nouveaux identifiants, tout ou rien.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkBatchAdd() {
+    using namespace tinytracks;
+    railway::PlacedRailList rails;
+    const auto existing =
+        requireValue(rails.add(core::TypeId{"rail.straight"}, {0, 0, 0, 0}), "existing rail");
+    // Les identifiants fournis sont ignorés : ce sont des identifiants provisoires de collage.
+    const std::array<railway::PlacedRail, 2> pair{
+        railway::PlacedRail{core::InstanceId{1}, core::TypeId{"rail.straight"}, {5000000, 0, 0, 0}},
+        railway::PlacedRail{
+            core::InstanceId{2}, core::TypeId{"rail.curve_r40"}, {7000000, 0, 0, 4}}};
+    const auto ids = requireValue(rails.addRails(pair), "batch added");
+    require(ids.size() == 2 && ids[0] != existing && ids[1] != existing && ids[0] != ids[1] &&
+                rails.size() == 3 && rails.find(ids[1])->type.value == "rail.curve_r40" &&
+                rails.find(ids[1])->pose.heading == 4,
+            "batch creates new identifiers in order");
+    const std::array<railway::PlacedRail, 2> clash{
+        railway::PlacedRail{{}, core::TypeId{"rail.straight"}, {9000000, 0, 0, 0}},
+        railway::PlacedRail{{}, core::TypeId{"rail.straight"}, {5000000, 0, 0, 0}}};
+    require(rails.addRails(clash).error() == railway::RailPlacementError::DuplicatePose &&
+                rails.size() == 3,
+            "a refused entry adds nothing");
+    const auto next = requireValue(rails.add(core::TypeId{"rail.straight"}, {11000000, 0, 0, 0}),
+                                   "identifier after a refused batch");
+    require(next.value == ids[1].value + 1, "a refused batch consumes no identifier");
+    railway::PlacedRailList full;
+    for (std::size_t index = 0; index + 1 < railway::PlacedRailList::kCapacity; ++index) {
+        (void)requireValue(full.add(core::TypeId{"rail.straight"},
+                                    {static_cast<std::int64_t>(index) * 10000, 0, 0, 0}),
+                           "filling rail");
+    }
+    require(full.addRails(clash).error() == railway::RailPlacementError::CapacityReached &&
+                full.size() == railway::PlacedRailList::kCapacity - 1,
+            "capacity checked before any addition");
+}
+
 } // namespace
 
 /**
@@ -163,6 +205,7 @@ int main() {
         checkOperations();
         checkCapacity();
         checkMoves();
+        checkBatchAdd();
         std::cout << "Placed rails, stable identifiers and limits: PASS\n";
         return 0;
     } catch (const std::exception &error) {

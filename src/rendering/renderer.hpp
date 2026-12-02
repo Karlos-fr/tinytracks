@@ -68,6 +68,18 @@ struct LiftedRail {
     double angle{};
 };
 
+/** @brief Bref clin d'œil miel d'une pièce qui vient d'être copiée. */
+struct RailWink {
+    /** @brief Instance copiée. */
+    core::InstanceId rail;
+    /** @brief Intensité courante du clin d'œil, de 0 (repos) à 1 (éclat maximal). */
+    double amount{};
+    /** @brief Abscisse du centre de l'empreinte, centre de la légère mise à l'échelle. */
+    double centerX{};
+    /** @brief Ordonnée Z du centre de l'empreinte. */
+    double centerZ{};
+};
+
 /** @brief Petite secousse latérale d'une pièce qui refuse d'être soulevée. */
 struct RailShake {
     /** @brief Instance secouée. */
@@ -145,6 +157,13 @@ struct RenderFrame {
     double liftCenterZ{};
     /** @brief Vrai si le groupe serait posé au relâchement (teinte miel), faux sinon (rose). */
     bool liftAllowed{true};
+    /**
+     * @brief Vrai si le groupe en main est un fantôme de collage : il est translucide, sauge
+     *        s'il est posable, et ses identifiants provisoires ne masquent aucune pièce posée.
+     */
+    bool liftGhost{};
+    /** @brief Pièces qui font un clin d'œil après une copie. */
+    std::span<const RailWink> winks;
     /** @brief Pièces secouées par un refus de soulèvement. */
     std::span<const RailShake> shakes;
     /** @brief Rectangle de sélection en cours, en pixels logiques, ou absence. */

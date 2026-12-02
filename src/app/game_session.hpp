@@ -115,6 +115,11 @@ public:
         clearLift();
         shakeTimers_.clear();
         shakes_.clear();
+        ghostShake_.reset();
+        ghostShakeOffset_ = {};
+        winkTimer_.reset();
+        winkRails_.clear();
+        winks_.clear();
         return true;
     }
 
@@ -162,7 +167,9 @@ public:
             effective.pointer = raw.pointer;
         }
         const auto actions = input_.map(effective);
-        const auto controls = toolbar_.update({editor_.activePiece(), !editor_.selection().empty()},
+        const bool hasSelection = !editor_.selection().empty();
+        const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
+                                               !editor_.clipboard().empty(), editor_.pasting()},
                                               actions, viewport, seconds);
         if (actions.recenter) {
             camera_.recenter();
@@ -175,8 +182,10 @@ public:
         updatePreviewAngle(seconds);
         updatePreviewMotion(seconds);
         updatePlacementPulses(seconds);
-        updateLiftMotion(seconds);
+        // Les secousses précèdent le groupe en main : celle du fantôme s'y applique aussitôt.
         updateShakes(seconds);
+        updateLiftMotion(seconds);
+        updateWinks(seconds);
         draw(batch->interpolation);
         return true;
     }
@@ -299,6 +308,10 @@ private:
             return "ui.toolbar.rotate";
         case ui::ToolKind::Delete:
             return "ui.toolbar.delete";
+        case ui::ToolKind::Copy:
+            return "ui.toolbar.copy";
+        case ui::ToolKind::Paste:
+            return "ui.toolbar.paste";
         }
         return {};
     }
@@ -322,7 +335,9 @@ private:
         }
         if (controls.toggled && !toolbar_.isOpen()) {
             editor_.releasePiece();
+            editor_.cancelPaste();
         }
+        applyClipboardControls(controls, actions, viewport);
         // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés. Sur un
         // aperçu aimanté, ces commandes font défiler les variantes de raccord du port visé ;
         // pendant un glissement, elles tournent le groupe soulevé autour du point saisi.
@@ -332,6 +347,11 @@ private:
             if (actions.secondaryTap || actions.rotate) {
                 editor_.rotateMove(actions.fine);
             }
+        } else if (editor_.pasting()) {
+            // Le fantôme du collage tourne autour de son centre, comme la pièce de la palette.
+            if (controls.rotate || actions.rotate || (actions.secondaryTap && !controls.consumed)) {
+                editor_.rotateMove(actions.fine);
+            }
         } else if (controls.rotate || actions.rotate || secondaryRotate) {
             if (actions.fine) {
                 editor_.rotateFine();
@@ -339,18 +359,29 @@ private:
                 editor_.rotate();
             }
         }
-        if (!editor_.moving() && (controls.remove || actions.remove) && !editor_.removeSelected()) {
+        if (!editor_.moving() && !editor_.pasting() && (controls.remove || actions.remove) &&
+            !editor_.removeSelected()) {
             return false;
         }
         // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau.
         const auto ground =
             controls.consumed ? std::nullopt : camera_.pickGround(actions.pointer, viewport);
         editor_.updatePreview(ground);
+        if (editor_.pasting() && ground) {
+            editor_.updateMove({ground->x, ground->z});
+        }
         if (!controls.consumed) {
             camera_.pan(actions.pan, viewport);
             camera_.orbit(actions.orbit);
             camera_.zoomAt(actions.zoom, actions.pointer, viewport);
-            if (actions.tap) {
+            if (actions.tap && editor_.pasting()) {
+                // Le point visé est relu après le mouvement de caméra de cette image.
+                const auto target = camera_.pickGround(actions.pointer, viewport);
+                if (target) {
+                    editor_.updateMove({target->x, target->z});
+                }
+                finishPaste();
+            } else if (actions.tap) {
                 // Le point touché est relu après le mouvement de caméra de cette image.
                 selected_ = camera_.pickGround(actions.pointer, viewport);
                 const auto magnet = editor_.magnetPort();
@@ -376,12 +407,131 @@ private:
             if (gesture_ == PointerGesture::Move || gesture_ == PointerGesture::Box) {
                 abortPointerGesture();
                 gesture_ = PointerGesture::Ignored;
+            } else if (editor_.pasting()) {
+                // Échap repose d'abord le fantôme du collage ; la sélection reste.
+                editor_.cancelPaste();
             } else {
                 selected_.reset();
                 editor_.cancel();
             }
         }
         return true;
+    }
+
+    /**
+     * @brief Applique Copier et Coller (tuiles ou Ctrl+C / Ctrl+V).
+     *
+     * Copier remplace le presse-papiers et fait cligner les pièces copiées. Coller prend le
+     * groupe en main en fantôme sous le pointeur (ou au centre de la vue si le pointeur est sur
+     * l'interface) ; recliquer sur la tuile Coller le repose. Un collage ne commence pas pendant
+     * un geste du pointeur, pour ne pas lui voler son groupe.
+     * @param controls Actions produites par la barre d'outils pour cette image.
+     * @param actions Gestes normalisés de cette image.
+     * @param viewport Dimensions de la surface, pour le picking du sol.
+     * @return Aucun (void).
+     */
+    void applyClipboardControls(const ui::ToolbarActions &controls,
+                                const platform::InputActions &actions, core::Viewport viewport) {
+        if ((controls.copy || actions.copy) && editor_.copySelection()) {
+            startWink();
+        }
+        if (!controls.paste && !actions.paste) {
+            return;
+        }
+        if (editor_.pasting()) {
+            if (controls.paste) {
+                editor_.cancelPaste();
+            }
+            return;
+        }
+        if (gesture_ != PointerGesture::None) {
+            return;
+        }
+        auto ground =
+            controls.consumed ? std::nullopt : camera_.pickGround(actions.pointer, viewport);
+        const bool fromInterface = !ground.has_value();
+        if (fromInterface) {
+            ground = camera_.pickGround({viewport.width * 0.5, viewport.height * 0.5}, viewport);
+        }
+        const railway::RailPoint start =
+            ground ? railway::RailPoint{ground->x, ground->z} : railway::RailPoint{};
+        if (editor_.beginPaste(start)) {
+            startLift(start);
+            // Lancé depuis la barre, le fantôme apparaît au centre de la vue puis rejoint le
+            // pointeur en glissant dès qu'il revient sur le plateau.
+            liftGlide_ = fromInterface;
+        }
+    }
+
+    /**
+     * @brief Pose une copie du fantôme : rebonds et anneau, ou secousse douce en cas de refus.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void finishPaste() {
+        const auto snap = editor_.moveSnap();
+        if (!editor_.commitPaste()) {
+            ghostShake_ = 0.0;
+            return;
+        }
+        const std::vector<core::InstanceId> placed(editor_.selection().begin(),
+                                                   editor_.selection().end());
+        std::optional<railway::RailPoint> ring;
+        if (snap) {
+            ring = snap->target.geometry.point;
+        } else {
+            ring = liftCenter_;
+        }
+        bool first = true;
+        for (const auto id : placed) {
+            startPlacementPulse(id, ring, first);
+            first = false;
+        }
+        // Le fantôme, resté en main, se reprend un instant au ras du sol puis se soulève à
+        // nouveau : on voit le tampon se poser et se relever.
+        liftHeight_ = {0.0, 0.0};
+        liftScale_ = {1.0, 0.0};
+    }
+
+    /**
+     * @brief Démarre le clin d'œil des pièces qui viennent d'être copiées.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void startWink() {
+        winkRails_.assign(editor_.selection().begin(), editor_.selection().end());
+        winkTimer_ = 0.0;
+    }
+
+    /**
+     * @brief Fait avancer le clin d'œil de copie : deux éclats miel rapides puis repos.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updateWinks(double seconds) {
+        winks_.clear();
+        if (!winkTimer_) {
+            return;
+        }
+        if (std::isfinite(seconds) && seconds > 0.0) {
+            *winkTimer_ += std::min(seconds, ui::kMaxAnimationStep);
+        }
+        const double progress = *winkTimer_ / ui::theme::kWinkSeconds;
+        if (progress >= 1.0) {
+            winkTimer_.reset();
+            winkRails_.clear();
+            return;
+        }
+        const double wave = std::sin(std::numbers::pi * ui::theme::kWinkFlashes * progress);
+        const double amount = wave * wave;
+        for (const auto id : winkRails_) {
+            const auto *rail = editor_.railList().find(id);
+            if (rail == nullptr) {
+                continue;
+            }
+            const auto center = railCenter(*rail);
+            winks_.push_back({id, amount, center.x, center.z});
+        }
     }
 
     /**
@@ -412,7 +562,8 @@ private:
                              const platform::InputActions &actions, core::Viewport viewport) {
         // Au toucher, glisser un doigt déplace la caméra : rectangle et glissement sont réservés
         // à la souris tant que l'interface tactile n'a pas de geste dédié.
-        if (actions.pressed && !controls.consumed && !editor_.activePiece() && !actions.touch) {
+        if (actions.pressed && !controls.consumed && !editor_.activePiece() && !editor_.pasting() &&
+            !actions.touch) {
             gesture_ = PointerGesture::Pending;
             gestureStart_ = actions.pointer;
             gestureAdditive_ = actions.fine;
@@ -545,15 +696,21 @@ private:
     }
 
     /**
-     * @brief Prépare l'affichage du groupe qui vient d'être soulevé.
-     * @param none Aucun paramètre.
+     * @brief Prépare l'affichage du groupe qui vient d'être soulevé ou pris en main pour un
+     *        collage.
+     * @param appearAt Position initiale affichée du point saisi ; à défaut, le point saisi
+     *        lui-même (déplacement : le groupe part de sa place).
      * @return Aucun (void).
      */
-    void startLift() {
+    void startLift(std::optional<railway::RailPoint> appearAt = std::nullopt) {
         liftOrigin_.assign(editor_.moveOrigin().begin(), editor_.moveOrigin().end());
         liftAnchor_ = editor_.moveGrab();
-        liftX_ = {liftAnchor_.x, 0.0};
-        liftZ_ = {liftAnchor_.z, 0.0};
+        const auto start = appearAt.value_or(liftAnchor_);
+        liftX_ = {start.x, 0.0};
+        liftZ_ = {start.z, 0.0};
+        liftGhost_ = editor_.pasting();
+        ghostShake_.reset();
+        ghostShakeOffset_ = {};
         liftAngle_ = {0.0, 0.0};
         liftHeight_ = {0.0, 0.0};
         liftScale_ = {1.0, 0.0};
@@ -582,6 +739,9 @@ private:
         liftReturning_ = false;
         liftGlide_ = false;
         liftSnapKey_.clear();
+        liftGhost_ = false;
+        ghostShake_.reset();
+        ghostShakeOffset_ = {};
     }
 
     /**
@@ -633,7 +793,8 @@ private:
         double targetHeight = 0.0;
         double targetScale = 1.0;
         const auto group = editor_.moveGroup();
-        if (editor_.moving() && group.size() == liftOrigin_.size()) {
+        const bool holding = editor_.moving() || editor_.pasting();
+        if (holding && liftGhost_ == editor_.pasting() && group.size() == liftOrigin_.size()) {
             const auto &origin = liftOrigin_.front();
             const auto &current = group.front();
             const unsigned steps =
@@ -694,19 +855,22 @@ private:
             return;
         }
         lifted_.clear();
+        // La secousse d'un collage refusé décale tout le fantôme, sans toucher à son suivi.
+        const double shiftX = liftX_.value + ghostShakeOffset_.x;
+        const double shiftZ = liftZ_.value + ghostShakeOffset_.z;
         for (const auto &rail : liftOrigin_) {
             const railway::RailPoint pivot{static_cast<double>(rail.pose.x) / railway::kPoseScale,
                                            static_cast<double>(rail.pose.z) / railway::kPoseScale};
             const auto turned =
                 rotateBy({pivot.x - liftAnchor_.x, pivot.z - liftAnchor_.z}, liftAngle_.value);
             lifted_.push_back(
-                {rail, liftX_.value + turned.x, liftZ_.value + turned.z,
+                {rail, shiftX + turned.x, shiftZ + turned.z,
                  rail.pose.heading * kFullTurn / railway::kHeadingCount + liftAngle_.value});
         }
         const auto center =
             rotateBy({liftOriginCenter_.x - liftAnchor_.x, liftOriginCenter_.z - liftAnchor_.z},
                      liftAngle_.value);
-        liftCenter_ = {liftX_.value + center.x, liftZ_.value + center.z};
+        liftCenter_ = {shiftX + center.x, shiftZ + center.z};
     }
 
     /**
@@ -739,12 +903,26 @@ private:
         });
         shakes_.clear();
         const auto right = camera_.screenRight();
+        const auto offsetAt = [](double elapsed) {
+            const double progress = elapsed / ui::theme::kShakeSeconds;
+            return ui::theme::kShakeAmplitude * (1.0 - progress) *
+                   std::sin(2.0 * std::numbers::pi * ui::theme::kShakeCycles * progress);
+        };
         for (const auto &timer : shakeTimers_) {
-            const double progress = timer.elapsed / ui::theme::kShakeSeconds;
-            const double offset =
-                ui::theme::kShakeAmplitude * (1.0 - progress) *
-                std::sin(2.0 * std::numbers::pi * ui::theme::kShakeCycles * progress);
+            const double offset = offsetAt(timer.elapsed);
             shakes_.push_back({timer.rail, right.x * offset, right.z * offset});
+        }
+        ghostShakeOffset_ = {};
+        if (ghostShake_) {
+            if (std::isfinite(seconds) && seconds > 0.0) {
+                *ghostShake_ += std::min(seconds, ui::kMaxAnimationStep);
+            }
+            if (*ghostShake_ >= ui::theme::kShakeSeconds) {
+                ghostShake_.reset();
+            } else {
+                const double offset = offsetAt(*ghostShake_);
+                ghostShakeOffset_ = {right.x * offset, right.z * offset};
+            }
         }
     }
 
@@ -819,7 +997,7 @@ private:
         }
         portHints_.clear();
         std::optional<railway::FreePort> magnet = editor_.magnetPort();
-        if (editor_.moving()) {
+        if (editor_.moving() || editor_.pasting()) {
             const auto snap = editor_.moveSnap();
             magnet = snap ? std::optional<railway::FreePort>{snap->target} : std::nullopt;
         }
@@ -952,6 +1130,8 @@ private:
                         liftCenter_.x,
                         liftCenter_.z,
                         liftAllowed_,
+                        liftGhost_,
+                        winks_,
                         shakes_,
                         selectionBox_});
     }
@@ -1056,6 +1236,18 @@ private:
     std::vector<ShakeTimer> shakeTimers_;
     /** @brief Décalages des pièces secouées à l'image courante. */
     std::vector<rendering::RailShake> shakes_;
+    /** @brief Vrai si le groupe affiché en main est le fantôme d'un collage. */
+    bool liftGhost_{};
+    /** @brief Temps écoulé depuis le début de la secousse du fantôme refusé, ou absence. */
+    std::optional<double> ghostShake_;
+    /** @brief Décalage courant du fantôme secoué, en unités du monde. */
+    railway::RailPoint ghostShakeOffset_{};
+    /** @brief Temps écoulé depuis la dernière copie, ou absence sans clin d'œil en cours. */
+    std::optional<double> winkTimer_;
+    /** @brief Pièces copiées qui font le clin d'œil. */
+    std::vector<core::InstanceId> winkRails_;
+    /** @brief Clins d'œil de l'image courante, transmis au renderer. */
+    std::vector<rendering::RailWink> winks_;
 };
 
 } // namespace tinytracks::app

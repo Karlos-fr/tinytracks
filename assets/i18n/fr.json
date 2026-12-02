@@ -2,6 +2,8 @@
     "ui.toolbar.toggle": "Outils",
     "ui.toolbar.rotate": "Tourner (clic droit, E ; Maj : 22,5°)",
     "ui.toolbar.delete": "Supprimer (Suppr)",
+    "ui.toolbar.copy": "Copier (Ctrl+C)",
+    "ui.toolbar.paste": "Coller (Ctrl+V)",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",
     "rail.straight": "Droit",

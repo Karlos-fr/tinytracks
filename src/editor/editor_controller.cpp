@@ -54,6 +54,8 @@ void EditorController::clear() noexcept {
     network_ = {};
     cancel();
     placementHeading_ = 0;
+    // Le presse-papiers dépend du catalogue : il est vidé avec lui.
+    clipboard_.clear();
 }
 
 /**
@@ -337,7 +339,8 @@ void EditorController::rotateMove(bool fine) {
  * @return Issue du relâchement ; Broken signale un graphe incohérent, à traiter comme fatal.
  */
 MoveOutcome EditorController::commitMove(std::span<const core::InstanceId> locked) {
-    if (!moveScene_) {
+    // Un collage se pose par commitPaste : ses pièces n'existent pas encore dans la liste.
+    if (!moveScene_ || pasting_) {
         return MoveOutcome::Returned;
     }
     const auto origin = std::move(moveScene_->group);
@@ -361,7 +364,7 @@ MoveOutcome EditorController::commitMove(std::span<const core::InstanceId> locke
 }
 
 /**
- * @brief Abandonne le déplacement en cours : le circuit n'a pas changé.
+ * @brief Abandonne le groupe en main (déplacement ou collage) : le circuit n'a pas changé.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -374,6 +377,135 @@ void EditorController::cancelMove() noexcept {
     moveRotation_ = 0;
     moveAllowed_ = false;
     moveSnap_.reset();
+    pasting_ = false;
+}
+
+/**
+ * @brief Copie la sélection dans le presse-papiers interne.
+ * @param none Aucun paramètre.
+ * @return Vrai si le presse-papiers a été remplacé.
+ */
+bool EditorController::copySelection() {
+    if (selection_.empty()) {
+        return false;
+    }
+    std::vector<railway::PlacedRail> pieces;
+    railway::RailPoint sum;
+    for (const auto &rail : rails_.rails()) {
+        if (!isSelected(rail.id)) {
+            continue;
+        }
+        const auto piece =
+            std::ranges::find(catalog_.pieces, rail.type.value, &railway::CatalogPiece::id);
+        if (piece == catalog_.pieces.end()) {
+            return false;
+        }
+        const auto center = railway::footprintCenter(*piece, rail.pose);
+        sum.x += center.x;
+        sum.z += center.z;
+        pieces.push_back(rail);
+    }
+    if (pieces.empty()) {
+        return false;
+    }
+    // Centre arrondi à la grille des poses : les poses relatives restent exactes et le groupe
+    // collé reproduit fidèlement ses raccords internes.
+    const auto count = static_cast<double>(pieces.size());
+    const auto centerX = std::llround(sum.x / count * railway::kPoseScale);
+    const auto centerZ = std::llround(sum.z / count * railway::kPoseScale);
+    std::uint64_t provisional = 0;
+    for (auto &piece : pieces) {
+        piece.id = core::InstanceId{++provisional};
+        piece.pose.x -= centerX;
+        piece.pose.z -= centerZ;
+    }
+    clipboard_ = std::move(pieces);
+    return true;
+}
+
+/**
+ * @brief Prend en main le contenu du presse-papiers pour le coller, en fantôme sous le pointeur.
+ * @param pointer Point du sol où apparaît le centre du groupe, en unités du monde.
+ * @return Vrai si le collage commence ; faux si le presse-papiers est vide ou inutilisable.
+ */
+bool EditorController::beginPaste(railway::RailPoint pointer) {
+    auto scene = railway::makeGroupPasteScene(catalog_, rails_, clipboard_);
+    if (!scene) {
+        return false;
+    }
+    cancelMove();
+    releasePiece();
+    moveScene_ = std::move(*scene);
+    moveGroup_ = moveScene_->group;
+    // Le modèle est centré sur l'origine du monde : ce point suit le pointeur.
+    moveGrab_ = {};
+    moveRotation_ = 0;
+    pasting_ = true;
+    updateMove(pointer);
+    return true;
+}
+
+/**
+ * @brief Pose une copie du groupe collé si sa pose courante est valide.
+ * @param none Aucun paramètre.
+ * @return Vrai si une copie a été posée.
+ */
+bool EditorController::commitPaste() {
+    if (!pasting() || !moveAllowed_) {
+        return false;
+    }
+    const auto added = rails_.addRails(moveGroup_);
+    if (!added) {
+        return false;
+    }
+    if (!refreshNetwork()) {
+        // Graphe ambigu : les nouvelles pièces, ajoutées en fin de liste, sont retirées ; la liste
+        // redevient identique à celle du graphe précédent, resté en place.
+        for (const auto id : *added) {
+            static_cast<void>(rails_.remove(id));
+        }
+        return false;
+    }
+    selection_ = *added;
+    // Le fantôme reste en main : sa scène inclut désormais la copie posée.
+    auto scene = railway::makeGroupPasteScene(catalog_, rails_, moveScene_->group);
+    if (!scene) {
+        cancelMove();
+        return true;
+    }
+    moveScene_ = std::move(*scene);
+    updateMove(movePointer_);
+    return true;
+}
+
+/**
+ * @brief Repose le fantôme du collage, sans toucher au circuit ni à la sélection.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::cancelPaste() noexcept {
+    if (pasting_) {
+        cancelMove();
+    }
+}
+
+/**
+ * @brief Indique si un groupe collé est tenu en main.
+ * @param none Aucun paramètre.
+ * @return Vrai entre beginPaste réussi et cancelPaste (ou une autre prise en main).
+ */
+bool EditorController::pasting() const noexcept {
+    return moveScene_.has_value() && pasting_;
+}
+
+/**
+ * @brief Expose le presse-papiers : types et poses relatives au centre du groupe copié.
+ * @param none Aucun paramètre.
+ * @return Pièces copiées dans l'ordre de la liste, identifiants provisoires 1 à n ; vide si
+ *         rien n'a été copié.
+ */
+std::span<const railway::PlacedRail> EditorController::clipboard() const noexcept {
+    return clipboard_;
 }
 
 /**
@@ -474,18 +606,19 @@ bool EditorController::isSelected(core::InstanceId id) const noexcept {
 }
 
 /**
- * @brief Indique si un groupe est soulevé.
+ * @brief Indique si un groupe de pièces posées est soulevé (hors collage).
  * @param none Aucun paramètre.
  * @return Vrai entre beginMove réussi et commitMove ou cancelMove.
  */
 bool EditorController::moving() const noexcept {
-    return moveScene_.has_value();
+    return moveScene_.has_value() && !pasting_;
 }
 
 /**
- * @brief Expose les pièces soulevées à leurs poses d'origine.
+ * @brief Expose le groupe en main à ses poses de référence.
  * @param none Aucun paramètre.
- * @return Vue dans l'ordre de la liste ; vide hors déplacement.
+ * @return Poses d'origine des pièces soulevées, dans l'ordre de la liste, ou modèle du collage
+ *         centré sur l'origine du monde ; vide sans groupe en main.
  */
 std::span<const railway::PlacedRail> EditorController::moveOrigin() const noexcept {
     if (!moveScene_) {
@@ -495,16 +628,16 @@ std::span<const railway::PlacedRail> EditorController::moveOrigin() const noexce
 }
 
 /**
- * @brief Expose les pièces soulevées à leurs poses courantes (suivi et aimantation).
+ * @brief Expose le groupe en main à ses poses courantes (suivi et aimantation).
  * @param none Aucun paramètre.
- * @return Vue alignée sur moveOrigin() ; vide hors déplacement.
+ * @return Vue alignée sur moveOrigin() ; vide sans groupe en main.
  */
 std::span<const railway::PlacedRail> EditorController::moveGroup() const noexcept {
     return moveGroup_;
 }
 
 /**
- * @brief Indique si le groupe soulevé serait posé au relâchement.
+ * @brief Indique si le groupe en main serait posé au relâchement ou au clic.
  * @param none Aucun paramètre.
  * @return Vrai si les poses courantes sont valides.
  */

@@ -1,7 +1,7 @@
 /**
  * @file editor_controller_test.cpp
  * @brief Recette sans GPU du contrôleur d'édition : palette, aperçu, pose, sélection, graphe
- *        et déplacement de groupes.
+ *        déplacement de groupes et copier-coller.
  */
 #include "editor/editor_controller.hpp"
 #include "railway/catalog_showcase.hpp"
@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -806,6 +807,276 @@ void checkTrainLock(const tinytracks::railway::RailCatalog &catalog) {
             "piece under the locomotive can still be removed");
 }
 
+/**
+ * @brief Construit deux droits raccordés (A puis B dans son prolongement) et une ancre isolée.
+ * @param catalog Catalogue réel validé.
+ * @param anchorX Abscisse du pivot de l'ancre, en unités du monde.
+ * @param anchorZ Ordonnée Z du pivot de l'ancre, en unités du monde.
+ * @return Liste contenant A, B puis l'ancre, dans cet ordre.
+ */
+tinytracks::railway::PlacedRailList pairAndAnchor(const tinytracks::railway::RailCatalog &catalog,
+                                                  double anchorX, double anchorZ) {
+    using namespace tinytracks;
+    railway::PlacedRailList list;
+    (void)requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(0.0, 0.0, 0)), "a");
+    const auto exit = worldPort(catalog, list.rails().front(), "exit");
+    (void)requireValue(list.add(core::TypeId{"rail.curve_r40"},
+                                expectedSnap(catalog, "rail.curve_r40", "entry", exit)),
+                       "b");
+    (void)requireValue(list.add(core::TypeId{"rail.straight"}, poseAt(anchorX, anchorZ, 8)),
+                       "anchor");
+    return list;
+}
+
+/**
+ * @brief Indique si deux groupes ont les mêmes types et les mêmes poses relatives.
+ * @param first Premier groupe, dans un ordre stable.
+ * @param second Second groupe, aligné sur le premier.
+ * @return Vrai si les écarts de pivot au premier élément et les caps sont identiques.
+ */
+bool sameShape(std::span<const tinytracks::railway::PlacedRail> first,
+               std::span<const tinytracks::railway::PlacedRail> second) {
+    if (first.size() != second.size() || first.empty()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < first.size(); ++index) {
+        const auto &left = first[index];
+        const auto &right = second[index];
+        if (left.type.value != right.type.value || left.pose.heading != right.pose.heading ||
+            left.pose.level != right.pose.level ||
+            left.pose.x - first.front().pose.x != right.pose.x - second.front().pose.x ||
+            left.pose.z - first.front().pose.z != right.pose.z - second.front().pose.z) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Copie les instances désignées depuis l'éditeur, dans l'ordre donné.
+ * @param editor Éditeur examiné.
+ * @param ids Identifiants des instances.
+ * @return Copies des instances.
+ */
+std::vector<tinytracks::railway::PlacedRail>
+railsOf(const tinytracks::editor::EditorController &editor,
+        std::span<const tinytracks::core::InstanceId> ids) {
+    std::vector<tinytracks::railway::PlacedRail> result;
+    for (const auto id : ids) {
+        result.push_back(railOf(editor, id));
+    }
+    return result;
+}
+
+/**
+ * @brief Vérifie la copie, le collage libre répété, la sélection des copies et la rotation du
+ *        fantôme.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkCopyPaste(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    editor::EditorController editor;
+    require(editor.load(catalog, pairAndAnchor(catalog, 40.0, 40.0)), "copy load");
+    const auto a = editor.rails()[0].id;
+    const auto b = editor.rails()[1].id;
+    const auto links = editor.network().externalCount();
+    require(links == 1, "pair linked, anchor alone");
+
+    require(!editor.copySelection() && editor.clipboard().empty(),
+            "empty selection copies nothing");
+    require(!editor.beginPaste({30.0, 30.0}) && !editor.pasting(),
+            "empty clipboard pastes nothing");
+    const std::array<core::InstanceId, 2> pair{b, a};
+    editor.selectRails(pair, false);
+    require(editor.copySelection() && editor.clipboard().size() == 2, "selection copied");
+    const auto originals = railsOf(editor, std::array<core::InstanceId, 2>{a, b});
+    require(editor.clipboard()[0].id.value == 1 && editor.clipboard()[1].id.value == 2 &&
+                sameShape(editor.clipboard(), originals),
+            "clipboard keeps list order, types and relative poses");
+    // Le centre du groupe copié est à l'origine : la moyenne des centres d'empreinte y tombe.
+    railway::RailPoint sum;
+    for (const auto &rail : editor.clipboard()) {
+        const auto center = centerOf(catalog, rail);
+        sum.x += center.x;
+        sum.z += center.z;
+    }
+    require(std::hypot(sum.x, sum.z) < 1e-5, "relative poses centred on the group");
+
+    const auto heading = editor.placementHeading();
+    editor.selectPiece(2);
+    require(editor.beginPaste({30.0, 30.0}) && editor.pasting() && !editor.moving() &&
+                !editor.activePiece() && !editor.preview(),
+            "paste takes the ghost in hand and releases the palette piece");
+    require(editor.moveAllowed() && editor.moveGroup().size() == 2 &&
+                sameShape(editor.moveGroup(), originals) && editor.rails().size() == 3,
+            "ghost follows the pointer, list untouched");
+    const auto ghost = centerOf(catalog, editor.moveGroup()[0]);
+    const auto model = centerOf(catalog, editor.clipboard()[0]);
+    require(std::abs(ghost.x - model.x - 30.0) < 1e-5 && std::abs(ghost.z - model.z - 30.0) < 1e-5,
+            "group centre placed under the pointer");
+
+    require(editor.commitPaste(), "first copy placed");
+    require(editor.rails().size() == 5 && editor.selection().size() == 2 && editor.pasting(),
+            "copy selected, ghost kept in hand");
+    const std::vector<core::InstanceId> firstCopy(editor.selection().begin(),
+                                                  editor.selection().end());
+    for (const auto id : firstCopy) {
+        require(id != a && id != b && id != editor.rails()[2].id, "copies get new identifiers");
+    }
+    require(sameShape(railsOf(editor, firstCopy), originals) &&
+                editor.network().externalCount() == links + 1,
+            "same types and relative poses, internal link rebuilt");
+
+    editor.updateMove({30.0, 15.0});
+    require(editor.moveAllowed() && editor.commitPaste() && editor.rails().size() == 7,
+            "repeated paste, like a stamp");
+    require(std::ranges::none_of(editor.selection(),
+                                 [&firstCopy](core::InstanceId id) {
+                                     return std::ranges::find(firstCopy, id) != firstCopy.end();
+                                 }) &&
+                editor.network().externalCount() == links + 2,
+            "second copy selected with its own identifiers");
+
+    // Quart de tour du fantôme autour de son centre, puis rotation fine.
+    editor.updateMove({-30.0, 30.0});
+    const auto before = editor.moveGroup()[0].pose.heading;
+    editor.rotateMove(false);
+    require(editor.moveRotation() == 8 &&
+                editor.moveGroup()[0].pose.heading == (before + 8) % railway::kHeadingCount,
+            "quarter turn of the ghost");
+    editor.rotateMove(true);
+    require(editor.moveGroup()[0].pose.heading == (before + 10) % railway::kHeadingCount,
+            "fine rotation of the ghost");
+    require(editor.commitPaste() && editor.rails().size() == 9 &&
+                railOf(editor, editor.selection().front()).pose.heading ==
+                    (before + 10) % railway::kHeadingCount,
+            "rotated copy placed");
+    require(editor.placementHeading() == heading, "palette rotation untouched by the ghost");
+}
+
+/**
+ * @brief Vérifie l'aimantation du fantôme sur un port libre du circuit et le raccord créé.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkPasteMagnet(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    editor::EditorController editor;
+    require(editor.load(catalog, pairAndAnchor(catalog, 20.0, 20.0)), "magnet load");
+    const auto a = editor.rails()[0];
+    const auto anchor = editor.rails()[2];
+    const std::array<core::InstanceId, 1> only{a.id};
+    editor.selectRails(only, false);
+    require(editor.copySelection(), "single straight copied");
+    // Le droit copié est centré sur l'origine : son entrée est amenée près de la sortie de l'ancre.
+    const auto target = worldPort(catalog, anchor, "exit");
+    const auto modelEntry = worldPort(catalog, editor.clipboard().front(), "entry");
+    const railway::RailPoint pointer{target.point.x - modelEntry.point.x + 0.3,
+                                     target.point.z - modelEntry.point.z + 0.2};
+    require(editor.beginPaste(pointer), "paste near the anchor");
+    const auto snap = requireValue(editor.moveSnap(), "ghost magnetized");
+    require(snap.target.reference.rail == anchor.id && snap.target.reference.port == "exit" &&
+                editor.moveAllowed(),
+            "ghost aimed at the free port of the anchor");
+    require(std::ranges::any_of(editor.nearbyFreePorts(),
+                                [&anchor](const railway::FreePort &port) {
+                                    return port.reference.rail == anchor.id;
+                                }),
+            "free port hinted while pasting");
+    const auto links = editor.network().externalCount();
+    require(editor.commitPaste() && editor.network().externalCount() == links + 1,
+            "magnetized paste creates the link");
+    const auto placed = railOf(editor, editor.selection().front());
+    require(railway::portsMeet(worldPort(catalog, placed, snap.groupPort.port), target),
+            "copy placed exactly on the free port");
+}
+
+/**
+ * @brief Vérifie que les collages invalides ne posent rien : chevauchement, hors plateau,
+ *        capacité de la liste.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkPasteRefusals(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    editor::EditorController editor;
+    require(editor.load(catalog, pairAndAnchor(catalog, 40.0, 40.0)), "refusal load");
+    const auto a = editor.rails()[0];
+    const std::array<core::InstanceId, 1> only{a.id};
+    editor.selectRails(only, false);
+    require(editor.copySelection() && editor.beginPaste({30.0, 30.0}), "paste started");
+    const auto count = editor.rails().size();
+    // Droit tourné d'un quart de tour, centré sur le droit A : ses ports sont trop loin de ceux
+    // de A pour s'aimanter, et il le croise.
+    editor.rotateMove(false);
+    editor.updateMove(centerOf(catalog, a));
+    require(!editor.moveAllowed() && !editor.moveSnap(), "overlapping ghost refused");
+    require(!editor.commitPaste() && editor.rails().size() == count && editor.pasting() &&
+                editor.selection().size() == 1 && editor.selection().front() == a.id,
+            "overlapping paste places nothing and keeps the ghost");
+    editor.updateMove({world::FlatBoard::kHalfExtent + 6.0, 0.0});
+    require(!editor.moveAllowed() && !editor.commitPaste() && editor.rails().size() == count,
+            "paste outside the board refused");
+
+    // Liste presque pleine : un collage de deux pièces dépasserait la capacité.
+    railway::PlacedRailList crowded;
+    for (std::size_t index = 0; index + 1 < railway::PlacedRailList::kCapacity; ++index) {
+        (void)requireValue(crowded.add(core::TypeId{"rail.straight"},
+                                       poseAt(-25.0 + 0.1 * static_cast<double>(index), 0.0, 0)),
+                           "crowded rail");
+    }
+    editor::EditorController full;
+    require(full.load(catalog, std::move(crowded)), "crowded load");
+    const std::array<core::InstanceId, 2> two{full.rails()[0].id, full.rails()[1].id};
+    full.selectRails(two, false);
+    require(full.copySelection() && full.beginPaste({30.0, 30.0}) && full.moveAllowed(),
+            "free spot for the ghost");
+    require(!full.commitPaste() && full.rails().size() == railway::PlacedRailList::kCapacity - 1 &&
+                full.pasting(),
+            "paste beyond capacity places nothing");
+}
+
+/**
+ * @brief Vérifie l'exclusivité de la palette, du déplacement et du collage, et l'abandon du
+ *        fantôme.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkPasteExclusivity(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    editor::EditorController editor;
+    require(editor.load(catalog, pairAndAnchor(catalog, 40.0, 40.0)), "exclusivity load");
+    const auto a = editor.rails()[0];
+    const std::array<core::InstanceId, 1> only{a.id};
+    editor.selectRails(only, false);
+    require(editor.copySelection() && editor.beginPaste({30.0, 30.0}), "paste started");
+    require(editor.commitMove({}) == editor::MoveOutcome::Returned && editor.pasting() &&
+                editor.rails().size() == 3,
+            "commitMove does not place a paste");
+    editor.selectPiece(0);
+    require(!editor.pasting() && editor.activePiece() == 0 && editor.moveGroup().empty(),
+            "choosing a palette piece drops the ghost");
+    require(editor.beginPaste({30.0, 30.0}) && editor.pasting() && !editor.activePiece(),
+            "pasting releases the palette piece");
+    require(editor.beginMove(centerOf(catalog, a), {}).has_value() && editor.moving() &&
+                !editor.pasting(),
+            "lifting a piece drops the ghost");
+    require(editor.beginPaste({30.0, 30.0}) && editor.pasting() && !editor.moving() &&
+                editor.rails().size() == 3 && samePose(railOf(editor, a.id).pose, a.pose),
+            "pasting abandons the move, circuit untouched");
+    editor.selectRails(only, false);
+    editor.cancelPaste();
+    require(!editor.pasting() && editor.moveGroup().empty() && editor.nearbyFreePorts().empty() &&
+                selectedOnly(editor, a.id) && editor.rails().size() == 3 &&
+                editor.clipboard().size() == 1,
+            "cancelling the paste keeps selection, circuit and clipboard");
+    require(editor.beginPaste({30.0, 30.0}), "paste again");
+    editor.cancel();
+    require(!editor.pasting() && editor.selection().empty() && editor.clipboard().size() == 1,
+            "escape-like cancel drops the ghost");
+}
+
 } // namespace
 
 /**
@@ -833,8 +1104,12 @@ int main(int argc, char **argv) {
         checkGroupMagnet(catalog);
         checkInvalidRelease(catalog);
         checkTrainLock(catalog);
-        std::cout << "Editor palette, preview, placement, selection, network, smart magnet and "
-                     "group moves: PASS\n";
+        checkCopyPaste(catalog);
+        checkPasteMagnet(catalog);
+        checkPasteRefusals(catalog);
+        checkPasteExclusivity(catalog);
+        std::cout << "Editor palette, preview, placement, selection, network, smart magnet, "
+                     "group moves and copy-paste: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

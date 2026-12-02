@@ -181,6 +181,21 @@ makeGroupMoveScene(const RailCatalog &catalog, const PlacedRailList &rails,
                    std::span<const core::InstanceId> group);
 
 /**
+ * @brief Fige la scène du collage d'un groupe : tout le circuit est immobile.
+ *
+ * Contrairement au déplacement, aucune pièce posée n'est décrochée : le groupe collé n'existe
+ * pas encore dans la liste. Ses identifiants provisoires ne servent qu'à désigner ses ports.
+ * @param catalog Catalogue partagé contenant ports et empreintes.
+ * @param rails Liste actuelle des rails posés, entièrement immobile.
+ * @param group Pièces à coller, à leurs poses de référence, d'identifiants provisoires.
+ * @return Scène, ou absence si le groupe est vide, contient un identifiant nul ou en double, une
+ *         pose invalide ou une pièce de type inconnu.
+ */
+[[nodiscard]] std::optional<GroupMoveScene> makeGroupPasteScene(const RailCatalog &catalog,
+                                                                const PlacedRailList &rails,
+                                                                std::span<const PlacedRail> group);
+
+/**
  * @brief Applique une transformation rigide à un groupe : rotation autour d'un point puis
  *        translation qui amène ce point sur une destination.
  * @param group Pièces à transformer (identifiants et types conservés).

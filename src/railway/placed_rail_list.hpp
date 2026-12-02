@@ -59,6 +59,18 @@ public:
                                                                           RailPose pose);
 
     /**
+     * @brief Ajoute atomiquement un ensemble de rails : tous sont créés, ou aucun.
+     *
+     * Seuls le type et la pose de chaque entrée sont lus ; l'identifiant fourni est ignoré et un
+     * nouvel identifiant est attribué à chaque rail, dans l'ordre des entrées. Les contrôles sont
+     * ceux de add, y compris entre les nouvelles entrées ; la capacité est vérifiée d'emblée.
+     * @param pieces Rails à créer (types et poses).
+     * @return Identifiants créés dans l'ordre des entrées, ou première erreur sans modification.
+     */
+    [[nodiscard]] std::expected<std::vector<core::InstanceId>, RailPlacementError>
+    addRails(std::span<const PlacedRail> pieces);
+
+    /**
      * @brief Retire l'instance désignée sans réutiliser son identifiant.
      * @param id Identifiant stable du rail à retirer.
      * @return Succès ou erreur NotFound sans modification de la liste.

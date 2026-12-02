@@ -145,5 +145,17 @@ inline constexpr double kShakeSeconds{0.3};
 inline constexpr double kShakeAmplitude{0.12};
 /** @brief Nombre d'allers-retours de la secousse pendant sa durée. */
 inline constexpr double kShakeCycles{3.0};
+/** @brief Opacité du fantôme d'un groupe collé, de 0 à 1. */
+inline constexpr double kGhostAlpha{0.78};
+/** @brief Durée du clin d'œil des pièces copiées, en secondes. */
+inline constexpr double kWinkSeconds{0.42};
+/** @brief Nombre d'éclats du clin d'œil pendant sa durée. */
+inline constexpr double kWinkFlashes{2.0};
+/** @brief Intensité de la lueur miel additive au sommet d'un éclat, de 0 à 1. */
+inline constexpr double kWinkGlow{0.7};
+/** @brief Intensité de la lueur additive qui éclaircit le fantôme d'un collage, de 0 à 1. */
+inline constexpr double kGhostGlow{0.35};
+/** @brief Gonflement relatif maximal d'une pièce copiée au sommet d'un éclat. */
+inline constexpr double kWinkScale{0.05};
 
 } // namespace tinytracks::ui::theme

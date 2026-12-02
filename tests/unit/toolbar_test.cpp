@@ -131,11 +131,33 @@ void checkLayout() {
     require(base.separator.x > base.tiles[4].x + base.tiles[4].width &&
                 base.tiles[tinytracks::ui::kRotateTile].x > base.separator.x + base.separator.width,
             "separator between pieces and commands");
-    require(base.panel.x + base.panel.width <= kViewport.width &&
-                base.tiles[tinytracks::ui::kDeleteTile].x +
-                        base.tiles[tinytracks::ui::kDeleteTile].width <
-                    base.panel.x + base.panel.width,
-            "panel contains every tile");
+    using tinytracks::ui::kCopyTile;
+    using tinytracks::ui::kDeleteTile;
+    using tinytracks::ui::kPasteTile;
+    using tinytracks::ui::kRotateTile;
+    require(near(base.tiles[kDeleteTile].x - base.tiles[kRotateTile].x,
+                 theme::kTileSize + theme::kTileGap),
+            "delete right after rotate");
+    require(base.clipboardSeparator.x > base.tiles[kDeleteTile].x + base.tiles[kDeleteTile].width &&
+                base.tiles[kCopyTile].x >
+                    base.clipboardSeparator.x + base.clipboardSeparator.width &&
+                near(base.clipboardSeparator.height, base.separator.height),
+            "second separator between edit commands and clipboard");
+    require(near(base.tiles[kPasteTile].x - base.tiles[kCopyTile].x,
+                 theme::kTileSize + theme::kTileGap),
+            "paste right after copy");
+    require(
+        base.panel.x + base.panel.width <= kViewport.width &&
+            base.tiles[kPasteTile].x + base.tiles[kPasteTile].width <
+                base.panel.x + base.panel.width &&
+            near(base.panel.x + base.panel.width,
+                 base.tiles[kPasteTile].x + base.tiles[kPasteTile].width + theme::kPanelEndPadding),
+        "panel contains every tile, paste last");
+    require(tinytracks::ui::toolKind(kRotateTile) == tinytracks::ui::ToolKind::Rotate &&
+                tinytracks::ui::toolKind(kDeleteTile) == tinytracks::ui::ToolKind::Delete &&
+                tinytracks::ui::toolKind(kCopyTile) == tinytracks::ui::ToolKind::Copy &&
+                tinytracks::ui::toolKind(kPasteTile) == tinytracks::ui::ToolKind::Paste,
+            "tile kinds in bar order");
     const auto tall = makeToolbarLayout({1920.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
     const auto small = makeToolbarLayout({640.0, 400.0});
@@ -144,6 +166,14 @@ void checkLayout() {
     require(narrow.visible && narrow.scale < 1.0 &&
                 narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
             "narrow window shrinks the bar to fit");
+    // Juste assez large à l'échelle 1 : la barre de neuf tuiles tient au pixel près.
+    const auto snug = makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin, 600.0});
+    require(near(snug.scale, 1.0, 1e-9), "nine tiles fit exactly in their needed width");
+    const auto tight =
+        makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin - 50.0, 600.0});
+    require(tight.scale < 1.0 && tight.panel.x + tight.panel.width <=
+                                     base.panel.x + base.panel.width + theme::kMargin - 50.0 + 1e-9,
+            "slightly narrower window shrinks the wider bar");
     require(!makeToolbarLayout({100.0, 60.0}).visible, "tiny surface hides the interface");
     require(!makeToolbarLayout({std::numeric_limits<double>::quiet_NaN(), 600.0}).visible,
             "invalid viewport hides the interface");
@@ -243,6 +273,51 @@ void checkDelete() {
     static_cast<void>(bench.step());
     require(bench.toolbar.view().tiles[kDeleteTile].enabled, "delete enabled with selection");
     require(bench.click(target).remove, "delete removes the selection");
+}
+
+/**
+ * @brief Vérifie Copier et Coller : activation selon la sélection et le presse-papiers, tuile
+ *        Coller active pendant un collage, actions émises.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkClipboardTiles() {
+    using namespace tinytracks::ui;
+    Bench bench;
+    static_cast<void>(bench.step());
+    static_cast<void>(bench.open());
+    const auto layout = bench.toolbar.view().layout;
+    const auto &tiles = bench.toolbar.view().tiles;
+    require(tiles[kCopyTile].kind == ToolKind::Copy && tiles[kPasteTile].kind == ToolKind::Paste,
+            "clipboard tiles present");
+    require(!tiles[kCopyTile].enabled && !tiles[kPasteTile].enabled,
+            "copy and paste greyed without selection or clipboard");
+    const auto idleCopy = bench.click(layout.tiles[kCopyTile].center());
+    const auto idlePaste = bench.click(layout.tiles[kPasteTile].center());
+    require(idleCopy.consumed && !idleCopy.copy && idlePaste.consumed && !idlePaste.paste,
+            "disabled clipboard tiles are inert");
+    bench.wait(0.5);
+    require(near(tiles[kCopyTile].scale, 1.0, 1e-3) && near(tiles[kPasteTile].scale, 1.0, 1e-3),
+            "disabled clipboard tiles do not bounce");
+
+    bench.context.copyEnabled = true;
+    static_cast<void>(bench.step());
+    require(tiles[kCopyTile].enabled && !tiles[kPasteTile].enabled, "copy enabled by a selection");
+    require(bench.click(layout.tiles[kCopyTile].center()).copy, "copy tile copies");
+    bench.context.pasteEnabled = true;
+    static_cast<void>(bench.step());
+    require(tiles[kPasteTile].enabled && !tiles[kPasteTile].active, "paste enabled by a clipboard");
+    require(bench.click(layout.tiles[kPasteTile].center()).paste, "paste tile pastes");
+    bench.context.pasteActive = true;
+    static_cast<void>(bench.step());
+    require(tiles[kPasteTile].active && !tiles[kCopyTile].active,
+            "paste tile active while pasting");
+    require(bench.click(layout.tiles[kPasteTile].center()).paste,
+            "clicking paste again asks to drop the ghost");
+    // Un collage en cours reste reposable même si le presse-papiers était vidé entre-temps.
+    bench.context.pasteEnabled = false;
+    static_cast<void>(bench.step());
+    require(tiles[kPasteTile].enabled, "active paste tile stays enabled");
 }
 
 /**
@@ -377,6 +452,7 @@ int main() {
         checkOpenClose();
         checkCaptureAndActions();
         checkDelete();
+        checkClipboardTiles();
         checkTooltip();
         checkAnimations();
         std::cout << "Toolbar layout, capture, actions, tooltips, springs: PASS\n";

@@ -282,6 +282,53 @@ struct GroupedPort {
     bool inGroup{};
 };
 
+/**
+ * @brief Positionne les ports d'une pièce et les ajoute à la liste des ports de la scène.
+ * @param piece Définition de la pièce.
+ * @param rail Instance (ou pièce provisoire du groupe) à sa pose.
+ * @param inGroup Vrai si la pièce appartient au groupe déplacé ou collé.
+ * @param ports Liste complétée sur place.
+ * @return Faux si un port ne peut pas être positionné.
+ */
+bool appendScenePorts(const tinytracks::railway::CatalogPiece &piece,
+                      const tinytracks::railway::PlacedRail &rail, bool inGroup,
+                      std::vector<GroupedPort> &ports) {
+    for (const auto &port : piece.ports) {
+        const auto geometry = tinytracks::railway::positionPort(port.geometry, rail.pose);
+        if (!geometry) {
+            return false;
+        }
+        ports.push_back({{rail.id, port.id}, *geometry, inGroup});
+    }
+    return true;
+}
+
+/**
+ * @brief Répartit les ports positionnés entre ports libres du groupe et ports immobiles.
+ *
+ * Un port est libre s'il ne rejoint aucun port d'une autre pièce du même côté (groupe ou pièces
+ * immobiles) : les raccords entre le groupe et le reste sont ainsi décrochés.
+ * @param ports Ports de toutes les pièces de la scène.
+ * @param scene Scène complétée sur place (groupFreePorts et restPorts).
+ * @return Aucun (void).
+ */
+void partitionScenePorts(std::span<const GroupedPort> ports,
+                         tinytracks::railway::GroupMoveScene &scene) {
+    for (const auto &port : ports) {
+        const bool linked = std::ranges::any_of(ports, [&port](const GroupedPort &other) {
+            return other.inGroup == port.inGroup && other.reference.rail != port.reference.rail &&
+                   tinytracks::railway::portsMeet(port.geometry, other.geometry);
+        });
+        if (port.inGroup) {
+            if (!linked) {
+                scene.groupFreePorts.push_back(port.reference);
+            }
+        } else {
+            scene.restPorts.push_back({port.reference, port.geometry, !linked});
+        }
+    }
+}
+
 } // namespace
 
 /** @brief Modèle métier minimal des voies du circuit. */
@@ -552,29 +599,50 @@ std::optional<GroupMoveScene> makeGroupMoveScene(const RailCatalog &catalog,
             scene.rest.push_back(rail);
             scene.restPolygons.push_back(worldPolygon(*piece, rail.pose));
         }
-        for (const auto &port : piece->ports) {
-            const auto geometry = positionPort(port.geometry, rail.pose);
-            if (!geometry) {
-                return std::nullopt;
-            }
-            ports.push_back({{rail.id, port.id}, *geometry, inGroup});
+        if (!appendScenePorts(*piece, rail, inGroup, ports)) {
+            return std::nullopt;
         }
     }
-    // Un port est libre s'il ne rejoint aucun port d'une autre pièce du même côté (groupe ou
-    // pièces immobiles) : les raccords entre le groupe et le reste sont ainsi décrochés.
-    for (const auto &port : ports) {
-        const bool linked = std::ranges::any_of(ports, [&port](const GroupedPort &other) {
-            return other.inGroup == port.inGroup && other.reference.rail != port.reference.rail &&
-                   portsMeet(port.geometry, other.geometry);
-        });
-        if (port.inGroup) {
-            if (!linked) {
-                scene.groupFreePorts.push_back(port.reference);
-            }
-        } else {
-            scene.restPorts.push_back({port.reference, port.geometry, !linked});
-        }
+    partitionScenePorts(ports, scene);
+    return scene;
+}
+
+/**
+ * @brief Fige la scène du collage d'un groupe : tout le circuit est immobile.
+ * @param catalog Catalogue partagé contenant ports et empreintes.
+ * @param rails Liste actuelle des rails posés, entièrement immobile.
+ * @param group Pièces à coller, à leurs poses de référence, d'identifiants provisoires.
+ * @return Scène, ou absence si le groupe est vide, contient un identifiant nul ou en double, une
+ *         pose invalide ou une pièce de type inconnu.
+ */
+std::optional<GroupMoveScene> makeGroupPasteScene(const RailCatalog &catalog,
+                                                  const PlacedRailList &rails,
+                                                  std::span<const PlacedRail> group) {
+    if (group.empty()) {
+        return std::nullopt;
     }
+    GroupMoveScene scene;
+    std::vector<GroupedPort> ports;
+    for (std::size_t index = 0; index < group.size(); ++index) {
+        const auto &rail = group[index];
+        const auto later = group.subspan(index + 1);
+        const auto *piece = findPiece(catalog, rail.type.value);
+        if (!rail.id.valid() || piece == nullptr ||
+            std::ranges::find(later, rail.id, &PlacedRail::id) != later.end() ||
+            !appendScenePorts(*piece, rail, true, ports)) {
+            return std::nullopt;
+        }
+        scene.group.push_back(rail);
+    }
+    for (const auto &rail : rails.rails()) {
+        const auto *piece = findPiece(catalog, rail.type.value);
+        if (piece == nullptr || !appendScenePorts(*piece, rail, false, ports)) {
+            return std::nullopt;
+        }
+        scene.rest.push_back(rail);
+        scene.restPolygons.push_back(worldPolygon(*piece, rail.pose));
+    }
+    partitionScenePorts(ports, scene);
     return scene;
 }
 

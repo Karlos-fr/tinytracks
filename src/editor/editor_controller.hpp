@@ -69,6 +69,10 @@ enum class MoveOutcome : std::uint8_t {
  * Le graphe des connexions est reconstruit après chaque modification de la liste. Une
  * méthode qui renvoie faux signale une incohérence interne du graphe, que la session doit
  * traiter comme fatale ; un refus de pose ordinaire n'est jamais une erreur.
+ *
+ * Trois modes de « main pleine » sont exclusifs : pièce de la palette, groupe déplacé et groupe
+ * collé. Le déplacement et le collage partagent le même groupe en main (moveGroup, moveSnap,
+ * updateMove, rotateMove) ; seul le collage n'a pas de pièce d'origine dans la liste.
  */
 class EditorController {
 public:
@@ -198,11 +202,64 @@ public:
     [[nodiscard]] MoveOutcome commitMove(std::span<const core::InstanceId> locked);
 
     /**
-     * @brief Abandonne le déplacement en cours : le circuit n'a pas changé.
+     * @brief Abandonne le groupe en main (déplacement ou collage) : le circuit n'a pas changé.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void cancelMove() noexcept;
+
+    /**
+     * @brief Copie la sélection dans le presse-papiers interne.
+     *
+     * Les pièces sont copiées dans l'ordre de la liste, avec leurs types et leurs poses relatives
+     * au centre du groupe (moyenne des centres d'empreinte, arrondie à la grille des poses) ; elles
+     * reçoivent les identifiants provisoires 1 à n. Une sélection vide ne change rien.
+     * @param none Aucun paramètre.
+     * @return Vrai si le presse-papiers a été remplacé.
+     */
+    bool copySelection();
+
+    /**
+     * @brief Prend en main le contenu du presse-papiers pour le coller, en fantôme sous le
+     *        pointeur ; repose la pièce de la palette et abandonne tout déplacement.
+     * @param pointer Point du sol où apparaît le centre du groupe, en unités du monde.
+     * @return Vrai si le collage commence ; faux si le presse-papiers est vide ou inutilisable.
+     */
+    bool beginPaste(railway::RailPoint pointer);
+
+    /**
+     * @brief Pose une copie du groupe collé si sa pose courante est valide.
+     *
+     * Les nouvelles instances sont ajoutées atomiquement (toutes ou aucune), avec de nouveaux
+     * identifiants, puis le graphe est reconstruit. La copie posée devient la sélection et le
+     * fantôme reste en main, au même endroit, pour coller encore. Une pose invalide, un
+     * dépassement de capacité ou un graphe ambigu ne posent rien.
+     * @param none Aucun paramètre.
+     * @return Vrai si une copie a été posée.
+     */
+    [[nodiscard]] bool commitPaste();
+
+    /**
+     * @brief Repose le fantôme du collage, sans toucher au circuit ni à la sélection.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void cancelPaste() noexcept;
+
+    /**
+     * @brief Indique si un groupe collé est tenu en main.
+     * @param none Aucun paramètre.
+     * @return Vrai entre beginPaste réussi et cancelPaste (ou une autre prise en main).
+     */
+    [[nodiscard]] bool pasting() const noexcept;
+
+    /**
+     * @brief Expose le presse-papiers : types et poses relatives au centre du groupe copié.
+     * @param none Aucun paramètre.
+     * @return Pièces copiées dans l'ordre de la liste, identifiants provisoires 1 à n ; vide si
+     *         rien n'a été copié.
+     */
+    [[nodiscard]] std::span<const railway::PlacedRail> clipboard() const noexcept;
 
     /**
      * @brief Revient en mode sélection sans type actif, aperçu, déplacement ni sélection.
@@ -276,28 +333,29 @@ public:
     [[nodiscard]] bool isSelected(core::InstanceId id) const noexcept;
 
     /**
-     * @brief Indique si un groupe est soulevé.
+     * @brief Indique si un groupe de pièces posées est soulevé (hors collage).
      * @param none Aucun paramètre.
      * @return Vrai entre beginMove réussi et commitMove ou cancelMove.
      */
     [[nodiscard]] bool moving() const noexcept;
 
     /**
-     * @brief Expose les pièces soulevées à leurs poses d'origine.
+     * @brief Expose le groupe en main à ses poses de référence.
      * @param none Aucun paramètre.
-     * @return Vue dans l'ordre de la liste ; vide hors déplacement.
+     * @return Poses d'origine des pièces soulevées, dans l'ordre de la liste, ou modèle du
+     *         collage centré sur l'origine du monde ; vide sans groupe en main.
      */
     [[nodiscard]] std::span<const railway::PlacedRail> moveOrigin() const noexcept;
 
     /**
-     * @brief Expose les pièces soulevées à leurs poses courantes (suivi et aimantation).
+     * @brief Expose le groupe en main à ses poses courantes (suivi et aimantation).
      * @param none Aucun paramètre.
-     * @return Vue alignée sur moveOrigin() ; vide hors déplacement.
+     * @return Vue alignée sur moveOrigin() ; vide sans groupe en main.
      */
     [[nodiscard]] std::span<const railway::PlacedRail> moveGroup() const noexcept;
 
     /**
-     * @brief Indique si le groupe soulevé serait posé au relâchement.
+     * @brief Indique si le groupe en main serait posé au relâchement ou au clic.
      * @param none Aucun paramètre.
      * @return Vrai si les poses courantes sont valides.
      */
@@ -450,6 +508,10 @@ private:
     bool moveAllowed_{};
     /** @brief Raccord aimanté du groupe, absent en pose libre. */
     std::optional<railway::GroupSnap> moveSnap_;
+    /** @brief Vrai si le groupe en main est un collage (sans pièce d'origine dans la liste). */
+    bool pasting_{};
+    /** @brief Presse-papiers : pièces copiées, poses relatives au centre du groupe. */
+    std::vector<railway::PlacedRail> clipboard_;
 };
 
 } // namespace tinytracks::editor

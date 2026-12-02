@@ -1,13 +1,14 @@
 /**
  * @file session_test.cpp
  * @brief Recette sans GPU de la localisation, de la barre d'outils, de la session de jeu et
- *        des gestes de sélection et de déplacement.
+ *        des gestes de sélection, de déplacement et de copier-coller.
  */
 #include "app/game_session.hpp"
 #include "require_value.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <expected>
 #include <fstream>
 #include <iostream>
@@ -64,6 +65,9 @@ void checkCatalogs() {
     Catalogs catalogs({.english = kEnglish, .french = kFrench, .pseudo = kPseudo});
     catalogs.setLocale(resolveLocale("FR-ca"));
     require(catalogs.text("ui.toolbar.delete") == "Supprimer (Suppr)", "French toolbar text");
+    require(catalogs.text("ui.toolbar.copy") == "Copier (Ctrl+C)" &&
+                catalogs.text("ui.toolbar.paste") == "Coller (Ctrl+V)",
+            "French clipboard texts");
     require(catalogs.text("rail.crossing_90") == "Croisement 90°", "French UTF-8");
     require(catalogs.plural("ui.status.trains", 0).value() == "0 train", "French zero");
     require(catalogs.plural("ui.status.trains", 2).value() == "2 trains", "French plural");
@@ -80,6 +84,9 @@ void checkCatalogs() {
     catalogs.setLocale(resolveLocale("de-DE"));
     require(catalogs.plural("ui.status.trains", 0).value() == "0 trains", "English zero");
     require(catalogs.text("ui.toolbar.delete") == "Delete (Del)", "English toolbar text");
+    require(catalogs.text("ui.toolbar.copy") == "Copy (Ctrl+C)" &&
+                catalogs.text("ui.toolbar.paste") == "Paste (Ctrl+V)",
+            "English clipboard texts");
     catalogs.setLocale(resolveLocale("qps-ploc"));
     require(catalogs.text("ui.toolbar.rotate").starts_with("[!!"), "pseudo locale");
     require(catalogs.plural("ui.status.trains", 2)->find('2') != std::string::npos,
@@ -440,6 +447,204 @@ void checkSelectionGestures(const char *catalogPath) {
                                     }),
             "released: placed with a bounce and a ring, identifier kept");
 }
+/**
+ * @brief Exécute une image avec une commande clavier ponctuelle de copie ou de collage.
+ * @param session Session testée.
+ * @param raw Entrées brutes réutilisées ; la commande est relâchée après l'image.
+ * @param pointer Position du pointeur en pixels logiques.
+ * @param paste Vrai pour Ctrl+V, faux pour Ctrl+C.
+ * @return Aucun (void).
+ */
+void shortcutFrame(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw,
+                   tinytracks::core::Vec2 pointer, bool paste) {
+    raw.copy = !paste;
+    raw.paste = paste;
+    static_cast<void>(pointerFrame(session, raw, pointer, false, 1.0 / 60.0));
+    raw.copy = false;
+    raw.paste = false;
+}
+
+/**
+ * @brief Vérifie Copier et Coller dans la session complète : clin d'œil, fantôme qui suit le
+ *        pointeur, pose répétée, refus secoué, info-bulles traduites et abandons du fantôme.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkClipboardInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    const auto catalog = railway::parseRailCatalog(source);
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session with the demo circuit");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first frame");
+    const std::vector<railway::PlacedRail> initial(renderer.last.rails.begin(),
+                                                   renderer.last.rails.end());
+    rendering::CameraController camera;
+    camera.setTargetBounds(world::FlatBoard::kHalfExtent);
+    const core::Viewport viewport{800.0, 600.0};
+    railway::PlacedRailList list;
+    for (const auto &rail : initial) {
+        (void)testing::requireValue(list.add(rail.type, rail.pose), "mirror rail");
+    }
+    // Pièce choisie : sous son propre centre projeté, la plus basse à l'écran (loin de la barre).
+    std::optional<railway::PlacedRail> chosen;
+    for (const auto &rail : list.rails()) {
+        const auto pixel = railPixel(camera, catalog, rail);
+        const auto ground = camera.pickGround(pixel, viewport);
+        if (ground && railway::findRailAt(catalog, list, {ground->x, ground->z}) == rail.id &&
+            pixel.y > 200.0 && (!chosen || pixel.y > railPixel(camera, catalog, *chosen).y)) {
+            chosen = rail;
+        }
+    }
+    const auto source0 = testing::requireValue(chosen, "pickable rail");
+    const auto sourcePixel = railPixel(camera, catalog, source0);
+    // Ctrl+C sans sélection : rien. Puis sélection d'une pièce et copie avec clin d'œil.
+    shortcutFrame(session, raw, sourcePixel, false);
+    require(renderer.last.winks.empty(), "nothing to copy without a selection");
+    clickAt(session, raw, sourcePixel);
+    require(renderer.last.selection.size() == 1 && renderer.last.selection.front() == source0.id,
+            "piece selected");
+    shortcutFrame(session, raw, sourcePixel, false);
+    static_cast<void>(pointerFrame(session, raw, sourcePixel, false, 1.0 / 60.0));
+    require(renderer.last.winks.size() == 1 && renderer.last.winks.front().rail == source0.id &&
+                renderer.last.winks.front().amount > 0.0,
+            "copied piece winks");
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, sourcePixel, false, 1.0 / 60.0));
+    }
+    require(renderer.last.winks.empty(), "wink is brief");
+
+    // Ctrl+V : fantôme translucide sous le pointeur, qui le suit.
+    shortcutFrame(session, raw, {400.0, 300.0}, true);
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    require(renderer.last.liftGhost && renderer.last.liftedRails.size() == 1 &&
+                renderer.last.rails.size() == initial.size() &&
+                renderer.last.toolbar.tiles[ui::kPasteTile].active,
+            "ghost in hand, circuit untouched, paste tile active");
+    // Deux emplacements où le fantôme est posable, éloignés l'un de l'autre, sous la barre.
+    std::vector<core::Vec2> clear;
+    for (double y = 580.0; y >= 160.0 && clear.size() < 2; y -= 40.0) {
+        for (double x = 40.0; x <= 760.0 && clear.size() < 2; x += 40.0) {
+            static_cast<void>(pointerFrame(session, raw, {x, y}, false));
+            if (renderer.last.liftAllowed &&
+                (clear.empty() || std::hypot(clear.front().x - x, clear.front().y - y) > 200.0)) {
+                clear.push_back({x, y});
+            }
+        }
+    }
+    require(clear.size() == 2, "two spots where the ghost can be placed");
+    const auto ghostAt = [&renderer] {
+        return core::Vec2{renderer.last.liftedRails.front().x, renderer.last.liftedRails.front().z};
+    };
+    const auto settle = [&](core::Vec2 pixel) {
+        for (int frame = 0; frame < 40; ++frame) {
+            static_cast<void>(pointerFrame(session, raw, pixel, false, 1.0 / 60.0));
+        }
+    };
+    settle(clear[0]);
+    const auto firstSpot = ghostAt();
+    settle(clear[1]);
+    const auto secondSpot = ghostAt();
+    require(std::hypot(secondSpot.x - firstSpot.x, secondSpot.y - firstSpot.y) > 3.0,
+            "ghost follows the pointer");
+
+    // Clic : une copie posée avec rebond et anneau ; le fantôme reste en main.
+    clickAt(session, raw, clear[1]);
+    require(renderer.last.rails.size() == initial.size() + 1 && renderer.last.liftGhost &&
+                renderer.last.liftedRails.size() == 1,
+            "copy placed, ghost kept for another paste");
+    const auto copy = renderer.last.rails.back();
+    require(
+        copy.type.value == source0.type.value && copy.id != source0.id &&
+            std::ranges::none_of(
+                initial, [&copy](const railway::PlacedRail &rail) { return rail.id == copy.id; }) &&
+            renderer.last.selection.size() == 1 && renderer.last.selection.front() == copy.id,
+        "same type, new identifier, copy selected");
+    require(std::ranges::any_of(renderer.last.placementPulses,
+                                [&copy](const rendering::PlacementPulse &pulse) {
+                                    return pulse.rail == copy.id && pulse.ring;
+                                }),
+            "copy bounces with a ring");
+    clickAt(session, raw, clear[0]);
+    require(renderer.last.rails.size() == initial.size() + 2, "stamp pastes again");
+
+    // Fantôme posé sur sa pièce d'origine : refus doux, secousse, rien n'est posé.
+    static_cast<void>(pointerFrame(session, raw, sourcePixel, false, 1.0 / 60.0));
+    require(!renderer.last.liftAllowed, "ghost over the original is refused");
+    const auto still = ghostAt();
+    clickAt(session, raw, sourcePixel);
+    static_cast<void>(pointerFrame(session, raw, sourcePixel, false, 1.0 / 60.0));
+    const auto shaken = ghostAt();
+    require(renderer.last.rails.size() == initial.size() + 2 && renderer.last.liftGhost &&
+                std::hypot(shaken.x - still.x, shaken.y - still.y) > 1e-4,
+            "refused paste shakes the ghost and places nothing");
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, sourcePixel, false, 1.0 / 60.0));
+    }
+    const auto settled = ghostAt();
+    require(std::hypot(settled.x - still.x, settled.y - still.y) < 1e-6, "shake settles");
+
+    // Échap repose le fantôme sans toucher à la sélection.
+    raw.cancel = true;
+    static_cast<void>(pointerFrame(session, raw, clear[0], false, 1.0 / 60.0));
+    raw.cancel = false;
+    static_cast<void>(pointerFrame(session, raw, clear[0], false, 1.0 / 60.0));
+    require(renderer.last.liftedRails.empty() && !renderer.last.liftGhost &&
+                renderer.last.selection.size() == 1 &&
+                renderer.last.rails.size() == initial.size() + 2,
+            "escape drops the ghost");
+
+    // Barre d'outils : info-bulles traduites, tuile Coller qui prend puis repose le fantôme.
+    const auto layout = renderer.last.toolbar.layout;
+    clickAt(session, raw, layout.buttonCenter);
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, layout.tiles[ui::kCopyTile].center(), false, 1.0 / 60.0));
+    }
+    require(renderer.last.tooltip == "Copier (Ctrl+C)" &&
+                renderer.last.toolbar.tiles[ui::kCopyTile].enabled,
+            "translated copy tooltip");
+    for (int frame = 0; frame < 10; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, layout.tiles[ui::kPasteTile].center(), false, 1.0 / 60.0));
+    }
+    require(renderer.last.tooltip == "Coller (Ctrl+V)" &&
+                renderer.last.toolbar.tiles[ui::kPasteTile].enabled,
+            "translated paste tooltip");
+    clickAt(session, raw, layout.tiles[ui::kPasteTile].center());
+    require(renderer.last.liftGhost && renderer.last.liftedRails.size() == 1,
+            "paste tile takes the ghost in hand");
+    clickAt(session, raw, layout.tiles[ui::kPasteTile].center());
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    require(renderer.last.liftedRails.empty() &&
+                !renderer.last.toolbar.tiles[ui::kPasteTile].active,
+            "clicking paste again drops the ghost");
+
+    // Palette et collage sont exclusifs.
+    clickAt(session, raw, layout.tiles[ui::kPasteTile].center());
+    clickAt(session, raw, layout.tiles[0].center());
+    static_cast<void>(pointerFrame(session, raw, clear[0], false, 1.0 / 60.0));
+    require(renderer.last.liftedRails.empty() && renderer.last.preview &&
+                renderer.last.toolbar.tiles[0].active,
+            "choosing a piece drops the ghost");
+    shortcutFrame(session, raw, clear[0], true);
+    static_cast<void>(pointerFrame(session, raw, clear[0], false, 1.0 / 60.0));
+    require(renderer.last.liftGhost && !renderer.last.preview &&
+                !renderer.last.toolbar.tiles[0].active,
+            "pasting releases the held piece");
+    clickAt(session, raw, layout.buttonCenter);
+    static_cast<void>(pointerFrame(session, raw, clear[0], false, 1.0 / 60.0));
+    require(renderer.last.liftedRails.empty(), "folding the toolbar drops the ghost");
+}
 } // namespace
 
 /**
@@ -455,7 +660,9 @@ int main(int argc, char **argv) {
         checkSession();
         checkToolbarInSession();
         checkSelectionGestures(argv[1]);
-        std::cout << "Catalogs, toolbar capture, application session, selection gestures: PASS\n";
+        checkClipboardInSession(argv[1]);
+        std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
+                     "copy-paste: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

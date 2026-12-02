@@ -195,7 +195,9 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
         const auto liftedId = [](const tinytracks::rendering::LiftedRail &lifted) {
             return lifted.rail.id;
         };
-        if (std::ranges::find(frame.liftedRails, rail.id, liftedId) != frame.liftedRails.end()) {
+        // Les identifiants provisoires d'un fantôme de collage ne désignent aucune pièce posée.
+        if (!frame.liftGhost &&
+            std::ranges::find(frame.liftedRails, rail.id, liftedId) != frame.liftedRails.end()) {
             continue;
         }
         double x =
@@ -214,6 +216,20 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
                                              &tinytracks::rendering::PlacementPulse::rail);
         const bool bouncing = pulse != frame.placementPulses.end();
         const bool chosen = std::ranges::find(frame.selection, rail.id) != frame.selection.end();
+        const auto wink =
+            std::ranges::find(frame.winks, rail.id, &tinytracks::rendering::RailWink::rail);
+        if (wink != frame.winks.end() && !bouncing) {
+            // Clin d'œil de copie : léger gonflement autour du centre, puis une seconde passe
+            // additive miel qui illumine la pièce (une teinte multiplicative ne peut qu'assombrir).
+            const double scale = 1.0 + theme::kWinkScale * wink->amount;
+            drawRail(rail, chosen ? selected : WHITE, angle, x, z, scale, wink->centerX,
+                     wink->centerZ);
+            BeginBlendMode(BLEND_ADDITIVE);
+            drawRail(rail, toColor(theme::kHoney, theme::kWinkGlow * wink->amount), angle, x, z,
+                     scale, wink->centerX, wink->centerZ);
+            EndBlendMode();
+            continue;
+        }
         drawRail(rail, chosen ? selected : WHITE, angle, x, z, bouncing ? pulse->scale : 1.0,
                  bouncing ? pulse->centerX : x, bouncing ? pulse->centerZ : z);
     }
@@ -226,6 +242,33 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
                  -static_cast<float>(frame.previewAngle * 180.0 / std::numbers::pi), frame.previewX,
                  frame.previewZ, frame.previewScale, frame.previewX + frame.previewCenterOffsetX,
                  frame.previewZ + frame.previewCenterOffsetZ);
+    }
+}
+
+/**
+ * @brief Dessine une passe des pièces en main, soulevées et agrandies autour de leur centre.
+ * @param frame Image contenant les pièces soulevées, leur hauteur et leur échelle.
+ * @param models Cache contenant un modèle statique sous chaque identifiant de type.
+ * @param tint Teinte multipliée aux textures des modèles.
+ * @return Aucun (void).
+ */
+void drawLiftedPass(const tinytracks::rendering::RenderFrame &frame,
+                    const tinytracks::rendering::ResourceCache &models, Color tint) {
+    const double scale = frame.liftScale;
+    for (const auto &lifted : frame.liftedRails) {
+        const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
+            models.get(lifted.rail.type.value));
+        if (resource == nullptr) {
+            continue;
+        }
+        const Vector3 position{
+            static_cast<float>(frame.liftCenterX + (lifted.x - frame.liftCenterX) * scale),
+            static_cast<float>(frame.liftHeight),
+            static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
+        const auto factor = static_cast<float>(scale);
+        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F},
+                    -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
+                    {factor, factor, factor}, tint);
     }
 }
 
@@ -277,21 +320,24 @@ void drawLiftedRails(const tinytracks::rendering::RenderFrame &frame,
     }
     rlDrawRenderBatchActive();
     rlEnableDepthMask();
-    const Color tint = frame.liftAllowed ? toColor(theme::kHoney) : toColor(theme::kRose);
-    for (const auto &lifted : frame.liftedRails) {
-        const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
-            models.get(lifted.rail.type.value));
-        if (resource == nullptr) {
-            continue;
+    // Groupe déplacé : miel s'il peut être posé ; fantôme de collage : sauge translucide, comme
+    // l'aperçu d'une pièce de la palette. Rose terre dans les deux cas sinon.
+    Color tint = frame.liftAllowed ? toColor(theme::kHoney) : toColor(theme::kRose);
+    if (frame.liftGhost) {
+        tint = toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostAlpha);
+    }
+    // Un fantôme reçoit une seconde passe additive de sa teinte : il paraît clair et léger au
+    // lieu d'assombrir le bois des traverses.
+    const std::size_t passes = frame.liftGhost ? 2 : 1;
+    for (std::size_t pass = 0; pass < passes; ++pass) {
+        if (pass == 1) {
+            BeginBlendMode(BLEND_ADDITIVE);
+            tint = toColor(frame.liftAllowed ? theme::kSage : theme::kRose, theme::kGhostGlow);
         }
-        const Vector3 position{
-            static_cast<float>(frame.liftCenterX + (lifted.x - frame.liftCenterX) * scale),
-            static_cast<float>(frame.liftHeight),
-            static_cast<float>(frame.liftCenterZ + (lifted.z - frame.liftCenterZ) * scale)};
-        const auto factor = static_cast<float>(scale);
-        DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F},
-                    -static_cast<float>(lifted.angle * 180.0 / std::numbers::pi),
-                    {factor, factor, factor}, tint);
+        drawLiftedPass(frame, models, tint);
+    }
+    if (passes > 1) {
+        EndBlendMode();
     }
 }
 
@@ -539,6 +585,68 @@ void drawTrashIcon(Vector2 center, float size, Color color, Color background) {
 }
 
 /**
+ * @brief Dessine une feuille arrondie à bord épais : contour d'encre et intérieur du fond.
+ * @param sheet Rectangle extérieur de la feuille, en pixels.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur du contour.
+ * @param background Couleur de l'intérieur, qui masque ce qui est dessous.
+ * @return Aucun (void).
+ */
+void drawIconSheet(Rectangle sheet, float size, Color color, Color background) {
+    const float border = 3.0F * size;
+    fillRounded(sheet, 3.5F * size, color);
+    fillRounded({sheet.x + border, sheet.y + border, sheet.width - 2.0F * border,
+                 sheet.height - 2.0F * border},
+                1.5F * size, background);
+}
+
+/**
+ * @brief Dessine l'icône Copier : deux feuilles décalées, la seconde portant deux lignes.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param background Couleur du fond, utilisée pour évider les feuilles.
+ * @return Aucun (void).
+ */
+void drawCopyIcon(Vector2 center, float size, Color color, Color background) {
+    drawIconSheet(
+        centeredRect({center.x - 4.5F * size, center.y - 4.5F * size}, 15.0F * size, 18.0F * size),
+        size, color, background);
+    const Vector2 front{center.x + 4.5F * size, center.y + 4.5F * size};
+    drawIconSheet(centeredRect(front, 15.0F * size, 18.0F * size), size, color, background);
+    for (const float offset : {-2.5F, 2.5F}) {
+        fillRounded(centeredRect({front.x, front.y + offset * size}, 7.0F * size, 2.2F * size),
+                    1.1F * size, color);
+    }
+}
+
+/**
+ * @brief Dessine l'icône Coller : une planchette à pince portant une flèche vers le bas.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param background Couleur du fond, utilisée pour évider la planchette.
+ * @return Aucun (void).
+ */
+void drawPasteIcon(Vector2 center, float size, Color color, Color background) {
+    drawIconSheet(centeredRect({center.x, center.y + 2.0F * size}, 21.0F * size, 24.0F * size),
+                  size, color, background);
+    // Pince : une barrette pleine à cheval sur le bord supérieur, évidée en son milieu.
+    const Rectangle clip =
+        centeredRect({center.x, center.y - 10.0F * size}, 11.0F * size, 6.0F * size);
+    fillRounded(clip, 2.5F * size, color);
+    fillRounded(centeredRect({center.x, center.y - 10.5F * size}, 4.0F * size, 2.0F * size),
+                1.0F * size, background);
+    // Flèche vers le bas : la copie se dépose sur le plateau.
+    const float shaft = 2.6F * size;
+    fillRounded(centeredRect({center.x, center.y + 0.5F * size}, shaft, 8.0F * size), shaft * 0.5F,
+                color);
+    fillTriangle({center.x - 5.0F * size, center.y + 3.5F * size},
+                 {center.x + 5.0F * size, center.y + 3.5F * size},
+                 {center.x, center.y + 9.0F * size}, color);
+}
+
+/**
  * @brief Dessine une tuile de la barre : fond, anneau actif et contenu (vignette ou icône).
  * @param tile Apparence animée de la tuile.
  * @param thumbnail Vignette de la pièce, ou nullptr pour une commande.
@@ -582,6 +690,15 @@ void drawTile(const tinytracks::ui::ToolbarTileView &tile, const Texture2D *thum
     }
     if (tile.kind == ToolKind::Rotate) {
         drawRotateIcon(middle, iconScale, toColor(theme::kTextBrown, alpha));
+        return;
+    }
+    if (tile.kind == ToolKind::Copy || tile.kind == ToolKind::Paste) {
+        const auto ink = tile.enabled ? theme::kTextBrown : theme::kDisabled;
+        if (tile.kind == ToolKind::Copy) {
+            drawCopyIcon(middle, iconScale, toColor(ink, alpha), toColor(background, alpha));
+        } else {
+            drawPasteIcon(middle, iconScale, toColor(ink, alpha), toColor(background, alpha));
+        }
         return;
     }
     const auto ink = !tile.enabled  ? theme::kDisabled
@@ -655,9 +772,11 @@ void drawToolbar(const tinytracks::rendering::RenderFrame &frame,
         // Découpe horizontale seulement : une tuile grossie peut dépasser en hauteur.
         BeginScissorMode(static_cast<int>(view.panel.x), 0,
                          static_cast<int>(std::ceil(view.panel.width)), GetScreenHeight());
-        const Rectangle separator = toRaylib(layout.separator);
-        fillRounded(separator, separator.width * 0.5F,
-                    toColor(theme::kWood, view.contentAlpha * 0.7));
+        for (const auto &bounds : {layout.separator, layout.clipboardSeparator}) {
+            const Rectangle separator = toRaylib(bounds);
+            fillRounded(separator, separator.width * 0.5F,
+                        toColor(theme::kWood, view.contentAlpha * 0.7));
+        }
         // Les tuiles survolées sont dessinées en dernier pour passer au-dessus de leurs voisines.
         for (const bool front : {false, true}) {
             for (std::size_t index = 0; index < view.tiles.size(); ++index) {
@@ -1051,6 +1170,9 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     raw.rotate = IsKeyPressed(KEY_E);
     raw.fine = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     raw.remove = IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE);
+    const bool control = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+    raw.copy = control && IsKeyPressed(KEY_C);
+    raw.paste = control && IsKeyPressed(KEY_V);
     // Conduite au clavier seulement ; la répétition permet de monter la consigne en continu.
     raw.trainAccelerate = IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP);
     raw.trainDecelerate = IsKeyPressed(KEY_DOWN) || IsKeyPressedRepeat(KEY_DOWN);
