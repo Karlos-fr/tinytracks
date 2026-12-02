@@ -52,8 +52,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/catalog_showcase.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
-    "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/world.cpp")
+    "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -93,11 +92,6 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_platform_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_platform_tests)
     add_test(NAME tinytracks_platform_tests COMMAND tinytracks_platform_tests)
-
-    add_executable(tinytracks_world_tests "${PROJECT_SOURCE_DIR}/tests/unit/world_test.cpp")
-    target_link_libraries(tinytracks_world_tests PRIVATE tinytracks_core)
-    tinytracks_configure_target(tinytracks_world_tests)
-    add_test(NAME tinytracks_world_tests COMMAND tinytracks_world_tests)
 
     add_executable(tinytracks_geometry_tests "${PROJECT_SOURCE_DIR}/tests/unit/track_geometry_test.cpp")
     target_link_libraries(tinytracks_geometry_tests PRIVATE tinytracks_core)

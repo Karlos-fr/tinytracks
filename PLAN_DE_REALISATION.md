@@ -83,9 +83,11 @@ L'ancienne P2.E (variantes du catalogue) est réduite à l'aiguillage gauche et 
 
 ### Phase 3 — Remise à plat et quatre plateformes
 
-- [ ] P3.A — Supprimer le monde par zones (`world/world.hpp`, `world/world.cpp`, `tests/unit/world_test.cpp`) et ses cibles CMake. Recette : build et CTest Windows et Linux sans régression des autres tests.
+- [x] P3.A — Supprimer le monde par zones (`world/world.hpp`, `world/world.cpp`, `tests/unit/world_test.cpp`) et ses cibles CMake. Recette : build et CTest Windows et Linux sans régression des autres tests.
+
+  **Recette du 2 décembre 2026** — Les trois fichiers et la cible `tinytracks_world_tests` sont retirés ; `world/grid.hpp` et `world/flat_board.hpp` restent. Contrôle documentaire : 58 fichiers, 0 violation, 10/10 auto-tests. Linux, chroot Ubuntu 24.04 sous WSL2 (`CC=gcc-14 CXX=g++-14`, le chroot n'ayant pas de compilateur par défaut) : `tools/recipe_linux.py --quality` avec GCC 14.2, LLVM 20.1.2 et Raylib 6.0 précompilé passe **22/22 CTest**, dont les deux interfaces Xvfb et les dix GLB ; seul le test supprimé manque par rapport aux 23 de P2.D. Le build Debug du cœur sous ASan/UBSan n'a pas été rejoué. Windows MSVC 2022 : **16/17 CTest** ; `tinytracks_core_tests` n'est pas lancé car son exécutable échoue à la liaison (`LNK2019` sur `Catch::StringMaker<std::string_view>::convert` dans `project_info_test.cpp`). Cet échec est antérieur et sans lien avec la suppression ; il est traité en P3.C.
 - [ ] P3.B — Découper `GameSession` : contrôleur d'édition (palette, aperçu, pose, sélection, suppression) et emplacement de la simulation à pas fixe dans `src/simulation/`, avec un orchestrateur réduit. Comportement inchangé. Recette : tests existants, nouveaux tests du contrôleur d'édition, recette souris Linux.
-- [ ] P3.C — Rétablir la matrice : build Windows natif (MSVC) avec CTest et lancement du jeu ; build Android (APK lancé sur émulateur ou appareil) ; build Web (page lancée dans un navigateur) ; Linux sous WSL2. Documenter les commandes réellement exécutées dans `docs/BUILD.md`. Recette : plateau et rails affichés sur les quatre plateformes, écarts consignés.
+- [ ] P3.C — Rétablir la matrice : build Windows natif (MSVC) avec CTest entièrement vert, dont la liaison Catch2 de `tinytracks_core_tests`, et lancement du jeu ; build Android (APK lancé sur émulateur ou appareil) ; build Web (page lancée dans un navigateur) ; Linux sous WSL2. Documenter les commandes réellement exécutées dans `docs/BUILD.md`. Recette : plateau et rails affichés sur les quatre plateformes, écarts consignés.
 
 Jalon : même jeu qu'en P2.D sur les quatre plateformes, avec un code prêt à recevoir la simulation.
 
@@ -135,4 +137,4 @@ Une tâche à la fois, avec résultat concret. Contrôle AGENTS.md, tests métie
 
 Correspondance avec le plan du 1er décembre : P2.E → P4.A (réduite) ; P3.A/P3.B → P4.B/P4.C ; P3.C/P3.D → P6.A/P6.B ; P4.A/P4.B → P7.A/P7.B ; P4.C → P8.A ; P5.A/P5.B/P5.C → P8.B/P8.C/P8.D et, pour le rendu et le ressenti, P5.A/P5.B ; P6.A/P6.B/P6.C → P9.A/P9.B/P9.C. Les éléments reportés ne sont ni cochés ni perdus.
 
-La prochaine étape est P3.A.
+La prochaine étape est P3.B.
