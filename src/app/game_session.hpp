@@ -16,8 +16,10 @@
 #include "world/flat_board.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -130,6 +132,7 @@ public:
             return false;
         }
         camera_.update(seconds);
+        updatePreviewAngle(seconds);
         draw(batch->interpolation);
         return true;
     }
@@ -268,8 +271,15 @@ private:
         if (controls.piece) {
             editor_.selectPiece(*controls.piece);
         }
-        if (controls.rotate || actions.rotate) {
-            editor_.rotate();
+        // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés.
+        const bool secondaryRotate =
+            actions.secondaryTap && !controls.consumed && editor_.activePiece().has_value();
+        if (controls.rotate || actions.rotate || secondaryRotate) {
+            if (actions.fine) {
+                editor_.rotateFine();
+            } else {
+                editor_.rotate();
+            }
         }
         if ((controls.remove || actions.remove) && !editor_.removeSelected()) {
             return false;
@@ -298,6 +308,32 @@ private:
     }
 
     /**
+     * @brief Fait suivre à l'angle affiché de l'aperçu le cap de sa pose, par un ressort.
+     *
+     * La cible est ramenée au tour le plus proche de l'angle affiché, pour que l'aperçu tourne
+     * toujours par le plus court chemin ; un nouvel aperçu apparaît directement à son cap.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Aucun (void).
+     */
+    void updatePreviewAngle(double seconds) {
+        const auto &preview = editor_.preview();
+        if (!preview) {
+            previewAngleValid_ = false;
+            return;
+        }
+        constexpr double kFullTurn = 2.0 * std::numbers::pi;
+        double target = preview->pose.heading * kFullTurn / railway::kHeadingCount;
+        if (!previewAngleValid_) {
+            previewAngle_ = {target, 0.0};
+            previewAngleValid_ = true;
+            return;
+        }
+        target += kFullTurn * std::round((previewAngle_.value - target) / kFullTurn);
+        ui::advanceSpring(previewAngle_, target, ui::theme::kSpringStiffness,
+                          ui::theme::kSpringDamping, seconds);
+    }
+
+    /**
      * @brief Transmet au renderer l'état en lecture seule de l'image courante.
      * @param interpolation Fraction de pas restante, dans [0, 1[.
      * @return Aucun (void).
@@ -320,7 +356,8 @@ private:
                         selected_,
                         simulation_.ticks(),
                         interpolation,
-                        std::span<const core::VehicleInstance>(vehicles_.data(), vehicleCount_)});
+                        std::span<const core::VehicleInstance>(vehicles_.data(), vehicleCount_),
+                        previewAngle_.value});
     }
 
     /** @brief Renderer non propriétaire. */
@@ -352,6 +389,10 @@ private:
     std::size_t vehicleCount_{};
     /** @brief Attend la fin des gestes maintenus pendant la suspension. */
     bool suppressInput_{};
+    /** @brief Angle affiché de l'aperçu (radians) et sa vitesse, animés par ressort. */
+    ui::SpringState previewAngle_{};
+    /** @brief Vrai si previewAngle_ suit déjà un aperçu visible. */
+    bool previewAngleValid_{};
 };
 
 } // namespace tinytracks::app

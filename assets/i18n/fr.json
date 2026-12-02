@@ -1,6 +1,6 @@
 {
     "ui.toolbar.toggle": "Outils",
-    "ui.toolbar.rotate": "Tourner (E)",
+    "ui.toolbar.rotate": "Tourner (clic droit, E ; Maj : 22,5°)",
     "ui.toolbar.delete": "Supprimer (Suppr)",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",

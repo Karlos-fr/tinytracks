@@ -20,6 +20,7 @@
 #include <iterator>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -149,7 +150,8 @@ void fillTriangle(Vector2 first, Vector2 second, Vector2 third, Color color) {
  */
 void drawRails(const tinytracks::rendering::RenderFrame &frame,
                const tinytracks::rendering::ResourceCache &models) {
-    const auto drawRail = [&models](const tinytracks::railway::PlacedRail &rail, Color tint) {
+    const auto drawRail = [&models](const tinytracks::railway::PlacedRail &rail, Color tint,
+                                    std::optional<double> displayAngle = std::nullopt) {
         const auto *resource =
             dynamic_cast<const tinytracks::rendering::RaylibModel *>(models.get(rail.type.value));
         if (resource == nullptr) {
@@ -159,8 +161,11 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
             static_cast<float>(rail.pose.x) / static_cast<float>(tinytracks::railway::kPoseScale),
             0.0F,
             static_cast<float>(rail.pose.z) / static_cast<float>(tinytracks::railway::kPoseScale)};
-        const float angle = -static_cast<float>(rail.pose.heading) * 360.0F /
-                            static_cast<float>(tinytracks::railway::kHeadingCount);
+        // Un angle d'affichage animé (aperçu) remplace le cap quantifié de la pose.
+        const float angle = displayAngle
+                                ? -static_cast<float>(*displayAngle * 180.0 / std::numbers::pi)
+                                : -static_cast<float>(rail.pose.heading) * 360.0F /
+                                      static_cast<float>(tinytracks::railway::kHeadingCount);
         DrawModelEx(resource->model(), position, {0.0F, 1.0F, 0.0F}, angle, {1.0F, 1.0F, 1.0F},
                     tint);
     };
@@ -170,9 +175,10 @@ void drawRails(const tinytracks::rendering::RenderFrame &frame,
     }
     if (frame.preview) {
         // Teintes douces de la palette : sauge si la pose est possible, rose terre sinon.
-        drawRail(*frame.preview, frame.previewAllowed
-                                     ? toColor(tinytracks::ui::theme::kSage, 0.75)
-                                     : toColor(tinytracks::ui::theme::kRose, 0.75));
+        drawRail(*frame.preview,
+                 frame.previewAllowed ? toColor(tinytracks::ui::theme::kSage, 0.75)
+                                      : toColor(tinytracks::ui::theme::kRose, 0.75),
+                 frame.previewAngle);
     }
 }
 
@@ -846,6 +852,7 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     raw.recenter = IsKeyPressed(KEY_R);
     raw.cancel = IsKeyPressed(KEY_ESCAPE);
     raw.rotate = IsKeyPressed(KEY_E);
+    raw.fine = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
     raw.remove = IsKeyPressed(KEY_DELETE) || IsKeyPressed(KEY_BACKSPACE);
     // Conduite au clavier seulement ; la répétition permet de monter la consigne en continu.
     raw.trainAccelerate = IsKeyPressed(KEY_UP) || IsKeyPressedRepeat(KEY_UP);

@@ -106,6 +106,28 @@ void checkInput() {
     mapper.reset();
     raw.wheel = 1.0;
     require(mapper.map(raw).zoom > 0.0, "mouse wheel");
+    raw.wheel = 0.0;
+    // Clic droit bref : rotation de pièce, sans orbite parasite.
+    mapper.reset();
+    raw = RawInput{};
+    raw.pointer = {100.0, 100.0};
+    static_cast<void>(mapper.map(raw));
+    raw.orbitDown = true;
+    static_cast<void>(mapper.map(raw));
+    raw.pointer.x = 103.0;
+    const auto jitter = mapper.map(raw);
+    require(jitter.orbit.x == 0.0 && !jitter.secondaryTap, "short secondary press does not orbit");
+    raw.orbitDown = false;
+    require(mapper.map(raw).secondaryTap, "secondary click");
+    // Clic droit glissé : orbite, jamais de rotation de pièce.
+    raw.orbitDown = true;
+    static_cast<void>(mapper.map(raw));
+    raw.pointer.x = 140.0;
+    require(mapper.map(raw).orbit.x != 0.0, "secondary drag orbits");
+    raw.orbitDown = false;
+    require(!mapper.map(raw).secondaryTap, "secondary drag is not a click");
+    raw.fine = true;
+    require(mapper.map(raw).fine, "precision modifier");
 }
 
 /**

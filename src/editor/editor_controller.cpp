@@ -12,8 +12,11 @@
 
 namespace {
 
-/** @brief Pas de rotation de la palette : 2 × 11,25 degrés, soit l'angle d'une courbe R40. */
-constexpr unsigned kRotationStep{2};
+/** @brief Pas de rotation courant de la pièce à poser : 8 × 11,25 degrés, soit un quart de tour. */
+constexpr unsigned kRotationStep{8};
+
+/** @brief Pas de rotation fin : 2 × 11,25 degrés, soit l'angle d'une courbe R40. */
+constexpr unsigned kFineRotationStep{2};
 
 } // namespace
 
@@ -64,12 +67,21 @@ void EditorController::selectPiece(std::size_t index) noexcept {
 }
 
 /**
- * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire.
+ * @brief Tourne la rotation de pose d'un quart de tour dans le sens horaire.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
 void EditorController::rotate() noexcept {
     placementHeading_ = (placementHeading_ + kRotationStep) % railway::kHeadingCount;
+}
+
+/**
+ * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::rotateFine() noexcept {
+    placementHeading_ = (placementHeading_ + kFineRotationStep) % railway::kHeadingCount;
 }
 
 /**

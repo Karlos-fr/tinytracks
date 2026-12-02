@@ -44,6 +44,8 @@ struct RawInput {
     bool trainDecelerate{};
     /** @brief Commande ponctuelle d'arrêt de la locomotive (barre d'espace, clavier). */
     bool trainStop{};
+    /** @brief Modificateur de précision maintenu (Maj) : rotation fine de 22,5 degrés. */
+    bool fine{};
 };
 
 /** @brief Actions indépendantes du type de périphérique. */
@@ -78,6 +80,10 @@ struct InputActions {
     bool trainDecelerate{};
     /** @brief Arrêt de la locomotive demandé. */
     bool trainStop{};
+    /** @brief Clic secondaire bref, sans glissement : rotation de la pièce à poser. */
+    bool secondaryTap{};
+    /** @brief Modificateur de précision maintenu (Maj). */
+    bool fine{};
 };
 
 /** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
@@ -109,6 +115,7 @@ public:
         result.trainAccelerate = raw.trainAccelerate;
         result.trainDecelerate = raw.trainDecelerate;
         result.trainStop = raw.trainStop;
+        result.fine = raw.fine;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,
                                raw.pointer.y - previous_.pointer.y};
         if (result.pressed) {
@@ -138,8 +145,22 @@ public:
             if (raw.panDown && previous_.panDown) {
                 result.pan = delta;
             }
-            if (raw.orbitDown && previous_.orbitDown) {
+            // Le clic secondaire reste un clic tant qu'il ne glisse pas de plus de 6 pixels :
+            // l'orbite ne démarre qu'au-delà, pour qu'un clic bref ne bouge pas la caméra.
+            if (raw.orbitDown && !previous_.orbitDown) {
+                secondaryOrigin_ = raw.pointer;
+                secondaryCandidate_ = true;
+            }
+            if (raw.orbitDown && std::hypot(raw.pointer.x - secondaryOrigin_.x,
+                                            raw.pointer.y - secondaryOrigin_.y) > 6.0) {
+                secondaryCandidate_ = false;
+            }
+            if (raw.orbitDown && previous_.orbitDown && !secondaryCandidate_) {
                 result.orbit = delta;
+            }
+            if (!raw.orbitDown && previous_.orbitDown) {
+                result.secondaryTap = secondaryCandidate_;
+                secondaryCandidate_ = false;
             }
             result.zoom = std::clamp(raw.wheel * 0.12, -0.5, 0.5);
         }
@@ -173,6 +194,10 @@ private:
     bool tapCandidate_{};
     /** @brief Ignore les boutons souris émulés par le tactile. */
     bool suppressMouse_{};
+    /** @brief Position où le clic secondaire a commencé. */
+    core::Vec2 secondaryOrigin_{};
+    /** @brief Clic secondaire pouvant encore être interprété comme un clic bref. */
+    bool secondaryCandidate_{};
 };
 
 } // namespace tinytracks::platform

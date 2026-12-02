@@ -1,6 +1,6 @@
 {
     "ui.toolbar.toggle": "Tools",
-    "ui.toolbar.rotate": "Rotate (E)",
+    "ui.toolbar.rotate": "Rotate (right click, E; Shift: 22.5°)",
     "ui.toolbar.delete": "Delete (Del)",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",

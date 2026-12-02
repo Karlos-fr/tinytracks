@@ -75,7 +75,13 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
 
     editor.selectPiece(0);
     editor.rotate();
-    require(editor.placementHeading() == 2, "rotation by 22.5 degrees");
+    require(editor.placementHeading() == 8, "rotation by a quarter turn");
+    editor.rotateFine();
+    require(editor.placementHeading() == 10, "fine rotation by 22.5 degrees");
+    for (int turn = 0; turn < 3; ++turn) {
+        editor.rotate();
+    }
+    require(editor.placementHeading() == 2, "four quarter turns come back around");
     const core::Vec3 free{20.0, 0.0, 20.0};
     editor.updatePreview(free);
     const auto preview = requireValue(editor.preview(), "free preview");
@@ -143,7 +149,7 @@ void checkSnappedEditing(const tinytracks::railway::RailCatalog &catalog) {
         "exact continuation");
     editor.selectPiece(0);
     for (unsigned turn = 0; turn < 16 && editor.placementHeading() != exact.heading; ++turn) {
-        editor.rotate();
+        editor.rotateFine();
     }
     require(editor.placementHeading() == exact.heading, "continuation heading reachable");
 

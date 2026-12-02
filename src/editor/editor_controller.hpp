@@ -57,11 +57,18 @@ public:
     void selectPiece(std::size_t index) noexcept;
 
     /**
-     * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire.
+     * @brief Tourne la rotation de pose d'un quart de tour dans le sens horaire.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void rotate() noexcept;
+
+    /**
+     * @brief Tourne la rotation de pose de 22,5 degrés dans le sens horaire (rotation fine).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void rotateFine() noexcept;
 
     /**
      * @brief Supprime le rail sélectionné, s'il existe.

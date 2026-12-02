@@ -56,6 +56,12 @@ struct RenderFrame {
     double interpolation{};
     /** @brief Matériel roulant à dessiner après les rails, vide sans locomotive. */
     std::span<const core::VehicleInstance> rollingStock;
+    /**
+     * @brief Angle affiché de l'aperçu, en radians (0 vers -Z, sens horaire).
+     *
+     * Suit le cap de la pose par un ressort : l'aperçu pivote en douceur au lieu de sauter.
+     */
+    double previewAngle{};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

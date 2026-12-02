@@ -62,7 +62,8 @@ void checkCatalogs() {
     require(catalogs.text("ui.missing") == "ui.missing", "visible missing key");
     Catalogs fallback({.english = kEnglish, .french = {}, .pseudo = kPseudo});
     fallback.setLocale(Locale::French);
-    require(fallback.text("ui.toolbar.rotate") == "Rotate (E)", "English fallback");
+    require(fallback.text("ui.toolbar.rotate") == "Rotate (right click, E; Shift: 22.5°)",
+            "English fallback");
     catalogs.setLocale(resolveLocale("de-DE"));
     require(catalogs.plural("ui.status.trains", 0).value() == "0 trains", "English zero");
     require(catalogs.text("ui.toolbar.delete") == "Delete (Del)", "English toolbar text");
@@ -192,7 +193,7 @@ void checkToolbarInSession() {
     }
     require(renderer.last.toolbar.tooltipTarget == tinytracks::ui::TooltipTarget::Tile &&
                 renderer.last.toolbar.tooltipTile == kRotateTile &&
-                renderer.last.tooltip == "Tourner (E)",
+                renderer.last.tooltip == "Tourner (clic droit, E ; Maj : 22,5°)",
             "translated tooltip after hovering");
     for (int frame = 0; frame < 40; ++frame) {
         static_cast<void>(pointerFrame(session, raw, layout.tiles[0].center(), false, 1.0 / 60.0));
