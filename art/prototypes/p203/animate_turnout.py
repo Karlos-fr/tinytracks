@@ -176,12 +176,14 @@ def sleeper_layout():
         rows.append((poly,direct,float(q),t,seam))
     shared = [row for row in rows if row[1] is not None]
     assert shared and len(shared)<len(rows), 'Séparation impossible'
-    # Compléter la voie droite avec des traverses horizontales indépendantes.
-    first = shared[-1][1]+spacing
+    # Compléter la voie droite avec des traverses horizontales indépendantes, réparties
+    # régulièrement entre la dernière traverse commune et le raccord : un pas recalculé
+    # uniquement en fin de pièce créerait deux traverses serrées au raccord suivant.
+    previous = shared[-1][1]
     last = LENGTH-margin
-    candidates = np.linspace(first,last,max(1,round((last-first)/spacing)+1)) if first<=last else [last]
-    if candidates[-1] != last:
-        candidates = np.append(candidates,last)
+    count = max(1,round((last-previous)/spacing))
+    candidates = list(np.linspace(previous,last,count+1)[1:])
+    candidates[-1] = last
     for d in candidates:
         poly = Polygon([(-WIDTH/2,-d-half),(WIDTH/2,-d-half),
                         (WIDTH/2,-d+half),(-WIDTH/2,-d+half)])

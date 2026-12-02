@@ -183,19 +183,25 @@ def crossing(name,length):
     """Crée un croisement à 90° : voie principale continue, voie croisée interrompue.
 
     Les rails de la voie croisée s'arrêtent de part et d'autre des rails principaux
-    (ornières de 3 mm, soit 0,047 unité). Une plaque centrale remplace les traverses dans la
-    zone commune pour éviter deux planches superposées.
+    (ornières de 3 mm, soit 0,047 unité). Comme sur les croisements TrixBrix, le centre
+    reste vide : les traverses voisines du centre forment un cadre en « # », celles de la
+    voie croisée étant raccourcies pour s'arrêter contre celles de la voie principale.
     """
     half=length/2
     g=GAUGE/2
     across=lambda s: (-half+s, -half, math.pi/2)
     m=Model()
-    reserved=WIDTH/2+TIE_THICKNESS/2+.01
-    for path in (straight, across):
-        for s,part in tie_stations(length):
-            if abs(s-half)>=reserved:
-                m.tie(path,s,part=part)
-    m.add('tie',box((0.,.021,-half),(WIDTH,.042,WIDTH),0.))
+    stations=tie_stations(length)
+    pitch=length/(len(stations)-1)
+    # Demi-longueur maximale d'une traverse croisée logée entre deux traverses principales.
+    inner_half=pitch-TIE_THICKNESS/2
+    assert g+.0525 < inner_half < WIDTH/2, 'Cadre central impossible avec ce pas'
+    for s,part in stations:
+        if abs(s-half)<1e-9:
+            continue
+        m.tie(straight,s,part=part)
+        inside=abs(s-half)<WIDTH/2+TIE_THICKNESS/2
+        m.tie(across,s,width=2*inner_half if inside else None,part=part)
     for o in (-g,g):
         m.rail(straight,0,length,o)
     gap=.14  # tête du rail principal (0,048) et deux ornières LEGO de 3 mm (0,047)
