@@ -24,6 +24,37 @@
 /** @brief Catalogue de pièces de voie indépendant du moteur graphique. */
 namespace tinytracks::railway {
 
+/** @brief Nature d'un tronçon de route : droite ou arc de cercle. */
+enum class RouteSegmentKind : std::uint8_t {
+    /** @brief Tronçon rectiligne. */
+    Line,
+    /** @brief Arc de cercle, tangent aux tronçons voisins. */
+    Arc,
+};
+
+/** @brief Tronçon élémentaire d'une route, décrit dans le repère local de la pièce. */
+struct RouteSegment {
+    /** @brief Nature du tronçon. */
+    RouteSegmentKind kind{RouteSegmentKind::Line};
+    /** @brief Longueur parcourue le long de l'axe, en unités de monde. */
+    double length{};
+    /** @brief Rayon de l'arc en unités de monde, zéro pour une droite. */
+    double radius{};
+    /** @brief Sens de l'arc : +1 vers la droite (+X pour un départ vers -Z), -1 vers la gauche. */
+    int turn{};
+};
+
+/** @brief Position et direction de déplacement en un point d'une route. */
+struct RouteFrame {
+    /** @brief Position horizontale de l'axe de voie. */
+    RailPoint point;
+    /** @brief Direction de déplacement en radians, horaire depuis -Z (cap 1 = pi/16). */
+    double angle{};
+};
+
+/** @brief Tolérance de fermeture des routes sur leurs ports, en unités de monde. */
+inline constexpr double kRouteEndTolerance = 1e-8;
+
 /** @brief Route interne entre deux ports nommés. */
 struct CatalogRoute {
     /** @brief Identifiant stable de la route. */
@@ -34,6 +65,12 @@ struct CatalogRoute {
     std::string to;
     /** @brief État de l'aiguillage requis, ou always. */
     std::string state;
+    /** @brief Position locale du port de départ. */
+    RailPoint start;
+    /** @brief Cap de déplacement au départ : cap sortant du port from, plus un demi-tour. */
+    unsigned startHeading{};
+    /** @brief Tronçons successifs, de from vers to, dont la somme finit sur le port to. */
+    std::vector<RouteSegment> segments;
 };
 
 /** @brief Port local de pièce et son identifiant. */
@@ -154,6 +191,112 @@ inline void validateCrossing(const CatalogPiece &piece, const nlohmann::json &ge
     const auto &cross = piece.routes[1];
     if (main.from != "entry" || main.to != "exit" || cross.from != "west" || cross.to != "east") {
         throw std::invalid_argument("Invalid crossing routes");
+    }
+}
+
+/**
+ * @brief Fait avancer un repère de route sur un tronçon, sans contrôle de domaine.
+ * @param frame Position et direction au début du tronçon.
+ * @param segment Tronçon parcouru, avec rayon non nul pour un arc.
+ * @param distance Longueur parcourue sur le tronçon, entre zéro et sa longueur.
+ * @return Position et direction après la distance parcourue.
+ */
+[[nodiscard]] inline RouteFrame advanceFrame(RouteFrame frame, const RouteSegment &segment,
+                                             double distance) noexcept {
+    if (segment.kind == RouteSegmentKind::Line) {
+        return {{frame.point.x + distance * std::sin(frame.angle),
+                 frame.point.z - distance * std::cos(frame.angle)},
+                frame.angle};
+    }
+    // Le centre est du côté du virage ; la position se déduit de l'angle final autour de lui.
+    const double turn = segment.turn;
+    const double next = frame.angle + turn * distance / segment.radius;
+    const double centerX = frame.point.x + turn * segment.radius * std::cos(frame.angle);
+    const double centerZ = frame.point.z + turn * segment.radius * std::sin(frame.angle);
+    return {{centerX - turn * segment.radius * std::cos(next),
+             centerZ - turn * segment.radius * std::sin(next)},
+            next};
+}
+
+/**
+ * @brief Recherche un port d'une pièce par son identifiant.
+ * @param piece Pièce dont les ports ont été lus.
+ * @param id Identifiant local du port.
+ * @return Pointeur non propriétaire vers le port, ou nullptr s'il n'existe pas.
+ */
+[[nodiscard]] inline const CatalogPort *findCatalogPort(const CatalogPiece &piece,
+                                                        std::string_view id) {
+    for (const auto &port : piece.ports) {
+        if (port.id == id) {
+            return &port;
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Remplit les tronçons de chaque route depuis « geometry » et vérifie leur arrivée.
+ * @param piece Pièce dont les ports et routes ont déjà été lus et validés.
+ * @param geometry Objet JSON « geometry » de la pièce.
+ * @return Aucun (void).
+ * @throws std::invalid_argument Si une route ne se referme pas sur son port d'arrivée.
+ */
+inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) {
+    const auto fail = [](const char *reason) -> void { throw std::invalid_argument(reason); };
+    const double step = std::numbers::pi / 16.0;
+    for (auto &route : piece.routes) {
+        const auto *from = findCatalogPort(piece, route.from);
+        const auto *to = findCatalogPort(piece, route.to);
+        if (from == nullptr || to == nullptr) {
+            throw std::invalid_argument("Route port missing");
+        }
+        route.start = from->geometry.point;
+        route.startHeading = (from->geometry.heading + kHeadingCount / 2) % kHeadingCount;
+        route.segments.clear();
+        const auto line = [](double length) {
+            return RouteSegment{RouteSegmentKind::Line, length, 0.0, 0};
+        };
+        const auto arc = [&](double turn) {
+            const double radius = geometry.at("radius").get<double>();
+            const auto steps = geometry.at("angle_steps").get<unsigned>();
+            return RouteSegment{RouteSegmentKind::Arc, radius * steps * step, radius,
+                                static_cast<int>(turn)};
+        };
+        if (piece.family == "straight" || piece.family == "crossing") {
+            route.segments.push_back(line(geometry.at("length").get<double>()));
+        } else if (route.from != "entry") {
+            fail("Route must start at the entry port");
+        } else if (piece.family == "curve") {
+            route.segments.push_back(arc(1.0));
+        } else if (route.state == "straight") {
+            route.segments.push_back(line(geometry.at("main_length").get<double>()));
+        } else {
+            const double turn = geometry.at("hand").get<std::string>() == "right" ? 1.0 : -1.0;
+            const double lead = geometry.at("lead").get<double>();
+            const double tail = geometry.at("tail").get<double>();
+            if (lead > 0) {
+                route.segments.push_back(line(lead));
+            }
+            route.segments.push_back(arc(turn));
+            if (tail > 0) {
+                route.segments.push_back(line(tail));
+            }
+        }
+        RouteFrame frame{route.start, route.startHeading * step};
+        for (const auto &segment : route.segments) {
+            if (!std::isfinite(segment.length) || segment.length <= 0 ||
+                segment.length > kLocalLimit) {
+                fail("Invalid route segment");
+            }
+            frame = advanceFrame(frame, segment, segment.length);
+        }
+        const double target = to->geometry.heading * step;
+        if (std::hypot(frame.point.x - to->geometry.point.x, frame.point.z - to->geometry.point.z) >
+                kRouteEndTolerance ||
+            std::hypot(std::sin(frame.angle) - std::sin(target),
+                       std::cos(frame.angle) - std::cos(target)) > kRouteEndTolerance) {
+            fail("Route end differs from its destination port");
+        }
     }
 }
 
@@ -302,6 +445,7 @@ inline void validateCrossing(const CatalogPiece &piece, const nlohmann::json &ge
         const auto &geometry = source.at("geometry");
         if (crossing) {
             validateCrossing(piece, geometry);
+            completeRoutes(piece, geometry);
             catalog.pieces.push_back(std::move(piece));
             continue;
         }
@@ -360,6 +504,7 @@ inline void validateCrossing(const CatalogPiece &piece, const nlohmann::json &ge
             std::hypot(output.point.x - handSign * expectedX, output.point.z - expectedZ) > 1e-8) {
             fail("Catalog port differs from analytical geometry");
         }
+        completeRoutes(piece, geometry);
         catalog.pieces.push_back(std::move(piece));
     }
     if (catalog.pieces.empty()) {
