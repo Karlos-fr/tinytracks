@@ -49,9 +49,23 @@ Silhouette classique et jouet d'une petite locomotive à tender, dessinée pour 
 - **Contrôles du générateur** : maillages étanches et orientés, budgets de triangles, largeur hors tout (0,922 < écartement + 0,3), hauteur sous celle de la diesel (1,178, gabarit des ponts), longueur hors tampons, bande de roulement des trois essieux sur le rail.
 - **Couleurs** (couleur, métal, rugosité) : vert sapin `#1d4a35`, vert foncé `#143627`, laiton `#c9a03c` (0,7 ; 0,3), crème `#efe2bf`, rouge des roues `#b5262b`, bandage `#2b2e31`, acier des bielles `#a3a9b0` (0,75 ; 0,3), boîte à fumée `#303336`, charbon `#1b1c1e`, porte du foyer `#d8642a` ; le phare reprend le matériau émissif `light`.
 
+## Trois nouveaux wagons (N3.2, version du 4 décembre 2026)
+
+Wagons originaux dessinés pour le projet, couleurs jouet, sans reprise de wagon existant identifiable (ni plan, ni marquage, ni livrée). Tous mesurent 28 studs (3,5 unités) hors tampons et reposent sur les **mêmes bogies** (`bogie.glb`, centres à ±1,1) **et essieux** (`wheelset.glb`) que le wagon porte-conteneur : le jeu les place avec les mêmes cotes (`kWagonHalfLength`, `kWagonBogieOffset` de `src/simulation/train.hpp`). Même repère que les autres caisses, exportées sans bogies (fonction `underframe` commune : châssis, traverses de tête jaunes, tampons, attelages).
+
+| Fichier | Wagon | Hauteur hors tout | Triangles de la caisse (budget) |
+|---|---|---|---|
+| `wagon_tank.glb` | Wagon-citerne : citerne jaune de rayon 0,28 et 2,9 de long, fonds bombés et quatre cerclages plus sombres, selles noires, dôme et couvercle métallique, plateforme, échelles de chaque côté, vannes de vidange | 1,133 | 3 200 (8 000) |
+| `wagon_coal.glb` | Tombereau chargé de charbon : ridelles vertes de 0,42 à montants, bande haute, porte centrale, couche de charbon et 52 gaillettes posées sur une grille régulière (hauteur bombée au centre et inclinaison données par des formules fixes, aucun tirage aléatoire) | 0,937 | 5 724 (8 000) |
+| `coach_passenger.glb` | Voiture de voyageurs : caisse crème à soubassement et filet rouges, six fenêtres par face, portes rouges d'extrémité vitrées à poignée, marchepieds, toit gris en deux étages avec aérateurs, soufflets d'intercirculation | 1,115 | 3 096 (8 000) |
+
+- **Couleurs** (couleur, métal, rugosité) : citerne `#f2b705` et `#c98f00` (cerclages, fonds, dôme), tombereau `#3f8f3a` et `#2d6a2a` (montants), voiture crème `#f3e6c4`, rouge `#c4281c`, toit `#5b6168` ; charbon, métal, noir et vitres reprennent les rôles existants.
+- **Contrôles du générateur** (`export_wagons`) : maillages étanches et orientés, budget de la caisse, largeur hors tout (< écartement + 0,3), hauteur sous celle de la diesel (1,178, gabarit des ponts), longueur hors tampons, roues des bogies sur le rail, caisse au-dessus des bogies.
+- **Reproductibilité** : régénération complète avec numpy 2.3.5 et trimesh 4.11.1 sous Windows ; les GLB existants restent identiques octet pour octet, seuls les trois nouveaux fichiers sont ajoutés.
+
 ## Provenance et licence
 
-Créations originales du projet, sous le même régime que le reste des ressources originales (voir `LICENSE`). L'allure générale et les couleurs de la diesel et des wagons s'inspirent des notices de montage publiques des sets LEGO 60052, 7939 et 60336, consultées comme référence visuelle : aucune notice, image, pièce, logo, numéro ni autocollant n'est repris ou versionné, et les modèles ne reproduisent pas les sets brique par brique. LEGO est une marque du groupe LEGO, qui ne parraine pas ce projet. La locomotive à vapeur, son tender et leurs pièces mobiles (N2.1) sont des créations originales générées entièrement par `generate.py`, sans référence visuelle externe ni reprise d'une machine identifiable.
+Créations originales du projet, sous le même régime que le reste des ressources originales (voir `LICENSE`). L'allure générale et les couleurs de la diesel et des wagons s'inspirent des notices de montage publiques des sets LEGO 60052, 7939 et 60336, consultées comme référence visuelle : aucune notice, image, pièce, logo, numéro ni autocollant n'est repris ou versionné, et les modèles ne reproduisent pas les sets brique par brique. LEGO est une marque du groupe LEGO, qui ne parraine pas ce projet. La locomotive à vapeur, son tender et leurs pièces mobiles (N2.1), ainsi que le wagon-citerne, le tombereau chargé et la voiture de voyageurs (N3.2), sont des créations originales générées entièrement par `generate.py`, sans référence visuelle externe ni reprise d'une machine ou d'un wagon identifiable.
 
 ## Limites connues
 

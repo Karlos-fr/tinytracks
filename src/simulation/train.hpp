@@ -79,6 +79,19 @@ inline constexpr double kCouplingGap = 0.25;
 inline constexpr std::string_view kLocomotiveModelId = "loco_diesel";
 /** @brief Identifiant du modèle du wagon plat porte-conteneur. */
 inline constexpr std::string_view kWagonModelId = "wagon_container";
+/** @brief Identifiant du modèle du wagon-citerne (N3.2). */
+inline constexpr std::string_view kTankWagonModelId = "wagon_tank";
+/** @brief Identifiant du modèle du tombereau chargé de charbon (N3.2). */
+inline constexpr std::string_view kCoalWagonModelId = "wagon_coal";
+/** @brief Identifiant du modèle de la voiture de voyageurs (N3.2). */
+inline constexpr std::string_view kCoachModelId = "coach_passenger";
+/**
+ * @brief Caisses des trois wagons de N3.2, chargées par le renderer comme modèles facultatifs ;
+ *        mêmes longueur (28 studs) et bogies (centres à ±kWagonBogieOffset) que le wagon
+ *        porte-conteneur.
+ */
+inline constexpr std::array<std::string_view, 3> kExtraWagonModelIds{
+    kTankWagonModelId, kCoalWagonModelId, kCoachModelId};
 /** @brief Identifiant du modèle de bogie commun. */
 inline constexpr std::string_view kBogieModelId = "bogie";
 /** @brief Identifiant du modèle d'essieu monté, origine au centre de l'axe. */

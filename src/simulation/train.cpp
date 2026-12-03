@@ -234,7 +234,8 @@ advanceForward(TrackCursor &cursor, double delta, const railway::RailCatalog &ca
  */
 bool isBodyModel(std::string_view model) noexcept {
     return isLocomotiveModel(model) || model == kTenderModelId || model == kWagonModelId ||
-           model == "wagon_open";
+           model == "wagon_open" ||
+           std::ranges::find(kExtraWagonModelIds, model) != kExtraWagonModelIds.end();
 }
 
 /**

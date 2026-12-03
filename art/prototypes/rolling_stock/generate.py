@@ -873,6 +873,176 @@ def export_steam(output, manifest):
         save(rod, STEAM_BUDGETS['rod'])
 
 
+# --- Trois nouveaux wagons (N3.2) ---------------------------------------------------------
+#
+# Wagons originaux de 28 studs, sur les mêmes bogies (centres à ±1,1) et essieux que le wagon
+# porte-conteneur : le jeu les place avec les mêmes cotes (kWagonHalfLength, kWagonBogieOffset).
+
+WAGON_PALETTE = {
+    'tank': ('#f2b705', .0, .4),
+    'tank_dark': ('#c98f00', .05, .45),
+    'tombereau': ('#3f8f3a', .0, .45),
+    'tombereau_dark': ('#2d6a2a', .05, .5),
+    'coach_cream': ('#f3e6c4', .0, .5),
+    'coach_red': ('#c4281c', .0, .45),
+    'coach_roof': ('#5b6168', .1, .6),
+}
+"""Couleurs jouet des nouveaux wagons : (couleur, métal, rugosité) par rôle, ajoutées à PALETTE."""
+PALETTE.update(WAGON_PALETTE)
+
+WAGON_LENGTH = 28 * STUD
+"""Longueur hors tampons des nouveaux wagons (3,5 unités), celle du wagon porte-conteneur."""
+WAGON_BOGIES = [-1.1, 1.1]
+"""Centres des bogies des nouveaux wagons, ceux du wagon porte-conteneur."""
+WAGON_BUDGET = 8000
+"""Budget de triangles de chaque nouvelle caisse (sans bogies ni essieux)."""
+WAGON_HEIGHT_LIMIT = 1.178
+"""Hauteur maximale d'une caisse : celle de la diesel, qui fixe le gabarit des ponts."""
+
+
+def ladder(vehicle, x, y_bottom, y_top, z, rungs, role='metal'):
+    """Ajoute une échelle verticale plaquée sur une face latérale : deux montants et barreaux."""
+    for dz in (-.05, .05):
+        vehicle.add(role, block((x, (y_bottom + y_top) / 2, z + dz), (.018, y_top - y_bottom, .018),
+                                .004))
+    for y in np.linspace(y_bottom + .05, y_top - .05, rungs):
+        vehicle.add(role, block((x, y, z), (.014, .014, .1), .003))
+
+
+def tank_wagon():
+    """Wagon-citerne de 28 studs : citerne jaune cerclée, fonds bombés, dôme, échelles."""
+    v = Vehicle('wagon_tank', WAGON_LENGTH, WAGON_BOGIES)
+    underframe(v, 'black')
+    top = DECK_BOTTOM + DECK_THICKNESS
+    radius = .28
+    length = 2.9
+    axis_y = top + .05 + radius
+    v.add('tank', cylinder((0, axis_y, 0), radius, length, 'z', 32))
+    for end in (-1, 1):
+        # Fond bombé en deux étages, plus sombre, et selle noire sous la citerne.
+        v.add('tank_dark', cylinder((0, axis_y, end * (length / 2 + .02)), radius - .03, .04, 'z',
+                                    32))
+        v.add('tank_dark', cylinder((0, axis_y, end * (length / 2 + .055)), radius - .13, .03,
+                                    'z', 24))
+        v.add('black', block((0, top + .05, end * 1.05), (.5, .1, .16), .01))
+    # Cerclages légèrement en saillie.
+    for z in (-1.2, -.4, .4, 1.2):
+        v.add('tank_dark', cylinder((0, axis_y, z), radius + .012, .04, 'z', 32))
+    # Dôme de remplissage et son couvercle métallique.
+    v.add('tank_dark', cylinder((0, axis_y + radius + .02, 0), .11, .1, 'y', 24))
+    v.add('metal', cylinder((0, axis_y + radius + .08, 0), .12, .025, 'y', 24))
+    # Petite plateforme autour du dôme, échelles de chaque côté et vannes de vidange.
+    v.add('black', block((0, axis_y + radius - .015, 0), (.3, .02, .42), .005))
+    for side in (-1, 1):
+        ladder(v, side * (radius + .03), top + .02, axis_y + radius - .02, 0, 6)
+        v.add('metal', cylinder((side * .12, top + .02, .7), .03, .06, 'y', 12))
+    return v
+
+
+def coal_wagon():
+    """Tombereau de 28 studs chargé de charbon : ridelles vertes à montants, tas de gaillettes."""
+    v = Vehicle('wagon_coal', WAGON_LENGTH, WAGON_BOGIES)
+    underframe(v, 'black')
+    top = DECK_BOTTOM + DECK_THICKNESS
+    wall_h, wall_t = .42, .04
+    inner = v.length - .14
+    y = top + wall_h / 2
+    for side in (-1, 1):
+        x_face = side * (BODY_WIDTH / 2 - wall_t / 2)
+        v.add('tombereau', block((x_face, y, 0), (wall_t, wall_h, inner)))
+        v.add('tombereau', block((0, y, side * (inner / 2 - wall_t / 2)),
+                                 (BODY_WIDTH - 2 * wall_t, wall_h, wall_t)))
+        outer = side * BODY_WIDTH / 2
+        # Montants, bande haute et porte centrale à deux battants.
+        for z in np.linspace(-inner / 2 + .03, inner / 2 - .03, 11):
+            v.add('tombereau_dark', block((outer + side * .015, y, z), (.03, wall_h + .02, .05),
+                                          .006))
+        v.add('tombereau_dark', block((x_face, top + wall_h + .015, 0),
+                                      (wall_t + .02, .03, inner + .02), .006))
+        v.add('metal', block((outer + side * .012, y, 0), (.02, .05, .7), .005))
+    v.add('black', block((0, top + .01, 0), (BODY_WIDTH - 2 * wall_t, .02, inner - 2 * wall_t)))
+    # Charbon : couche plane sous les ridelles, puis gaillettes sur une grille régulière dont la
+    # hauteur et l'inclinaison suivent des formules fixes (tas bombé au centre, aucun hasard).
+    fill_top = top + wall_h - .06
+    v.add('coal', block((0, (top + .03 + fill_top) / 2, 0),
+                        (BODY_WIDTH - 2 * wall_t - .01, fill_top - top - .03,
+                         inner - 2 * wall_t - .01), .01))
+    rows, columns = 13, 4
+    for i in range(rows):
+        z = -inner / 2 + .2 + i * (inner - .4) / (rows - 1)
+        for j in range(columns):
+            x = (j - (columns - 1) / 2) * .15
+            crest = math.cos(z / inner * math.pi) * (1. - abs(x) / .5)
+            size = .09 + .02 * ((i * 7 + j * 3) % 4) / 3
+            lump_y = fill_top + .02 + .1 * crest
+            tilt = .35 * math.sin(i * 1.7 + j * 2.3)
+            v.add('coal', block((x, lump_y, z), (size, size * .8, size * 1.1), .012, [0, 1, 0],
+                                tilt))
+    return v
+
+
+def passenger_coach():
+    """Voiture de voyageurs de 28 studs : caisse crème à soubassement rouge, fenêtres, toit."""
+    v = Vehicle('coach_passenger', WAGON_LENGTH, WAGON_BOGIES)
+    underframe(v, 'black')
+    top = DECK_BOTTOM + DECK_THICKNESS
+    body_len = v.length - .2
+    body_h = .56
+    width = BODY_WIDTH - .02
+    v.add('coach_cream', block((0, top + body_h / 2, 0), (width, body_h, body_len), .015))
+    # Soubassement rouge et filet rouge sous le toit, en légère saillie.
+    v.add('coach_red', block((0, top + .1, 0), (width + .014, .2, body_len + .014), .01))
+    v.add('coach_red', block((0, top + body_h - .05, 0), (width + .01, .03, body_len + .01),
+                             .006))
+    # Fenêtres régulières et portes d'extrémité sur chaque face.
+    door_z = body_len / 2 - .2
+    for side in (-1, 1):
+        x = side * (width / 2 + .004)
+        for z in np.linspace(-door_z + .38, door_z - .38, 6):
+            v.add('window', block((x, top + .36, z), (.012, .17, .3), .005))
+        for end in (-1, 1):
+            v.add('coach_red', block((x, top + .3, end * door_z), (.012, .44, .22), .005))
+            v.add('window', block((x + side * .003, top + .4, end * door_z), (.01, .12, .14),
+                                  .004))
+            v.add('metal', block((x + side * .008, top + .27, end * door_z + .07),
+                                 (.01, .07, .015), .003))
+            v.add('black', block((side * (width / 2 - .02), DECK_BOTTOM - .05, end * door_z),
+                                 (.06, .1, .18), .006))
+    # Toit gris en deux étages et soufflets d'intercirculation aux extrémités.
+    roof_y = top + body_h
+    v.add('coach_roof', block((0, roof_y + .025, 0), (width + .04, .05, body_len + .04), .012))
+    v.add('coach_roof', block((0, roof_y + .07, 0), (width - .2, .05, body_len - .1), .012))
+    for z in np.linspace(-1.1, 1.1, 4):
+        v.add('black', cylinder((0, roof_y + .11, z), .035, .03, 'y', 12))
+    for end in (-1, 1):
+        v.add('black', block((0, top + .3, end * (body_len / 2 + .03)), (.36, .46, .06), .01))
+        v.add('window', block((0, top + .4, end * (body_len / 2 + .065)), (.16, .14, .01), .004))
+    return v
+
+
+def export_wagons(output, manifest):
+    """Exporte les trois nouveaux wagons (N3.2) et contrôle budgets, gabarit et bogies."""
+    for vehicle in (tank_wagon(), coal_wagon(), passenger_coach()):
+        # Le budget porte sur la caisse seule : bogies et essieux sont des modèles communs.
+        count = sum(len(m.faces) for (node, _), ms in vehicle.parts.items() for m in ms
+                    if not node.startswith(('bogie', 'wheels')))
+        assert count <= WAGON_BUDGET, f'{vehicle.name}: {count} triangles > {WAGON_BUDGET}'
+        complete = vehicle.scene()
+        low, high = complete.bounds
+        assert high[0] - low[0] < GAUGE + .3, f'{vehicle.name}: trop large'
+        assert high[1] < WAGON_HEIGHT_LIMIT, f'{vehicle.name}: trop haut ({high[1]})'
+        assert abs(high[2] - low[2] - vehicle.length) < .2, f'{vehicle.name}: longueur'
+        assert abs(low[1] - (RAIL_TOP - FLANGE)) < 1e-6, f'{vehicle.name}: roues hors du rail'
+        body = vehicle.scene(bogies=False)
+        assert body.bounds[0][1] > RAIL_TOP + 2 * WHEEL_RADIUS - .1, \
+            f'{vehicle.name}: caisse trop basse pour les bogies'
+        body.export(output / f'{vehicle.name}.glb', include_normals=True)
+        desc = vehicle.describe()
+        desc['bounds'] = body.bounds.tolist()
+        manifest.append(desc)
+        print(vehicle.name, count, f'hauteur {high[1]:.3f}', flush=True)
+
+
 def main():
     """Exporte les caisses sans bogies, le bogie commun et un descriptif des cotes."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -903,6 +1073,7 @@ def main():
         manifest.append(desc)
         print(vehicle.name, desc['triangles'], flush=True)
     export_steam(args.output, manifest)
+    export_wagons(args.output, manifest)
     (args.output / 'rolling_stock.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 

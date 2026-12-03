@@ -896,7 +896,10 @@ void checkExportedNormals(const std::filesystem::path &models) {
                                             {"steam_crosshead.glb", true},
                                             {"steam_return_crank.glb", true},
                                             {"steam_eccentric_rod.glb", true},
-                                            {"steam_valve_rod.glb", true}};
+                                            {"steam_valve_rod.glb", true},
+                                            {"wagon_tank.glb", true},
+                                            {"wagon_coal.glb", true},
+                                            {"coach_passenger.glb", true}};
     for (const auto &expectation : kFiles) {
         const auto document = readGlbJson(models / expectation.file);
         bool sawFacetedTie = expectation.allFaceted;
