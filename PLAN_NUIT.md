@@ -10,15 +10,11 @@ Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le su
 
 **Objectif** : réduire le coût de chaque image (processeur et carte graphique) et le temps de démarrage, sans aucun changement visible.
 
-**Règle absolue** : l'image produite reste identique. Chaque tâche est validée par une comparaison image par image avec la référence (même scène, même instant, même réglages). Une différence de pixel non expliquée par l'arrondi des calculs graphiques fait abandonner ou corriger la tâche. Les pistes qui changeraient le rendu (flou en demi-résolution, anticrénelage allégé) sont exclues.
+**Règle absolue** : l'image produite reste identique. Chaque tâche est vérifiée par des captures en jeu de la petite ville (jour, nuit, pluie) comparées à celles d'avant la tâche. Les pistes qui changeraient le rendu (flou en demi-résolution, anticrénelage allégé) sont exclues.
 
-**Méthode** : mesurer avant, optimiser, mesurer après ; une tâche par commit ; le gain chiffré et la comparaison d'images sont consignés dans la recette.
+**Méthode** : une tâche par commit ; aucune mesure chiffrée n'est exigée (décision du propriétaire du 4 décembre 2026) ; les tests, le contrôle documentaire et les captures suffisent.
 
-- [ ] N1.0 — Banc de mesure et de comparaison.
-  - Scène de référence scriptée et reproductible : petite ville, nuit, pluie, caméra fixe puis orbite, temps figé pour les captures.
-  - Mesures enregistrées : durée de chaque image (moyenne, 95e centile), nombre d'envois de dessin à la carte graphique, temps par passe (ombre, scène, post-traitement, interface), temps de démarrage.
-  - Captures de référence et outil de comparaison image par image (écart maximal, nombre de pixels différents).
-  - Critère : deux exécutions successives sans modification donnent les mêmes images et des mesures stables.
+- N1.0 — Banc de mesure et de comparaison : **abandonné** sur décision du propriétaire du 4 décembre 2026 (« annule les mesures, on s'en fiche ») ; le travail entamé a été retiré sans commit.
 - [ ] N1.1 — Ne pas recalculer ce qui ne change pas.
   - Emplacements des paramètres du shader cherchés une seule fois au chargement (21 recherches par nom à chaque image aujourd'hui).
   - Listes construites à chaque image (lumières, particules, vues des voitures, ampoules, supports) réutilisées au lieu d'être réallouées.
@@ -33,14 +29,14 @@ Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le su
   - Critère : images identiques, envois de dessin fortement réduits sur la petite ville.
 - [ ] N1.4 — Assemblage statique du circuit.
   - Voie, routes, ponts, supports et décor fusionnés en quelques gros maillages regroupés par matériau, reconstruits seulement quand le circuit change (pose, suppression, pont, chargement).
-  - À comparer avec N1.3 : ne garder que la solution la plus rapide ou leur combinaison mesurée.
+  - Combiné avec N1.3 : instanciation pour ce qui bouge ou se répète, assemblage pour le décor fixe.
   - Critère : images identiques, reconstruction assez rapide pour ne pas créer d'à-coup à la pose d'une pièce.
 - [ ] N1.5 — Ne pas dessiner l'invisible.
   - Pièces hors du cadre de la caméra ignorées dans la passe de scène ; pièces hors de la zone d'ombre ignorées dans la passe d'ombre.
   - Voitures, ampoules et particules calculées seulement près du regard.
-  - Critère : images identiques, gain mesuré surtout en vue rapprochée.
+  - Critère : images identiques.
 - [ ] N1.6 — Carte d'ombre recalculée seulement si nécessaire.
-  - Ombre recalculée quand la direction du soleil ou un objet change ; sinon, carte de l'image précédente réutilisée. Variante à mesurer : ombre statique en cache et ombres des objets mobiles (train, voitures, barrières) ajoutées.
+  - Ombre recalculée quand la direction du soleil ou un objet change ; sinon, carte de l'image précédente réutilisée. Variante : ombre statique en cache et ombres des objets mobiles (train, voitures, barrières) ajoutées.
   - Critère : images identiques à chaque instant, y compris pendant le cycle jour/nuit et quand le train roule.
 - [ ] N1.7 — Lumières de nuit triées par zone.
   - Le shader n'évalue pour chaque pixel que les lumières dont la portée l'atteint, au lieu de parcourir les 32 lumières (la contribution d'une lumière hors de portée est déjà nulle).
@@ -50,9 +46,9 @@ Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le su
   - Critère : images identiques sous la pluie et sous la neige.
 - [ ] N1.9 — Démarrage plus rapide.
   - Vignettes des pièces gardées sur disque (invalidées si le catalogue ou les modèles changent) ou rendues pendant l'écran de chargement.
-  - Critère : vignettes identiques, temps de démarrage réduit et mesuré.
+  - Critère : vignettes identiques, démarrage plus court.
 
-**Recette du sujet** : tableau avant/après de la scène de référence (durée d'image, envois de dessin, temps par passe, démarrage), comparaison d'images sans écart, 39 tests CTest et contrôle documentaire verts, plateformes testées consignées (Windows ; Linux, Web et Android à vérifier plus tard).
+**Recette du sujet** : captures avant/après identiques, 39 tests CTest et contrôle documentaire verts, plateformes testées consignées (Windows ; Linux, Web et Android à vérifier plus tard).
 
 ## N2 — Locomotive à vapeur
 
@@ -78,7 +74,7 @@ Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le su
   - Jet de vapeur blanc des purgeurs au démarrage, au ras des rails.
   - De nuit : fumée plus sombre, lueur douce du foyer dans la cabine.
   - Logique pure testable (rythme, nombre et âge des bouffées), dessin doux dans le style des flocons et de la vapeur de l'écran de chargement.
-  - Critère : rythme fidèle aux tours de roue, aucune bouffée à l'arrêt complet hormis le filet, coût mesuré avec le banc de N1.0.
+  - Critère : rythme fidèle aux tours de roue, aucune bouffée à l'arrêt complet hormis le filet.
 - [ ] N2.5 — Choix de la locomotive.
   - Le joueur choisit sa locomotive en la posant depuis le groupe « Matériel roulant » de la barre d'outils (voir N3) ; le tender est posé et attelé automatiquement derrière la vapeur.
   - Le circuit enregistré mémorise le type de chaque locomotive.
@@ -152,7 +148,7 @@ Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le su
 - [ ] N4.6 — Arbres dans la démonstration.
   - Bosquets et alignements dans la petite ville (bords de rocade, intérieur de l'ovale, abords du rond-point), sans gêner la circulation ni la vue sur le pont.
 
-**Recette du sujet** : captures des quatre saisons sur la petite ville, courte vidéo d'un passage d'une saison à l'autre et du pinceau à forêt, coût mesuré avec le banc de N1.0 (centaines d'arbres), tests verts, plateformes testées consignées.
+**Recette du sujet** : captures des quatre saisons sur la petite ville, courte vidéo d'un passage d'une saison à l'autre et du pinceau à forêt, fluidité vérifiée avec des centaines d'arbres, tests verts, plateformes testées consignées.
 
 ## N5 — Aiguillages de tous les rayons et variantes
 
