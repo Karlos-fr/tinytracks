@@ -276,7 +276,7 @@ private:
     /**
      * @brief Lit les réglages de développement : TINYTRACKS_AMBIENCE (afternoon, morning,
      *        evening, night, cycle), TINYTRACKS_RENDER_QUALITY (high, medium, low) et
-     *        TINYTRACKS_FRAME_STATS=1.
+     *        TINYTRACKS_FRAME_STATS=1 et TINYTRACKS_SHADOW_CACHE=0.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -405,6 +405,8 @@ private:
     float gridAlpha_{};
     /** @brief Vrai si le temps par image doit être journalisé (TINYTRACKS_FRAME_STATS=1). */
     bool frameStats_{};
+    /** @brief Cache de la carte d'ombre autorisé (N1.6) ; TINYTRACKS_SHADOW_CACHE=0 le coupe. */
+    bool shadowCaching_{true};
     /** @brief Durée cumulée des images de la fenêtre de mesure, en secondes. */
     double statsSeconds_{};
     /** @brief Nombre d'images de la fenêtre de mesure. */

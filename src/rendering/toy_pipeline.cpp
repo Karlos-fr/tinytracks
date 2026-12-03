@@ -502,6 +502,7 @@ void ToyPipeline::createShadowMap() {
     }
     shadowTarget_ = target;
     shadowsAvailable_ = true;
+    shadowCacheValid_ = false;
 }
 
 /**
@@ -512,6 +513,7 @@ void ToyPipeline::createShadowMap() {
 void ToyPipeline::releaseShadowMap() noexcept {
     // rlUnloadFramebuffer détruit aussi la texture de profondeur attachée.
     unloadTarget(shadowTarget_);
+    shadowCacheValid_ = false;
     shadowsAvailable_ = false;
 }
 
@@ -593,7 +595,12 @@ bool ToyPipeline::beginShadowPass() {
     rlDisableTexture();
     rlActiveTextureSlot(0);
     BeginTextureMode(shadowTarget_);
-    rlClearScreenBuffers();
+    // Cache de la carte (N1.6) : les instances sont seulement enregistrées ; la carte n'est
+    // effacée et redessinée qu'à la fermeture, et seulement si quelque chose a changé.
+    shadowRecording_ = shadowCaching_ && instancing_;
+    if (!shadowRecording_) {
+        rlClearScreenBuffers();
+    }
     BeginMode3D(camera_);
     // DrawMesh compose matModel × vue × projection : la vue porte ici toute la matrice du soleil.
     rlSetMatrixProjection(MatrixIdentity());
@@ -614,7 +621,11 @@ void ToyPipeline::endShadowPass() {
     if (pass_ != Pass::Shadow) {
         return;
     }
-    flush();
+    if (shadowRecording_) {
+        resolveShadowRecording();
+    } else {
+        flush();
+    }
     rlEnableBackfaceCulling();
     EndMode3D();
     EndTextureMode();
@@ -971,6 +982,11 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
         enqueue(model, *palette, full, tint, style)) {
         return;
     }
+    // Un dessin isolé dans la passe d'ombre (aiguillage en mouvement) : pas de cache pour
+    // cette image (N1.6), la carte est dessinée au fil des appels.
+    if (pass_ == Pass::Shadow && shadowRecording_) {
+        abandonShadowRecording();
+    }
     // Tout autre dessin passe après les instances en attente, comme dans l'ordre d'appel.
     flush();
     if (pass_ == Pass::Scene && style != DrawStyle::Flat) {
@@ -1019,6 +1035,7 @@ void ToyPipeline::setContactReceive(DrawStyle style) {
 void ToyPipeline::setInstancing(bool enabled) {
     flush();
     instancing_ = enabled;
+    shadowCacheValid_ = false;
 }
 
 /**
@@ -1084,16 +1101,30 @@ void ToyPipeline::flush() {
     if (runCount_ == 0) {
         return;
     }
-    const std::size_t count = runCount_;
-    runCount_ = 0;
-    if (pass_ == Pass::None) {
+    // Passe d'ombre enregistrée (N1.6) : tout est dessiné, ou réutilisé, à sa fermeture.
+    if (pass_ == Pass::Shadow && shadowRecording_) {
         return;
     }
+    if (pass_ != Pass::None) {
+        drawRuns();
+    }
+    runCount_ = 0;
+}
+
+/**
+ * @brief Envoie au GPU et dessine tous les lots en attente, sans vider la file.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void ToyPipeline::drawRuns() {
     instanceUpload_.clear();
-    for (std::size_t index = 0; index < count; ++index) {
+    for (std::size_t index = 0; index < runCount_; ++index) {
         auto &run = runs_[index];
         run.first = instanceUpload_.size() / kInstanceFloats;
         instanceUpload_.insert(instanceUpload_.end(), run.data.begin(), run.data.end());
+    }
+    if (instanceUpload_.empty()) {
+        return;
     }
     const std::size_t bytes = instanceUpload_.size() * sizeof(float);
     if (bytes > instanceCapacity_) {
@@ -1118,7 +1149,7 @@ void ToyPipeline::flush() {
     const float on = 1.0F;
     rlSetUniform(instancedLocation, &on, SHADER_UNIFORM_FLOAT, 1);
     constexpr int kStride = static_cast<int>(kInstanceFloats * sizeof(float));
-    for (std::size_t index = 0; index < count; ++index) {
+    for (std::size_t index = 0; index < runCount_; ++index) {
         const auto &run = runs_[index];
         if (scene) {
             setContactReceive(run.style);
@@ -1154,6 +1185,78 @@ void ToyPipeline::flush() {
     rlEnableShader(shader.id);
     const float off = 0.0F;
     rlSetUniform(instancedLocation, &off, SHADER_UNIFORM_FLOAT, 1);
+}
+
+/**
+ * @brief Relève la signature des lots en attente : modèle, style, nombre et données de chaque
+ *        instance.
+ * @param signature Signature remplie, vidée d'abord.
+ * @return Aucun (void).
+ */
+void ToyPipeline::collectSignature(ShadowSignature &signature) const {
+    signature.keys.clear();
+    signature.data.clear();
+    for (std::size_t index = 0; index < runCount_; ++index) {
+        const auto &run = runs_[index];
+        signature.keys.push_back({run.model, run.style, run.data.size()});
+        signature.data.insert(signature.data.end(), run.data.begin(), run.data.end());
+    }
+}
+
+/**
+ * @brief Abandonne l'enregistrement de la passe d'ombre en cours (N1.6) : la carte est effacée
+ *        et les instances en attente y sont dessinées tout de suite, puis la passe continue au
+ *        fil des appels, comme sans cache ; le cache est invalidé.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void ToyPipeline::abandonShadowRecording() {
+    shadowRecording_ = false;
+    shadowCacheValid_ = false;
+    rlClearScreenBuffers();
+    flush();
+}
+
+/**
+ * @brief Ferme une passe d'ombre enregistrée (N1.6) : réutilise la carte si rien n'a changé,
+ *        sinon l'efface et y dessine toutes les instances.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void ToyPipeline::resolveShadowRecording() {
+    shadowRecording_ = false;
+    collectSignature(currentShadow_);
+    if (shadowCacheValid_ && currentShadow_ == cachedShadow_) {
+        // Mêmes objets aux mêmes places vus du même soleil (les matrices MVP des instances
+        // portent le cadrage) : la carte de l'image précédente est déjà la bonne.
+        ++shadowReuses_;
+        runCount_ = 0;
+        return;
+    }
+    rlClearScreenBuffers();
+    drawRuns();
+    std::swap(cachedShadow_, currentShadow_);
+    shadowCacheValid_ = true;
+    runCount_ = 0;
+}
+
+/**
+ * @brief Active ou non le cache de la carte d'ombre (recettes de comparaison).
+ * @param enabled Vrai pour réutiliser la carte et le décor fixe quand rien n'a changé.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setShadowCaching(bool enabled) {
+    shadowCaching_ = enabled;
+    shadowCacheValid_ = false;
+}
+
+/**
+ * @brief Compte les images dont la carte d'ombre a été réutilisée telle quelle (recettes).
+ * @param none Aucun paramètre.
+ * @return Nombre de passes d'ombre sans aucun dessin depuis le chargement.
+ */
+std::size_t ToyPipeline::shadowReuses() const noexcept {
+    return shadowReuses_;
 }
 
 /**

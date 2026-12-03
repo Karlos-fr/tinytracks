@@ -315,6 +315,23 @@ public:
     [[nodiscard]] std::size_t modelsCulled() const noexcept;
 
     /**
+     * @brief Active ou non le cache de la carte d'ombre (N1.6, recettes de comparaison) ; actif
+     *        par défaut. La carte de l'image précédente est réutilisée telle quelle si les mêmes
+     *        objets sont aux mêmes places, vus du même soleil et avec le même cadrage ; sinon
+     *        elle est entièrement redessinée.
+     * @param enabled Vrai pour activer le cache.
+     * @return Aucun (void).
+     */
+    void setShadowCaching(bool enabled);
+
+    /**
+     * @brief Compte les images dont la carte d'ombre a été réutilisée telle quelle (recettes).
+     * @param none Aucun paramètre.
+     * @return Nombre de passes d'ombre sans aucun dessin depuis le chargement.
+     */
+    [[nodiscard]] std::size_t shadowReuses() const noexcept;
+
+    /**
      * @brief Compte les instances dessinées par lots depuis le chargement (recettes).
      * @param none Aucun paramètre.
      * @return Nombre d'instances envoyées par glDrawElementsInstanced, toutes passes confondues.
@@ -434,6 +451,38 @@ private:
         int paletteOn{-1};
         /** @brief Matrices et teinte lues dans les attributs d'instance (uInstanced, N1.3). */
         int instanced{-1};
+    };
+
+    /** @brief Clé d'un lot dans une signature de passe d'ombre. */
+    struct RunKey {
+        /** @brief Modèle du lot (non possédé). */
+        const Model *model{};
+        /** @brief Style du lot. */
+        DrawStyle style{DrawStyle::GroundLit};
+        /** @brief Nombre de flottants des instances du lot. */
+        std::size_t floats{};
+
+        /**
+         * @brief Compare deux clés membre à membre.
+         * @param other Clé comparée.
+         * @return Vrai si modèle, style et taille sont égaux.
+         */
+        bool operator==(const RunKey &other) const = default;
+    };
+
+    /** @brief Contenu exact d'une passe d'ombre : lots puis données des instances. */
+    struct ShadowSignature {
+        /** @brief Clés des lots, dans l'ordre. */
+        std::vector<RunKey> keys;
+        /** @brief Données de toutes les instances (matrices MVP comprises, donc soleil compris). */
+        std::vector<float> data;
+
+        /**
+         * @brief Compare deux signatures exactement.
+         * @param other Signature comparée.
+         * @return Vrai si clés et données sont identiques au bit près (pas de NaN produits).
+         */
+        bool operator==(const ShadowSignature &other) const = default;
     };
 
     /** @brief Version palette d'un modèle (N1.2) et sa sphère englobante (N1.5). */
@@ -602,6 +651,36 @@ private:
     void setContactReceive(DrawStyle style);
 
     /**
+     * @brief Envoie au GPU et dessine tous les lots en attente, sans vider la file.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void drawRuns();
+
+    /**
+     * @brief Relève la signature des lots en attente.
+     * @param signature Signature remplie, vidée d'abord.
+     * @return Aucun (void).
+     */
+    void collectSignature(ShadowSignature &signature) const;
+
+    /**
+     * @brief Abandonne l'enregistrement de la passe d'ombre : carte effacée, instances dessinées,
+     *        cache invalidé.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void abandonShadowRecording();
+
+    /**
+     * @brief Ferme une passe d'ombre enregistrée : réutilisation de la carte si rien n'a changé,
+     *        dessin complet sinon.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void resolveShadowRecording();
+
+    /**
      * @brief Libère les maillages palette, avec le contexte (GPU) ou sans (mémoire seule).
      * @param withContext Vrai si le contexte OpenGL est encore valide.
      * @return Aucun (void).
@@ -691,6 +770,18 @@ private:
     ViewVolume passVolume_;
     /** @brief Dessins de modèles écartés hors du volume depuis le chargement. */
     std::size_t modelsCulled_{};
+    /** @brief Vrai si le cache de la carte d'ombre est autorisé. */
+    bool shadowCaching_{true};
+    /** @brief Vrai si la carte d'ombre correspond à cachedShadow_. */
+    bool shadowCacheValid_{};
+    /** @brief Vrai pendant une passe d'ombre enregistrée (dessin différé à la fermeture). */
+    bool shadowRecording_{};
+    /** @brief Signature de la carte d'ombre actuelle. */
+    ShadowSignature cachedShadow_;
+    /** @brief Signature de la passe d'ombre en cours. */
+    ShadowSignature currentShadow_;
+    /** @brief Passes d'ombre réutilisées telles quelles depuis le chargement. */
+    std::size_t shadowReuses_{};
     /**
      * @brief Capture le volume de la passe qui vient d'ouvrir, d'après les matrices courantes de
      *        rlgl (vue puis projection).

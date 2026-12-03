@@ -605,8 +605,8 @@ void RaylibRenderer::releaseInterface() noexcept {
 
 /**
  * @brief Lit les réglages de développement : TINYTRACKS_AMBIENCE (afternoon, morning,
- *        evening, night, cycle), TINYTRACKS_RENDER_QUALITY (high, medium, low) et
- *        TINYTRACKS_FRAME_STATS=1.
+ *        evening, night, cycle), TINYTRACKS_RENDER_QUALITY (high, medium, low),
+ *        TINYTRACKS_FRAME_STATS=1 et TINYTRACKS_SHADOW_CACHE=0.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -619,6 +619,8 @@ void RaylibRenderer::readDevelopmentOverrides() {
         renderSettings_.quality = *quality;
     }
     frameStats_ = environmentValue("TINYTRACKS_FRAME_STATS") == "1";
+    // Comparaisons de recette (N1.6) : TINYTRACKS_SHADOW_CACHE=0 redessine la carte à chaque image.
+    shadowCaching_ = environmentValue("TINYTRACKS_SHADOW_CACHE") != "0";
 #endif
 }
 
@@ -702,6 +704,7 @@ bool RaylibRenderer::open() {
             TraceLog(LOG_WARNING, "TinyTracks: rendu jouet indisponible, rendu plat de repli");
         } else {
             preparePalettes();
+            pipeline_.setShadowCaching(shadowCaching_);
         }
         presentLoadingStep(1.0);
         // L'écran reste par-dessus les premières images du plateau, puis s'efface en fondu.
@@ -975,13 +978,15 @@ void RaylibRenderer::updateFrameStatistics() {
     if (statsSeconds_ >= 5.0) {
         TraceLog(LOG_INFO,
                  "TinyTracks: %d images en %.2f s, moyenne %.3f ms (min %.3f, max %.3f), %dx%d, "
-                 "qualite %d, MSAA %d, ombres %d, instances %llu, modeles ecartes %llu",
+                 "qualite %d, MSAA %d, ombres %d, instances %llu, modeles ecartes %llu, "
+                 "ombre reprise %llu",
                  statsFrames_, statsSeconds_, 1000.0 * statsSeconds_ / statsFrames_,
                  1000.0 * statsShortest_, 1000.0 * statsLongest_, GetRenderWidth(),
                  GetRenderHeight(), static_cast<int>(renderSettings_.quality),
                  pipeline_.activeMsaaSamples(), pipeline_.shadowMapSize(),
                  static_cast<unsigned long long>(pipeline_.instancesDrawn()),
-                 static_cast<unsigned long long>(pipeline_.modelsCulled()));
+                 static_cast<unsigned long long>(pipeline_.modelsCulled()),
+                 static_cast<unsigned long long>(pipeline_.shadowReuses()));
         statsSeconds_ = 0.0;
         statsFrames_ = 0;
     }

@@ -105,12 +105,12 @@ void checkMaterials(const Model &loco, const Model &straight) {
  * @param shadows Vrai pour cadrer la carte d'ombre, faux pour la désactiver.
  * @param screenshot Chemin de la capture PNG.
  * @param tiltStrength Force du flou de maquette demandée, de 0 à 1.
- * @param farAway Vrai pour ajouter une locomotive loin hors de l'image et de la carte d'ombre.
+ * @param extraLoco Placement d'une locomotive supplémentaire, ou absence.
  * @return Résumé de l'image.
  */
 Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModels &models,
                   int width, int height, bool shadows, const std::filesystem::path &screenshot,
-                  float tiltStrength = 1.0F, bool farAway = false) {
+                  float tiltStrength = 1.0F, std::optional<Matrix> extraLoco = std::nullopt) {
     using namespace tinytracks::rendering;
     CameraView view;
     view.target = {0.0, 0.0, 0.0};
@@ -133,10 +133,9 @@ Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModel
     const std::array<ContactShadow, 1> contacts{
         ContactShadow{0.0F, 0.0F, 0.0F, -1.0F, 1.3F, 0.45F}};
     pipeline.beginFrame(width, height, camera, frustum, contacts);
-    const auto drawCasters = [&pipeline, &models, farAway]() {
-        if (farAway) {
-            pipeline.drawModel(*models.loco, MatrixTranslate(300.0F, 0.21F, -300.0F), WHITE,
-                               DrawStyle::VehicleLit);
+    const auto drawCasters = [&pipeline, &models, extraLoco]() {
+        if (extraLoco) {
+            pipeline.drawModel(*models.loco, *extraLoco, WHITE, DrawStyle::VehicleLit);
         }
         for (int index = -2; index <= 1; ++index) {
             pipeline.drawModel(*models.straight,
@@ -330,10 +329,29 @@ int main(int argc, char **argv) {
         // N1.5 : une locomotive hors de l'image et de la carte d'ombre est écartée dans les deux
         // passes sans changer un pixel.
         const auto culledBefore = pipeline.modelsCulled();
-        const auto far =
-            renderScene(pipeline, models, 800, 450, true, output / "far-away.png", 1.0F, true);
+        const auto far = renderScene(pipeline, models, 800, 450, true, output / "far-away.png",
+                                     1.0F, MatrixTranslate(300.0F, 0.21F, -300.0F));
         require(pipeline.modelsCulled() == culledBefore + 2 && far.hash == palette.hash,
                 "invisible model culled in both passes, same pixels");
+
+        // N1.6 : même scène, même soleil, même cadrage : la carte d'ombre est reprise telle
+        // quelle, image identique.
+        const auto reusesBefore = pipeline.shadowReuses();
+        const auto reused = renderScene(pipeline, models, 800, 450, true, output / "reused.png");
+        require(pipeline.shadowReuses() == reusesBefore + 1 && reused.hash == palette.hash,
+                "unchanged shadow map reused, same pixels");
+        // Un véhicule de plus : la carte change et est redessinée, image égale à celle d'une
+        // carte dessinée sans cache.
+        const Matrix moved = MatrixTranslate(2.0F, 0.21F, 2.5F);
+        const auto cached = renderScene(pipeline, models, 800, 450, true,
+                                        output / "vehicle-cached.png", 1.0F, moved);
+        require(pipeline.shadowReuses() == reusesBefore + 1, "changed shadow map redrawn");
+        pipeline.setShadowCaching(false);
+        const auto uncached = renderScene(pipeline, models, 800, 450, true,
+                                          output / "vehicle-uncached.png", 1.0F, moved);
+        pipeline.setShadowCaching(true);
+        require(cached.hash == uncached.hash && cached.hash != palette.hash,
+                "redrawn shadow map equals an uncached one");
 
         reportEmbeddedVariants(assets / "shaders");
         pipeline.release();
