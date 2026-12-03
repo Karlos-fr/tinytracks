@@ -52,10 +52,10 @@ uniform float uContactStrength;
 uniform float uContactReceive; // 1 pour le sol et les rails, 0 pour les véhicules
 
 // --- Lumières locales (P8.B2) : lanternes ponctuelles et phares en projecteurs ---
-uniform int uLightCount;        // nombre de lumières actives, 0..16
-uniform vec4 uLightPos[16];     // xyz = position monde, w = portée en unités
-uniform vec4 uLightColor[16];   // rgb = couleur * intensité
-uniform vec4 uLightSpot[16];    // xyz = axe du faisceau, w = cos du demi-angle (< -1 : ponctuelle)
+uniform int uLightCount;        // nombre de lumières actives, 0..32
+uniform vec4 uLightPos[32];     // xyz = position monde, w = portée en unités
+uniform vec4 uLightColor[32];   // rgb = couleur * intensité
+uniform vec4 uLightSpot[32];    // xyz = axe du faisceau, w = cos du demi-angle (< -1 : ponctuelle)
 
 out vec4 finalColor;
 
@@ -133,7 +133,7 @@ float contactOcclusion(vec3 worldPos)
 vec3 localLights(vec3 p, vec3 n)
 {
     vec3 sum = vec3(0.0);
-    for (int i = 0; i < 16; ++i) {
+    for (int i = 0; i < 32; ++i) {
         if (i >= uLightCount) {
             break;
         }

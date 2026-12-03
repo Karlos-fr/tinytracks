@@ -178,6 +178,31 @@ void checkLight(const tinytracks::railway::RailCatalog &catalog) {
             "car waits before the stop line at red");
     require(waiting.braking && traffic.views().front().braking,
             "brake lights on while waiting at the red light");
+    // Clignotant : le sens du virage du trajet du carrefour, avant la ligne.
+    const auto &crossing = traffic.lanes()[waiting.lane].gate >= 0.0
+                               ? traffic.lanes()[waiting.lane]
+                               : traffic.lanes()[waiting.next];
+    require(traffic.views().front().indicator == crossing.turn,
+            "indicator shows the turn at the crossroads");
+    // Au carrefour à feux, quatre trajets à droite, quatre tout droit, quatre à gauche.
+    int right = 0;
+    int straight = 0;
+    int left = 0;
+    for (const auto &lane : traffic.lanes()) {
+        if (lane.gate >= 0.0) {
+            right += lane.turn > 0 ? 1 : 0;
+            straight += lane.turn == 0 ? 1 : 0;
+            left += lane.turn < 0 ? 1 : 0;
+        }
+    }
+    require(right == 4 && straight == 4 && left == 4, "crossroads turns");
+    const std::vector<railway::RailPoint> north{{0.0, 0.0}, {0.0, -1.0}, {0.0, -2.0}};
+    const std::vector<railway::RailPoint> toEast{{0.0, 0.0}, {0.0, -1.0}, {1.0, -2.0}, {2.0, -2.0}};
+    const std::vector<railway::RailPoint> toWest{
+        {0.0, 0.0}, {0.0, -1.0}, {-1.0, -2.0}, {-2.0, -2.0}};
+    require(simulation::laneTurn(north) == 0 && simulation::laneTurn(toEast) == 1 &&
+                simulation::laneTurn(toWest) == -1,
+            "north then east is a right turn");
     runFor(traffic, 3.0, 1.0, {});
     require(traffic.pointAt(traffic.cars().front().lane, traffic.cars().front().distance).z < -2.0,
             "car crosses at green");

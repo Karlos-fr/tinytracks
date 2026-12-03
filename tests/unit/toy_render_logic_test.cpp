@@ -182,7 +182,8 @@ void checkNightLights() {
                 near(train[0].position.z, -train[1].position.z, 1e-6) &&
                 std::abs(train[0].position.z) > 0.1 && train[0].casts &&
                 near(train[0].castFrom.z, 0.0, 1e-9) && train[0].aim.x > train[0].castFrom.x &&
-                train[0].aim.y < train[0].castFrom.y && !train[1].casts && !train[2].casts,
+                train[0].aim.y < train[0].castFrom.y && !train[1].casts && train[2].casts &&
+                train[2].coneCos < -1.0F && !train[3].casts,
             "headlights ahead of the locomotive, tail at the end of the train");
     require(trainLights({}).empty(), "no train, no light");
     const std::array<CarLamps, 2> cars{
@@ -198,6 +199,20 @@ void checkNightLights() {
                 nightLightLevel(lamps[0], 1.0F) == 1.0F && nightLightLevel(lamps[0], 0.4F) > 0.0F &&
                 nightLightLevel(lamps[0], 0.4F) < 1.0F,
             "lights fade in at dusk, brake lights by day");
+    // Clignotant à droite : deux feux orange du côté +X (cap 0), visibles de jour.
+    const std::array<CarLamps, 1> turning{{{{0.0, 0.06, 0.0}, 0.0, 1.4, false, false, 1}}};
+    const auto blinking = carLights(turning);
+    require(blinking.size() == 6 && blinking[4].color == kIndicatorColor &&
+                blinking[4].position.x > 0.3 && blinking[5].position.x > 0.3 &&
+                blinking[4].position.z < 0.0 && blinking[5].position.z > 0.0 &&
+                nightLightLevel(blinking[4], 0.0F) == 1.0F,
+            "right indicator: front and rear amber lights on the right");
+    require(indicatorPhase(0.1) && !indicatorPhase(0.5) && indicatorPhase(0.9) &&
+                !indicatorPhase(std::nan("")),
+            "indicator blinks every 0.8 s");
+    const auto glow = glowSource({1.0, 1.5, 2.0}, kLampColor, 2.4F, 0.9F);
+    require(glow.radius == 0.0F && glow.casts && glow.coneCos < -1.0F && near(glow.castFrom.z, 2.0),
+            "invisible glow source of a traffic light or a garland");
     const auto lamp = lampLight({3.0, 2.6, -1.0});
     require(lamp.casts && lamp.coneCos < -1.0F && lamp.range > 4.0F && lamp.color == kLampColor,
             "street lamp is a point light");
@@ -207,12 +222,15 @@ void checkNightLights() {
     all.push_back(lamp);
     require(localLightsFor(all, 0.0F, {0.0, 0.0, 0.0}, 16).empty(), "no light by day");
     const auto chosen = localLightsFor(all, 1.0F, {0.0, 0.0, 0.0}, 16);
-    require(chosen.size() == 4 && chosen[0].coneCos > 0.8F && chosen[2].coneCos < -1.0F &&
+    // Phares et feux arrière du train et des deux voitures, lanterne : sept sources ; la plus
+    // proche est le phare de la voiture, puis son feu arrière, la locomotive, la lanterne.
+    require(chosen.size() == 7 && chosen[0].coneCos > 0.8F && chosen[1].coneCos < -1.0F &&
+                chosen[3].coneCos < -1.0F && near(chosen[3].position.x, 3.0) &&
                 near(chosen[0].axis.x * chosen[0].axis.x + chosen[0].axis.y * chosen[0].axis.y +
                          chosen[0].axis.z * chosen[0].axis.z,
                      1.0, 1e-9) &&
                 chosen[0].axis.y < 0.0 && chosen[0].color.r > 0.0F,
-            "headlight spots aimed at the ground, nearest first (car, locomotive, lamp, bus)");
+            "headlight spots aimed at the ground, tail lights and lamp as points, nearest first");
     require(localLightsFor(all, 1.0F, {0.0, 0.0, 0.0}, 2).size() == 2, "capped to the maximum");
 }
 

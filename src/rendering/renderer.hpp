@@ -197,6 +197,8 @@ struct CarDraw {
     bool tall{};
     /** @brief Vrai si la voiture freine ou attend à l'arrêt : feux stop. */
     bool braking{};
+    /** @brief Clignotant allumé à cette image : -1 à gauche, +1 à droite, 0 éteint. */
+    int indicator{};
 };
 
 /** @brief Données en lecture seule nécessaires à une image du socle. */

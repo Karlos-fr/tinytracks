@@ -902,6 +902,11 @@ private:
             const auto found = garlands_.find(rail.id.value);
             const auto mode = found == garlands_.end() ? world::GarlandMode::Auto : found->second;
             const auto positions = railway::decorBulbPositions(*piece, rail.pose);
+            // Lumière de la guirlande : moyenne des couleurs des ampoules, au cœur du sapin.
+            double sumRed = 0.0;
+            double sumGreen = 0.0;
+            double sumBlue = 0.0;
+            double sumY = 0.0;
             for (std::size_t index = 0; index < positions.size(); ++index) {
                 const auto color = world::garlandColor(mode, index, positions.size(),
                                                        animationSeconds_, rail.id.value);
@@ -915,6 +920,22 @@ private:
                                       static_cast<float>(positions[index].z), channel(color.red),
                                       channel(color.green), channel(color.blue),
                                       static_cast<float>(color.intensity)});
+                sumRed += color.red * color.intensity;
+                sumGreen += color.green * color.intensity;
+                sumBlue += color.blue * color.intensity;
+                sumY += positions[index].y;
+            }
+            if (!positions.empty()) {
+                const double count = static_cast<double>(positions.size());
+                const double peak = std::max({sumRed, sumGreen, sumBlue, 1e-6});
+                const auto tone = [peak](double value) {
+                    return static_cast<std::uint8_t>(std::clamp(value / peak, 0.0, 1.0) * 255.0);
+                };
+                const double origin = static_cast<double>(rail.pose.x) / railway::kPoseScale;
+                const double depth = static_cast<double>(rail.pose.z) / railway::kPoseScale;
+                lampViews_.push_back(rendering::glowSource(
+                    {origin, sumY / count, depth}, {tone(sumRed), tone(sumGreen), tone(sumBlue)},
+                    4.2F, static_cast<float>(std::clamp(peak / count * 4.0, 0.5, 2.2))));
             }
         }
     }
@@ -943,6 +964,10 @@ private:
                 {static_cast<float>(lamp.position.x), static_cast<float>(lamp.position.y),
                  static_cast<float>(lamp.position.z), channel(rgb[0]), channel(rgb[1]),
                  channel(rgb[2]), on ? 1.0F : 0.0F, rendering::kTrafficLampRadius});
+            // La lampe allumée colore son feu, son trottoir et la chaussée, la nuit.
+            if (on) {
+                lampViews_.push_back(rendering::glowSource(lamp.position, rgb, 2.4F, 0.9F));
+            }
         }
     }
 
@@ -997,7 +1022,8 @@ private:
                                  static_cast<float>(car.y), static_cast<float>(car.z),
                                  static_cast<float>(car.yaw), car.color[0], car.color[1],
                                  car.color[2], static_cast<float>(model.length),
-                                 car.model + 1 == simulation::kCarModels.size(), car.braking});
+                                 car.model + 1 == simulation::kCarModels.size(), car.braking,
+                                 rendering::indicatorPhase(animationSeconds_) ? car.indicator : 0});
         }
     }
 
@@ -1040,6 +1066,10 @@ private:
                  static_cast<float>(lights[index].z), level, static_cast<std::uint8_t>(level / 6),
                  static_cast<std::uint8_t>(level / 8), lit ? 1.0F : 0.0F,
                  rendering::kWarningLampRadius});
+            if (lit) {
+                lampViews_.push_back(
+                    rendering::glowSource(lights[index], {255, 40, 30}, 2.6F, 1.0F));
+            }
         }
     }
 

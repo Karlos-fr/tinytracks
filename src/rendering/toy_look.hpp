@@ -104,7 +104,7 @@ struct Ambience {
 };
 
 /** @brief Nombre maximal de lumières locales envoyées au shader toy.fs (P8.B2). */
-inline constexpr std::size_t kMaxLocalLights{16};
+inline constexpr std::size_t kMaxLocalLights{32};
 
 /**
  * @brief Lumière locale qui éclaire réellement la scène (P8.B2) : lanterne ponctuelle ou phare

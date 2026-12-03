@@ -114,6 +114,31 @@ double lengthOf(const tinytracks::simulation::TrafficLane &lane) {
 namespace tinytracks::simulation {
 
 /**
+ * @brief Donne le sens du virage d'une polyligne.
+ * @param points Points (X, Z) du trajet.
+ * @return -1 à gauche, +1 à droite, 0 tout droit ou trajet trop court.
+ */
+int laneTurn(std::span<const railway::RailPoint> points) noexcept {
+    if (points.size() < 3) {
+        return 0;
+    }
+    const double startX = points[1].x - points[0].x;
+    const double startZ = points[1].z - points[0].z;
+    const auto last = points.size() - 1;
+    const double endX = points[last].x - points[last - 1].x;
+    const double endZ = points[last].z - points[last - 1].z;
+    // Vers -Z puis vers +X est un virage à droite : produit vectoriel plan positif.
+    const double cross = startX * endZ - startZ * endX;
+    const double dot = startX * endX + startZ * endZ;
+    const double angle = std::atan2(cross, dot);
+    constexpr double kStraight = 30.0 * std::numbers::pi / 180.0;
+    if (std::abs(angle) < kStraight) {
+        return 0;
+    }
+    return angle > 0.0 ? 1 : -1;
+}
+
+/**
  * @brief Reconstruit le graphe des trajets si les routes du circuit ont changé.
  * @param catalog Catalogue validé.
  * @param rails Pièces posées.
@@ -208,6 +233,7 @@ void Traffic::rebuild(const railway::RailCatalog &catalog,
                 lane.points.push_back({originX + turned.x, originZ + turned.z});
             }
             measure(lane);
+            lane.turn = laneTurn(lane.points);
             // La densité du trafic suit les routes simples (droites et virages), pas les
             // nombreux trajets qui se superposent dans un croisement.
             if (lane.gate < 0.0) {
@@ -667,6 +693,25 @@ bool Traffic::removeCarAt(double x, double z) {
 }
 
 /**
+ * @brief Donne le clignotant d'une voiture.
+ * @param car Voiture.
+ * @return -1 à gauche, +1 à droite, 0 éteint.
+ */
+int Traffic::indicatorOf(const TrafficCar &car) const {
+    const auto &lane = lanes_[car.lane];
+    // Dans un croisement : jusqu'au bout du trajet qui tourne.
+    if (lane.gate >= 0.0 && lane.turn != 0) {
+        return lane.turn;
+    }
+    if (car.next == kNoLane) {
+        return 0;
+    }
+    const auto &next = lanes_[car.next];
+    const double ahead = lengthOf(lane) - car.distance + std::max(next.gate, 0.0);
+    return next.gate >= 0.0 && next.turn != 0 && ahead <= kIndicatorLeadDistance ? next.turn : 0;
+}
+
+/**
  * @brief Positionne les voitures pour l'image.
  * @param none Aucun paramètre.
  * @return Une vue par voiture.
@@ -678,8 +723,8 @@ std::vector<CarView> Traffic::views() const {
         const auto point = pointAt(car.lane, car.distance);
         const auto direction = directionAt(car.lane, car.distance);
         result.push_back({car.model, point.x, lanes_[car.lane].height, point.z,
-                          std::atan2(direction.x, -direction.z), kCarColors[car.color],
-                          car.braking});
+                          std::atan2(direction.x, -direction.z), kCarColors[car.color], car.braking,
+                          indicatorOf(car)});
     }
     return result;
 }

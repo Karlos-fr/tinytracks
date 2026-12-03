@@ -131,6 +131,8 @@ struct CarView {
     std::array<std::uint8_t, 3> color{};
     /** @brief Vrai si la voiture freine ou attend à l'arrêt (feux stop). */
     bool braking{};
+    /** @brief Clignotant : -1 à gauche, +1 à droite, 0 éteint. */
+    int indicator{};
 };
 
 /** @brief Trajet d'une pièce posée, dans le monde. */
@@ -157,7 +159,23 @@ struct TrafficLane {
     std::vector<std::size_t> conflicts;
     /** @brief Trajets qui peuvent suivre celui-ci. */
     std::vector<std::size_t> next;
+    /**
+     * @brief Sens du virage du trajet, de son départ à son arrivée : -1 à gauche, +1 à droite,
+     *        0 tout droit (écart de cap de moins de 30 degrés).
+     */
+    int turn{};
 };
+
+/** @brief Distance avant la ligne d'un croisement où le clignotant s'allume, en unités. */
+inline constexpr double kIndicatorLeadDistance{5.0};
+
+/**
+ * @brief Donne le sens du virage d'une polyligne, d'après ses directions de départ et
+ *        d'arrivée.
+ * @param points Points (X, Z) du trajet, au moins deux.
+ * @return -1 à gauche, +1 à droite, 0 tout droit ou trajet trop court.
+ */
+[[nodiscard]] int laneTurn(std::span<const railway::RailPoint> points) noexcept;
 
 /**
  * @brief Circulation des voitures : graphe des trajets reconstruit avec le circuit, voitures et
@@ -233,6 +251,14 @@ public:
     [[nodiscard]] const std::vector<TrafficLane> &lanes() const noexcept {
         return lanes_;
     }
+
+    /**
+     * @brief Donne le clignotant d'une voiture : le sens du virage du croisement qu'elle
+     *        traverse, ou de celui où elle va s'engager à moins de kIndicatorLeadDistance.
+     * @param car Voiture.
+     * @return -1 à gauche, +1 à droite, 0 éteint.
+     */
+    [[nodiscard]] int indicatorOf(const TrafficCar &car) const;
 
     /**
      * @brief Positionne un point d'un trajet.

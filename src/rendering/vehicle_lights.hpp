@@ -90,7 +90,21 @@ struct CarLamps {
     bool tall{};
     /** @brief Vrai si la voiture freine ou attend à l'arrêt : feux stop allumés, même de jour. */
     bool braking{};
+    /** @brief Clignotant allumé à cette image : -1 à gauche, +1 à droite, 0 éteint. */
+    int indicator{};
 };
+
+/** @brief Couleur des clignotants, orange. */
+inline constexpr std::array<std::uint8_t, 3> kIndicatorColor{255, 150, 20};
+/** @brief Période du clignotant, en secondes (allumé la moitié du temps). */
+inline constexpr double kIndicatorPeriod{0.8};
+
+/**
+ * @brief Indique si un clignotant est allumé à un instant donné.
+ * @param seconds Temps d'animation, en secondes ; non fini : éteint.
+ * @return Vrai pendant la première moitié de chaque période.
+ */
+[[nodiscard]] bool indicatorPhase(double seconds) noexcept;
 
 /**
  * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive, qui
@@ -102,11 +116,24 @@ struct CarLamps {
 
 /**
  * @brief Place les feux des voitures : deux phares qui éclairent la route devant elles, deux
- *        feux arrière, plus vifs et visibles de jour au freinage.
+ *        feux arrière, plus vifs et visibles de jour au freinage, et les clignotants allumés
+ *        (orange, à l'avant et à l'arrière du côté du virage, visibles de jour).
  * @param cars Voitures positionnées.
  * @return Lumières des voitures.
  */
 [[nodiscard]] std::vector<NightLight> carLights(std::span<const CarLamps> cars);
+
+/**
+ * @brief Construit une source de lumière invisible (ampoule dessinée ailleurs : feu tricolore,
+ *        feu clignotant, guirlande) qui éclaire ce qui l'entoure, la nuit.
+ * @param position Position de la source, en unités du monde.
+ * @param color Couleur de la lumière.
+ * @param range Portée, en unités.
+ * @param intensity Intensité.
+ * @return Lumière de nuit ponctuelle de rayon nul.
+ */
+[[nodiscard]] NightLight glowSource(core::Vec3 position, std::array<std::uint8_t, 3> color,
+                                    float range, float intensity);
 
 /**
  * @brief Construit la lumière d'une lanterne de lampadaire, ponctuelle, qui éclaire le sol et
@@ -127,7 +154,8 @@ struct CarLamps {
 
 /**
  * @brief Choisit les lumières qui éclairent la scène pour l'image : celles qui projettent une
- *        lumière et sont allumées, les plus proches du point regardé d'abord, au plus max.
+ *        lumière et sont allumées, les plus proches du point regardé d'abord, au plus max. Une
+ *        lumière visible de jour (feu stop, clignotant) n'éclaire la scène que la nuit.
  * @param lights Ampoules de l'image.
  * @param nightGlow Part de nuit de l'ambiance.
  * @param focus Point regardé par la caméra.

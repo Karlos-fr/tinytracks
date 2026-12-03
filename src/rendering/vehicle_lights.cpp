@@ -52,6 +52,23 @@ void addPair(std::vector<tinytracks::rendering::NightLight> &lights, Vec3 origin
 }
 
 /**
+ * @brief Fait d'une ampoule une source de lumière ponctuelle.
+ * @param light Ampoule à compléter.
+ * @param from Position de la source.
+ * @param range Portée, en unités.
+ * @param intensity Intensité.
+ * @return Aucun (void).
+ */
+void castPoint(tinytracks::rendering::NightLight &light, Vec3 from, float range, float intensity) {
+    light.casts = true;
+    light.castFrom = from;
+    light.aim = from;
+    light.range = range;
+    light.coneCos = -2.0F;
+    light.intensity = intensity;
+}
+
+/**
  * @brief Fait d'un phare la source du faisceau d'une paire : projecteur placé entre les deux
  *        phares, visant le sol devant le véhicule.
  * @param light Lumière à compléter (le premier phare de la paire).
@@ -106,8 +123,12 @@ std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies) {
     const auto &last = bodies.back();
     const auto &box = last.box;
     NightLight tail{{}, kTaillightColor, 0.05F, 0.8F, true};
-    addPair(lights, last.position, last.yaw, 0.32 * (box.maxX - box.minX),
-            box.minY + 0.32 * (box.maxY - box.minY), box.maxZ + 0.02, tail);
+    const double tailHeight = box.minY + 0.32 * (box.maxY - box.minY);
+    const auto firstTail = lights.size();
+    addPair(lights, last.position, last.yaw, 0.32 * (box.maxX - box.minX), tailHeight,
+            box.maxZ + 0.02, tail);
+    castPoint(lights[firstTail], place(last.position, last.yaw, 0.0, tailHeight, box.maxZ + 0.1),
+              1.8F, 0.6F);
     return lights;
 }
 
@@ -128,9 +149,55 @@ std::vector<NightLight> carLights(std::span<const CarLamps> cars) {
         addBeam(lights[first], car.position, car.yaw, height, -half - 0.05, 2.6, 6.5F, 34.0, 1.7F);
         // Feux arrière : veilleuses la nuit, feux stop vifs au freinage, même de jour.
         NightLight tail{{}, kTaillightColor, 0.045F, car.braking ? 1.0F : 0.5F, !car.braking};
+        const auto firstTail = lights.size();
         addPair(lights, car.position, car.yaw, 0.28, height, half + 0.02, tail);
+        // Les feux arrière rougissent la route derrière la voiture, davantage au freinage.
+        castPoint(lights[firstTail], place(car.position, car.yaw, 0.0, height, half + 0.1),
+                  car.braking ? 1.8F : 1.3F, car.braking ? 0.9F : 0.45F);
+        if (car.indicator != 0) {
+            // Coins avant et arrière du côté du virage (droite : +X local).
+            const double side = car.indicator > 0 ? 0.38 : -0.38;
+            for (const double z : {-half - 0.02, half + 0.02}) {
+                lights.push_back({place(car.position, car.yaw, side, height, z), kIndicatorColor,
+                                  0.045F, 1.0F, false});
+            }
+            // Le clignotant orangé éclaire le côté du virage.
+            castPoint(lights.back(), place(car.position, car.yaw, side + 0.1 * side, height, 0.0),
+                      1.6F, 0.8F);
+        }
     }
     return lights;
+}
+
+/**
+ * @brief Indique si un clignotant est allumé à un instant donné.
+ * @param seconds Temps d'animation, en secondes.
+ * @return Vrai pendant la première moitié de chaque période.
+ */
+bool indicatorPhase(double seconds) noexcept {
+    if (!std::isfinite(seconds)) {
+        return false;
+    }
+    double phase = std::fmod(seconds, kIndicatorPeriod);
+    if (phase < 0.0) {
+        phase += kIndicatorPeriod;
+    }
+    return phase < kIndicatorPeriod / 2.0;
+}
+
+/**
+ * @brief Construit une source de lumière invisible.
+ * @param position Position de la source, en unités du monde.
+ * @param color Couleur de la lumière.
+ * @param range Portée, en unités.
+ * @param intensity Intensité.
+ * @return Lumière de nuit ponctuelle de rayon nul.
+ */
+NightLight glowSource(core::Vec3 position, std::array<std::uint8_t, 3> color, float range,
+                      float intensity) {
+    NightLight light{position, color, 0.0F, 1.0F, true};
+    castPoint(light, position, range, intensity);
+    return light;
 }
 
 /**
@@ -160,8 +227,11 @@ NightLight lampLight(core::Vec3 lantern) {
 std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights, float nightGlow,
                                        core::Vec3 focus, std::size_t max) {
     std::vector<std::pair<double, LocalLight>> found;
+    const float night = std::isfinite(nightGlow) ? nightGlow : 0.0F;
+    const float ramp = std::clamp((night - 0.25F) / 0.35F, 0.0F, 1.0F);
     for (const auto &light : lights) {
-        const float level = nightLightLevel(light, nightGlow);
+        // Une lumière visible de jour (feu stop, clignotant) n'éclaire la scène que la nuit.
+        const float level = nightLightLevel(light, nightGlow) * (light.nightOnly ? 1.0F : ramp);
         if (!light.casts || level <= 0.02F || light.range <= 0.0F) {
             continue;
         }

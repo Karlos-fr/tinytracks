@@ -902,40 +902,16 @@ void drawCars(const tinytracks::rendering::RenderFrame &frame,
  * @brief Dessine les ampoules des guirlandes : une petite sphère colorée non éclairée, puis un
  *        halo additif dont l'éclat suit l'intensité de l'ampoule.
  *
- * Le halo n'écrit pas dans le tampon de profondeur : il ne masque ni les autres halos ni les
- * pièces dessinées après lui.
- * La nuit (P8.B1), les halos grandissent et s'intensifient avec la part de nuit de l'ambiance.
+ * Seule l'ampoule est dessinée ici ; son rayonnement est un halo doux (drawGlows) et la
+ * lumière qu'elle projette est calculée par le shader.
  * @param frame Image contenant les ampoules.
- * @param night Part de nuit de l'ambiance, de 0 à 1.
  * @return Aucun (void).
  */
-void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame, float night) {
-    if (frame.bulbs.empty()) {
-        return;
-    }
-    night = std::clamp(night, 0.0F, 1.0F);
-    // Halo d'environ deux fois et demie le rayon de l'ampoule, presque quatre la nuit.
-    const float glowScale = 2.45F + 1.4F * night;
-    const float glowAlpha = 150.0F + 80.0F * night;
+void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame) {
     for (const auto &bulb : frame.bulbs) {
-        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius, 6, 8,
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius * 0.8F, 6, 8,
                      Color{bulb.red, bulb.green, bulb.blue, 255});
     }
-    rlDrawRenderBatchActive();
-    rlDisableDepthMask();
-    BeginBlendMode(BLEND_ADDITIVE);
-    for (const auto &bulb : frame.bulbs) {
-        const auto alpha =
-            static_cast<unsigned char>(std::clamp(bulb.glow, 0.0F, 1.0F) * glowAlpha);
-        if (alpha == 0) {
-            continue;
-        }
-        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius * glowScale, 5, 8,
-                     Color{bulb.red, bulb.green, bulb.blue, alpha});
-    }
-    EndBlendMode();
-    rlDrawRenderBatchActive();
-    rlEnableDepthMask();
 }
 
 /**
@@ -965,9 +941,9 @@ void drawCrossingBarriers(const tinytracks::rendering::RenderFrame &frame) {
 }
 
 /**
- * @brief Dessine les ampoules des lumières de nuit (P8.B2) : sphères colorées, puis halos en
- *        mélange additif, sans écrire la profondeur ; l'éclairage de la scène par les phares et
- *        les lanternes est calculé par le shader (localLightsFor).
+ * @brief Dessine les ampoules des lumières de nuit (P8.B2) : petites sphères colorées ; leur
+ *        halo doux est dessiné par drawGlows et la lumière qu'elles projettent par le shader
+ *        (localLightsFor). Une lumière de rayon nul (source invisible) n'est pas dessinée.
  * @param lights Lumières de l'image.
  * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
  * @return Aucun (void).
@@ -977,7 +953,7 @@ void drawNightLights(std::span<const tinytracks::rendering::NightLight> lights, 
     std::vector<std::pair<const tinytracks::rendering::NightLight *, float>> lit;
     for (const auto &light : lights) {
         const float level = nightLightLevel(light, nightGlow);
-        if (level > 0.02F) {
+        if (level > 0.02F && light.radius > 0.0F) {
             lit.emplace_back(&light, level);
         }
     }
@@ -995,15 +971,51 @@ void drawNightLights(std::span<const tinytracks::rendering::NightLight> lights, 
             light->radius, 6, 8,
             Color{channel(rgb[0], level), channel(rgb[1], level), channel(rgb[2], level), 255});
     }
+}
+
+/**
+ * @brief Dessine le rayonnement des ampoules : un halo doux, dégradé gaussien toujours tourné
+ *        vers la caméra, en mélange additif, caché par les objets placés devant (profondeur
+ *        lue, pas écrite). Plus large et plus vif la nuit.
+ * @param frame Image contenant les ampoules des guirlandes et des feux.
+ * @param lights Lumières de nuit de l'image (phares, feux, lanternes).
+ * @param camera Caméra de la scène.
+ * @param glow Texture du halo (dégradé radial blanc), ou texture vide : rien n'est dessiné.
+ * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawGlows(const tinytracks::rendering::RenderFrame &frame,
+               std::span<const tinytracks::rendering::NightLight> lights, const Camera3D &camera,
+               const Texture2D &glow, float night) {
+    if (glow.id == 0) {
+        return;
+    }
+    night = std::clamp(night, 0.0F, 1.0F);
     rlDrawRenderBatchActive();
     rlDisableDepthMask();
     BeginBlendMode(BLEND_ADDITIVE);
-    for (const auto &[light, level] : lit) {
-        const auto &rgb = light->color;
-        DrawSphereEx({static_cast<float>(light->position.x), static_cast<float>(light->position.y),
-                      static_cast<float>(light->position.z)},
-                     light->radius * 3.2F, 6, 10,
-                     Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(120.0F * level)});
+    const float strength = 0.45F + 0.55F * night;
+    for (const auto &bulb : frame.bulbs) {
+        const float glowLevel = std::clamp(bulb.glow, 0.0F, 1.0F) * strength;
+        if (glowLevel <= 0.01F) {
+            continue;
+        }
+        DrawBillboard(
+            camera, glow, {bulb.x, bulb.y, bulb.z}, bulb.radius * (7.0F + 5.0F * night),
+            Color{bulb.red, bulb.green, bulb.blue, static_cast<unsigned char>(200.0F * glowLevel)});
+    }
+    for (const auto &light : lights) {
+        const float level = tinytracks::rendering::nightLightLevel(light, night);
+        if (level <= 0.02F || light.radius <= 0.0F) {
+            continue;
+        }
+        const auto &rgb = light.color;
+        DrawBillboard(
+            camera, glow,
+            {static_cast<float>(light.position.x), static_cast<float>(light.position.y),
+             static_cast<float>(light.position.z)},
+            light.radius * (8.0F + 6.0F * night),
+            Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(210.0F * level * strength)});
     }
     EndBlendMode();
     rlDrawRenderBatchActive();
@@ -1036,7 +1048,8 @@ collectNightLights(const tinytracks::rendering::RenderFrame &frame,
     auto lights = rendering::trainLights(bodies);
     std::vector<rendering::CarLamps> cars;
     for (const auto &car : frame.cars) {
-        cars.push_back({{car.x, car.y, car.z}, car.yaw, car.length, car.tall, car.braking});
+        cars.push_back(
+            {{car.x, car.y, car.z}, car.yaw, car.length, car.tall, car.braking, car.indicator});
     }
     const auto carLamps = rendering::carLights(cars);
     lights.insert(lights.end(), carLamps.begin(), carLamps.end());
@@ -1162,7 +1175,7 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
         drawCars(frame, models, painter);
         if (!shadowPass) {
             drawCrossingBarriers(frame);
-            drawGarlandBulbs(frame, painter.ambience().nightGlow);
+            drawGarlandBulbs(frame);
         }
     } else {
         if (!shadowPass) {
@@ -3027,6 +3040,7 @@ bool RaylibRenderer::open() {
             renderSettings_ = defaultRenderSettings(kConstrainedDevice);
         }
         readDevelopmentOverrides();
+        createGlowTexture();
         // Sans shaders, le jeu reste jouable avec le rendu plat de Raylib.
         if (!pipeline_.load(std::filesystem::path(GetApplicationDirectory()) / "assets/shaders",
                             renderSettings_)) {
@@ -3044,6 +3058,35 @@ bool RaylibRenderer::open() {
 }
 
 /**
+ * @brief Crée la texture des halos lumineux : dégradé radial gaussien blanc, transparent sur
+ *        les bords, filtré bilinéairement.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::createGlowTexture() {
+    constexpr int kSize = 64;
+    Image image = GenImageColor(kSize, kSize, BLANK);
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            const float dx = (static_cast<float>(x) + 0.5F) / (kSize * 0.5F) - 1.0F;
+            const float dy = (static_cast<float>(y) + 0.5F) / (kSize * 0.5F) - 1.0F;
+            const float r2 = dx * dx + dy * dy;
+            // Cœur gaussien et queue douce, nul au bord du carré.
+            const float edge = std::clamp((1.0F - r2) * 4.0F, 0.0F, 1.0F);
+            const float alpha =
+                (0.75F * std::exp(-r2 * 9.0F) + 0.25F * std::exp(-r2 * 2.5F)) * edge;
+            ImageDrawPixel(&image, x, y,
+                           Color{255, 255, 255, static_cast<unsigned char>(alpha * 255.0F)});
+        }
+    }
+    glowTexture_ = LoadTextureFromImage(image);
+    UnloadImage(image);
+    if (glowTexture_.id != 0) {
+        SetTextureFilter(glowTexture_, TEXTURE_FILTER_BILINEAR);
+    }
+}
+
+/**
  * @brief Ferme la fenêtre et les ressources du socle.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -3052,6 +3095,10 @@ void RaylibRenderer::close() noexcept {
     if (open_) {
         // Détruire les ressources GPU AVANT le contexte Raylib.
         pipeline_.release();
+        if (glowTexture_.id != 0) {
+            UnloadTexture(glowTexture_);
+            glowTexture_ = {};
+        }
         releaseInterface();
         releaseRailModels();
         models_.release("prototype.pastel");
@@ -3298,8 +3345,9 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
         Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports,
                      bridges);
-    // Ampoules et halos, après tous les objets opaques de la scène.
+    // Ampoules, puis leurs halos doux, après tous les objets opaques de la scène.
     drawNightLights(lights, night);
+    drawGlows(frame, lights, camera, glowTexture_, night);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }
