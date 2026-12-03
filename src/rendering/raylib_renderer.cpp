@@ -1288,16 +1288,33 @@ void drawTooltip(const tinytracks::rendering::RenderFrame &frame, const Font &fo
     const float tip = 7.0F * scale;
     const float width = measured.x + 2.0F * padX;
     const float height = measured.y + 2.0F * padY;
+    const float margin = 4.0F * scale;
+    const float radius = 10.0F * scale;
+    const Color fill = toColor(theme::kCreamLight, alpha);
+    if (view.tooltipBeside) {
+        // Bulle à droite d'une variante du menu déroulant, pointe vers la gauche.
+        const auto anchorX = static_cast<float>(view.tooltipAnchor.x + view.tooltipOffset);
+        const auto anchorY = static_cast<float>(view.tooltipAnchor.y);
+        const float bottom =
+            std::max(margin, static_cast<float>(GetScreenHeight()) - height - margin);
+        const float y = std::clamp(anchorY - height * 0.5F, margin, bottom);
+        const Rectangle bubble{std::round(anchorX + tip), std::round(y), std::round(width),
+                               std::round(height)};
+        drawSoftShadow(bubble, radius, scale * 0.8F, alpha);
+        fillRounded(bubble, radius, fill);
+        fillTriangle({anchorX + 0.5F, anchorY}, {bubble.x + 1.0F, anchorY + tip},
+                     {bubble.x + 1.0F, anchorY - tip}, fill);
+        DrawTextEx(font, text.c_str(), {bubble.x + padX, std::round(bubble.y + padY)}, fontSize,
+                   0.0F, toColor(theme::kTextBrown, alpha));
+        return;
+    }
     const auto anchorX = static_cast<float>(view.tooltipAnchor.x);
     const auto anchorY = static_cast<float>(view.tooltipAnchor.y + view.tooltipOffset);
-    const float margin = 4.0F * scale;
     const float right = std::max(margin, static_cast<float>(GetScreenWidth()) - width - margin);
     const float x = std::clamp(anchorX - width * 0.5F, margin, right);
     const Rectangle bubble{std::round(x), std::round(anchorY + tip), std::round(width),
                            std::round(height)};
-    const float radius = 10.0F * scale;
     drawSoftShadow(bubble, radius, scale * 0.8F, alpha);
-    const Color fill = toColor(theme::kCreamLight, alpha);
     fillRounded(bubble, radius, fill);
     fillTriangle({anchorX, anchorY + 0.5F}, {anchorX - tip, bubble.y + 1.0F},
                  {anchorX + tip, bubble.y + 1.0F}, fill);
@@ -1306,13 +1323,146 @@ void drawTooltip(const tinytracks::rendering::RenderFrame &frame, const Font &fo
 }
 
 /**
- * @brief Dessine le panneau dépliable, ses tuiles et le bouton rond par-dessus.
- * @param frame Image contenant la vue de la barre et les identifiants des pièces.
+ * @brief Recherche la vignette d'une pièce de la palette.
+ * @param frame Image contenant les identifiants catalogue des pièces.
  * @param thumbnails Vignettes des pièces indexées par identifiant catalogue.
+ * @param piece Index de la pièce dans la palette.
+ * @return Texture non propriétaire, ou nullptr si la pièce ou sa vignette manquent.
+ */
+const Texture2D *
+pieceThumbnail(const tinytracks::rendering::RenderFrame &frame,
+               const std::map<std::string, RenderTexture2D, std::less<>> &thumbnails,
+               std::size_t piece) {
+    if (piece >= frame.pieceModels.size()) {
+        return nullptr;
+    }
+    const auto found = thumbnails.find(frame.pieceModels[piece]);
+    return found == thumbnails.end() ? nullptr : &found->second.texture;
+}
+
+/**
+ * @brief Dessine l'étiquette de rayon d'une pièce groupée, en pastille en bas à droite de sa
+ *        tuile.
+ * @param text Étiquette traduite ; rien n'est dessiné si elle est vide.
+ * @param tile Rectangle de la tuile à son échelle animée.
+ * @param scale Échelle de l'interface multipliée par celle de la tuile.
+ * @param font Police de l'interface.
+ * @param alpha Opacité, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawBadge(std::string_view text, Rectangle tile, float scale, const Font &font, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    if (text.empty() || alpha <= 0.0) {
+        return;
+    }
+    const std::string label(text);
+    const float size =
+        std::max(1.0F, std::round(static_cast<float>(theme::kBadgeTextSize) * scale));
+    const Vector2 measured = MeasureTextEx(font, label.c_str(), size, 0.0F);
+    const float padX = 4.0F * scale;
+    const float padY = 1.0F * scale;
+    const float inset = 3.0F * scale;
+    const Rectangle pill{std::round(tile.x + tile.width - inset - measured.x - 2.0F * padX),
+                         std::round(tile.y + tile.height - inset - measured.y - 2.0F * padY),
+                         std::round(measured.x + 2.0F * padX),
+                         std::round(measured.y + 2.0F * padY)};
+    fillRounded(pill, pill.height * 0.5F, toColor(theme::kSageDark, alpha));
+    DrawTextEx(font, label.c_str(), {pill.x + padX, pill.y + padY}, size, 0.0F,
+               toColor(theme::kCreamLight, alpha));
+}
+
+/**
+ * @brief Dessine le chevron centré sous une tuile de groupe, qui pivote vers le haut à
+ *        l'ouverture du menu.
+ * @param tile Rectangle de la tuile à son échelle animée.
+ * @param turn Rotation de 0 (pointe en bas) à 1 (pointe en haut), dépassement compris.
+ * @param scale Échelle de l'interface multipliée par celle de la tuile.
+ * @param alpha Opacité, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawChevron(Rectangle tile, double turn, float scale, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    // Sous la tuile, dans la marge du panneau : la vignette ne le masque jamais.
+    const Vector2 center{tile.x + tile.width * 0.5F, tile.y + tile.height + 4.0F * scale};
+    const float half = 3.5F * scale;
+    const auto angle = static_cast<float>(turn * std::numbers::pi);
+    const float cosine = std::cos(angle);
+    const float sine = std::sin(angle);
+    // Triangle pointe en bas tourné autour de son centre (sens trigonométrique écran).
+    const auto rotate = [&](float x, float y) {
+        return Vector2{center.x + x * cosine - y * sine, center.y + x * sine + y * cosine};
+    };
+    fillTriangle(rotate(-half, -half * 0.5F), rotate(half, -half * 0.5F), rotate(0.0F, half * 0.7F),
+                 toColor(theme::kSageDark, alpha));
+}
+
+/**
+ * @brief Dessine le menu déroulant du groupe ouvert : panneau qui s'allonge sous sa tuile et
+ *        variantes qui tombent en cascade.
+ * @param frame Image contenant la vue de la barre, les pièces et leurs étiquettes.
+ * @param thumbnails Vignettes des pièces indexées par identifiant catalogue.
+ * @param font Police de l'interface.
+ * @return Aucun (void).
+ */
+void drawFlyout(const tinytracks::rendering::RenderFrame &frame,
+                const std::map<std::string, RenderTexture2D, std::less<>> &thumbnails,
+                const Font &font) {
+    namespace theme = tinytracks::ui::theme;
+    const auto &flyout = frame.toolbar.flyout;
+    if (flyout.alpha <= 0.0 || flyout.count == 0 || flyout.panel.height <= 0.0) {
+        return;
+    }
+    const auto scale = static_cast<float>(frame.toolbar.layout.scale);
+    const Rectangle panel = toRaylib(flyout.panel);
+    const float radius = static_cast<float>(theme::kCornerRadius + theme::kFlyoutPadding) * scale;
+    drawSoftShadow(panel, std::min(radius, panel.height * 0.5F), scale, flyout.alpha);
+    fillRounded(panel, std::min(radius, panel.height * 0.5F), toColor(theme::kCream, flyout.alpha));
+    // Découpe au panneau, élargie pour laisser respirer une tuile grossie par le survol.
+    const float spill = 6.0F * scale;
+    BeginScissorMode(static_cast<int>(panel.x - spill), static_cast<int>(panel.y - spill),
+                     static_cast<int>(std::ceil(panel.width + 2.0F * spill)),
+                     static_cast<int>(std::ceil(panel.height + 2.0F * spill)));
+    for (const bool front : {false, true}) {
+        for (std::size_t index = 0; index < flyout.count; ++index) {
+            const auto &item = flyout.items[index];
+            const bool raised = item.hovered || item.scale > 1.001;
+            if (raised != front || item.alpha <= 0.0) {
+                continue;
+            }
+            tinytracks::ui::ToolbarTileView tile{};
+            tile.bounds = item.bounds;
+            tile.scale = item.scale;
+            tile.lift = item.lift;
+            tile.hovered = item.hovered;
+            tile.active = item.active;
+            tile.piece = item.piece;
+            const double alpha = flyout.alpha * item.alpha;
+            drawTile(tile, pieceThumbnail(frame, thumbnails, item.piece), scale, alpha);
+            const auto center = item.bounds.center();
+            const auto side = static_cast<float>(item.bounds.width * item.scale);
+            const Rectangle rect = centeredRect(
+                {static_cast<float>(center.x), static_cast<float>(center.y - item.lift)}, side,
+                side);
+            if (item.piece < frame.pieceBadges.size()) {
+                drawBadge(frame.pieceBadges[item.piece], rect,
+                          scale * static_cast<float>(item.scale), font, alpha);
+            }
+        }
+    }
+    EndScissorMode();
+}
+
+/**
+ * @brief Dessine le panneau dépliable, ses tuiles, son menu déroulant et le bouton rond
+ *        par-dessus.
+ * @param frame Image contenant la vue de la barre, les identifiants et étiquettes des pièces.
+ * @param thumbnails Vignettes des pièces indexées par identifiant catalogue.
+ * @param font Police de l'interface, pour les étiquettes de rayon.
  * @return Aucun (void).
  */
 void drawToolbar(const tinytracks::rendering::RenderFrame &frame,
-                 const std::map<std::string, RenderTexture2D, std::less<>> &thumbnails) {
+                 const std::map<std::string, RenderTexture2D, std::less<>> &thumbnails,
+                 const Font &font) {
     namespace theme = tinytracks::ui::theme;
     const auto &view = frame.toolbar;
     const auto &layout = view.layout;
@@ -1344,18 +1494,27 @@ void drawToolbar(const tinytracks::rendering::RenderFrame &frame,
                 if (raised != front) {
                     continue;
                 }
-                const Texture2D *thumbnail = nullptr;
-                if (index < frame.pieceModels.size()) {
-                    const auto found = thumbnails.find(frame.pieceModels[index]);
-                    if (found != thumbnails.end()) {
-                        thumbnail = &found->second.texture;
+                const bool piece = tile.kind == tinytracks::ui::ToolKind::Piece;
+                drawTile(tile, piece ? pieceThumbnail(frame, thumbnails, tile.piece) : nullptr,
+                         scale, view.contentAlpha);
+                if (tile.group) {
+                    const auto center = tile.bounds.center();
+                    const auto side = static_cast<float>(tile.bounds.width * tile.scale);
+                    const Rectangle rect = centeredRect(
+                        {static_cast<float>(center.x), static_cast<float>(center.y - tile.lift)},
+                        side, side);
+                    const float zoom = scale * static_cast<float>(tile.scale);
+                    if (tile.piece < frame.pieceBadges.size()) {
+                        drawBadge(frame.pieceBadges[tile.piece], rect, zoom, font,
+                                  view.contentAlpha);
                     }
+                    drawChevron(rect, tile.chevron, zoom, view.contentAlpha);
                 }
-                drawTile(tile, thumbnail, scale, view.contentAlpha);
             }
         }
         EndScissorMode();
     }
+    drawFlyout(frame, thumbnails, font);
     const Vector2 center{static_cast<float>(layout.buttonCenter.x),
                          static_cast<float>(layout.buttonCenter.y)};
     const float buttonScale = static_cast<float>(view.buttonScale);
@@ -2854,7 +3013,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         DrawCircleLines(static_cast<int>(screen.x), static_cast<int>(screen.y), 12.0F, ORANGE);
     }
     drawSelectionBox(frame);
-    drawToolbar(frame, thumbnails_);
+    drawToolbar(frame, thumbnails_, font_);
     // Sous le menu Options : son voile le couvre pendant que le cadran s'efface.
     drawSpeedometer(frame, font_, fontReady_);
     if (fontReady_) {

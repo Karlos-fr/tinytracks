@@ -141,8 +141,13 @@ struct RenderFrame {
     CameraView camera;
     /** @brief État animé de la barre d'outils et de son bouton rond. */
     ui::ToolbarView toolbar;
-    /** @brief Identifiants catalogue des cinq pièces, pour choisir les vignettes des tuiles. */
-    std::array<std::string_view, ui::kPieceTileCount> pieceModels;
+    /**
+     * @brief Identifiants catalogue des pièces de la palette, pour choisir les vignettes des
+     *        tuiles et des variantes du menu déroulant.
+     */
+    std::array<std::string_view, ui::kPaletteSize> pieceModels;
+    /** @brief Étiquettes de rayon traduites des pièces groupées, vides pour les autres. */
+    std::array<std::string_view, ui::kPaletteSize> pieceBadges;
     /** @brief Texte traduit de l'info-bulle désignée par toolbar.tooltipTarget. */
     std::string_view tooltip;
     /**

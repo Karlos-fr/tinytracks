@@ -5,6 +5,8 @@
     "ui.toolbar.copy": "Copy ({key})",
     "ui.toolbar.paste": "Paste ({key})",
     "ui.toolbar.bridge": "Bridge / viaduct (selected raised track)",
+    "ui.toolbar.badge.r40": "R40",
+    "ui.toolbar.badge.r56": "R56",
     "ui.status.trains.one": "{count} train",
     "ui.status.trains.other": "{count} trains",
     "ui.speedometer.unit": "km/h",

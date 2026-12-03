@@ -50,8 +50,15 @@ inline constexpr bool kOfferPseudoLocale{false};
 inline constexpr bool kOfferPseudoLocale{true};
 #endif
 
-static_assert(editor::kPalettePieces.size() == ui::kPieceTileCount,
-              "une tuile de la barre par pièce de la palette");
+static_assert(editor::kPalettePieces.size() == ui::kPaletteSize,
+              "les groupes de la barre couvrent toute la palette");
+
+/**
+ * @brief Clés de traduction des étiquettes de rayon des pièces groupées sous une même tuile,
+ *        dans l'ordre de editor::kPalettePieces ; vide pour une pièce seule sur sa tuile.
+ */
+inline constexpr std::array<std::string_view, ui::kPaletteSize> kPaletteBadgeKeys{
+    "", "", "ui.toolbar.badge.r40", "ui.toolbar.badge.r56", "", "", ""};
 
 /** @brief Durée d'affichage d'un message de stockage des réglages, fondus compris, en s. */
 inline constexpr double kToastSeconds{4.5};
@@ -657,12 +664,19 @@ private:
         if (view.tooltipTarget == ui::TooltipTarget::Button) {
             return "ui.toolbar.toggle";
         }
+        if (view.tooltipTarget == ui::TooltipTarget::FlyoutItem) {
+            return view.tooltipPiece < editor::kPalettePieces.size()
+                       ? editor::kPalettePieces[view.tooltipPiece]
+                       : std::string_view{};
+        }
         if (view.tooltipTarget != ui::TooltipTarget::Tile) {
             return {};
         }
         switch (ui::toolKind(view.tooltipTile)) {
         case ui::ToolKind::Piece:
-            return editor::kPalettePieces[view.tooltipTile];
+            return view.tooltipPiece < editor::kPalettePieces.size()
+                       ? editor::kPalettePieces[view.tooltipPiece]
+                       : std::string_view{};
         case ui::ToolKind::Rotate:
             return "ui.toolbar.rotate";
         case ui::ToolKind::Delete:
@@ -1731,6 +1745,7 @@ private:
                         camera_.view(),
                         view,
                         editor::kPalettePieces,
+                        paletteBadges(),
                         tooltipText_,
                         selected_,
                         simulation_.ticks(),
@@ -1872,6 +1887,22 @@ private:
                     {port.geometry.point, placed->altitude, port.geometry.heading, {}, {}, {}});
             }
         }
+    }
+
+    /**
+     * @brief Traduit les étiquettes de rayon des pièces groupées (R40, R56…).
+     * @param none Aucun paramètre.
+     * @return Une étiquette par pièce de la palette, vide pour une pièce seule sur sa tuile ;
+     *         les vues pointent dans les catalogues de la session.
+     */
+    [[nodiscard]] std::array<std::string_view, ui::kPaletteSize> paletteBadges() const {
+        std::array<std::string_view, ui::kPaletteSize> badges{};
+        for (std::size_t index = 0; index < badges.size(); ++index) {
+            if (!kPaletteBadgeKeys[index].empty()) {
+                badges[index] = catalogs_.text(kPaletteBadgeKeys[index]);
+            }
+        }
+        return badges;
     }
 
     /**

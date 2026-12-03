@@ -87,8 +87,23 @@ inline constexpr double kTooltipSlide{4.0};
 /** @brief Remontée d'une tuile survolée, en pixels à l'échelle 1. */
 inline constexpr double kTileLift{2.0};
 
+/** @brief Écart entre le bas de la barre et le menu déroulant d'un groupe, à l'échelle 1. */
+inline constexpr double kFlyoutGap{8.0};
+/** @brief Marge intérieure du menu déroulant autour de ses tuiles, à l'échelle 1. */
+inline constexpr double kFlyoutPadding{6.0};
+/** @brief Hauteur dont chaque tuile du menu déroulant tombe à son apparition, à l'échelle 1. */
+inline constexpr double kFlyoutDrop{18.0};
+/** @brief Échelle d'une tuile du menu déroulant au début de son apparition. */
+inline constexpr double kFlyoutStartScale{0.6};
+/** @brief Retard d'apparition d'une tuile sur la précédente, en part de l'ouverture. */
+inline constexpr double kFlyoutStagger{0.35};
+/** @brief Taille du texte des étiquettes de rayon des tuiles, en pixels à l'échelle 1. */
+inline constexpr double kBadgeTextSize{12.0};
+
 /** @brief Durée du dépliement ou du repli de la barre, en secondes. */
 inline constexpr double kUnfoldSeconds{0.28};
+/** @brief Durée de l'ouverture ou de la fermeture du menu déroulant, en secondes. */
+inline constexpr double kFlyoutSeconds{0.3};
 /** @brief Délai de survol avant l'apparition d'une info-bulle, en secondes. */
 inline constexpr double kTooltipDelay{0.35};
 /** @brief Durée du fondu d'une info-bulle, en secondes. */
