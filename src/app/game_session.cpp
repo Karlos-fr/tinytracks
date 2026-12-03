@@ -901,8 +901,9 @@ bool GameSession::toggleLeverAt(core::Vec2 pointer, core::Viewport viewport) {
  */
 void GameSession::prepareViews() {
     updateTrainView();
+    const auto &train = simulation_.train();
     world_.update(editor_, vehicles(), feedback_.lifted(), feedback_.animationSeconds(),
-                  settings_.current());
+                  settings_.current(), train ? &*train : nullptr);
     const auto &bridgeTile = toolbar_.view().tiles[ui::kBridgeTile];
     feedback_.updateSupportViews(editor_, bridgeTile.hovered && bridgeTile.enabled);
 }

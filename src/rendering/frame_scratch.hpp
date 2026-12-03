@@ -43,6 +43,8 @@ struct FrameScratch {
     std::vector<RainSplash> splashes;
     /** @brief Flocons de neige. */
     std::vector<WeatherParticle> flakes;
+    /** @brief Bouffées de la vapeur classées de la plus lointaine à la plus proche (N2.4). */
+    std::vector<std::pair<float, std::size_t>> smokeOrder;
     /** @brief Travée de chaque rail, par index dans RenderFrame::rails (pointeurs non possédés). */
     std::vector<const Model *> decks;
 };

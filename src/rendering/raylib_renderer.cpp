@@ -725,7 +725,8 @@ bool RaylibRenderer::open() {
 
 /**
  * @brief Crée la texture de dégradé radial gaussien blanc, transparent sur les bords et filtré
- *        bilinéairement, qui sert aux halos des ampoules, aux flocons et aux gouttelettes.
+ *        bilinéairement, qui sert aux halos des ampoules, aux flocons et aux gouttelettes, puis
+ *        la texture des bouffées de la vapeur (N2.4).
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -749,6 +750,26 @@ void RaylibRenderer::createGlowTexture() {
     UnloadImage(image);
     if (glowTexture_.id != 0) {
         SetTextureFilter(glowTexture_, TEXTURE_FILTER_BILINEAR);
+    }
+    // Bouffée : disque plein au cœur, bord fondu en douceur, plus clair en haut qu'en bas pour
+    // paraître gonflé et éclairé par le ciel.
+    Image puff = GenImageColor(kSize, kSize, BLANK);
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            const float dx = (static_cast<float>(x) + 0.5F) / (kSize * 0.5F) - 1.0F;
+            const float dy = (static_cast<float>(y) + 0.5F) / (kSize * 0.5F) - 1.0F;
+            const float t = std::clamp((1.0F - std::sqrt(dx * dx + dy * dy)) / 0.6F, 0.0F, 1.0F);
+            const float alpha = t * t * (3.0F - 2.0F * t);
+            const auto light =
+                static_cast<unsigned char>(255.0F * (0.8F + 0.2F * (1.0F - dy) / 2.0F));
+            ImageDrawPixel(&puff, x, y,
+                           Color{light, light, light, static_cast<unsigned char>(alpha * 255.0F)});
+        }
+    }
+    smokeTexture_ = LoadTextureFromImage(puff);
+    UnloadImage(puff);
+    if (smokeTexture_.id != 0) {
+        SetTextureFilter(smokeTexture_, TEXTURE_FILTER_BILINEAR);
     }
 }
 
@@ -798,6 +819,10 @@ void RaylibRenderer::close() noexcept {
         if (glowTexture_.id != 0) {
             UnloadTexture(glowTexture_);
             glowTexture_ = {};
+        }
+        if (smokeTexture_.id != 0) {
+            UnloadTexture(smokeTexture_);
+            smokeTexture_ = {};
         }
         if (snowTracksTexture_.id != 0) {
             UnloadTexture(snowTracksTexture_);
@@ -1055,6 +1080,8 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     // Ampoules, puis leurs halos doux, après tous les objets opaques de la scène.
     const auto &volume = pipeline_.passVolume();
     drawing::drawNightLights(lights, night, volume);
+    // Fumée de la vapeur (N2.4) avant les halos : un phare derrière une bouffée reste visible.
+    drawing::drawSmoke(frame, camera, smokeTexture_, night, scratch_, volume);
     drawing::drawGlows(frame, lights, camera, glowTexture_, night, volume);
     drawing::drawWeather(frame, camera, glowTexture_, night, scratch_, volume);
     pipeline_.endScenePass();

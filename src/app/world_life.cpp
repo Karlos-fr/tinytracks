@@ -27,6 +27,7 @@ namespace tinytracks::app {
 void WorldLife::reset() {
     traffic_ = {};
     garlands_.clear();
+    exhaust_.reset();
 }
 
 /**
@@ -159,12 +160,13 @@ void WorldLife::stepTraffic(double seconds, const editor::EditorController &edit
  * @param lifted Pièces en main.
  * @param animationSeconds Temps réel cumulé des animations, en secondes.
  * @param current Réglages du joueur.
+ * @param train Train à cette image, ou nullptr ; la vapeur fume (N2.4).
  * @return Aucun (void).
  */
 void WorldLife::update(const editor::EditorController &editor,
                        std::span<const core::VehicleInstance> vehicles,
                        std::span<const rendering::LiftedRail> lifted, double animationSeconds,
-                       const settings::Settings &current) {
+                       const settings::Settings &current, const simulation::Train *train) {
     // Durée écoulée depuis l'image précédente, pour les lisses, l'heure et les traces.
     const double elapsed = std::max(0.0, animationSeconds - barrierClock_);
     barrierClock_ = animationSeconds;
@@ -172,6 +174,37 @@ void WorldLife::update(const editor::EditorController &editor,
     advanceDayClock(elapsed, current);
     updateCarViews(animationSeconds);
     updateSnowTracks(elapsed);
+    updateExhaust(elapsed, train, vehicles);
+}
+
+/**
+ * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur et prépare leurs vues.
+ * @param elapsed Durée d'animation écoulée depuis l'image précédente, en secondes.
+ * @param train Train à cette image, ou nullptr.
+ * @param vehicles Éléments du train à l'image, dont la caisse de la locomotive.
+ * @return Aucun (void).
+ */
+void WorldLife::updateExhaust(double elapsed, const simulation::Train *train,
+                              std::span<const core::VehicleInstance> vehicles) {
+    const auto body = std::ranges::find(vehicles, simulation::kSteamLocomotiveModelId,
+                                        &core::VehicleInstance::model);
+    const auto &sky = weather_.state();
+    if (train != nullptr && train->locomotive() == simulation::LocomotiveKind::Steam &&
+        body != vehicles.end()) {
+        const simulation::ExhaustInput input{*body, train->odometer(), train->speed(),
+                                             train->targetSpeed()};
+        exhaust_.update(elapsed, &input, sky.windX, sky.windZ);
+    } else {
+        exhaust_.update(elapsed, nullptr, sky.windX, sky.windZ);
+    }
+    smokeViews_.clear();
+    for (const auto &puff : exhaust_.puffs()) {
+        smokeViews_.push_back(
+            {static_cast<float>(puff.position.x), static_cast<float>(puff.position.y),
+             static_cast<float>(puff.position.z), static_cast<float>(simulation::puffRadius(puff)),
+             static_cast<float>(simulation::puffOpacity(puff)),
+             puff.kind == simulation::PuffKind::Steam});
+    }
 }
 
 /**
@@ -479,6 +512,7 @@ void WorldLife::describe(rendering::RenderFrame &frame, const settings::Settings
     frame.snow = static_cast<float>(sky.snow);
     frame.windX = static_cast<float>(sky.windX);
     frame.windZ = static_cast<float>(sky.windZ);
+    frame.smoke = smokeViews_;
     frame.snowTracks = &snowTracks_;
     frame.snowTrackRows = snowTrackRows_;
     frame.snowTracksOn = snowTracks_.hasTracks() && sky.snowCover > 0.0;

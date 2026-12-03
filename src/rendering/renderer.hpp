@@ -172,6 +172,22 @@ struct BulbView {
     float radius{kBulbRadius};
 };
 
+/** @brief Bouffée de fumée ou de vapeur de la locomotive à vapeur à dessiner (N2.4). */
+struct SmokeView {
+    /** @brief Abscisse monde du centre de la bouffée. */
+    float x{};
+    /** @brief Hauteur monde du centre de la bouffée. */
+    float y{};
+    /** @brief Ordonnée monde du centre de la bouffée. */
+    float z{};
+    /** @brief Rayon apparent, en unités du monde. */
+    float radius{};
+    /** @brief Opacité de 0 à 1. */
+    float opacity{};
+    /** @brief Vrai pour un jet de vapeur blanche des purgeurs, faux pour la fumée. */
+    bool steam{};
+};
+
 /** @brief Voiture jouet à dessiner (P8.A3) : carrosserie teintée et détails. */
 struct CarDraw {
     /** @brief Identifiant de la carrosserie dans le cache. */
@@ -382,6 +398,11 @@ struct RenderFrame {
     float windX{};
     /** @brief Vent selon Z qui pousse pluie et flocons, en unités par seconde. */
     float windZ{};
+    /**
+     * @brief Bouffées de fumée et jets de vapeur de la locomotive à vapeur (N2.4), des plus
+     *        anciennes aux plus récentes ; plus sombres la nuit au dessin.
+     */
+    std::span<const SmokeView> smoke;
     /** @brief Carte des traces de roues dans la neige, ou nullptr (P8.B4). */
     const SnowTrackMap *snowTracks{};
     /** @brief Lignes de la carte des traces à envoyer au GPU pour cette image. */

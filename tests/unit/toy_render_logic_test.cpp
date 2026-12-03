@@ -28,6 +28,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -189,6 +190,30 @@ void checkNightLights() {
                 train[2].coneCos < -1.0F && !train[3].casts,
             "headlights ahead of the locomotive, tail at the end of the train");
     require(trainLights({}).empty(), "no train, no light");
+    // Vapeur (N2.2, N2.4) : phare unique sur la boîte à fumée et lueur vacillante du foyer.
+    VehicleBody steam{{0.0, 0.0, 0.0}, east, box, true};
+    steam.headlamp = tinytracks::core::Vec3{0.0, 0.93, -1.36};
+    steam.firebox = tinytracks::core::Vec3{0.0, 0.63, 0.73};
+    steam.fireLevel = fireboxFlicker(1.7);
+    const std::array<VehicleBody, 2> steamTrain{steam, bodies[1]};
+    const auto steamLights = trainLights(steamTrain);
+    require(steamLights.size() == 4 && steamLights[0].color == kFireboxColor &&
+                steamLights[0].nightOnly && steamLights[0].casts &&
+                near(steamLights[0].position.x, -0.73, 1e-6) &&
+                steamLights[1].color == kHeadlightColor &&
+                near(steamLights[1].position.x, 1.36, 1e-6) &&
+                near(steamLights[1].position.y, 0.93, 1e-6) &&
+                near(steamLights[1].position.z, 0.0, 1e-9) && steamLights[1].coneCos > 0.5F &&
+                steamLights[1].aim.x > steamLights[1].castFrom.x &&
+                steamLights[2].color == kTaillightColor,
+            "steam headlamp, firebox glow and tail lights");
+    for (int sample = 0; sample < 1000; ++sample) {
+        const float level = fireboxFlicker(sample * 0.013);
+        require(level >= 0.6F && level <= 1.0F, "firebox flicker bounded");
+    }
+    require(fireboxFlicker(0.1) != fireboxFlicker(0.3) &&
+                near(fireboxFlicker(std::numeric_limits<double>::infinity()), 0.8, 1e-6),
+            "firebox flickers, steady when time is unknown");
     const std::array<CarLamps, 2> cars{
         {{{0.0, 0.06, 0.0}, 0.0, 1.4, false, false}, {{5.0, 0.06, 0.0}, 0.0, 2.5, true, true}}};
     const auto lamps = carLights(cars);

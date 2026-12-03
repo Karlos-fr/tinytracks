@@ -124,6 +124,16 @@ void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLig
             continue;
         }
         const auto &box = body.box;
+        if (body.firebox) {
+            // Lueur du foyer : braise visible par l'arrière ouvert de la cabine, qui éclaire
+            // la cabine et l'avant du tender ; la nuit seulement.
+            const auto &fire = *body.firebox;
+            NightLight glow{place(body.position, body.yaw, fire.x, fire.y, fire.z), kFireboxColor,
+                            0.035F, std::clamp(body.fireLevel, 0.0F, 1.0F), true};
+            castPoint(glow, place(body.position, body.yaw, fire.x, fire.y + 0.2, fire.z + 0.25),
+                      1.7F, 1.3F * std::clamp(body.fireLevel, 0.0F, 1.0F));
+            lights.push_back(glow);
+        }
         if (body.headlamp) {
             // Phare unique (vapeur) : l'ampoule est la source du faisceau, qui vise la voie.
             const auto &lamp = *body.headlamp;
@@ -150,6 +160,20 @@ void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLig
             box.maxZ + 0.02, tail);
     castPoint(lights[firstTail], place(last.position, last.yaw, 0.0, tailHeight, box.maxZ + 0.1),
               1.8F, 0.6F);
+}
+
+/**
+ * @brief Donne l'éclat vacillant du foyer de la vapeur à un instant.
+ * @param seconds Temps d'animation, en secondes ; non fini : éclat moyen.
+ * @return Éclat entre 0,6 et 1.
+ */
+float fireboxFlicker(double seconds) noexcept {
+    if (!std::isfinite(seconds)) {
+        return 0.8F;
+    }
+    const double wave =
+        0.8 + 0.12 * std::sin(seconds * 7.3) + 0.08 * std::sin(seconds * 17.9 + 1.3);
+    return static_cast<float>(std::clamp(wave, 0.6, 1.0));
 }
 
 /**

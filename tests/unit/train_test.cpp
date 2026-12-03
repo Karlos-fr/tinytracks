@@ -4,6 +4,7 @@
  */
 #include "require_value.hpp"
 #include "simulation/simulation.hpp"
+#include "simulation/steam_exhaust.hpp"
 #include "simulation/steam_motion.hpp"
 #include "simulation/train.hpp"
 
@@ -1019,6 +1020,146 @@ void checkSteamRods(const railway::RailCatalog &catalog) {
     require(train.speed() < 0.0, "steam train reversing");
 }
 
+/**
+ * @brief Compte les bouffées vivantes d'une nature.
+ * @param exhaust Échappement.
+ * @param kind Nature cherchée.
+ * @return Nombre de bouffées.
+ */
+std::size_t countPuffs(const simulation::SteamExhaust &exhaust, simulation::PuffKind kind) {
+    return static_cast<std::size_t>(
+        std::ranges::count(exhaust.puffs(), kind, &simulation::ExhaustPuff::kind));
+}
+
+/**
+ * @brief Vérifie la fumée et la vapeur (N2.4), logique pure : quatre coups par tour de roue
+ *        sur le train qui roule, plus serrés avec la vitesse, plus épais à l'accélération, mince
+ *        filet seul à l'arrêt, jets des purgeurs au démarrage puis plus rien, bouffées qui
+ *        montent, gonflent, s'estompent, disparaissent et sont poussées par le vent.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkSteamExhaust(const railway::RailCatalog &catalog) {
+    using namespace simulation;
+    const double beat = exhaustBeatDistance();
+    require(std::abs(beat * 4.0 - 2.0 * std::numbers::pi * kSteamDriverRadius) < 1e-12,
+            "four beats per wheel turn");
+    // Train réel sur le cercle : chaque coup correspond à un quart de tour des roues motrices.
+    railway::RailPoint center;
+    const auto circle = makeCircle(catalog, center);
+    auto train =
+        requireValue(Train::placeOnRail(circle.rails.rails().front().id, catalog, circle.rails,
+                                        circle.network, nullptr, 0, LocomotiveKind::Steam),
+                     "steam train for the exhaust");
+    SteamExhaust exhaust;
+    const auto feed = [&](double seconds) {
+        const auto parts =
+            requireValue(train.vehicleInstances(catalog, circle.rails, circle.network), "parts");
+        const ExhaustInput input{parts[0], train.odometer(), train.speed(), train.targetSpeed()};
+        exhaust.update(seconds, &input, 0.0, 0.0);
+    };
+    // Cinq secondes à l'arrêt : aucun coup, seulement le filet, sans vapeur.
+    for (int step = 0; step < 300; ++step) {
+        feed(kDt);
+    }
+    require(exhaust.beats() == 0 && countPuffs(exhaust, PuffKind::Steam) == 0 &&
+                !exhaust.puffs().empty(),
+            "only the wisp while standing");
+    for (const auto &puff : exhaust.puffs()) {
+        require(puff.density < 0.3 && puff.size < 0.1, "thin wisp at rest");
+    }
+    // Démarrage : jets des purgeurs, épais coups d'échappement en accélérant.
+    train.accelerate();
+    train.accelerate();
+    bool sawJet = false;
+    double accelerating = 0.0;
+    for (int step = 0; step < 60; ++step) {
+        stepTrain(train, circle);
+        feed(kDt);
+        sawJet = sawJet || countPuffs(exhaust, PuffKind::Steam) > 0;
+        if (train.speed() < train.targetSpeed() && exhaust.beats() > 0) {
+            accelerating = std::max(accelerating, exhaust.puffs().back().density);
+        }
+    }
+    require(sawJet, "cylinder cocks blow when starting");
+    for (const auto &puff : exhaust.puffs()) {
+        if (puff.kind == PuffKind::Steam) {
+            require(puff.position.y < 0.6, "cock steam near the rails");
+        }
+    }
+    // Régime établi à 2 u/s, puis à 8 u/s : le rythme suit exactement la distance parcourue.
+    for (int step = 0; step < 240; ++step) {
+        stepTrain(train, circle);
+        feed(kDt);
+    }
+    require(train.speed() == 2.0 && countPuffs(exhaust, PuffKind::Steam) == 0,
+            "cocks closed once under way");
+    require(exhaust.beats() == static_cast<std::size_t>(std::floor(train.odometer() / beat)),
+            "one puff per quarter wheel turn");
+    double cruising = 1.0;
+    std::size_t before = exhaust.beats();
+    for (int step = 0; step < 120; ++step) {
+        stepTrain(train, circle);
+        feed(kDt);
+        if (exhaust.beats() > before) {
+            cruising = std::min(cruising, exhaust.puffs().back().density);
+        }
+    }
+    const std::size_t slow = exhaust.beats() - before;
+    require(accelerating > cruising + 0.2, "thicker puffs when accelerating");
+    for (int press = 0; press < 8; ++press) {
+        train.accelerate();
+    }
+    for (int step = 0; step < 240; ++step) {
+        stepTrain(train, circle);
+        feed(kDt);
+    }
+    before = exhaust.beats();
+    for (int step = 0; step < 120; ++step) {
+        stepTrain(train, circle);
+        feed(kDt);
+    }
+    const std::size_t fast = exhaust.beats() - before;
+    require(train.speed() == kTrainMaxSpeed && fast > 3 * slow, "puffs closer together at speed");
+    require(exhaust.beats() == static_cast<std::size_t>(std::floor(train.odometer() / beat)),
+            "rhythm still faithful at speed");
+    require(exhaust.puffs().size() <= kMaxExhaustPuffs, "bounded puff count");
+
+    // Vie d'une bouffée, sans vent puis avec : elle monte, gonfle, s'estompe et disparaît.
+    for (const double wind : {0.0, 2.0}) {
+        SteamExhaust lone;
+        core::VehicleInstance body{kSteamLocomotiveModelId, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        ExhaustInput input{body, 10.0, 1.0, 1.0};
+        lone.update(0.0, &input, wind, 0.0);
+        input.odometer += beat * 1.01;
+        lone.update(0.0, &input, wind, 0.0);
+        require(lone.beats() == 1, "one beat");
+        auto previous = lone.puffs().back();
+        const double startX = previous.position.x;
+        for (int step = 1; step < 300; ++step) {
+            lone.update(kDt, nullptr, wind, 0.0);
+            if (lone.puffs().empty()) {
+                require(step * kDt >= kSmokeLifetime - 2.0 * kDt, "puff vanished too early");
+                break;
+            }
+            const auto &now = lone.puffs().back();
+            require(now.age > previous.age && now.position.y > previous.position.y &&
+                        puffRadius(now) > puffRadius(previous),
+                    "puff rises and swells");
+            if (previous.age > 0.1) {
+                require(puffOpacity(now) < puffOpacity(previous), "puff fades");
+            }
+            if (step * kDt > 1.0 && step * kDt < 1.0 + kDt) {
+                require(wind == 0.0 ? std::abs(now.position.x - startX) < 1e-9
+                                    : now.position.x - startX > 0.5,
+                        "wind pushes the smoke");
+            }
+            previous = now;
+        }
+        require(lone.puffs().empty(), "puff gone after its lifetime");
+    }
+}
+
 } // namespace
 
 /**
@@ -1040,6 +1181,7 @@ int main(int argc, char **argv) {
         checkWagon(catalog);
         checkSteam(catalog);
         checkSteamRods(catalog);
+        checkSteamExhaust(catalog);
         std::cout << "Train: circle, line stops, turnout, crossing, commands, wheels, wagon, "
                      "steam: PASS\n";
         return 0;

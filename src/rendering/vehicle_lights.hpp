@@ -86,7 +86,24 @@ struct VehicleBody {
      *        avant vers -Z) ; absent : paire de phares placée d'après la boîte (diesel).
      */
     std::optional<core::Vec3> headlamp;
+    /**
+     * @brief Porte du foyer d'une locomotive à vapeur, en coordonnées locales du modèle ; sa
+     *        lueur orangée éclaire doucement la cabine la nuit (N2.4).
+     */
+    std::optional<core::Vec3> firebox;
+    /** @brief Éclat du foyer de 0 à 1, qui vacille (fireboxFlicker). */
+    float fireLevel{1.0F};
 };
+
+/** @brief Couleur de la lueur du foyer, orangé chaud. */
+inline constexpr std::array<std::uint8_t, 3> kFireboxColor{255, 122, 40};
+
+/**
+ * @brief Donne l'éclat vacillant du foyer de la vapeur à un instant.
+ * @param seconds Temps d'animation, en secondes ; non fini : éclat moyen.
+ * @return Éclat entre 0,6 et 1.
+ */
+[[nodiscard]] float fireboxFlicker(double seconds) noexcept;
 
 /** @brief Voiture positionnée, pour placer ses feux. */
 struct CarLamps {
@@ -119,7 +136,7 @@ inline constexpr double kIndicatorPeriod{0.8};
 /**
  * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive (ou son
  *        phare unique, pour la vapeur), qui éclairent la voie devant elle, deux feux rouges à
- *        l'arrière de la dernière caisse.
+ *        l'arrière de la dernière caisse, et la lueur du foyer de la vapeur.
  * @param bodies Caisses du train, dans l'ordre du convoi (locomotive en tête).
  * @return Lumières du train ; vide sans caisse.
  */

@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <numbers>
 #include <string_view>
 #include <utility>
@@ -367,6 +368,67 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
 }
 
 /**
+ * @brief Dessine la fumée et la vapeur de la locomotive à vapeur (N2.4).
+ * @param frame Image donnant les bouffées.
+ * @param camera Caméra de la scène.
+ * @param soft Texture de dégradé radial blanc, ou texture vide : rien n'est dessiné.
+ * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @param scratch Listes de travail réutilisées pour le classement des bouffées.
+ * @param volume Volume vu par la passe de scène ; une bouffée hors de lui n'est pas envoyée.
+ * @return Aucun (void).
+ */
+void drawSmoke(const RenderFrame &frame, const Camera3D &camera, const Texture2D &soft, float night,
+               FrameScratch &scratch, const ViewVolume &volume) {
+    if (frame.smoke.empty() || soft.id == 0) {
+        return;
+    }
+    night = std::clamp(night, 0.0F, 1.0F);
+    // Classement de la plus lointaine à la plus proche le long du regard : le mélange alpha
+    // superpose correctement les bouffées qui se chevauchent.
+    const Vector3 look = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
+    auto &order = scratch.smokeOrder;
+    order.clear();
+    for (std::size_t index = 0; index < frame.smoke.size(); ++index) {
+        const auto &puff = frame.smoke[index];
+        const float side = puff.radius * 2.2F;
+        if (puff.opacity <= 0.005F ||
+            !volume.mayContain({puff.x, puff.y, puff.z, side * kBillboardReach})) {
+            continue;
+        }
+        const Vector3 at{puff.x, puff.y, puff.z};
+        order.emplace_back(Vector3DotProduct(Vector3Subtract(at, camera.position), look), index);
+    }
+    std::ranges::sort(order, std::greater<>{}, &std::pair<float, std::size_t>::first);
+    const auto mix = [night](float day, float dark) {
+        return static_cast<unsigned char>(std::clamp(day + (dark - day) * night, 0.0F, 255.0F));
+    };
+    // Fumée gris perle le jour, gris ardoise la nuit ; vapeur blanche, à peine voilée la nuit.
+    const Color smoke{mix(222.0F, 70.0F), mix(222.0F, 72.0F), mix(228.0F, 84.0F), 255};
+    const Color steam{mix(252.0F, 176.0F), mix(252.0F, 182.0F), mix(252.0F, 196.0F), 255};
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    const BillboardBrush brush(camera, soft);
+    for (const auto &[depth, index] : order) {
+        static_cast<void>(depth);
+        const auto &puff = frame.smoke[index];
+        const Color base = puff.steam ? steam : smoke;
+        const float alpha = std::clamp(puff.opacity, 0.0F, 1.0F) * 255.0F;
+        const float side = puff.radius * 2.2F;
+        // Un disque doux et un cœur plus clair, un peu plus haut : la bouffée paraît gonflée.
+        brush.draw({puff.x, puff.y, puff.z}, side,
+                   Color{base.r, base.g, base.b, static_cast<unsigned char>(alpha)});
+        const auto lift = [](unsigned char channel) {
+            return static_cast<unsigned char>(std::min(255, channel + 22));
+        };
+        brush.draw({puff.x, puff.y + puff.radius * 0.25F, puff.z}, side * 0.62F,
+                   Color{lift(base.r), lift(base.g), lift(base.b),
+                         static_cast<unsigned char>(alpha * 0.6F)});
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
  * @brief Rassemble les lumières de nuit de l'image : feux du train d'après les boîtes des
  *        caisses, feux des voitures, puis lanternes des lampadaires et sources invisibles des
  *        guirlandes, feux tricolores et feux de passage à niveau (RenderFrame::lamps).
@@ -395,6 +457,10 @@ collectNightLights(const RenderFrame &frame,
             // Phare unique de la vapeur, sur la boîte à fumée (N2.2).
             const auto &lamp = simulation::kSteamHeadlamp;
             body.headlamp = core::Vec3{lamp[0], lamp[1], lamp[2]};
+            // Lueur du foyer dans la cabine (N2.4).
+            const auto &fire = simulation::kSteamFirebox;
+            body.firebox = core::Vec3{fire[0], fire[1], fire[2]};
+            body.fireLevel = fireboxFlicker(frame.animationSeconds);
         }
         bodies.push_back(body);
     }

@@ -113,6 +113,22 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
                  float night, FrameScratch &scratch, const ViewVolume &volume);
 
 /**
+ * @brief Dessine la fumée et la vapeur de la locomotive à vapeur (N2.4) : chaque bouffée est un
+ *        panneau doux tourné vers la caméra, comme les flocons, en mélange alpha, testé en
+ *        profondeur sans l'écrire, de la plus lointaine à la plus proche. La fumée s'assombrit
+ *        la nuit ; les jets des purgeurs restent blancs.
+ * @param frame Image donnant les bouffées.
+ * @param camera Caméra de la scène.
+ * @param soft Texture de dégradé radial blanc, ou texture vide : rien n'est dessiné.
+ * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @param scratch Listes de travail réutilisées pour le classement des bouffées.
+ * @param volume Volume vu par la passe de scène ; une bouffée hors de lui n'est pas envoyée.
+ * @return Aucun (void).
+ */
+void drawSmoke(const RenderFrame &frame, const Camera3D &camera, const Texture2D &soft, float night,
+               FrameScratch &scratch, const ViewVolume &volume);
+
+/**
  * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,
  *        train qui tourne en crachant de la vapeur, nom du jeu qui ondule et trois points qui
  *        sautillent ; légère prise de recul pendant le fondu.

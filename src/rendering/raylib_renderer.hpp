@@ -291,7 +291,7 @@ private:
 
     /**
      * @brief Crée la texture de dégradé radial gaussien blanc des halos des ampoules, des flocons
-     *        et des gouttelettes.
+     *        et des gouttelettes, puis celle des bouffées de la vapeur.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -382,6 +382,11 @@ private:
      *        gouttelettes, créée à l'ouverture.
      */
     Texture2D glowTexture_{};
+    /**
+     * @brief Texture des bouffées de la vapeur (N2.4) : disque doux à bord fondu, éclairé par le
+     *        haut, créée à l'ouverture avec celle des halos.
+     */
+    Texture2D smokeTexture_{};
     /** @brief Animation de l'écran de chargement, dessinée jusqu'à la fin de son fondu. */
     LoadingAnimation loading_;
     /** @brief Texture des traces dans la neige, en niveaux de gris, créée à la demande. */

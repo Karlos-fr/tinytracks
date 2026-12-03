@@ -13,7 +13,9 @@
 #include "rendering/renderer.hpp"
 #include "rendering/snow_tracks.hpp"
 #include "settings/settings.hpp"
+#include "simulation/steam_exhaust.hpp"
 #include "simulation/traffic.hpp"
+#include "simulation/train.hpp"
 #include "world/garland.hpp"
 #include "world/weather.hpp"
 
@@ -104,12 +106,13 @@ public:
      * @param lifted Pièces en main, dont les lumières ne sont pas allumées.
      * @param animationSeconds Temps réel cumulé des animations, en secondes.
      * @param current Réglages du joueur (ambiance et durée d'une journée).
+     * @param train Train à cette image, ou nullptr ; la vapeur fume (N2.4).
      * @return Aucun (void).
      */
     void update(const editor::EditorController &editor,
                 std::span<const core::VehicleInstance> vehicles,
                 std::span<const rendering::LiftedRail> lifted, double animationSeconds,
-                const settings::Settings &current);
+                const settings::Settings &current, const simulation::Train *train = nullptr);
 
     /**
      * @brief Donne l'heure montrée par l'horloge du ciel : celle du monde dans le cycle
@@ -230,6 +233,17 @@ private:
     void updateSnowTracks(double elapsed);
 
     /**
+     * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur (N2.4) et prépare leurs
+     *        vues : bouffées au rythme des roues, poussées par le vent de la météo.
+     * @param elapsed Durée d'animation écoulée depuis l'image précédente, en secondes.
+     * @param train Train à cette image, ou nullptr.
+     * @param vehicles Éléments du train à l'image, dont la caisse de la locomotive.
+     * @return Aucun (void).
+     */
+    void updateExhaust(double elapsed, const simulation::Train *train,
+                       std::span<const core::VehicleInstance> vehicles);
+
+    /**
      * @brief Donne l'ambiance de l'image : celle de l'heure du monde dans le cycle jour/nuit,
      *        sinon celle de l'heure figée choisie, assombrie par la météo.
      * @param current Réglages du joueur.
@@ -277,6 +291,10 @@ private:
     double trackUploadClock_{};
     /** @brief Lignes des traces à envoyer au GPU pour cette image. */
     rendering::SnowTrackRows snowTrackRows_{};
+    /** @brief Échappement de la locomotive à vapeur : bouffées et jets des purgeurs (N2.4). */
+    simulation::SteamExhaust exhaust_;
+    /** @brief Bouffées de la vapeur à dessiner, réutilisées d'une image à l'autre. */
+    std::vector<rendering::SmokeView> smokeViews_;
 };
 
 } // namespace tinytracks::app
