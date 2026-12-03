@@ -108,6 +108,32 @@ struct CatalogPort {
     RailPort geometry;
 };
 
+/**
+ * @brief Tête de feu tricolore d'un carrefour (P8.A2) : trois lampes tournées vers une arrivée.
+ */
+struct TrafficHead {
+    /**
+     * @brief Axe de circulation commandé : 0 pour les arrivées entry et exit, 1 pour west et
+     *        east ; les deux axes ont le vert à tour de rôle.
+     */
+    unsigned axis{};
+    /**
+     * @brief Centres locaux (X, Y, Z) des lampes rouge, orange et verte, en unités, Y vers le haut
+     *        depuis le sol.
+     */
+    std::array<std::array<double, 3>, 3> lamps{};
+};
+
+/** @brief Lisse de demi-barrière d'un passage à niveau (P8.A2), dessinée et animée par le jeu. */
+struct CrossingBarrier {
+    /** @brief Axe de rotation local (X, Y, Z) au poteau, en unités, Y vers le haut. */
+    std::array<double, 3> pivot{};
+    /** @brief Direction de la lisse baissée, en pas de 11,25 degrés (0 vers -Z). */
+    unsigned heading{};
+    /** @brief Longueur de la lisse, en unités. */
+    double length{};
+};
+
 /** @brief Définition de pièce de voie, sans propriété GPU. */
 struct CatalogPiece {
     /** @brief Identifiant stable de la pièce. */
@@ -147,6 +173,15 @@ struct CatalogPiece {
      *        unités, Y vers le haut depuis le sol, dans l'ordre de la guirlande ; vide sinon.
      */
     std::vector<std::array<double, 3>> bulbs;
+    /** @brief Feux tricolores d'une route (famille road, carrefour) ; vide sinon. */
+    std::vector<TrafficHead> trafficLights;
+    /** @brief Lisses de barrière d'un passage à niveau ; vide sinon. */
+    std::vector<CrossingBarrier> barriers;
+    /**
+     * @brief Feux clignotants rouges d'un passage à niveau : centres locaux (X, Y, Z), par paires
+     *        qui s'allument en alternance ; vide sinon.
+     */
+    std::vector<std::array<double, 3>> warningLights;
 };
 
 /** @brief Nombre maximal d'ampoules d'un décor lumineux. */
@@ -162,6 +197,206 @@ inline constexpr double kMaxDecorHeight{8.0};
  */
 [[nodiscard]] inline bool isDecor(const CatalogPiece &piece) noexcept {
     return piece.family == "decor";
+}
+
+/**
+ * @brief Écartement des ports de route (P8.A2), en millièmes d'unité : la largeur de 4 unités de
+ *        la chaussée. Différent de kRailGauge, il empêche tout raccord entre une route et un rail.
+ */
+inline constexpr std::uint32_t kRoadGauge{4000};
+/** @brief Largeur de chaussée des routes, en unités. */
+inline constexpr double kRoadWidth{4.0};
+/** @brief Hauteur maximale d'une lampe de feu tricolore, en unités. */
+inline constexpr double kMaxLampHeight{8.0};
+
+/**
+ * @brief Indique si une pièce du catalogue est une route (P8.A2) : des ports qui ne se raccordent
+ *        qu'à d'autres routes, aucune route ferroviaire, toujours au sol.
+ * @param piece Définition validée.
+ * @return Vrai pour la famille road.
+ */
+[[nodiscard]] inline bool isRoad(const CatalogPiece &piece) noexcept {
+    return piece.family == "road";
+}
+
+/** @brief Nombre maximal de feux clignotants d'un passage à niveau. */
+inline constexpr std::size_t kMaxWarningLights{8};
+
+/**
+ * @brief Indique si une pièce est un passage à niveau (P8.A2) : une voie ferrée droite que
+ *        croise une route, aux ports réservés aux routes.
+ * @param piece Définition validée.
+ * @return Vrai pour la famille level_crossing.
+ */
+[[nodiscard]] inline bool isLevelCrossing(const CatalogPiece &piece) noexcept {
+    return piece.family == "level_crossing";
+}
+
+/**
+ * @brief Indique si une pièce ne peut être posée qu'au sol : routes et passages à niveau.
+ * @param piece Définition validée.
+ * @return Vrai si la pièce porte une chaussée.
+ */
+[[nodiscard]] inline bool groundOnly(const CatalogPiece &piece) noexcept {
+    return isRoad(piece) || isLevelCrossing(piece);
+}
+
+/**
+ * @brief Lit un point lumineux local (X, Y, Z) au-dessus du sol.
+ * @param raw Tableau JSON de trois nombres.
+ * @return Point lu.
+ * @throws std::invalid_argument Si le point n'est pas fini, sort de la pièce ou n'est pas au-dessus
+ *         du sol jusqu'à kMaxLampHeight.
+ */
+[[nodiscard]] inline std::array<double, 3> readLightPoint(const nlohmann::json &raw) {
+    if (!raw.is_array() || raw.size() != 3) {
+        throw std::invalid_argument("Invalid light point");
+    }
+    const std::array<double, 3> point{raw.at(0).get<double>(), raw.at(1).get<double>(),
+                                      raw.at(2).get<double>()};
+    if (!bounded({point[0], point[2]}, kLocalLimit) || !std::isfinite(point[1]) ||
+        point[1] <= 0.0 || point[1] > kMaxLampHeight) {
+        throw std::invalid_argument("Invalid light point");
+    }
+    return point;
+}
+
+/** @brief Port attendu d'une route, déduit de sa forme. */
+struct ExpectedRoadPort {
+    /** @brief Identifiant stable du port. */
+    std::string_view id;
+    /** @brief Abscisse locale, en unités. */
+    double x{};
+    /** @brief Ordonnée Z locale, en unités. */
+    double z{};
+    /** @brief Tangente sortante en pas de 11,25 degrés. */
+    unsigned heading{};
+};
+
+/**
+ * @brief Calcule les ports d'une route selon la forme déclarée dans sa géométrie : droite et
+ *        virage (entry, exit), carrefour et rond-point (entry, exit, west, east), intersection en
+ *        T (entry, exit, east).
+ * @param geometry Objet JSON « geometry » de la pièce (shape, width, length ou radius et
+ *        angle_steps).
+ * @return Ports attendus dans l'ordre stable du catalogue.
+ * @throws std::invalid_argument Si la forme, la largeur ou les dimensions sont invalides.
+ */
+[[nodiscard]] inline std::vector<ExpectedRoadPort>
+expectedRoadPorts(const nlohmann::json &geometry) {
+    const auto shape = geometry.at("shape").get<std::string>();
+    const double width = geometry.at("width").get<double>();
+    if (width != kRoadWidth) {
+        throw std::invalid_argument("Invalid road width");
+    }
+    if (shape == "curve") {
+        const double radius = geometry.at("radius").get<double>();
+        const auto steps = geometry.at("angle_steps").get<unsigned>();
+        if (!std::isfinite(radius) || radius <= kRoadWidth / 2 || radius > 64 || steps == 0 ||
+            steps > 8) {
+            throw std::invalid_argument("Invalid road curve");
+        }
+        const double angle = steps * std::numbers::pi / 16.0;
+        return {{"entry", 0.0, 0.0, 16},
+                {"exit", radius * (1.0 - std::cos(angle)), -radius * std::sin(angle), steps}};
+    }
+    const double length = geometry.at("length").get<double>();
+    if (!std::isfinite(length) || length < kRoadWidth || length > 64) {
+        throw std::invalid_argument("Invalid road length");
+    }
+    std::vector<ExpectedRoadPort> ports{{"entry", 0.0, 0.0, 16}, {"exit", 0.0, -length, 0}};
+    if (shape == "straight") {
+        return ports;
+    }
+    if (shape != "cross" && shape != "tee" && shape != "roundabout") {
+        throw std::invalid_argument("Unknown road shape");
+    }
+    if (shape != "tee") {
+        ports.push_back({"west", -length / 2, -length / 2, 24});
+    }
+    ports.push_back({"east", length / 2, -length / 2, 8});
+    return ports;
+}
+
+/**
+ * @brief Lit et contrôle une pièce de route (P8.A2) : ports au sol conformes à sa forme, d'écart
+ *        kRoadGauge, ni route ferroviaire ni état, feux tricolores réservés au carrefour.
+ * @param piece Pièce dont l'identité et les chemins sont lus ; complétée sur place.
+ * @param source Objet JSON de la pièce.
+ * @return Aucun (void).
+ * @throws std::invalid_argument Si la définition est incohérente.
+ */
+inline void readRoadPiece(CatalogPiece &piece, const nlohmann::json &source) {
+    const auto fail = [](const char *reason) -> void { throw std::invalid_argument(reason); };
+    if (!source.at("routes").empty() || !source.at("mobile_nodes").empty() ||
+        source.contains("states") || source.contains("initial_state") ||
+        source.contains("lights")) {
+        fail("Road with routes, states or garland");
+    }
+    const auto &geometry = source.at("geometry");
+    const auto expected = expectedRoadPorts(geometry);
+    const auto &rawPorts = source.at("ports");
+    if (!rawPorts.is_array() || rawPorts.size() != expected.size()) {
+        fail("Invalid road port count");
+    }
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        const auto &raw = rawPorts.at(index);
+        const auto &coords = raw.at("point");
+        if (!coords.is_array() || coords.size() != 2 || raw.contains("altitude_plates")) {
+            fail("Invalid road port");
+        }
+        const RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
+        const auto heading = raw.at("heading").get<unsigned>();
+        const auto id = raw.at("id").get<std::string>();
+        if (id != expected[index].id || heading != expected[index].heading ||
+            !bounded(point, kLocalLimit) ||
+            std::hypot(point.x - expected[index].x, point.z - expected[index].z) > 1e-8) {
+            fail("Road port differs from its shape");
+        }
+        piece.ports.push_back({id, {point, 0, heading, kRoadGauge}});
+    }
+    const bool lights = geometry.at("shape").get<std::string>() == "cross";
+    if (!lights) {
+        if (source.contains("traffic_lights")) {
+            fail("Traffic lights are reserved to crossroads");
+        }
+        return;
+    }
+    const auto &rawHeads = source.at("traffic_lights");
+    if (!rawHeads.is_array() || rawHeads.size() != 4) {
+        fail("Invalid traffic lights");
+    }
+    std::array<unsigned, 2> perAxis{};
+    for (const auto &rawHead : rawHeads) {
+        TrafficHead head;
+        head.axis = rawHead.at("axis").get<unsigned>();
+        const auto &rawLamps = rawHead.at("lamps");
+        if (head.axis > 1 || rawHead.size() != 2 || !rawLamps.is_array() || rawLamps.size() != 3) {
+            fail("Invalid traffic head");
+        }
+        ++perAxis[head.axis];
+        for (std::size_t lamp = 0; lamp < 3; ++lamp) {
+            const auto &raw = rawLamps.at(lamp);
+            if (!raw.is_array() || raw.size() != 3) {
+                fail("Invalid traffic lamp");
+            }
+            head.lamps[lamp] = {raw.at(0).get<double>(), raw.at(1).get<double>(),
+                                raw.at(2).get<double>()};
+            const auto &position = head.lamps[lamp];
+            if (!bounded({position[0], position[2]}, kLocalLimit) || !std::isfinite(position[1]) ||
+                position[1] <= 0.0 || position[1] > kMaxLampHeight) {
+                fail("Invalid traffic lamp");
+            }
+        }
+        // Rouge en haut, orange au milieu, vert en bas.
+        if (!(head.lamps[0][1] > head.lamps[1][1] && head.lamps[1][1] > head.lamps[2][1])) {
+            fail("Traffic lamps out of order");
+        }
+        piece.trafficLights.push_back(head);
+    }
+    if (perAxis[0] != 2 || perAxis[1] != 2) {
+        fail("Traffic lights must alternate two axes");
+    }
 }
 
 /** @brief Ensemble de pièces valides chargées depuis le JSON. */
@@ -347,7 +582,8 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
             return RouteSegment{RouteSegmentKind::Arc, radius * steps * step, radius,
                                 static_cast<int>(turn)};
         };
-        if (piece.family == "straight" || piece.family == "crossing") {
+        if (piece.family == "straight" || piece.family == "crossing" ||
+            piece.family == "level_crossing") {
             route.segments.push_back(line(geometry.at("length").get<double>()));
         } else if (route.from != "entry") {
             fail("Route must start at the entry port");
@@ -392,6 +628,90 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
 }
 
 /**
+ * @brief Lit et contrôle un passage à niveau (P8.A2) : voie droite entry → exit de length, au
+ *        sol, d'écart gauge ; route de road_length qui la croise au milieu (ports west et east
+ *        d'écart kRoadGauge) ; une route ferroviaire entry → exit ; deux lisses et des feux.
+ * @param piece Pièce dont l'identité et les chemins sont lus ; complétée sur place.
+ * @param source Objet JSON de la pièce.
+ * @param gauge Écartement ferroviaire du catalogue, en millièmes d'unité.
+ * @return Aucun (void).
+ * @throws std::invalid_argument Si la définition est incohérente.
+ */
+inline void readLevelCrossing(CatalogPiece &piece, const nlohmann::json &source,
+                              std::uint32_t gauge) {
+    const auto fail = [](const char *reason) -> void { throw std::invalid_argument(reason); };
+    if (!source.at("mobile_nodes").empty() || source.contains("states") ||
+        source.contains("initial_state") || source.contains("lights") ||
+        source.contains("traffic_lights")) {
+        fail("Level crossing with states or lights");
+    }
+    const auto &geometry = source.at("geometry");
+    const double length = geometry.at("length").get<double>();
+    const double road = geometry.at("road_length").get<double>();
+    if (geometry.size() != 3 || geometry.at("width").get<double>() != kRoadWidth ||
+        !std::isfinite(length) || !std::isfinite(road) || length < kRoadWidth || length > 64 ||
+        road < kRoadWidth || road > 64) {
+        fail("Invalid level crossing geometry");
+    }
+    const std::array<ExpectedRoadPort, 4> expected{{{"entry", 0.0, 0.0, 16},
+                                                    {"exit", 0.0, -length, 0},
+                                                    {"west", -road / 2, -length / 2, 24},
+                                                    {"east", road / 2, -length / 2, 8}}};
+    const auto &rawPorts = source.at("ports");
+    if (!rawPorts.is_array() || rawPorts.size() != expected.size()) {
+        fail("Invalid level crossing port count");
+    }
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        const auto &raw = rawPorts.at(index);
+        const auto &coords = raw.at("point");
+        if (!coords.is_array() || coords.size() != 2 || raw.contains("altitude_plates")) {
+            fail("Invalid level crossing port");
+        }
+        const RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
+        if (raw.at("id").get<std::string>() != expected[index].id ||
+            raw.at("heading").get<unsigned>() != expected[index].heading ||
+            std::hypot(point.x - expected[index].x, point.z - expected[index].z) > 1e-8) {
+            fail("Level crossing port differs from its geometry");
+        }
+        // Les ports de la voie ferrée gardent l'écart du catalogue, ceux de la route kRoadGauge.
+        piece.ports.push_back(
+            {std::string(expected[index].id),
+             {point, 0, expected[index].heading, index < 2 ? gauge : kRoadGauge}});
+    }
+    const auto &rawRoutes = source.at("routes");
+    if (!rawRoutes.is_array() || rawRoutes.size() != 1) {
+        fail("Invalid level crossing route");
+    }
+    const auto &rawRoute = rawRoutes.at(0);
+    if (rawRoute.size() != 4 || rawRoute.at("from") != "entry" || rawRoute.at("to") != "exit" ||
+        rawRoute.at("state") != "always" || rawRoute.at("id").get<std::string>().empty()) {
+        fail("Invalid level crossing route");
+    }
+    piece.routes.push_back({rawRoute.at("id").get<std::string>(), "entry", "exit", "always"});
+    completeRoutes(piece, geometry);
+    const auto &rawBarriers = source.at("barriers");
+    if (!rawBarriers.is_array() || rawBarriers.size() != 2) {
+        fail("A level crossing has two barriers");
+    }
+    for (const auto &raw : rawBarriers) {
+        CrossingBarrier barrier{readLightPoint(raw.at("pivot")), raw.at("heading").get<unsigned>(),
+                                raw.at("length").get<double>()};
+        if (raw.size() != 3 || barrier.heading >= kHeadingCount || !std::isfinite(barrier.length) ||
+            barrier.length <= 0.0 || barrier.length > kRoadWidth) {
+            fail("Invalid barrier");
+        }
+        piece.barriers.push_back(barrier);
+    }
+    const auto &rawLights = source.at("warning_lights");
+    if (!rawLights.is_array() || rawLights.empty() || rawLights.size() > kMaxWarningLights) {
+        fail("Invalid warning lights");
+    }
+    for (const auto &raw : rawLights) {
+        piece.warningLights.push_back(readLightPoint(raw));
+    }
+}
+
+/**
  * @brief Décode un catalogue en mémoire en refusant les données dangereuses ou incohérentes.
  * @param text Contenu JSON UTF-8.
  * @return Catalogue valide ; lève std::invalid_argument pour un contrat invalide.
@@ -430,10 +750,12 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
         const bool turnout = piece.family == "turnout";
         const bool crossing = piece.family == "crossing";
         const bool decor = piece.family == "decor";
+        const bool road = isRoad(piece);
+        const bool levelCrossing = isLevelCrossing(piece);
         if (piece.id.empty() || piece.nameKey != piece.id ||
             (piece.family != "straight" && piece.family != "curve" && !turnout && !crossing &&
-             !decor) ||
-            piece.id.starts_with("decor.") != decor ||
+             !decor && !road && !levelCrossing) ||
+            piece.id.starts_with("decor.") != decor || piece.id.starts_with("road.") != road ||
             !validCatalogPath(piece.modelPath, CatalogAssetKind::Model) ||
             !validCatalogPath(piece.thumbnailPath, CatalogAssetKind::Thumbnail) ||
             (piece.family == "turnout" &&
@@ -465,6 +787,24 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
                 piece.footprint.push_back(point);
             }
         };
+        if (!road && source.contains("traffic_lights")) {
+            fail("Traffic lights are reserved to roads");
+        }
+        if (road) {
+            readFootprint();
+            readRoadPiece(piece, source);
+            catalog.pieces.push_back(std::move(piece));
+            continue;
+        }
+        if (!levelCrossing && (source.contains("barriers") || source.contains("warning_lights"))) {
+            fail("Barriers are reserved to level crossings");
+        }
+        if (levelCrossing) {
+            readFootprint();
+            readLevelCrossing(piece, source, gauge);
+            catalog.pieces.push_back(std::move(piece));
+            continue;
+        }
         if (decor) {
             // Décor : ni port ni route ni état ; une hauteur, des ampoules et un boîtier.
             if (!source.at("ports").empty() || !source.at("routes").empty() ||

@@ -883,10 +883,10 @@ void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame) {
     if (frame.bulbs.empty()) {
         return;
     }
-    constexpr float kBulbRadius = 0.045F;
-    constexpr float kGlowRadius = 0.11F;
+    // Halo d'environ deux fois et demie le rayon de l'ampoule.
+    constexpr float kGlowScale = 2.45F;
     for (const auto &bulb : frame.bulbs) {
-        DrawSphereEx({bulb.x, bulb.y, bulb.z}, kBulbRadius, 6, 8,
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius, 6, 8,
                      Color{bulb.red, bulb.green, bulb.blue, 255});
     }
     rlDrawRenderBatchActive();
@@ -897,12 +897,38 @@ void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame) {
         if (alpha == 0) {
             continue;
         }
-        DrawSphereEx({bulb.x, bulb.y, bulb.z}, kGlowRadius, 5, 8,
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius * kGlowScale, 5, 8,
                      Color{bulb.red, bulb.green, bulb.blue, alpha});
     }
     EndBlendMode();
     rlDrawRenderBatchActive();
     rlEnableDepthMask();
+}
+
+/**
+ * @brief Dessine les lisses des passages à niveau : barreau à bandes rouges et blanches, tourné
+ *        selon sa direction puis levé autour de son axe.
+ * @param frame Image contenant les lisses.
+ * @return Aucun (void).
+ */
+void drawCrossingBarriers(const tinytracks::rendering::RenderFrame &frame) {
+    constexpr int kStripes = 7;
+    constexpr float kThickness = 0.07F;
+    for (const auto &barrier : frame.barriers) {
+        const float stripe = barrier.length / static_cast<float>(kStripes);
+        rlPushMatrix();
+        rlTranslatef(barrier.x, barrier.y, barrier.z);
+        rlRotatef(barrier.yawDegrees, 0.0F, 1.0F, 0.0F);
+        // La lisse part vers -Z local ; une rotation positive autour de X la lève vers +Y.
+        rlRotatef(barrier.raiseDegrees, 1.0F, 0.0F, 0.0F);
+        for (int index = 0; index < kStripes; ++index) {
+            const Color color =
+                index % 2 == 0 ? Color{214, 38, 38, 255} : Color{245, 245, 240, 255};
+            DrawCube({0.0F, 0.0F, -(static_cast<float>(index) + 0.5F) * stripe}, kThickness,
+                     kThickness, stripe, color);
+        }
+        rlPopMatrix();
+    }
 }
 
 /**
@@ -1021,6 +1047,7 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
         }
         drawRollingStock(frame, models, painter);
         if (!shadowPass) {
+            drawCrossingBarriers(frame);
             drawGarlandBulbs(frame);
         }
     } else {

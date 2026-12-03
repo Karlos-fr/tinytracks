@@ -58,8 +58,8 @@ inline constexpr double kReferenceHeight{600.0};
 inline constexpr double kMinScale{0.75};
 /** @brief Échelle maximale de l'interface sur une grande fenêtre. */
 inline constexpr double kMaxScale{1.6};
-/** @brief Échelle plancher imposée par une fenêtre trop étroite : la barre de 14 tuiles tient dans 400 pixels. */
-inline constexpr double kNarrowScale{0.35};
+/** @brief Échelle plancher imposée par une fenêtre trop étroite : la barre de 16 tuiles tient dans 400 pixels. */
+inline constexpr double kNarrowScale{0.34};
 /** @brief Marge extérieure du panneau, en pixels à l'échelle 1. */
 inline constexpr double kMargin{10.0};
 /** @brief Diamètre du bouton rond, en pixels à l'échelle 1. */

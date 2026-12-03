@@ -55,6 +55,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/demo_circuit.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/road.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/supports.cpp"
@@ -69,7 +70,9 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_file.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/garland.cpp")
+    "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -274,6 +277,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_decor_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_decor_tests)
     add_test(NAME tinytracks_decor_tests COMMAND tinytracks_decor_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Routes (P8.A2) : catalogue, raccords entre routes seulement, au sol, feux tricolores.
+    add_executable(tinytracks_road_tests "${PROJECT_SOURCE_DIR}/tests/unit/road_test.cpp")
+    target_link_libraries(tinytracks_road_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_road_tests)
+    add_test(NAME tinytracks_road_tests COMMAND tinytracks_road_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Fichier de circuit (P7.A) : écriture, lecture stricte, refus typés et restauration.

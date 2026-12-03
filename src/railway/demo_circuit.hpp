@@ -47,6 +47,11 @@ enum class DemoLayout : std::uint8_t {
      *        au développement.
      */
     Curves,
+    /**
+     * @brief Boucle routière avec rond-point, carrefour à feux et intersection en T autour d'un
+     *        ovale R40, réservée au développement (P8.A2).
+     */
+    Roads,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -212,5 +217,26 @@ makeConcentricDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeCurvesDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le circuit de recette des routes (P8.A2) : une boucle routière fermée autour
+ *        d'un ovale ferroviaire R40.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=roads). L'ovale R40 (côtés de X = -3
+ * à 5, en Z = -3 et 7, faits chacun d'un droit et d'un passage à niveau centré en X = 2) porte la
+ * locomotive. Une route descend du bras sud du carrefour à feux et franchit les deux passages à
+ * niveau, jusqu'à une impasse en Z = 10. La boucle routière part de l'entrée du
+ * rond-point en (-16, 8) vers le nord : rond-point, droite, virage vers l'est en (-10, -14), deux
+ * droites, carrefour à feux, droite, virage vers le sud en (16, -8), intersection en T dont la
+ * branche stop regarde l'intérieur, deux droites, virage vers l'ouest en (10, 14), cinq droites
+ * et virage vers le nord qui rejoint le rond-point. Deux impasses d'une droite prolongent les
+ * bras extérieurs du rond-point (ouest) et du carrefour (nord). Soit 20 pièces ferroviaires (dont
+ * les deux passages à niveau) et 22 routes.
+ * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40, rail.level_crossing
+ *        et les routes.
+ * @return Liste des pièces raccordées, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeRoadsDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

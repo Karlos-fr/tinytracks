@@ -54,7 +54,8 @@ std::string preferredLocale() {
  * au-dessus d'une voie au sol (P6.D), bridge la même boucle dont une partie de la section haute
  * est pontée (P6.F), infinity le huit dont une diagonale franchit l'autre sur un pont (P6.G),
  * r56 les deux ovales concentriques R40 au sol et R56 à un étage (P6.H), curves les ovales
- * concentriques de la R40 à la R120 et le cercle de R32 (P6.J) ;
+ * concentriques de la R40 à la R120 et le cercle de R32 (P6.J), roads la boucle routière à
+ * rond-point, feux et stop autour d'un ovale R40 (P8.A2) ;
  * toute autre valeur, ou son absence, garde la boucle de présentation par défaut.
  * @param none Aucun paramètre.
  * @return Circuit à charger au démarrage.
@@ -81,6 +82,9 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
     }
     if (value != nullptr && std::string_view(value) == "curves") {
         return tinytracks::railway::DemoLayout::Curves;
+    }
+    if (value != nullptr && std::string_view(value) == "roads") {
+        return tinytracks::railway::DemoLayout::Roads;
     }
     return tinytracks::railway::DemoLayout::Crossings;
 }

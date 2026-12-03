@@ -22,11 +22,16 @@ def decor(data):
     return next(piece for piece in data["pieces"] if piece["id"] == "decor.xmas_tree")
 
 
+def road(data, piece_id):
+    """Retourne la définition d'une route dans un catalogue chargé."""
+    return next(piece for piece in data["pieces"] if piece["id"] == piece_id)
+
+
 def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 13
+    assert validate(data) == 26
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -83,6 +88,43 @@ def main():
         lambda d: decor(d)["geometry"].update(height=0),
         lambda d: decor(d).update(id="rail.xmas_tree", name_key="rail.xmas_tree"),
         lambda d: d["pieces"][0].update(lights=copy.deepcopy(decor(d)["lights"])),
+        # Routes (P8.A2) : préfixe, forme, ports de la forme, au sol, sans route ferroviaire,
+        # feux réservés au carrefour, complets et dans l'ordre rouge, orange, vert.
+        lambda d: road(d, "road.straight").update(family="straight"),
+        lambda d: road(d, "road.straight")["geometry"].update(shape="spiral"),
+        lambda d: road(d, "road.straight")["geometry"].update(width=3),
+        lambda d: road(d, "road.straight")["ports"][1]["point"].__setitem__(1, -3.0),
+        lambda d: road(d, "road.curve")["ports"][1].update(heading=2),
+        lambda d: road(d, "road.tee_stop")["ports"].pop(),
+        lambda d: road(d, "road.roundabout")["ports"][2].update(id="north"),
+        lambda d: road(d, "road.straight")["ports"][1].update(altitude_plates=4),
+        lambda d: road(d, "road.straight")["routes"].append(
+            copy.deepcopy(d["pieces"][0]["routes"][0])),
+        lambda d: road(d, "road.cross_lights").pop("traffic_lights"),
+        lambda d: road(d, "road.cross_lights")["traffic_lights"].pop(),
+        lambda d: road(d, "road.cross_lights")["traffic_lights"][0].update(axis=1),
+        lambda d: road(d, "road.cross_lights")["traffic_lights"][0]["lamps"].reverse(),
+        lambda d: road(d, "road.cross_lights")["traffic_lights"][0]["lamps"][0].__setitem__(
+            1, float("nan")),
+        lambda d: road(d, "road.straight").update(
+            traffic_lights=copy.deepcopy(road(d, "road.cross_lights")["traffic_lights"])),
+        lambda d: d["pieces"][0].update(
+            traffic_lights=copy.deepcopy(road(d, "road.cross_lights")["traffic_lights"])),
+        # Virages aux rayons des rails : angle hors bornes, rayon plus petit que la demi-chaussée.
+        lambda d: road(d, "road.curve_r32")["geometry"].update(angle_steps=9),
+        lambda d: road(d, "road.curve_r32")["geometry"].update(radius=2),
+        # Passage à niveau : ports, route, en pente, lisses et feux, réservés à sa famille.
+        lambda d: road(d, "rail.level_crossing")["ports"][2]["point"].__setitem__(1, -2.0),
+        lambda d: road(d, "rail.level_crossing")["ports"][1].update(altitude_plates=4),
+        lambda d: road(d, "rail.level_crossing")["routes"][0].update(to="east"),
+        lambda d: road(d, "rail.level_crossing")["barriers"].pop(),
+        lambda d: road(d, "rail.level_crossing")["barriers"][0].update(heading=32),
+        lambda d: road(d, "rail.level_crossing")["barriers"][0]["pivot"].__setitem__(1, -1.0),
+        lambda d: road(d, "rail.level_crossing").update(warning_lights=[]),
+        lambda d: road(d, "rail.level_crossing").update(id="road.level_crossing",
+                                                         name_key="road.level_crossing"),
+        lambda d: d["pieces"][0].update(
+            barriers=copy.deepcopy(road(d, "rail.level_crossing")["barriers"])),
     ]
     for index, mutate in enumerate(cases):
         sample = copy.deepcopy(data)
@@ -95,10 +137,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 13
+    assert validate(sample) == 26
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 13
+    assert validate(descending) == 26
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -108,6 +150,17 @@ def main():
     assert [(p["id"], p["point"], p["heading"], p.get("altitude_plates", 0)) for p in ramp_piece["ports"]] ==         [("entry", [0, 0], 16, 0), ("exit", [0, -2], 0, 4)]
     assert [r.get("rise_plates", 0) for r in ramp_piece["routes"]] == [4]
     flat = [piece for piece in data["pieces"] if piece["id"] != "rail.ramp"]
+    # Routes (P8.A2) : formes au sol de 4 unités de large, virages aux rayons et angles des
+    # courbes ferroviaires, douze lampes au carrefour.
+    roads = [piece for piece in data["pieces"] if piece["family"] == "road"]
+    assert [piece["geometry"]["shape"] for piece in roads] == [
+        "straight"] + ["curve"] * 8 + ["cross", "tee", "roundabout"]
+    for studs in (32, 40, 56, 72, 88, 104, 120):
+        rail_curve = road(data, f"rail.curve_r{studs}")["geometry"]
+        road_curve = road(data, f"road.curve_r{studs}")["geometry"]
+        assert road_curve["radius"] == rail_curve["radius"]
+        assert road_curve["angle_steps"] == rail_curve["angle_steps"]
+    assert sum(3 * len(piece.get("traffic_lights", [])) for piece in roads) == 12
     assert all(port.get("altitude_plates", 0) == 0 for piece in flat for port in piece["ports"])
     assert all(route.get("rise_plates", 0) == 0 for piece in flat for route in piece["routes"])
     # La courbe R56 suit la R40 avec un rayon de 7 unités (56 studs) : même angle de 22,5°,
@@ -136,7 +189,7 @@ def main():
     assert tree["family"] == "decor" and tree["ports"] == [] and tree["routes"] == []
     assert len(tree["lights"]["bulbs"]) == 40
     assert all(0 < bulb[1] < tree["geometry"]["height"] for bulb in tree["lights"]["bulbs"])
-    print(f"Catalogue : 13 définitions valides dont la rampe, sept courbes R32 à R120 et le sapin, rampe de test acceptée, "
+    print(f"Catalogue : 26 définitions valides dont la rampe, sept courbes R32 à R120, le sapin, douze routes et le passage à niveau, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

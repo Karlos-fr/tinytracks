@@ -647,4 +647,117 @@ std::expected<PlacedRailList, DemoCircuitError> makeCurvesDemoCircuit(const Rail
     return std::move(builder.rails);
 }
 
+/**
+ * @brief Construit le circuit de recette des routes (P8.A2).
+ * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40, rail.level_crossing
+ *        et les routes.
+ * @return Liste des pièces raccordées, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeRoadsDemoCircuit(const RailCatalog &catalog) {
+    Builder builder{catalog, {}, {}};
+    std::optional<DemoCircuitError> error;
+    const auto put = [&builder, &error](std::string_view type) {
+        if (!error) {
+            error = builder.place(type, "entry", "exit");
+        }
+    };
+    const auto repeat = [&put](int count, std::string_view type) {
+        for (int index = 0; index < count; ++index) {
+            put(type);
+        }
+    };
+    // Vérifie que la boucle commencée à la pièce first retrouve l'entrée de cette pièce.
+    const auto closes = [&builder, &catalog](std::size_t first) {
+        const auto &rail = builder.rails.rails()[first];
+        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto start = piece == nullptr
+                               ? std::nullopt
+                               : positionPort(piece->ports.front().geometry, rail.pose);
+        return start && portsMeet(*start, builder.open);
+    };
+    // Traverse la route d'un passage à niveau déjà posé : du port routier qui rencontre le port
+    // ouvert vers le port routier opposé.
+    const auto crossOver = [&builder, &catalog, &error](std::size_t index) {
+        const auto &rail = builder.rails.rails()[index];
+        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *west = piece == nullptr ? nullptr : findPort(*piece, "west");
+        const auto *east = piece == nullptr ? nullptr : findPort(*piece, "east");
+        if (error || west == nullptr || east == nullptr) {
+            error = error.value_or(DemoCircuitError::MissingPiece);
+            return;
+        }
+        const auto westPort = positionPort(west->geometry, rail.pose);
+        const auto eastPort = positionPort(east->geometry, rail.pose);
+        if (westPort && eastPort && portsMeet(*westPort, builder.open)) {
+            builder.open = *eastPort;
+        } else if (westPort && eastPort && portsMeet(*eastPort, builder.open)) {
+            builder.open = *westPort;
+        } else {
+            error = DemoCircuitError::NotClosed;
+        }
+    };
+    // Ovale R40 au centre : ligne nord de X = -3 à 5, cap à l'est, virages à droite ; un droit
+    // et un passage à niveau par côté.
+    builder.open = {{-3.0, -3.0}, kMinAltitudePlates, 8, catalog.gauge};
+    put("rail.straight");
+    const std::size_t northCrossing = builder.rails.size();
+    put("rail.level_crossing");
+    repeat(8, "rail.curve_r40");
+    const std::size_t southCrossing = builder.rails.size();
+    put("rail.level_crossing");
+    put("rail.straight");
+    repeat(8, "rail.curve_r40");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    if (!closes(0)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    // Boucle routière, dans le sens horaire vu du dessus, depuis l'entrée du rond-point.
+    const std::size_t loop = builder.rails.size();
+    builder.open = {{-16.0, 8.0}, kMinAltitudePlates, 0, kRoadGauge};
+    put("road.roundabout");
+    const auto roundaboutWest = builder.lastPort("road.roundabout", "west");
+    put("road.straight");
+    put("road.curve");
+    repeat(2, "road.straight");
+    put("road.cross_lights");
+    const auto crossNorth = builder.lastPort("road.cross_lights", "west");
+    const auto crossSouth = builder.lastPort("road.cross_lights", "east");
+    put("road.straight");
+    put("road.curve");
+    put("road.tee_stop");
+    repeat(2, "road.straight");
+    put("road.curve");
+    repeat(5, "road.straight");
+    put("road.curve");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    if (!closes(loop)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    // Impasses d'une droite sur les bras libres tournés vers l'extérieur de la boucle.
+    for (const auto &port : {roundaboutWest, crossNorth}) {
+        if (!port) {
+            return std::unexpected(DemoCircuitError::InvalidGeometry);
+        }
+        builder.open = *port;
+        put("road.straight");
+    }
+    // Route intérieure : du bras sud du carrefour à travers les deux passages à niveau.
+    if (!crossSouth) {
+        return std::unexpected(DemoCircuitError::InvalidGeometry);
+    }
+    builder.open = *crossSouth;
+    put("road.straight");
+    crossOver(northCrossing);
+    put("road.straight");
+    crossOver(southCrossing);
+    if (error) {
+        return std::unexpected(*error);
+    }
+    return std::move(builder.rails);
+}
+
 } // namespace tinytracks::railway

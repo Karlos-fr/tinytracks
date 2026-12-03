@@ -51,9 +51,9 @@ struct Rect {
 };
 
 /** @brief Nombre de pièces de la palette, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kPaletteSize{13};
+inline constexpr std::size_t kPaletteSize{26};
 /** @brief Nombre de tuiles de pièces de la barre, une par groupe de la palette. */
-inline constexpr std::size_t kPieceTileCount{7};
+inline constexpr std::size_t kPieceTileCount{9};
 /** @brief Plus grand nombre de variantes d'un groupe, donc de tuiles d'un menu déroulant. */
 inline constexpr std::size_t kMaxFlyoutItems{8};
 
@@ -79,12 +79,15 @@ struct PieceGroup {
 /**
  * @brief Groupes des tuiles de pièces, dans l'ordre de la barre : droit, rampe, courbes par rayon
  *        croissant (R32, R40, R56, R72, R88, R104, R120 ; R40, la courbe standard, est montrée
- *        par défaut), aiguillages gauche et droit, croisement, puis les décors (sapin de Noël,
- *        P8.A1).
+ *        par défaut), aiguillages gauche et droit, croisement, les décors (sapin de Noël,
+ *        P8.A1), les routes (P8.A2 : droite montrée par défaut, carrefour à feux, intersection en
+ *        T avec stop, rond-point, passage à niveau), puis les virages de route aux rayons des
+ *        courbes ferroviaires (R32 à R120) et à 90 degrés, montré par défaut.
  */
 inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
-    PieceGroup{0, 1},  PieceGroup{1, 1},  PieceGroup{2, 7, 1}, PieceGroup{9, 1},
-    PieceGroup{10, 1}, PieceGroup{11, 1}, PieceGroup{12, 1}};
+    PieceGroup{0, 1},  PieceGroup{1, 1},  PieceGroup{2, 7, 1},
+    PieceGroup{9, 1},  PieceGroup{10, 1}, PieceGroup{11, 1},
+    PieceGroup{12, 1}, PieceGroup{13, 5}, PieceGroup{18, 8, 7}};
 
 /**
  * @brief Vérifie que les groupes couvrent la palette, dans l'ordre et sans trou.

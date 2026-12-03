@@ -13,6 +13,7 @@
 #include "platform/common/host_services.hpp"
 #include "railway/decor.hpp"
 #include "railway/demo_circuit.hpp"
+#include "railway/road.hpp"
 #include "railway/turnout_board.hpp"
 #include "rendering/renderer.hpp"
 #include "settings/key_bindings.hpp"
@@ -28,6 +29,8 @@
 #include "world/circuit_store.hpp"
 #include "world/flat_board.hpp"
 #include "world/garland.hpp"
+#include "world/level_crossing.hpp"
+#include "world/traffic_light.hpp"
 
 #include <algorithm>
 #include <array>
@@ -75,7 +78,20 @@ inline constexpr std::array<std::string_view, ui::kPaletteSize> kPaletteBadgeKey
     "",
     "",
     "",
-    ""};
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "ui.toolbar.badge.r32",
+    "ui.toolbar.badge.r40",
+    "ui.toolbar.badge.r56",
+    "ui.toolbar.badge.r72",
+    "ui.toolbar.badge.r88",
+    "ui.toolbar.badge.r104",
+    "ui.toolbar.badge.r120",
+    "ui.toolbar.badge.road_90"};
 
 /** @brief Durée d'affichage d'un message de stockage des réglages, fondus compris, en s. */
 inline constexpr double kToastSeconds{4.5};
@@ -735,16 +751,32 @@ private:
      */
     void updateBulbViews() {
         bulbViews_.clear();
+        barrierViews_.clear();
+        // Durée écoulée depuis l'image précédente, pour le mouvement des lisses.
+        const double crossingSeconds = std::max(0.0, animationSeconds_ - barrierClock_);
+        barrierClock_ = animationSeconds_;
+        std::vector<core::Vec3> vehicles;
+        for (std::size_t index = 0; index < vehicleCount_; ++index) {
+            vehicles.push_back({vehicles_[index].x, vehicles_[index].y, vehicles_[index].z});
+        }
+        std::erase_if(barrierClosure_, [this](const auto &entry) {
+            return editor_.railList().find(core::InstanceId{entry.first}) == nullptr;
+        });
         std::erase_if(garlands_, [this](const auto &entry) {
             return editor_.railList().find(core::InstanceId{entry.first}) == nullptr;
         });
         for (const auto &rail : editor_.rails()) {
             const auto piece = std::ranges::find(editor_.catalog().pieces, rail.type.value,
                                                  &railway::CatalogPiece::id);
-            if (piece == editor_.catalog().pieces.end() || piece->bulbs.empty() ||
+            if (piece == editor_.catalog().pieces.end() ||
                 std::ranges::any_of(lifted_, [&rail](const rendering::LiftedRail &lifted) {
                     return lifted.rail.id == rail.id;
                 })) {
+                continue;
+            }
+            appendTrafficLamps(*piece, rail.pose);
+            appendLevelCrossing(*piece, rail, crossingSeconds, vehicles);
+            if (piece->bulbs.empty()) {
                 continue;
             }
             const auto found = garlands_.find(rail.id.value);
@@ -764,6 +796,75 @@ private:
                                       channel(color.green), channel(color.blue),
                                       static_cast<float>(color.intensity)});
             }
+        }
+    }
+
+    /**
+     * @brief Ajoute aux ampoules de l'image les lampes des feux tricolores d'une route posée
+     *        (P8.A2) : la lampe de la couleur du cycle de son axe est allumée, les deux autres
+     *        gardent un verre sombre teinté.
+     * @param piece Définition de la route.
+     * @param pose Pose de l'instance.
+     * @return Aucun (void).
+     */
+    void appendTrafficLamps(const railway::CatalogPiece &piece, railway::RailPose pose) {
+        /** @brief Couleurs pleines des lampes rouge, orange et verte, de 0 à 255. */
+        static constexpr std::array<std::array<std::uint8_t, 3>, 3> kLampColors{
+            {{255, 45, 35}, {255, 170, 20}, {50, 235, 110}}};
+        for (const auto &lamp : railway::roadLamps(piece, pose)) {
+            const auto lit = world::trafficLightColor(lamp.axis, animationSeconds_);
+            const bool on = static_cast<std::size_t>(lit) == lamp.color;
+            const double level = on ? 1.0 : 0.22;
+            const auto &rgb = kLampColors[lamp.color];
+            const auto channel = [level](std::uint8_t value) {
+                return static_cast<std::uint8_t>(static_cast<double>(value) * level);
+            };
+            bulbViews_.push_back(
+                {static_cast<float>(lamp.position.x), static_cast<float>(lamp.position.y),
+                 static_cast<float>(lamp.position.z), channel(rgb[0]), channel(rgb[1]),
+                 channel(rgb[2]), on ? 1.0F : 0.0F, rendering::kTrafficLampRadius});
+        }
+    }
+
+    /**
+     * @brief Anime un passage à niveau posé (P8.A2) : alarme si un élément du train approche,
+     *        lisses qui se baissent ou se lèvent, feux rouges qui clignotent par paires tant que
+     *        l'alarme dure ou qu'une lisse n'est pas levée.
+     * @param piece Définition de la pièce ; rien n'est fait pour une autre famille.
+     * @param rail Instance posée.
+     * @param seconds Durée écoulée depuis l'image précédente, en secondes.
+     * @param vehicles Positions monde des éléments du train.
+     * @return Aucun (void).
+     */
+    void appendLevelCrossing(const railway::CatalogPiece &piece, const railway::PlacedRail &rail,
+                             double seconds, std::span<const core::Vec3> vehicles) {
+        const auto center = railway::crossingCenter(piece, rail.pose);
+        if (!center) {
+            return;
+        }
+        const bool alarm =
+            world::trainNearCrossing(center->x, center->z, vehicles, world::kCrossingWarnDistance);
+        auto &closure = barrierClosure_[rail.id.value];
+        closure = world::moveBarrier(closure, alarm, seconds);
+        constexpr double kStepDegrees = 360.0 / railway::kHeadingCount;
+        for (const auto &barrier : railway::crossingBarriers(piece, rail.pose)) {
+            barrierViews_.push_back(
+                {static_cast<float>(barrier.pivot.x), static_cast<float>(barrier.pivot.y),
+                 static_cast<float>(barrier.pivot.z),
+                 static_cast<float>(-static_cast<double>(barrier.heading) * kStepDegrees),
+                 static_cast<float>((1.0 - closure) * world::kBarrierRaisedDegrees),
+                 static_cast<float>(barrier.length)});
+        }
+        const bool active = alarm || closure > 0.0;
+        const auto lights = railway::crossingLights(piece, rail.pose);
+        for (std::size_t index = 0; index < lights.size(); ++index) {
+            const bool lit = world::warningLampLit(index, animationSeconds_, active);
+            const auto level = lit ? std::uint8_t{255} : std::uint8_t{60};
+            bulbViews_.push_back(
+                {static_cast<float>(lights[index].x), static_cast<float>(lights[index].y),
+                 static_cast<float>(lights[index].z), level, static_cast<std::uint8_t>(level / 6),
+                 static_cast<std::uint8_t>(level / 8), lit ? 1.0F : 0.0F,
+                 rendering::kWarningLampRadius});
         }
     }
 
@@ -821,6 +922,7 @@ private:
             : demoLayout_ == railway::DemoLayout::Concentric
                 ? railway::makeConcentricDemoCircuit(catalog)
             : demoLayout_ == railway::DemoLayout::Curves ? railway::makeCurvesDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Roads  ? railway::makeRoadsDemoCircuit(catalog)
                                                          : railway::makeDemoCircuit(catalog);
         if (!showcase) {
             return std::nullopt;
@@ -2110,7 +2212,8 @@ private:
                             : std::span<const railway::BridgeAbutment>(editor_.bridges().abutments),
                         liftDecks_,
                         bridgeHints_,
-                        bulbViews_});
+                        bulbViews_,
+                        barrierViews_});
     }
 
     /**
@@ -2400,6 +2503,12 @@ private:
     std::map<std::uint64_t, world::GarlandMode> garlands_;
     /** @brief Ampoules des guirlandes de l'image, transmises au renderer. */
     std::vector<rendering::BulbView> bulbViews_;
+    /** @brief Fermeture des barrières de chaque passage à niveau, de 0 (levée) à 1 (baissée). */
+    std::map<std::uint64_t, double> barrierClosure_;
+    /** @brief Temps d'animation de la dernière mise à jour des barrières, en secondes. */
+    double barrierClock_{};
+    /** @brief Lisses des passages à niveau de l'image, transmises au renderer. */
+    std::vector<rendering::BarrierView> barrierViews_;
     /** @brief Vrai si des réglages modifiés attendent d'être écrits. */
     bool settingsDirty_{};
     /** @brief Réglages de rendu transmis en dernier au renderer, ou absence. */

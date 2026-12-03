@@ -38,10 +38,10 @@ bool near(double actual, double expected, double tolerance = 1e-9) {
 }
 
 /**
- * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les quatorze
- *        tuiles (1 034 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 7 %.
+ * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les seize
+ *        tuiles (1 166 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 18 %.
  */
-constexpr tinytracks::core::Viewport kViewport{1100.0, 600.0};
+constexpr tinytracks::core::Viewport kViewport{1200.0, 600.0};
 
 /** @brief Banc d'essai pilotant la barre avec des entrées brutes, comme la session. */
 class Bench {
@@ -170,8 +170,8 @@ void checkLayout() {
             "tile kinds in bar order");
     const auto tall = makeToolbarLayout({1920.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
-    // Fenêtre basse, assez large pour les quatorze tuiles à l'échelle minimale (1 034 × 0,75 = 776).
-    const auto small = makeToolbarLayout({800.0, 400.0});
+    // Fenêtre basse, assez large pour les seize tuiles à l'échelle minimale (1 166 × 0,75 = 875).
+    const auto small = makeToolbarLayout({900.0, 400.0});
     require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
     const auto narrow = makeToolbarLayout({400.0, 600.0});
     require(narrow.visible && narrow.scale < 1.0 &&

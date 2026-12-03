@@ -244,11 +244,13 @@ bool flatPiece(const tinytracks::railway::CatalogPiece &piece) noexcept {
  * @brief Indique si tous les ports d'une pièce restent représentables à une pose.
  * @param piece Définition validée.
  * @param pose Pose étudiée.
- * @return Faux si la pose est invalide ou si un port passerait sous le plateau ou au-dessus du
- *         dernier étage autorisé.
+ * @return Faux si la pose est invalide, si un port passerait sous le plateau ou au-dessus du
+ *         dernier étage autorisé, ou pour une route ou un passage à niveau (P8.A2)
+ *         hors du sol.
  */
 bool posable(const tinytracks::railway::CatalogPiece &piece, tinytracks::railway::RailPose pose) {
     return tinytracks::railway::validPose(pose) &&
+           (!tinytracks::railway::groundOnly(piece) || pose.altitude == 0) &&
            std::ranges::all_of(piece.ports, [pose](const tinytracks::railway::CatalogPort &port) {
                return tinytracks::railway::positionPort(port.geometry, pose).has_value();
            });
@@ -959,7 +961,9 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
             }
             for (const auto &local : piece->ports) {
                 const auto raw = positionPort(local.geometry, desired);
-                if (!raw) {
+                // Une route et un rail ne se raccordent jamais : leur voisinage n'est pas un
+                // raccord incompatible.
+                if (!raw || raw->gauge != target->gauge) {
                     continue;
                 }
                 const double distance =

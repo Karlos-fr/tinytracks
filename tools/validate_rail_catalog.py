@@ -8,11 +8,19 @@ import math
 import re
 from pathlib import Path
 
-IDENT = re.compile(r"^(rail|decor)\.[a-z][a-z0-9_]*$")
+IDENT = re.compile(r"^(rail|decor|road)\.[a-z][a-z0-9_]*$")
 MAX_BULBS = 128
 """Nombre maximal d'ampoules d'un décor lumineux."""
 MAX_DECOR_HEIGHT = 8
 """Hauteur maximale d'un décor, en unités."""
+ROAD_WIDTH = 4
+"""Largeur des routes (P8.A2), en unités ; leurs ports ne se raccordent qu'entre routes."""
+ROAD_SHAPES = {"straight": 2, "curve": 2, "cross": 4, "tee": 3, "roundabout": 4}
+"""Formes de route et nombre de ports de chacune."""
+MAX_LAMP_HEIGHT = 8
+"""Hauteur maximale d'une lampe de feu tricolore ou d'un feu clignotant, en unités."""
+MAX_WARNING_LIGHTS = 8
+"""Nombre maximal de feux clignotants d'un passage à niveau."""
 PATH = re.compile(r"^assets/(models|thumbnails)/[a-z0-9_\-]+\.(glb|png)$")
 MOBILE = {"blade_direct", "blade_diverging", "throwbar", "lever"}
 # Relief (P6.C) : altitudes en plaques de 0,05 unité, un étage de 40 plaques au plus par pièce,
@@ -106,9 +114,11 @@ def validate(data):
         require(type(name) is str and IDENT.fullmatch(name) and name not in seen, "ID absent ou dupliqué")
         seen.add(name)
         family = piece.get("family")
-        require(family in ("straight", "curve", "turnout", "crossing", "decor"),
+        require(family in ("straight", "curve", "turnout", "crossing", "decor", "road",
+                           "level_crossing"),
                 f"{name} : famille invalide")
-        require(name.startswith("decor.") == (family == "decor"), f"{name} : préfixe de famille")
+        require(name.startswith("decor.") == (family == "decor") and
+                name.startswith("road.") == (family == "road"), f"{name} : préfixe de famille")
         require(piece.get("name_key") == name, f"{name} : clé de traduction incohérente")
         require(point(piece.get("pivot"), name) == [0, 0], f"{name} : pivot non pris en charge")
         for field, ext in (("model", ".glb"), ("thumbnail", ".png")):
@@ -133,6 +143,15 @@ def validate(data):
             validate_decor(piece, name)
             continue
         require("lights" not in piece, f"{name} : lumières réservées aux décors")
+        if family == "road":
+            validate_road(piece, name)
+            continue
+        require("traffic_lights" not in piece, f"{name} : feux réservés aux routes")
+        if family == "level_crossing":
+            validate_level_crossing(piece, name)
+            continue
+        require("barriers" not in piece and "warning_lights" not in piece,
+                f"{name} : barrières réservées aux passages à niveau")
         ports = piece.get("ports")
         port_count = {"turnout": 3, "crossing": 4}.get(family, 2)
         require(type(ports) is list and len(ports) == port_count, f"{name} : nombre de ports")
@@ -262,6 +281,107 @@ def validate_decor(piece, name):
                 abs(bulb[0]) <= 64 and abs(bulb[2]) <= 64 and 0 <= bulb[1] <= geometry["height"],
                 f"{name} : ampoule hors du décor")
     point(lights["switch"], name)
+
+
+def road_ports(geometry, name):
+    """Ports attendus d'une route selon sa forme : (id, x, z, tangente) dans l'ordre stable."""
+    shape = geometry.get("shape")
+    require(shape in ROAD_SHAPES and geometry.get("width") == ROAD_WIDTH,
+            f"{name} : forme ou largeur de route invalide")
+    if shape == "curve":
+        r, steps = geometry.get("radius"), geometry.get("angle_steps")
+        require(type(r) in (int, float) and ROAD_WIDTH / 2 < r <= 64 and
+                type(steps) is int and 1 <= steps <= 8, f"{name} : rayon ou angle de route")
+        angle = steps * math.pi / 16
+        return [("entry", 0, 0, 16), ("exit", r * (1 - math.cos(angle)), -r * math.sin(angle), steps)]
+    length = geometry.get("length")
+    require(type(length) in (int, float) and ROAD_WIDTH <= length <= 64,
+            f"{name} : longueur de route invalide")
+    ports = [("entry", 0, 0, 16), ("exit", 0, -length, 0)]
+    if shape in ("cross", "roundabout"):
+        ports.append(("west", -length / 2, -length / 2, 24))
+    if shape in ("cross", "tee", "roundabout"):
+        ports.append(("east", length / 2, -length / 2, 8))
+    return ports
+
+
+def validate_road(piece, name):
+    """Contrôle une route : ports au sol de la forme déclarée, ni route ferroviaire ni état, feux
+    tricolores réservés au carrefour (quatre têtes de trois lampes, deux axes alternés)."""
+    for field in ("routes", "mobile_nodes"):
+        require(piece.get(field) == [], f"{name} : {field} interdits pour une route")
+    require("states" not in piece and "initial_state" not in piece, f"{name} : états interdits")
+    geometry = piece.get("geometry")
+    require(type(geometry) is dict, f"{name} : géométrie absente")
+    expected = road_ports(geometry, name)
+    ports = piece.get("ports")
+    require(type(ports) is list and len(ports) == len(expected), f"{name} : nombre de ports")
+    for port, (key, x, z, heading) in zip(ports, expected):
+        require(port.get("id") == key and port.get("heading") == heading and
+                "altitude_plates" not in port and math.dist(point(port.get("point"), name), [x, z]) < 1e-8,
+                f"{name} : port {key} incohérent")
+    heads = piece.get("traffic_lights")
+    if geometry["shape"] != "cross":
+        require(heads is None, f"{name} : feux réservés au carrefour")
+        return
+    require(type(heads) is list and len(heads) == 4 and
+            sorted(h.get("axis") for h in heads) == [0, 0, 1, 1], f"{name} : feux invalides")
+    for head in heads:
+        lamps = head.get("lamps")
+        require(set(head) == {"axis", "lamps"} and type(lamps) is list and len(lamps) == 3,
+                f"{name} : tête de feu invalide")
+        for lamp in lamps:
+            require(type(lamp) is list and len(lamp) == 3 and
+                    all(type(v) in (int, float) and math.isfinite(v) for v in lamp) and
+                    abs(lamp[0]) <= 64 and abs(lamp[2]) <= 64 and 0 < lamp[1] <= MAX_LAMP_HEIGHT,
+                    f"{name} : lampe invalide")
+        # Rouge en haut, orange au milieu, vert en bas.
+        require(lamps[0][1] > lamps[1][1] > lamps[2][1], f"{name} : ordre des lampes")
+
+
+def lamp_point(value, name):
+    """Valide un point 3D (X, Y, Z) au-dessus du sol, dans la portée d'une pièce."""
+    require(type(value) is list and len(value) == 3 and
+            all(type(v) in (int, float) and math.isfinite(v) for v in value) and
+            abs(value[0]) <= 64 and abs(value[2]) <= 64 and 0 < value[1] <= MAX_LAMP_HEIGHT,
+            f"{name} : point lumineux invalide")
+
+
+def validate_level_crossing(piece, name):
+    """Contrôle un passage à niveau (P8.A2) : voie droite entry → exit de length, route de
+    road_length qui la croise au milieu (ports west et east, réservés aux routes), au sol, deux
+    lisses de barrière et des feux clignotants."""
+    g = piece.get("geometry")
+    require(type(g) is dict and set(g) == {"length", "road_length", "width"} and
+            g["width"] == ROAD_WIDTH, f"{name} : géométrie de passage à niveau")
+    length, road = g["length"], g["road_length"]
+    require(all(type(v) in (int, float) and ROAD_WIDTH <= v <= 64 for v in (length, road)),
+            f"{name} : dimensions de passage à niveau")
+    expected = [("entry", 0, 0, 16), ("exit", 0, -length, 0),
+                ("west", -road / 2, -length / 2, 24), ("east", road / 2, -length / 2, 8)]
+    ports = piece.get("ports")
+    require(type(ports) is list and len(ports) == 4, f"{name} : nombre de ports")
+    for port, (key, x, z, heading) in zip(ports, expected):
+        require(port.get("id") == key and port.get("heading") == heading and
+                "altitude_plates" not in port and math.dist(point(port.get("point"), name), [x, z]) < 1e-8,
+                f"{name} : port {key} incohérent")
+    require(piece.get("routes") == [{"id": "main", "from": "entry", "to": "exit", "state": "always"}],
+            f"{name} : route de passage à niveau")
+    require(piece.get("mobile_nodes") == [] and "states" not in piece and
+            "initial_state" not in piece, f"{name} : états interdits")
+    barriers = piece.get("barriers")
+    require(type(barriers) is list and len(barriers) == 2, f"{name} : deux lisses attendues")
+    for barrier in barriers:
+        require(type(barrier) is dict and set(barrier) == {"pivot", "heading", "length"} and
+                type(barrier["heading"]) is int and 0 <= barrier["heading"] < 32 and
+                type(barrier["length"]) in (int, float) and 0 < barrier["length"] <= ROAD_WIDTH,
+                f"{name} : lisse invalide")
+        lamp_point(barrier["pivot"], name)
+    lights = piece.get("warning_lights")
+    require(type(lights) is list and 1 <= len(lights) <= MAX_WARNING_LIGHTS,
+            f"{name} : feux clignotants invalides")
+    for lamp in lights:
+        lamp_point(lamp, name)
 
 
 def main():

@@ -31,14 +31,20 @@ namespace tinytracks::editor {
  * @brief Ordre stable des types proposés dans la palette ; sert aussi de clés de traduction. Les
  *        courbes se suivent par rayon croissant : la barre d'outils les réunit sous une tuile.
  */
-inline constexpr std::array<std::string_view, 13> kPalettePieces{
+inline constexpr std::array<std::string_view, 26> kPalettePieces{
     "rail.straight",          "rail.ramp",
     "rail.curve_r32",         "rail.curve_r40",
     "rail.curve_r56",         "rail.curve_r72",
     "rail.curve_r88",         "rail.curve_r104",
     "rail.curve_r120",        "rail.turnout_r40_left",
     "rail.turnout_r40_right", "rail.crossing_90",
-    "decor.xmas_tree"};
+    "decor.xmas_tree",        "road.straight",
+    "road.cross_lights",      "road.tee_stop",
+    "road.roundabout",        "rail.level_crossing",
+    "road.curve_r32",         "road.curve_r40",
+    "road.curve_r56",         "road.curve_r72",
+    "road.curve_r88",         "road.curve_r104",
+    "road.curve_r120",        "road.curve"};
 
 /**
  * @brief Retrouve la position d'un type dans la palette.

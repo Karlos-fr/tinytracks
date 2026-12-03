@@ -123,7 +123,33 @@ struct TurnoutView {
     double leverY{};
 };
 
-/** @brief Ampoule de guirlande d'un décor (P8.A1), déjà positionnée et colorée pour l'image. */
+/** @brief Rayon d'une ampoule de guirlande, en unités du monde. */
+inline constexpr float kBulbRadius{0.045F};
+/** @brief Rayon d'une lampe de feu tricolore, en unités du monde. */
+inline constexpr float kTrafficLampRadius{0.06F};
+/** @brief Rayon d'un feu clignotant de passage à niveau, en unités du monde. */
+inline constexpr float kWarningLampRadius{0.055F};
+
+/** @brief Lisse de barrière d'un passage à niveau (P8.A2), positionnée pour l'image. */
+struct BarrierView {
+    /** @brief Abscisse monde de l'axe de rotation. */
+    float x{};
+    /** @brief Hauteur monde de l'axe de rotation. */
+    float y{};
+    /** @brief Ordonnée au sol de l'axe de rotation. */
+    float z{};
+    /** @brief Rotation autour de Y de la lisse baissée, en degrés, depuis -Z (sens de raylib). */
+    float yawDegrees{};
+    /** @brief Angle de levée au-dessus de l'horizontale, en degrés (0 = baissée). */
+    float raiseDegrees{};
+    /** @brief Longueur de la lisse, en unités. */
+    float length{};
+};
+
+/**
+ * @brief Ampoule de guirlande d'un décor (P8.A1) ou lampe de feu tricolore (P8.A2), déjà
+ *        positionnée et colorée pour l'image.
+ */
 struct BulbView {
     /** @brief Abscisse monde du centre de l'ampoule. */
     float x{};
@@ -139,6 +165,8 @@ struct BulbView {
     std::uint8_t blue{};
     /** @brief Éclat du halo, de 0 (ampoule éteinte) à 1 (pleine lumière). */
     float glow{};
+    /** @brief Rayon de l'ampoule en unités du monde ; le halo est proportionnel. */
+    float radius{kBulbRadius};
 };
 
 /** @brief Données en lecture seule nécessaires à une image du socle. */
@@ -285,6 +313,8 @@ struct RenderFrame {
     std::span<const core::InstanceId> bridgeHints;
     /** @brief Ampoules des guirlandes des décors posés (sans celles d'un décor en main). */
     std::span<const BulbView> bulbs;
+    /** @brief Lisses des barrières des passages à niveau posés. */
+    std::span<const BarrierView> barriers;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */
