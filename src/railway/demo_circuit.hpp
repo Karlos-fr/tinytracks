@@ -230,8 +230,9 @@ makeCurvesDemoCircuit(const RailCatalog &catalog);
  * droites, carrefour à feux, droite, virage vers le sud en (16, -8), intersection en T dont la
  * branche stop regarde l'intérieur, deux droites, virage vers l'ouest en (10, 14), cinq droites
  * et virage vers le nord qui rejoint le rond-point. Deux impasses d'une droite prolongent les
- * bras extérieurs du rond-point (ouest) et du carrefour (nord). Soit 20 pièces ferroviaires (dont
- * les deux passages à niveau) et 22 routes.
+ * bras extérieurs du rond-point (ouest) et du carrefour (nord). Quatre lampadaires (P8.B2) dans
+ * les coins libres. Soit 20 pièces ferroviaires (dont les deux passages à niveau), 22 routes et
+ * 4 lampadaires.
  * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40, rail.level_crossing
  *        et les routes.
  * @return Liste des pièces raccordées, ou motif d'échec.

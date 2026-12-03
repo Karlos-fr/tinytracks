@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -756,6 +758,17 @@ std::expected<PlacedRailList, DemoCircuitError> makeRoadsDemoCircuit(const RailC
     crossOver(southCrossing);
     if (error) {
         return std::unexpected(*error);
+    }
+    // Lampadaires (P8.B2) dans les coins libres, au creux des virages et près des passages.
+    constexpr std::array<std::array<double, 2>, 4> kLamps{
+        {{-12.5, 10.0}, {-2.0, 11.0}, {12.5, -10.0}, {-8.0, -10.0}}};
+    for (const auto &[x, z] : kLamps) {
+        const RailPose pose{static_cast<std::int64_t>(std::llround(x * kPoseScale)),
+                            static_cast<std::int64_t>(std::llround(z * kPoseScale)),
+                            kMinAltitudePlates, 0};
+        if (!builder.rails.add(core::TypeId{"decor.street_lamp"}, pose)) {
+            return std::unexpected(DemoCircuitError::PlacementRejected);
+        }
     }
     return std::move(builder.rails);
 }

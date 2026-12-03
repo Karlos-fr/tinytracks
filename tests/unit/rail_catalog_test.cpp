@@ -55,7 +55,13 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 26, "expected twenty-six kit pieces");
+        require(catalog.pieces.size() == 27, "expected twenty-seven kit pieces");
+        // Lampadaire (P8.B2) : décor sans guirlande, une lanterne allumée la nuit.
+        const auto &lamp = catalog.pieces[26];
+        require(lamp.id == "decor.street_lamp" && tinytracks::railway::isDecor(lamp) &&
+                    lamp.bulbs.empty() && lamp.nightLights.size() == 1 &&
+                    lamp.nightLights[0][1] > 2.0,
+                "street lamp decor contract");
         // Routes (P8.A2) : douze pièces en fin de catalogue, ports réservés aux routes, puis le
         // passage à niveau.
         require(tinytracks::railway::isLevelCrossing(catalog.pieces[25]), "level crossing last");

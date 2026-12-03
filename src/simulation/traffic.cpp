@@ -512,6 +512,9 @@ void Traffic::step(double seconds, double lightSeconds,
             const double change =
                 std::clamp(targets[index] - car.speed, -kCarBraking * dt, kCarAcceleration * dt);
             car.speed = std::max(0.0, car.speed + change);
+            // Feux stop : décélération franche, ou attente à l'arrêt.
+            car.braking = change < -0.5 * kCarAcceleration * dt ||
+                          (car.speed < 0.05 && targets[index] < 0.05);
             car.distance += car.speed * dt;
             while (car.distance > lengthOf(lanes_[car.lane])) {
                 if (car.next == kNoLane) {
@@ -675,7 +678,8 @@ std::vector<CarView> Traffic::views() const {
         const auto point = pointAt(car.lane, car.distance);
         const auto direction = directionAt(car.lane, car.distance);
         result.push_back({car.model, point.x, lanes_[car.lane].height, point.z,
-                          std::atan2(direction.x, -direction.z), kCarColors[car.color]});
+                          std::atan2(direction.x, -direction.z), kCarColors[car.color],
+                          car.braking});
     }
     return result;
 }

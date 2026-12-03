@@ -9713,6 +9713,64 @@
                     "gate": 0.9
                 }
             ]
+        },
+        {
+            "id": "decor.street_lamp",
+            "family": "decor",
+            "name_key": "decor.street_lamp",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_street_lamp.glb",
+            "thumbnail": "assets/thumbnails/decor_street_lamp.png",
+            "geometry": {
+                "height": 3.05
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.46194,
+                    0.191342
+                ],
+                [
+                    0.191342,
+                    0.46194
+                ],
+                [
+                    -0.191342,
+                    0.46194
+                ],
+                [
+                    -0.46194,
+                    0.191342
+                ],
+                [
+                    -0.46194,
+                    -0.191342
+                ],
+                [
+                    -0.191342,
+                    -0.46194
+                ],
+                [
+                    0.191342,
+                    -0.46194
+                ],
+                [
+                    0.46194,
+                    -0.191342
+                ]
+            ],
+            "night_lights": [
+                [
+                    0.0,
+                    2.61,
+                    0.0
+                ]
+            ]
         }
     ]
 }

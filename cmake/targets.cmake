@@ -88,6 +88,7 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/vehicle_lights.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vertex_blend.cpp")
 target_include_directories(tinytracks_render_logic PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_render_logic PUBLIC nlohmann_json::nlohmann_json)

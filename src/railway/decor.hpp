@@ -49,4 +49,13 @@ inline constexpr double kDecorSwitchPickRadius{0.3};
  */
 [[nodiscard]] std::vector<core::Vec3> decorBulbPositions(const CatalogPiece &piece, RailPose pose);
 
+/**
+ * @brief Calcule les positions monde des lumières de nuit d'un décor posé (P8.B2, lanterne).
+ * @param piece Définition du décor.
+ * @param pose Pose de l'instance (position, cap et altitude).
+ * @return Positions en unités du monde, Y vers le haut ; vide pour un décor sans lumière de nuit.
+ */
+[[nodiscard]] std::vector<core::Vec3> decorNightLightPositions(const CatalogPiece &piece,
+                                                               RailPose pose);
+
 } // namespace tinytracks::railway

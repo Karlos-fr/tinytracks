@@ -87,6 +87,7 @@ inline constexpr std::array<std::string_view, ui::kPaletteSize> kPaletteBadgeKey
     "",
     "",
     "",
+    "",
     "ui.toolbar.badge.r32",
     "ui.toolbar.badge.r40",
     "ui.toolbar.badge.r56",
@@ -757,6 +758,7 @@ private:
     void updateBulbViews() {
         bulbViews_.clear();
         barrierViews_.clear();
+        lampViews_.clear();
         // Durée écoulée depuis l'image précédente, pour le mouvement des lisses.
         const double crossingSeconds = std::max(0.0, animationSeconds_ - barrierClock_);
         barrierClock_ = animationSeconds_;
@@ -781,6 +783,11 @@ private:
                 continue;
             }
             appendTrafficLamps(*piece, rail.pose);
+            // Lanternes des lampadaires (P8.B2) : allumées par le renderer selon l'heure.
+            for (const auto &lantern : railway::decorNightLightPositions(*piece, rail.pose)) {
+                lampViews_.push_back(rendering::lampLight(
+                    lantern, railway::plateHeight(static_cast<double>(rail.pose.altitude))));
+            }
             appendLevelCrossing(*piece, rail, crossingSeconds, vehicles);
             if (piece->bulbs.empty()) {
                 continue;
@@ -882,7 +889,8 @@ private:
             carViews_.push_back({model.body, model.trim, static_cast<float>(car.x),
                                  static_cast<float>(car.y), static_cast<float>(car.z),
                                  static_cast<float>(car.yaw), car.color[0], car.color[1],
-                                 car.color[2]});
+                                 car.color[2], static_cast<float>(model.length),
+                                 car.model + 1 == simulation::kCarModels.size(), car.braking});
         }
     }
 
@@ -2324,7 +2332,8 @@ private:
                         barrierViews_,
                         carViews_,
                         frameAmbience(),
-                        options_.isVisible() ? nullptr : &skyClock_});
+                        options_.isVisible() ? nullptr : &skyClock_,
+                        lampViews_});
     }
 
     /**
@@ -2625,8 +2634,10 @@ private:
     double frameSeconds_{};
     /** @brief Heure du monde du cycle jour/nuit (P8.B1), en heures dans [0, 24). */
     double dayHours_{rendering::kDayStartHours};
-    /** @brief Horloge du ciel de l'image (soleil ou lune, heure affichée). */
+    /** @brief Heure du monde affichée pour l'image. */
     ui::SkyClockView skyClock_;
+    /** @brief Lanternes des lampadaires de l'image (P8.B2). */
+    std::vector<rendering::NightLight> lampViews_;
     /** @brief Circulation des voitures sur les routes (P8.A3). */
     simulation::Traffic traffic_;
     /** @brief Vrai si le mode voitures est actif : un clic ajoute ou retire une voiture. */

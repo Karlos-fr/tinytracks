@@ -111,6 +111,8 @@ struct TrafficCar {
     bool stopDone{};
     /** @brief Vrai pour une voiture ajoutée à la main (non comptée dans le trafic automatique). */
     bool manual{};
+    /** @brief Vrai si la voiture freine ou attend à l'arrêt (feux stop, P8.B2). */
+    bool braking{};
 };
 
 /** @brief Voiture à dessiner, positionnée et colorée pour l'image. */
@@ -127,6 +129,8 @@ struct CarView {
     double yaw{};
     /** @brief Couleur de la carrosserie (rouge, vert, bleu). */
     std::array<std::uint8_t, 3> color{};
+    /** @brief Vrai si la voiture freine ou attend à l'arrêt (feux stop). */
+    bool braking{};
 };
 
 /** @brief Trajet d'une pièce posée, dans le monde. */

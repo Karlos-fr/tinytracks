@@ -220,6 +220,11 @@ struct CatalogPiece {
     std::vector<std::array<double, 3>> warningLights;
     /** @brief Trajets des voitures d'une route ou d'un passage à niveau (P8.A3) ; vide sinon. */
     std::vector<RoadLane> lanes;
+    /**
+     * @brief Lumières de nuit d'un décor (P8.B2, lanterne d'un lampadaire) : centres locaux
+     *        (X, Y, Z) en unités, allumés au crépuscule ; vide sinon.
+     */
+    std::vector<std::array<double, 3>> nightLights;
 };
 
 /** @brief Nombre maximal d'ampoules d'un décor lumineux. */
@@ -363,6 +368,8 @@ inline void readLanes(CatalogPiece &piece, const nlohmann::json &source, bool li
     }
 }
 
+/** @brief Nombre maximal de lumières de nuit d'un décor (P8.B2). */
+inline constexpr std::size_t kMaxNightLights{8};
 /** @brief Nombre maximal de feux clignotants d'un passage à niveau. */
 inline constexpr std::size_t kMaxWarningLights{8};
 
@@ -964,13 +971,34 @@ inline void readLevelCrossing(CatalogPiece &piece, const nlohmann::json &source,
             }
             readFootprint();
             const double height = source.at("geometry").at("height").get<double>();
+            if (!std::isfinite(height) || height <= 0.0 || height > kMaxDecorHeight) {
+                fail("Invalid decor height");
+            }
+            // Lumières de nuit facultatives (P8.B2) : lanterne d'un lampadaire.
+            if (source.contains("night_lights")) {
+                const auto &rawNight = source.at("night_lights");
+                if (!rawNight.is_array() || rawNight.empty() || rawNight.size() > kMaxNightLights) {
+                    fail("Invalid night lights");
+                }
+                for (const auto &raw : rawNight) {
+                    const auto light = readLightPoint(raw);
+                    if (light[1] > height) {
+                        fail("Night light above the decor");
+                    }
+                    piece.nightLights.push_back(light);
+                }
+            }
+            // Guirlande facultative : ampoules et boîtier (P8.A1).
+            if (!source.contains("lights")) {
+                catalog.pieces.push_back(std::move(piece));
+                continue;
+            }
             const auto &lights = source.at("lights");
             const auto &rawBulbs = lights.at("bulbs");
             const auto &rawSwitch = lights.at("switch");
-            if (!std::isfinite(height) || height <= 0.0 || height > kMaxDecorHeight ||
-                !rawBulbs.is_array() || rawBulbs.empty() || rawBulbs.size() > kMaxDecorBulbs ||
+            if (!rawBulbs.is_array() || rawBulbs.empty() || rawBulbs.size() > kMaxDecorBulbs ||
                 !rawSwitch.is_array() || rawSwitch.size() != 2) {
-                fail("Invalid decor geometry or lights");
+                fail("Invalid decor lights");
             }
             for (const auto &raw : rawBulbs) {
                 if (!raw.is_array() || raw.size() != 3) {

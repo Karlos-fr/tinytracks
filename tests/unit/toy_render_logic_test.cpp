@@ -10,6 +10,7 @@
 #include "rendering/material_factors.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "rendering/toy_look.hpp"
+#include "rendering/vehicle_lights.hpp"
 #include "rendering/vertex_blend.hpp"
 #include "require_value.hpp"
 
@@ -96,6 +97,49 @@ void checkAmbiences() {
                 requireValue(parseAmbiencePreset("evening"), "evening") == AmbiencePreset::LateDay,
             "ambience names");
     require(!parseAmbiencePreset("Afternoon") && !parseAmbiencePreset(""), "unknown ambience");
+}
+
+/**
+ * @brief Vérifie les lumières de nuit (P8.B2) : phares devant la locomotive et feux rouges à
+ *        l'arrière du convoi, feux des voitures et feux stop visibles de jour, flaques au sol,
+ *        allumage progressif au crépuscule.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkNightLights() {
+    using namespace tinytracks::rendering;
+    const BodyBox box{-0.5F, 0.5F, 0.0F, 1.2F, -2.0F, 2.0F};
+    // Convoi vers l'est (cap pi/2 : avant vers +X), locomotive en X = 0, wagon en X = -4.
+    const double east = std::acos(-1.0) / 2.0;
+    const std::array<VehicleBody, 2> bodies{
+        {{{0.0, 0.0, 0.0}, east, box, true}, {{-4.0, 0.0, 0.0}, east, box, false}}};
+    const auto train = trainLights(bodies);
+    require(train.size() == 4 && train[0].color == kHeadlightColor &&
+                train[2].color == kTaillightColor,
+            "two headlights and two tail lights");
+    require(near(train[0].position.x, 2.02, 1e-6) && near(train[2].position.x, -6.02, 1e-6) &&
+                near(train[0].position.z, -train[1].position.z, 1e-6) &&
+                std::abs(train[0].position.z) > 0.1 && train[0].pool &&
+                train[0].poolCenter.x > 2.02 && !train[2].pool,
+            "headlights ahead of the locomotive, tail at the end of the train");
+    require(trainLights({}).empty(), "no train, no light");
+    const std::array<CarLamps, 2> cars{
+        {{{0.0, 0.06, 0.0}, 0.0, 1.4, false, false}, {{5.0, 0.06, 0.0}, 0.0, 2.5, true, true}}};
+    const auto lamps = carLights(cars);
+    require(lamps.size() == 8 && near(lamps[0].position.z, -0.72, 1e-6) &&
+                near(lamps[2].position.z, 0.72, 1e-6) && lamps[0].pool &&
+                lamps[0].poolCenter.z < -0.7 && lamps[6].position.y > lamps[2].position.y,
+            "car headlights in front, tail lights behind, higher on the bus");
+    require(lamps[2].nightOnly && !lamps[6].nightOnly && nightLightLevel(lamps[6], 0.0F) == 1.0F &&
+                nightLightLevel(lamps[2], 0.0F) == 0.0F &&
+                nightLightLevel(lamps[0], 0.0F) == 0.0F &&
+                nightLightLevel(lamps[0], 1.0F) == 1.0F && nightLightLevel(lamps[0], 0.4F) > 0.0F &&
+                nightLightLevel(lamps[0], 0.4F) < 1.0F,
+            "lights fade in at dusk, brake lights by day");
+    const auto lamp = lampLight({3.0, 2.6, -1.0}, 0.0);
+    require(lamp.pool && near(lamp.poolCenter.x, 3.0) && near(lamp.poolCenter.y, 0.03, 1e-9) &&
+                lamp.poolHalfWidth > 1.5F && lamp.color == kLampColor,
+            "street lamp lights a round pool below it");
 }
 
 /**
@@ -626,6 +670,7 @@ int main(int argc, char **argv) {
     try {
         checkAmbiences();
         checkDayCycle();
+        checkNightLights();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

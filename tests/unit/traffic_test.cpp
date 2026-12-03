@@ -176,6 +176,8 @@ void checkLight(const tinytracks::railway::RailCatalog &catalog) {
                 traffic.pointAt(waiting.lane, waiting.distance).z > -0.8 &&
                 traffic.pointAt(waiting.lane, waiting.distance).z < 1.0,
             "car waits before the stop line at red");
+    require(waiting.braking && traffic.views().front().braking,
+            "brake lights on while waiting at the red light");
     runFor(traffic, 3.0, 1.0, {});
     require(traffic.pointAt(traffic.cars().front().lane, traffic.cars().front().distance).z < -2.0,
             "car crosses at green");
@@ -276,7 +278,12 @@ void checkEditing(const tinytracks::railway::RailCatalog &catalog) {
     require(town.removeCarAt(first.x, first.z) && town.populate() == 0 &&
                 town.cars().size() == count - 1,
             "a removed automatic car is not replaced");
-    const auto last = demo.rails().back().id;
+    // Dernière route posée (les lampadaires, posés après, n'ont pas de trajet).
+    const auto lastRoad = std::ranges::find_if(
+        demo.rails().rbegin(), demo.rails().rend(),
+        [](const railway::PlacedRail &rail) { return rail.type.value.starts_with("road."); });
+    require(lastRoad != demo.rails().rend(), "a road in the circuit");
+    const auto last = lastRoad->id;
     const auto onLast = std::ranges::count_if(town.cars(), [&](const simulation::TrafficCar &car) {
         return town.lanes()[car.lane].piece == last;
     });

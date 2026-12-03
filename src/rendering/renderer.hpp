@@ -10,6 +10,7 @@
 #include "railway/supports.hpp"
 #include "rendering/camera.hpp"
 #include "rendering/toy_look.hpp"
+#include "rendering/vehicle_lights.hpp"
 #include "settings/settings.hpp"
 #include "ui/options_menu.hpp"
 #include "ui/sky_clock.hpp"
@@ -190,6 +191,12 @@ struct CarDraw {
     std::uint8_t green{255};
     /** @brief Teinte bleue de la carrosserie. */
     std::uint8_t blue{255};
+    /** @brief Longueur hors tout, pour placer les feux (P8.B2). */
+    float length{};
+    /** @brief Vrai pour un véhicule haut (bus) : feux plus hauts. */
+    bool tall{};
+    /** @brief Vrai si la voiture freine ou attend à l'arrêt : feux stop. */
+    bool braking{};
 };
 
 /** @brief Données en lecture seule nécessaires à une image du socle. */
@@ -347,6 +354,8 @@ struct RenderFrame {
     std::optional<Ambience> ambience;
     /** @brief Horloge du ciel en bas à gauche (P8.B1), ou nullptr quand elle est cachée. */
     const ui::SkyClockView *skyClock{};
+    /** @brief Lanternes des lampadaires posés (P8.B2), allumées selon la part de nuit. */
+    std::span<const NightLight> lamps;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

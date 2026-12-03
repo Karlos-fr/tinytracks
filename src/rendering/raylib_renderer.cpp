@@ -965,6 +965,97 @@ void drawCrossingBarriers(const tinytracks::rendering::RenderFrame &frame) {
 }
 
 /**
+ * @brief Dessine les lumières de nuit (P8.B2) : ampoules colorées, puis halos et flaques de
+ *        lumière au sol en mélange additif, sans écrire la profondeur.
+ * @param lights Lumières de l'image.
+ * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawNightLights(std::span<const tinytracks::rendering::NightLight> lights, float nightGlow) {
+    using tinytracks::rendering::nightLightLevel;
+    std::vector<std::pair<const tinytracks::rendering::NightLight *, float>> lit;
+    for (const auto &light : lights) {
+        const float level = nightLightLevel(light, nightGlow);
+        if (level > 0.02F) {
+            lit.emplace_back(&light, level);
+        }
+    }
+    if (lit.empty()) {
+        return;
+    }
+    const auto channel = [](std::uint8_t value, float level) {
+        return static_cast<unsigned char>(static_cast<float>(value) * (0.35F + 0.65F * level));
+    };
+    for (const auto &[light, level] : lit) {
+        const auto &rgb = light->color;
+        DrawSphereEx(
+            {static_cast<float>(light->position.x), static_cast<float>(light->position.y),
+             static_cast<float>(light->position.z)},
+            light->radius, 6, 8,
+            Color{channel(rgb[0], level), channel(rgb[1], level), channel(rgb[2], level), 255});
+    }
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (const auto &[light, level] : lit) {
+        const auto &rgb = light->color;
+        if (light->pool) {
+            // Flaque : sphère aplatie posée au sol, étirée dans l'axe du faisceau.
+            rlPushMatrix();
+            rlTranslatef(static_cast<float>(light->poolCenter.x),
+                         static_cast<float>(light->poolCenter.y),
+                         static_cast<float>(light->poolCenter.z));
+            rlRotatef(-light->poolYaw * 180.0F / std::numbers::pi_v<float>, 0.0F, 1.0F, 0.0F);
+            rlScalef(light->poolHalfWidth, 0.03F, light->poolHalfLength);
+            DrawSphereEx({0.0F, 0.0F, 0.0F}, 1.0F, 8, 16,
+                         Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(48.0F * level)});
+            rlPopMatrix();
+        }
+        DrawSphereEx({static_cast<float>(light->position.x), static_cast<float>(light->position.y),
+                      static_cast<float>(light->position.z)},
+                     light->radius * 3.2F, 6, 10,
+                     Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(120.0F * level)});
+    }
+    EndBlendMode();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
+ * @brief Rassemble les lumières de l'image : feux du train d'après les boîtes des caisses, feux
+ *        des voitures et lanternes des lampadaires.
+ * @param frame Image contenant le matériel roulant, les voitures et les lampadaires.
+ * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
+ * @return Lumières de l'image.
+ */
+std::vector<tinytracks::rendering::NightLight>
+collectNightLights(const tinytracks::rendering::RenderFrame &frame,
+                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds) {
+    namespace rendering = tinytracks::rendering;
+    std::vector<rendering::VehicleBody> bodies;
+    for (const auto &part : frame.rollingStock) {
+        const auto bounds = bodyBounds.find(part.model);
+        if (!isVehicleBody(part.model) || bounds == bodyBounds.end()) {
+            continue;
+        }
+        const BoundingBox &box = bounds->second;
+        bodies.push_back({{part.x, part.y, part.z},
+                          part.yaw,
+                          {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
+                          part.model == tinytracks::simulation::kLocomotiveModelId});
+    }
+    auto lights = rendering::trainLights(bodies);
+    std::vector<rendering::CarLamps> cars;
+    for (const auto &car : frame.cars) {
+        cars.push_back({{car.x, car.y, car.z}, car.yaw, car.length, car.tall, car.braking});
+    }
+    const auto carLamps = rendering::carLights(cars);
+    lights.insert(lights.end(), carLamps.begin(), carLamps.end());
+    lights.insert(lights.end(), frame.lamps.begin(), frame.lamps.end());
+    return lights;
+}
+
+/**
  * @brief Calcule les ombres de contact des caisses les plus proches de la cible de la caméra.
  * @param frame Image contenant le matériel roulant.
  * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
@@ -3213,6 +3304,8 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
         Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports,
                      bridges);
+    // Lumières de nuit (P8.B2), après tous les objets opaques de la scène.
+    drawNightLights(collectNightLights(frame, bodyBounds_), pipeline_.ambience().nightGlow);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }

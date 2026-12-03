@@ -443,10 +443,11 @@ void checkDemo(const tinytracks::railway::RailCatalog &catalog) {
             return rail.type.value == type;
         });
     };
-    require(rails.size() == 42 && count("rail.straight") == 2 && count("rail.curve_r40") == 16 &&
-                count("rail.level_crossing") == 2 && count("road.straight") == 15 &&
-                count("road.curve") == 4 && count("road.cross_lights") == 1 &&
-                count("road.tee_stop") == 1 && count("road.roundabout") == 1,
+    require(rails.size() == 46 && count("decor.street_lamp") == 4 && count("rail.straight") == 2 &&
+                count("rail.curve_r40") == 16 && count("rail.level_crossing") == 2 &&
+                count("road.straight") == 15 && count("road.curve") == 4 &&
+                count("road.cross_lights") == 1 && count("road.tee_stop") == 1 &&
+                count("road.roundabout") == 1,
             "roads circuit composition");
     require(!railway::findSupportConflict(catalog, {}, rails.rails()), "no support on the ground");
     // Toutes les pièces sont posables les unes à côté des autres : l'éditeur les accepte.

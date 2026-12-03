@@ -13,6 +13,8 @@ MAX_BULBS = 128
 """Nombre maximal d'ampoules d'un décor lumineux."""
 MAX_DECOR_HEIGHT = 8
 """Hauteur maximale d'un décor, en unités."""
+MAX_NIGHT_LIGHTS = 8
+"""Nombre maximal de lumières de nuit d'un décor (P8.B2)."""
 ROAD_WIDTH = 4
 """Largeur des routes (P8.A2), en unités ; leurs ports ne se raccordent qu'entre routes."""
 ROAD_SHAPES = {"straight": 2, "curve": 2, "cross": 4, "tee": 3, "roundabout": 4}
@@ -275,7 +277,8 @@ def validate(data):
 
 
 def validate_decor(piece, name):
-    """Contrôle un décor : ni port ni route ni état, hauteur, ampoules et boîtier de guirlande."""
+    """Contrôle un décor : ni port ni route ni état, hauteur ; guirlande facultative (ampoules et
+    boîtier) et lumières de nuit facultatives (P8.B2), dans la hauteur du décor."""
     for field in ("ports", "routes", "mobile_nodes"):
         require(piece.get(field) == [], f"{name} : {field} interdits pour un décor")
     require("states" not in piece and "initial_state" not in piece, f"{name} : états interdits")
@@ -283,7 +286,18 @@ def validate_decor(piece, name):
     require(type(geometry) is dict and set(geometry) == {"height"} and
             type(geometry["height"]) in (int, float) and
             0 < geometry["height"] <= MAX_DECOR_HEIGHT, f"{name} : hauteur de décor invalide")
+    night = piece.get("night_lights")
+    if night is not None:
+        require(type(night) is list and 1 <= len(night) <= MAX_NIGHT_LIGHTS,
+                f"{name} : lumières de nuit invalides")
+        for light in night:
+            require(type(light) is list and len(light) == 3 and
+                    all(type(v) in (int, float) and math.isfinite(v) for v in light) and
+                    abs(light[0]) <= 64 and abs(light[2]) <= 64 and
+                    0 < light[1] <= geometry["height"], f"{name} : lumière de nuit hors du décor")
     lights = piece.get("lights")
+    if lights is None:
+        return
     require(type(lights) is dict and set(lights) == {"bulbs", "switch"}, f"{name} : lumières invalides")
     bulbs = lights["bulbs"]
     require(type(bulbs) is list and 1 <= len(bulbs) <= MAX_BULBS, f"{name} : ampoules invalides")

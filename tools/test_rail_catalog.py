@@ -31,7 +31,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 26
+    assert validate(data) == 27
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -81,7 +81,8 @@ def main():
         lambda d: decor(d)["ports"].append(copy.deepcopy(d["pieces"][0]["ports"][0])),
         lambda d: decor(d)["routes"].append({"id": "main", "from": "entry", "to": "exit",
                                              "state": "always"}),
-        lambda d: decor(d).pop("lights"),
+        # Guirlande facultative (P8.B2) mais complète : boîtier exigé avec les ampoules.
+        lambda d: decor(d)["lights"].pop("switch"),
         lambda d: decor(d)["lights"].update(bulbs=[]),
         lambda d: decor(d)["lights"]["bulbs"].append([0.0, 99.0, 0.0]),
         lambda d: decor(d)["lights"]["bulbs"].append([0.0, float("nan"), 0.0]),
@@ -136,6 +137,10 @@ def main():
         lambda d: road(d, "road.tee_stop")["lanes"][0].update(control="light", axis=0),
         lambda d: road(d, "road.tee_stop")["lanes"][4].update(gate=99.0),
         lambda d: d["pieces"][0].update(lanes=copy.deepcopy(road(d, "road.straight")["lanes"])),
+        # Lampadaire (P8.B2) : lumière de nuit dans la hauteur du décor, liste non vide.
+        lambda d: road(d, "decor.street_lamp")["night_lights"][0].__setitem__(1, 9.0),
+        lambda d: road(d, "decor.street_lamp").update(night_lights=[]),
+        lambda d: road(d, "decor.street_lamp")["night_lights"][0].__setitem__(0, float("nan")),
     ]
     for index, mutate in enumerate(cases):
         sample = copy.deepcopy(data)
@@ -148,10 +153,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 26
+    assert validate(sample) == 27
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 26
+    assert validate(descending) == 27
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -200,7 +205,7 @@ def main():
     assert tree["family"] == "decor" and tree["ports"] == [] and tree["routes"] == []
     assert len(tree["lights"]["bulbs"]) == 40
     assert all(0 < bulb[1] < tree["geometry"]["height"] for bulb in tree["lights"]["bulbs"])
-    print(f"Catalogue : 26 définitions valides dont la rampe, sept courbes R32 à R120, le sapin, douze routes et le passage à niveau, rampe de test acceptée, "
+    print(f"Catalogue : 27 définitions valides dont la rampe, sept courbes R32 à R120, le sapin, le lampadaire, douze routes et le passage à niveau, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

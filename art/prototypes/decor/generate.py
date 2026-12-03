@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """@file generate.py
-@brief Produit le sapin de Noël décoratif (P8.A1) et les positions de ses ampoules.
+@brief Produit les décors posables : le sapin de Noël (P8.A1) et les positions de ses ampoules,
+le lampadaire (P8.B2) et la position de sa lanterne.
 
 Modèle original au style « jouet en briques » : pot rouge cerclé d'or, tronc, quatre étages de
 feuillage à facettes, étoile dorée lumineuse, fil de guirlande en spirale et boîtier de
@@ -8,8 +9,12 @@ guirlande au pied du sapin. Les ampoules ne sont pas dans le GLB : le jeu les de
 colore à chaque image. Leurs positions, calculées ici sur la même spirale que le fil, sont
 écrites dans `assets/rail_catalog.json` (option `--catalog`), seule source lue par le jeu.
 
-Repère : 1 unité = 64 mm, Y vers le haut, sol du plateau à Y = 0, origine au centre du pot ;
-le boîtier de guirlande est du côté +X.
+Le lampadaire est un réverbère jouet vert sapin à lanterne vitrée ; la nuit, le jeu allume sa
+lanterne et pose une flaque de lumière au sol. La position de la lumière (`night_lights`) est
+écrite dans le catalogue.
+
+Repère : 1 unité = 64 mm, Y vers le haut, sol du plateau à Y = 0, origine au centre du pot ou du
+pied ; le boîtier de guirlande du sapin est du côté +X.
 """
 import argparse
 import json
@@ -55,6 +60,23 @@ FOOTPRINT_RADIUS = 1.45
 """Rayon de l'octogone d'empreinte au sol : couvre le feuillage en surplomb et le boîtier."""
 TRIANGLE_BUDGET = 3000
 """Budget de triangles du modèle."""
+
+LAMP_ID = 'decor.street_lamp'
+"""Identifiant catalogue du lampadaire."""
+LAMP_POLE_TOP = 2.4
+"""Hauteur du haut du mât, sous la lanterne."""
+LAMP_GLASS = (2.44, 2.78)
+"""Bas et haut de la vitre de la lanterne."""
+LAMP_FOOTPRINT = .5
+"""Rayon de l'octogone d'empreinte du lampadaire."""
+LAMP_PALETTE = {
+    'iron': ('#2f4a3a', .35, .45),
+    'brass': ('#e0b341', .7, .35),
+    'glass': ('#fff0c4', .0, .2),
+}
+"""Couleurs originales du lampadaire : (couleur, métal, rugosité) par rôle."""
+LAMP_EMISSIVE = {'glass': [1., .86, .55]}
+"""Rôles lumineux du lampadaire et leur couleur émissive."""
 
 PALETTE = {
     'pot': ('#c4281c', .0, .5),
@@ -220,11 +242,62 @@ def tree():
     return scene, triangles
 
 
-def footprint():
+def footprint(radius=FOOTPRINT_RADIUS):
     """Octogone d'empreinte au sol, sommets (X, Z) dans le sens trigonométrique."""
-    return [[round(FOOTPRINT_RADIUS * math.cos(math.pi / 8 + k * math.pi / 4), 6),
-             round(FOOTPRINT_RADIUS * math.sin(math.pi / 8 + k * math.pi / 4), 6)]
+    return [[round(radius * math.cos(math.pi / 8 + k * math.pi / 4), 6),
+             round(radius * math.sin(math.pi / 8 + k * math.pi / 4), 6)]
             for k in range(8)]
+
+
+def lamp_material(role):
+    """Retourne le matériau PBR d'un rôle du lampadaire."""
+    color, metal, rough = LAMP_PALETTE[role]
+    rgba = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)] + [1.]
+    return tm.visual.material.PBRMaterial(name=role, baseColorFactor=rgba, metallicFactor=metal,
+                                          roughnessFactor=rough,
+                                          emissiveFactor=LAMP_EMISSIVE.get(role))
+
+
+def lamp_light():
+    """Centre de la lumière du lampadaire, au milieu de la vitre de la lanterne."""
+    return [0., round((LAMP_GLASS[0] + LAMP_GLASS[1]) / 2, 6), 0.]
+
+
+def street_lamp():
+    """Construit la scène du lampadaire : pied octogonal, mât et bagues dorées, lanterne vitrée
+    à toit pyramidal et fleuron."""
+    parts = {role: [] for role in LAMP_PALETTE}
+    parts['iron'].append(frustum(0., .2, .24, .16, 8, math.pi / 8))
+    parts['iron'].append(frustum(.2, LAMP_POLE_TOP, .065, .055, 10))
+    for y in (.24, 1.2, LAMP_POLE_TOP - .06):
+        parts['brass'].append(frustum(y, y + .05, .09, .09, 10))
+    low, high = LAMP_GLASS
+    parts['iron'].append(tm.creation.box(extents=[.36, .05, .36],
+                                         transform=tm.transformations.translation_matrix(
+                                             [0., low - .02, 0.])))
+    parts['glass'].append(tm.creation.box(extents=[.26, high - low, .26],
+                                          transform=tm.transformations.translation_matrix(
+                                              [0., (low + high) / 2, 0.])))
+    # Montants d'angle de la lanterne.
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            parts['iron'].append(tm.creation.box(
+                extents=[.035, high - low, .035],
+                transform=tm.transformations.translation_matrix(
+                    [sx * .135, (low + high) / 2, sz * .135])))
+    parts['iron'].append(frustum(high, high + .2, .27, 0., 4, math.pi / 4))
+    finial = tm.creation.icosphere(subdivisions=1, radius=.05)
+    finial.apply_translation([0., high + .22, 0.])
+    parts['brass'].append(finial)
+    scene = tm.Scene()
+    triangles = 0
+    for role, meshes in parts.items():
+        mesh = tm.util.concatenate(meshes)
+        mesh.visual = tm.visual.TextureVisuals(material=lamp_material(role))
+        mesh.unmerge_vertices()
+        triangles += len(mesh.faces)
+        scene.add_geometry(mesh, node_name=f'lamp.{role}', geom_name=f'lamp.{role}')
+    return scene, triangles
 
 
 def update_catalog(path):
@@ -237,6 +310,13 @@ def update_catalog(path):
         'switch': [SWITCH_CENTER[0], SWITCH_CENTER[1]],
     }
     piece['geometry'] = {'height': round(STAR_CENTER + STAR_RADIUS, 6)}
+    lamp = {'id': LAMP_ID, 'family': 'decor', 'name_key': LAMP_ID, 'pivot': [0, 0],
+            'model': 'assets/models/decor_street_lamp.glb',
+            'thumbnail': 'assets/thumbnails/decor_street_lamp.png',
+            'geometry': {'height': round(LAMP_GLASS[1] + .27, 6)}, 'ports': [], 'routes': [],
+            'mobile_nodes': [], 'footprint': footprint(LAMP_FOOTPRINT),
+            'night_lights': [lamp_light()]}
+    data['pieces'] = [p for p in data['pieces'] if p['id'] != LAMP_ID] + [lamp]
     path.write_text(json.dumps(data, indent=4, ensure_ascii=False) + '\n', encoding='utf-8',
                     newline='\n')
 
@@ -260,6 +340,15 @@ def main():
     scene.export(args.output / 'decor_xmas_tree.glb', include_normals=True)
     print(f'decor_xmas_tree {triangles} triangles ; hauteur {high[1]:.3f} ; '
           f'portée {reach:.3f} ; {BULB_COUNT} ampoules', flush=True)
+    lamp, lamp_triangles = street_lamp()
+    low, high = lamp.bounds
+    assert abs(low[1]) < 1e-9, 'le lampadaire doit poser au sol'
+    assert lamp_triangles < TRIANGLE_BUDGET, f'{lamp_triangles} triangles'
+    lamp_reach = max(math.hypot(x, z) for x, _, z in lamp.to_geometry().vertices)
+    assert lamp_reach <= LAMP_FOOTPRINT * math.cos(math.pi / 8), 'lampadaire hors empreinte'
+    lamp.export(args.output / 'decor_street_lamp.glb', include_normals=True)
+    print(f'decor_street_lamp {lamp_triangles} triangles ; hauteur {high[1]:.3f} ; '
+          f'portée {lamp_reach:.3f}', flush=True)
     if args.catalog:
         update_catalog(args.catalog)
 

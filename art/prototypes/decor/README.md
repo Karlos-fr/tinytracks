@@ -1,4 +1,4 @@
-# Décors — générateur (P8.A1)
+# Décors — générateur (P8.A1, P8.B2)
 
 ## Sapin de Noël lumineux
 
@@ -20,3 +20,16 @@ Reproduction, depuis la racine du dépôt :
 ```sh
 python art/prototypes/decor/generate.py assets/models --catalog assets/rail_catalog.json
 ```
+
+## Lampadaire (P8.B2)
+
+| Ressource | Valeur |
+|---|---|
+| Identifiant | `decor.street_lamp` (famille `decor` du catalogue `assets/rail_catalog.json`) |
+| Fichier | `assets/models/decor_street_lamp.glb` (330 triangles ; matières `iron` vert sapin, `brass`, `glass` émissive) |
+| Origine | modèle original TinyTracks produit par `generate.py` (même script que le sapin) ; aucune géométrie externe |
+| Paramètres | constantes `LAMP_*` de `generate.py` : pied octogonal, mât jusqu'à 2,4, trois bagues dorées, lanterne vitrée de 2,44 à 2,78, toit pyramidal et fleuron ; hauteur hors tout 3,05 ; empreinte octogonale de rayon 0,5 |
+| Licence | comme le sapin : modèle 3D original hors de la concession PolyForm Noncommercial ; script sous PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
+
+- **Lumière** : elle n'est pas dans le GLB. `generate.py --catalog` écrit le centre de la lanterne (`night_lights`) ; la nuit, le jeu l'allume (lumière orangée et halo) et pose une flaque de lumière ronde au sol (`rendering/vehicle_lights`).
+- Le décor n'a pas de guirlande : `lights` est facultatif depuis P8.B2.

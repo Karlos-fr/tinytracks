@@ -103,4 +103,22 @@ std::vector<core::Vec3> decorBulbPositions(const CatalogPiece &piece, RailPose p
     return positions;
 }
 
+/**
+ * @brief Calcule les positions monde des lumières de nuit d'un décor posé.
+ * @param piece Définition du décor.
+ * @param pose Pose de l'instance (position, cap et altitude).
+ * @return Positions en unités du monde, Y vers le haut ; vide sans lumière de nuit.
+ */
+std::vector<core::Vec3> decorNightLightPositions(const CatalogPiece &piece, RailPose pose) {
+    std::vector<core::Vec3> positions;
+    const double originX = static_cast<double>(pose.x) / static_cast<double>(kPoseScale);
+    const double originZ = static_cast<double>(pose.z) / static_cast<double>(kPoseScale);
+    const double base = plateHeight(static_cast<double>(pose.altitude));
+    for (const auto &light : piece.nightLights) {
+        const auto turned = rotateRailPoint({light[0], light[2]}, pose.heading);
+        positions.push_back({originX + turned.x, base + light[1], originZ + turned.z});
+    }
+    return positions;
+}
+
 } // namespace tinytracks::railway
