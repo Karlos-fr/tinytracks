@@ -317,7 +317,7 @@ void checkSpans(const railway::RailCatalog &catalog) {
     }
     const auto longSpan = railway::computeBridgeLayout(catalog, rails);
     require(longSpan.spanCount == 1 && longSpan.decks.size() == 40 &&
-                longSpan.abutments.size() == 2 && longSpan.supports.empty() &&
+                longSpan.abutments.size() == 11 && longSpan.supports.empty() &&
                 panelOf(longSpan.decks.front()) == TrussPanel::End &&
                 panelOf(longSpan.decks.back()) == TrussPanel::Exit &&
                 std::ranges::all_of(longSpan.decks.begin() + 1, longSpan.decks.end() - 1,
@@ -644,6 +644,110 @@ void checkEdits(const railway::RailCatalog &catalog) {
 }
 
 /**
+ * @brief Positions Z des piles intermédiaires d'un pont de n droits le long de -Z.
+ * @param catalog Catalogue réel.
+ * @param count Nombre de droits, tous pontés, à 40 plaques.
+ * @return Z des piles intermédiaires, dans l'ordre de l'habillage.
+ */
+std::vector<double> intermediateZ(const railway::RailCatalog &catalog, std::size_t count) {
+    auto rails = line(catalog, count, 40);
+    for (auto &rail : rails) {
+        rail.bridged = true;
+    }
+    const auto layout = railway::computeBridgeLayout(catalog, rails);
+    std::vector<double> result;
+    std::size_t ends = 0;
+    for (const auto &abutment : layout.abutments) {
+        if (abutment.intermediate) {
+            require(railway::pierHeight(abutment.altitude) == 37 &&
+                        std::abs(abutment.point.x) < 1e-9,
+                    "intermediate pier under the track, A - 3 high");
+            result.push_back(abutment.point.z);
+        } else {
+            ++ends;
+        }
+    }
+    require(ends == 2 && layout.supports.empty(), "two end piers, no automatic support");
+    return result;
+}
+
+/**
+ * @brief Vérifie les piles intermédiaires des longues portées (P6.K) : répartition, boucle,
+ *        treillis continu et collisions.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkIntermediatePiers(const railway::RailCatalog &catalog) {
+    const auto near = [](std::span<const double> values, std::initializer_list<double> expected) {
+        if (values.size() != expected.size()) {
+            return false;
+        }
+        return std::ranges::equal(values, expected,
+                                  [](double a, double b) { return std::abs(a - b) < 1e-6; });
+    };
+    // Raccord après le droit m (compté depuis 1) en Z = -2m.
+    require(intermediateZ(catalog, 4).empty(), "four rails need no intermediate pier");
+    require(near(intermediateZ(catalog, 5), {-6.0}), "five rails: one pier after the third");
+    require(near(intermediateZ(catalog, 8), {-8.0}), "eight rails: one pier in the middle");
+    require(near(intermediateZ(catalog, 9), {-6.0, -12.0}), "nine rails: three spans of three");
+    require(near(intermediateZ(catalog, 40),
+                 {-8.0, -16.0, -24.0, -32.0, -40.0, -48.0, -56.0, -64.0, -72.0}),
+            "forty rails: a pier every four rails");
+
+    // Treillis continu : les panneaux ne changent pas au-dessus d'une pile intermédiaire.
+    auto rails = line(catalog, 8, 40);
+    for (auto &rail : rails) {
+        rail.bridged = true;
+    }
+    const auto layout = railway::computeBridgeLayout(catalog, rails);
+    require(std::ranges::all_of(layout.decks.begin() + 1, layout.decks.end() - 1,
+                                [](const railway::BridgeDeck &deck) {
+                                    return !deck.entryAbutment && !deck.exitAbutment;
+                                }),
+            "the truss runs continuously over the intermediate pier");
+
+    // Collision : une voie au sol sous la pile intermédiaire est refusée, à côté acceptée.
+    const auto bridged = placedList(rails);
+    const auto underPier =
+        railway::preparePlacement(catalog, bridged, kStraight, pose(-1.0, -8.0, 0, 8));
+    require(!underPier && underPier.error() == railway::RailEditError::SupportConflict,
+            "a ground track through an intermediate pier is refused");
+    require(
+        railway::preparePlacement(catalog, bridged, kStraight, pose(-1.0, -6.0, 0, 8)).has_value(),
+        "a ground track between two piers is accepted");
+    auto withTrack = line(catalog, 8, 40);
+    withTrack.push_back(groundAcross(-8.0, 99));
+    std::vector<railway::PlacedRail> keep{withTrack.back()};
+    withTrack.pop_back();
+    for (auto &rail : withTrack) {
+        rail.bridged = true;
+    }
+    const auto refused = railway::checkBridgeChange(catalog, keep, withTrack);
+    require(!refused && refused.error() == railway::BridgeError::PierConflict,
+            "a bridge whose intermediate pier lands on a lower track is refused");
+
+    // Boucle de seize courbes R40 entièrement pontée : aucun about, quatre piles régulières.
+    const std::vector<core::TypeId> ring(16, kCurve);
+    rails = chain(catalog, ring, 40);
+    for (auto &rail : rails) {
+        rail.bridged = true;
+    }
+    const auto loop = railway::computeBridgeLayout(catalog, rails);
+    require(loop.spanCount == 1 && loop.abutments.size() == 4 &&
+                std::ranges::all_of(
+                    loop.abutments,
+                    [](const railway::BridgeAbutment &abutment) { return abutment.intermediate; }),
+            "a bridged loop rests on four intermediate piers");
+    for (std::size_t index = 0; index < loop.abutments.size(); ++index) {
+        for (std::size_t other = index + 1; other < loop.abutments.size(); ++other) {
+            const auto &a = loop.abutments[index].point;
+            const auto &b = loop.abutments[other].point;
+            require(std::hypot(a.x - b.x, a.z - b.z) > 4.0, "loop piers spread around the ring");
+        }
+    }
+}
+
+/**
  * @brief Vérifie le circuit de recette du pont et la tuile de la barre d'outils.
  * @param catalog Catalogue réel.
  * @return Aucun (void).
@@ -735,9 +839,12 @@ int main(int argc, char **argv) {
         checkCollisions(catalog);
         checkToggle(catalog);
         checkEdits(catalog);
+        checkIntermediatePiers(catalog);
         checkDemoAndToolbar(catalog);
-        std::cout << "Bridge: piers 0-320, eligibility, spans and abutments, truss panels, "
-                     "collisions, clearance, toggle, move, paste, removal, demo, toolbar: PASS\n";
+        std::cout
+            << "Bridge: piers 0-320, eligibility, spans and abutments, truss panels, "
+               "collisions, clearance, toggle, move, paste, removal, intermediate piers, demo, "
+               "toolbar: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

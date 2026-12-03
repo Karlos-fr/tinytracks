@@ -577,7 +577,8 @@ void drawBridgeAbutments(const tinytracks::rendering::RenderFrame &frame,
             painter.drawModel(*model, placement(position, pierAngle, {1.0F, 1.0F, 1.0F}), WHITE,
                               DrawStyle::GroundLit);
         }
-        if (bridges.end != nullptr) {
+        // Une pile intermédiaire (P6.K) porte le tablier continu : pas d'extrémité de pont.
+        if (bridges.end != nullptr && !abutment.intermediate) {
             const unsigned turn =
                 (abutment.heading + railway::kHeadingCount / 2) % railway::kHeadingCount;
             const Vector3 position{x, static_cast<float>(railway::plateHeight(abutment.altitude)),

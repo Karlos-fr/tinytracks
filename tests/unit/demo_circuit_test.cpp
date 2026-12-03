@@ -233,18 +233,22 @@ void checkConcentric(const tinytracks::railway::RailCatalog &catalog) {
         require(rail.bridged == (r56 && sumX > 0.0), "only the east R56 half is bridged");
     }
 
-    // Une portée de huit courbes R56, une pile de 37 plaques à chaque about (X = 6, Z = ±7).
+    // Une portée de huit courbes R56, une pile de 37 plaques à chaque about (X = 6, Z = ±7) et
+    // une pile intermédiaire au sommet du demi-cercle (X = 13, Z = 0), après la quatrième courbe.
     const auto layout = railway::computeBridgeLayout(catalog, rails.rails());
-    require(layout.spanCount == 1 && layout.decks.size() == 8 && layout.abutments.size() == 2,
+    require(layout.spanCount == 1 && layout.decks.size() == 8 && layout.abutments.size() == 3,
             "one eight-curve span");
     for (const auto &deck : layout.decks) {
         require(deck.kind == railway::BridgeDeckKind::CurveR56, "R56 deck kind");
     }
     for (const auto &abutment : layout.abutments) {
+        const bool ends = std::abs(abutment.point.x - 6.0) < 1e-5 &&
+                          std::abs(std::abs(abutment.point.z) - 7.0) < 1e-5;
+        const bool middle =
+            std::abs(abutment.point.x - 13.0) < 1e-5 && std::abs(abutment.point.z) < 1e-5;
         require(railway::pierHeight(abutment.altitude) == 37 &&
-                    std::abs(abutment.point.x - 6.0) < 1e-5 &&
-                    std::abs(std::abs(abutment.point.z) - 7.0) < 1e-5,
-                "piers at both ends of the R56 half circle");
+                    (abutment.intermediate ? middle : ends),
+                "piers at both ends of the R56 half circle and at its apex");
     }
     require(!railway::findSupportConflict(catalog, {}, rails.rails()),
             "a support or a pier cuts the inner oval");

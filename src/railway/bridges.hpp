@@ -59,6 +59,11 @@ inline constexpr double kPierHalfWidth{0.84};
 
 /** @brief Demi-profondeur du pied de pile, le long de la voie (Z local), en unités. */
 inline constexpr double kPierHalfDepth{0.32};
+/**
+ * @brief Nombre maximal de rails pontés entre deux appuis (P6.K) : au-delà, la portée reçoit des
+ *        piles intermédiaires régulièrement réparties sur ses raccords internes.
+ */
+inline constexpr std::size_t kBridgePierSpanRails{4};
 
 /**
  * @brief Donne la séparation verticale minimale entre deux voies superposées.
@@ -321,13 +326,21 @@ struct BridgeAbutment {
      *        ne sont jamais en conflit avec la pile.
      */
     std::vector<std::size_t> owners;
+    /**
+     * @brief Vrai pour une pile intermédiaire (P6.K), sous un raccord interne d'une longue
+     *        portée : pas d'extrémité de pont, le tablier et le treillis continuent au-dessus.
+     */
+    bool intermediate{};
 };
 
 /** @brief Habillage complet des ponts d'un ensemble de pièces. */
 struct BridgeLayout {
     /** @brief Rails pontés, dans l'ordre de la liste. */
     std::vector<BridgeDeck> decks;
-    /** @brief Ports d'about, une pile et une extrémité chacun, dans l'ordre des supports. */
+    /**
+     * @brief Piles : d'abord les ports d'about (une pile et une extrémité chacun, dans l'ordre des
+     *        supports), puis les piles intermédiaires des longues portées.
+     */
     std::vector<BridgeAbutment> abutments;
     /** @brief Supports automatiques restants (aucun sous un port de rail ponté). */
     std::vector<SupportSite> supports;
@@ -341,8 +354,10 @@ struct BridgeLayout {
  * Les supports sont ceux de computeSupports : un site qui porte un port de rail ponté actif
  * (bridgeActive) est supprimé. S'il porte deux ports pontés, c'est un raccord interne et les deux
  * rails appartiennent à la même portée ; s'il n'en porte qu'un, c'est un port d'about, qui reçoit
- * une pile (et une extrémité dans le style bois). Les portées sont numérotées dans l'ordre de
- * leur premier rail. Les index désignent la liste donnée, si bien que des identifiants
+ * une pile (et une extrémité dans le style bois). Une portée de plus de kBridgePierSpanRails
+ * rails reçoit des piles intermédiaires sur ses raccords internes, réparties pour qu'aucune
+ * travée n'en dépasse kBridgePierSpanRails ; une portée refermée en boucle (sans about) en reçoit
+ * au moins une. Les portées sont numérotées dans l'ordre de leur premier rail. Les index désignent la liste donnée, si bien que des identifiants
  * provisoires en double (collage) restent sans ambiguïté.
  * @param catalog Catalogue partagé contenant ports et routes.
  * @param rails Pièces posées ou hypothétiques, dans un ordre stable.
