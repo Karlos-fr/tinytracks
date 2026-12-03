@@ -17,19 +17,6 @@
 namespace {
 
 /**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue à parcourir.
- * @param id Identifiant stable demandé.
- * @return Pointeur non propriétaire ou nullptr.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
-
-/**
  * @brief Calcule l'état « pont actif » de chaque pièce d'une liste.
  * @param catalog Catalogue partagé.
  * @param rails Pièces, dans l'ordre stable de la liste.
@@ -42,7 +29,7 @@ std::vector<bool> activeBridges(const tinytracks::railway::RailCatalog &catalog,
         if (!rails[index].bridged) {
             continue;
         }
-        const auto *piece = findPiece(catalog, rails[index].type.value);
+        const auto *piece = findCatalogPiece(catalog, rails[index].type.value);
         active[index] = piece != nullptr && tinytracks::railway::bridgeActive(*piece, rails[index]);
     }
     return active;
@@ -62,7 +49,7 @@ bool carriesBridge(const tinytracks::railway::SupportSite &site, const std::vect
 
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -331,7 +318,7 @@ BridgeLayout computeBridgeLayout(const RailCatalog &catalog, std::span<const Pla
         const auto &site = sites[siteIndex];
         const auto owner = site.portOwners[port];
         const auto &rail = rails[owner];
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         const auto local = std::ranges::find(piece->ports, site.ports[port].port, &CatalogPort::id);
         if (local == piece->ports.end()) {
             continue;
@@ -348,26 +335,13 @@ BridgeLayout computeBridgeLayout(const RailCatalog &catalog, std::span<const Pla
         if (!active[index]) {
             continue;
         }
-        const auto *piece = findPiece(catalog, rails[index].type.value);
+        const auto *piece = findCatalogPiece(catalog, rails[index].type.value);
         const auto kind = bridgeEligibility(*piece, rails[index].pose);
         layout.decks.push_back({index, rails[index].id, rails[index].pose, *kind, abutted[index][0],
                                 abutted[index][1], spanIndex(index)});
     }
     addIntermediatePiers(layout, sites, joints);
     return layout;
-}
-
-/**
- * @brief Construit le filtre qui retire les supports automatiques des rails pontés.
- * @param catalog Catalogue partagé, lu pendant l'appel seulement.
- * @param rails Pièces auxquelles s'appliquera computeSupports, lues pendant l'appel seulement.
- * @return Filtre vrai pour un support qui porte un port de rail ponté.
- */
-SupportSuppressor bridgeSuppressor(const RailCatalog &catalog, std::span<const PlacedRail> rails) {
-    auto active = activeBridges(catalog, rails);
-    return [active = std::move(active)](const SupportSite &site) {
-        return carriesBridge(site, active);
-    };
 }
 
 /**

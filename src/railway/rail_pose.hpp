@@ -5,14 +5,13 @@
 #pragma once
 
 #include "railway/altitude.hpp"
-#include "railway/track_geometry.hpp"
 
-#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
-#include <vector>
+#include <optional>
 
-/** @brief Géométrie des pièces à orientations obliques. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Nombre de pas angulaires par tour, dans le sens horaire. */
@@ -25,8 +24,10 @@ inline constexpr double kPoseLimit = 1000000.0;
 inline constexpr double kJoinTolerance = 0.0001;
 /** @brief Limite technique de l'étendue locale d'une pièce. */
 inline constexpr double kLocalLimit = 128.0;
-/** @brief Largeur nominale des traverses des références V4. */
-inline constexpr double kSleeperWidth = 0.60;
+/** @brief Écartement entre axes des deux files de rail, en millièmes d'unité (5 studs LEGO). */
+inline constexpr std::uint32_t kRailGauge = 625;
+/** @brief Hauteur du dessus des rails au-dessus de l'altitude logique, en unités de monde. */
+inline constexpr double kRailTop = 0.10;
 
 // Le tablier en plaques doit rester la hauteur des modèles de rails (dessus du rail).
 static_assert(kDeckPlates * kPlateHeight > kRailTop - 1e-9 &&
@@ -34,9 +35,9 @@ static_assert(kDeckPlates * kPlateHeight > kRailTop - 1e-9 &&
 
 /** @brief Point horizontal en unités de monde, hors grille. */
 struct RailPoint {
-    /** @brief Coordonnée X. */
+    /** @brief Abscisse X en unités de monde (vers l'est). */
     double x{};
-    /** @brief Coordonnée Z. */
+    /** @brief Ordonnée Z en unités de monde (vers le sud ; -Z est le cap 0). */
     double z{};
 };
 
@@ -201,67 +202,6 @@ struct RailPort {
     }
     const auto placed = positionPort(local, *pose);
     return placed && portsMeet(*placed, target) ? pose : std::nullopt;
-}
-
-/**
- * @brief Calcule le port de sortie d'un arc circulaire tangent à -Z à son entrée.
- * @param radius Rayon de l'axe de voie, strictement positif.
- * @param steps Angle signé en pas de 11,25 degrés, positif vers la droite.
- * @return Port local de sortie ou absence de valeur si les paramètres sont invalides.
- */
-[[nodiscard]] inline std::optional<RailPort> arcExit(double radius, int steps) noexcept {
-    if (!std::isfinite(radius) || radius <= 0 || radius > kLocalLimit / 2 || steps == 0 ||
-        steps < -16 || steps > 16) {
-        return std::nullopt;
-    }
-    const double angle = std::abs(steps) * (2.0 * std::numbers::pi / kHeadingCount);
-    const double x = radius * (1 - std::cos(angle));
-    return RailPort{{steps > 0 ? x : -x, -radius * std::sin(angle)},
-                    0,
-                    static_cast<unsigned>((steps + static_cast<int>(kHeadingCount)) %
-                                          static_cast<int>(kHeadingCount))};
-}
-
-/**
- * @brief Énumère les zones couvertes par l'enveloppe englobante d'une pièce tournée.
- * @param outline Sommets locaux d'une enveloppe conservatrice des rails et traverses.
- * @param pose Pose du pivot.
- * @return Zones candidates ordonnées ou absence pour des coordonnées invalides.
- */
-[[nodiscard]] inline std::optional<std::vector<world::ZoneCoord>>
-footprintZones(std::span<const RailPoint> outline, RailPose pose) {
-    if (!validPose(pose) || outline.empty() || outline.size() > 4096) {
-        return std::nullopt;
-    }
-    double minX = std::numeric_limits<double>::infinity();
-    double minZ = minX;
-    double maxX = -minX;
-    double maxZ = -minX;
-    for (const auto point : outline) {
-        if (!bounded(point, kLocalLimit)) {
-            return std::nullopt;
-        }
-        const auto rotated = rotateRailPoint(point, pose.heading);
-        minX = std::min(minX, rotated.x);
-        minZ = std::min(minZ, rotated.z);
-        maxX = std::max(maxX, rotated.x);
-        maxZ = std::max(maxZ, rotated.z);
-    }
-    // Les cellules sont centrées sur les entiers ; la frontière 15,5 sépare les zones 0 et 1.
-    // Une marge conservatrice évite de perdre une zone au contact d'une frontière.
-    const auto zone = [](double position) {
-        return world::zoneIndex(static_cast<std::int32_t>(std::floor(position + .5)));
-    };
-    const double x = static_cast<double>(pose.x) / kPoseScale;
-    const double z = static_cast<double>(pose.z) / kPoseScale;
-    std::vector<world::ZoneCoord> result;
-    for (auto ix = zone(x + minX - kJoinTolerance); ix <= zone(x + maxX + kJoinTolerance); ++ix) {
-        for (auto iz = zone(z + minZ - kJoinTolerance); iz <= zone(z + maxZ + kJoinTolerance);
-             ++iz) {
-            result.push_back({ix, iz});
-        }
-    }
-    return result;
 }
 
 } // namespace tinytracks::railway

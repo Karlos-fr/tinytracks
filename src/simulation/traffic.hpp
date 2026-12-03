@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-/** @brief Simulation du train et de la circulation, indépendante du rendu. */
+/** @brief Simulation à pas fixes du train et de la circulation, indépendante du rendu. */
 namespace tinytracks::simulation {
 
 /** @brief Modèle de voiture jouet : ses deux ressources et son encombrement. */
@@ -71,7 +71,8 @@ inline constexpr double kBusSpeedFactor{0.85};
  *        sous la pluie et encore moins sous la neige.
  * @param rain Intensité de la pluie, de 0 à 1.
  * @param snow Intensité de la neige, de 0 à 1.
- * @return Facteur appliqué à la vitesse de croisière, de 0,5 à 1 (1 par beau temps).
+ * @return Facteur appliqué à la vitesse naturelle de chaque trajet (speedLimit × tempérament
+ *         du conducteur), de 0,5 à 1 (1 par beau temps).
  */
 [[nodiscard]] double weatherCaution(double rain, double snow) noexcept;
 
@@ -273,7 +274,8 @@ public:
 
     /**
      * @brief Fixe la prudence des conducteurs (P8.B4).
-     * @param factor Facteur de la vitesse de croisière, borné à [0,5, 1] ; non fini : 1.
+     * @param factor Facteur de la vitesse naturelle des trajets (speedLimit × tempérament),
+     *        borné à [0,5, 1] ; non fini : 1.
      * @return Aucun (void).
      */
     void setCaution(double factor) noexcept;
@@ -329,17 +331,17 @@ public:
 private:
     /** @brief Signature d'une pièce routière posée, pour détecter un changement du circuit. */
     struct PieceKey {
-        /** @brief Identifiant de l'instance. */
+        /** @brief Valeur de l'identifiant d'instance (core::InstanceId). */
         std::uint64_t id{};
-        /** @brief Type de la pièce. */
+        /** @brief Identifiant catalogue de la pièce, par exemple « road.straight ». */
         std::string type;
-        /** @brief Abscisse quantifiée. */
+        /** @brief Abscisse du pivot en millionièmes d'unité (RailPose::x). */
         std::int64_t x{};
-        /** @brief Ordonnée quantifiée. */
+        /** @brief Ordonnée Z du pivot en millionièmes d'unité (RailPose::z). */
         std::int64_t z{};
-        /** @brief Altitude en plaques. */
+        /** @brief Altitude du pivot en plaques (RailPose::altitude). */
         railway::Plates altitude{};
-        /** @brief Cap. */
+        /** @brief Cap en pas de 11,25 degrés, de 0 à 31 (RailPose::heading). */
         unsigned heading{};
 
         /**
@@ -411,13 +413,19 @@ private:
      */
     std::size_t randomModel();
 
-    /** @brief Trajets du graphe. */
+    /**
+     * @brief Trajets monde des pièces posées et demi-tours des impasses ; TrafficCar::lane et
+     *        TrafficLane::next sont des index dans ce tableau, reconstruit avec le circuit.
+     */
     std::vector<TrafficLane> lanes_;
-    /** @brief Voitures en circulation. */
+    /** @brief Voitures en circulation, dans l'ordre d'ajout (au plus kMaxCars). */
     std::vector<TrafficCar> cars_;
     /** @brief Signature des pièces routières du dernier graphe. */
     std::vector<PieceKey> signature_;
-    /** @brief Conflits des trajets de chaque type de pièce, calculés une fois. */
+    /**
+     * @brief Matrice symétrique des conflits entre trajets, par identifiant de type de pièce,
+     *        calculée une fois par type.
+     */
     std::map<std::string, std::vector<std::vector<bool>>, std::less<>> conflictCache_;
     /** @brief Longueur des trajets du catalogue (demi-tours exclus), en unités. */
     double laneLength_{};
@@ -429,7 +437,7 @@ private:
     std::size_t manualModel_{};
     /** @brief État du générateur pseudo-aléatoire. */
     std::uint64_t seed_{0x9E3779B97F4A7C15ULL};
-    /** @brief Facteur de la vitesse de croisière dû à la météo, 1 par beau temps. */
+    /** @brief Facteur météo de la vitesse naturelle des trajets, de 0,5 à 1 (1 par beau temps). */
     double caution_{1.0};
 };
 

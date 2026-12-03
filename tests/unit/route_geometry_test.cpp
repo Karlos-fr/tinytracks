@@ -6,6 +6,8 @@
 #include "railway/route_geometry.hpp"
 #include "require_value.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>

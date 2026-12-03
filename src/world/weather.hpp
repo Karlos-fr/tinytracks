@@ -1,15 +1,15 @@
 /**
  * @file weather.hpp
  * @brief Déclare la météo du monde (P8.B4) : beau temps, pluie ou neige, choisis par le joueur
- *        ou en épisodes automatiques à graine fixe, avec leurs fondus, la neige qui tient au sol,
- *        le sol mouillé qui sèche et le vent qui pousse pluie et flocons. Sans dépendance au
- *        rendu.
+ *        ou en épisodes automatiques à graine fixe, avec leurs fondus, la neige tenue sur le dessus
+ *        des objets, le sol mouillé qui sèche et le vent qui pousse pluie et flocons. Sans
+ *        dépendance au rendu.
  */
 #pragma once
 
 #include <cstdint>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
+/** @brief Éléments vivants du monde (météo, guirlandes, feux, passages à niveau), sans rendu. */
 namespace tinytracks::world {
 
 /** @brief Temps qu'il fait. */
@@ -38,7 +38,10 @@ enum class WeatherMode : std::uint8_t {
 inline constexpr double kWeatherFadeSeconds{8.0};
 /** @brief Durée pour que la neige recouvre complètement le dessus des objets, en secondes. */
 inline constexpr double kSnowCoverSeconds{60.0};
-/** @brief Durée de la fonte complète de la neige au sol, en secondes. */
+/**
+ * @brief Durée de la fonte complète de la neige tenue sur le dessus des objets, en secondes, par
+ *        temps sec ; la pluie la fait fondre jusqu'à trois fois plus vite.
+ */
 inline constexpr double kSnowMeltSeconds{120.0};
 /** @brief Durée pour que le sol mouillé sèche, en secondes. */
 inline constexpr double kWetDrySeconds{90.0};
@@ -71,13 +74,17 @@ class WeatherController {
 public:
     /**
      * @brief Choisit le pilotage ; en mode manuel, le temps change aussitôt (avec un fondu).
+     *
+     * Passer en mode automatique force le beau temps et tire une éclaircie de 120 à 240 s avant
+     * le premier épisode. Choisir le mode déjà actif ne change rien.
      * @param mode Pilotage voulu.
      * @return Aucun (void).
      */
     void setMode(WeatherMode mode) noexcept;
 
     /**
-     * @brief Fait avancer la météo : épisodes automatiques, fondus, neige au sol, séchage.
+     * @brief Fait avancer la météo : épisodes automatiques, fondus, vent (direction qui oscille,
+     *        force qui suit l'averse, rafales), neige tenue sur le dessus des objets, séchage.
      * @param seconds Durée écoulée, en secondes ; négative ou non finie : rien ne change.
      * @return Aucun (void).
      */
@@ -95,7 +102,7 @@ public:
     /**
      * @brief Donne l'état de la météo.
      * @param none Aucun paramètre.
-     * @return Intensités, neige au sol et sol mouillé.
+     * @return Intensités, neige tenue sur le dessus des objets, sol mouillé et vent.
      */
     [[nodiscard]] const WeatherState &state() const noexcept {
         return state_;

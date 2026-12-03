@@ -1,6 +1,7 @@
 /**
  * @file catalog_showcase.hpp
- * @brief Déclare le petit circuit de présentation construit depuis le catalogue.
+ * @brief Déclare la chaîne de présentation de cinq pièces, construite depuis le catalogue et
+ *        réservée aux tests (éditeur, raccords par ports).
  */
 #pragma once
 
@@ -10,7 +11,7 @@
 #include <cstdint>
 #include <expected>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Échecs possibles lors de la construction de la présentation P2.B. */
@@ -26,7 +27,8 @@ enum class CatalogShowcaseError : std::uint8_t {
 };
 
 /**
- * @brief Assemble les cinq pièces du kit en utilisant uniquement leurs ports catalogue.
+ * @brief Assemble cinq pièces du catalogue (droit, courbe R40, deux aiguillages, croisement) en
+ *        utilisant uniquement leurs ports catalogue.
  * @param catalog Catalogue validé qui fournit géométrie et identifiants stables.
  * @return Liste de cinq rails raccordés ou erreur de cohérence.
  */

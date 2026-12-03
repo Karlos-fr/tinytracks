@@ -1,7 +1,8 @@
 /**
  * @file demo_circuit.hpp
- * @brief Déclare le circuit de démonstration (une boucle qui se recoupe par trois croisements) et
- *        les circuits de recette de développement (aiguillages, étage, rampe, pont, huit).
+ * @brief Déclare les circuits prêts à jouer : la petite ville (circuit par défaut), la boucle à
+ *        trois croisements et les circuits de recette de développement (aiguillages, étage,
+ *        rampe, pont, huit, ovales concentriques, courbes, routes).
  */
 #pragma once
 
@@ -11,12 +12,12 @@
 #include <cstdint>
 #include <expected>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
-/** @brief Circuit chargé au démarrage de la session. */
+/** @brief Circuit chargé au démarrage de la session (Town par défaut). */
 enum class DemoLayout : std::uint8_t {
-    /** @brief Boucle de présentation à trois croisements (circuit par défaut). */
+    /** @brief Boucle de présentation à trois croisements et sa voie de garage. */
     Crossings,
     /** @brief Ovale de recette des aiguillages, réservé au développement. */
     Turnouts,
@@ -83,7 +84,7 @@ enum class DemoCircuitError : std::uint8_t {
  * vers l'ouest, un aiguillage gauche pris en pointe (état initial : voie directe) ouvre une
  * voie de garage hors de la boucle : une courbe R40 qui la redresse puis 5 droits jusqu'à une
  * extrémité libre, la seule du circuit. Le train y entre en marche avant, s'arrête au bout et en
- * ressort en marche arrière (P6.B).
+ * ressort en marche arrière (P6.B). Choisie par la variable TINYTRACKS_DEMO_CIRCUIT=crossings.
  * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40, rail.crossing_90 et
  *        rail.turnout_r40_left.
  * @return Liste des rails raccordés, ou motif d'échec.
@@ -96,7 +97,7 @@ makeDemoCircuit(const RailCatalog &catalog);
  *        avec une voie en impasse.
  *
  * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=turnouts) ; le circuit par défaut
- * reste celui de makeDemoCircuit. Ligne nord parcourue vers l'est : 3 droits, aiguillage gauche
+ * est celui de makeTownDemoCircuit. Ligne nord parcourue vers l'est : 3 droits, aiguillage gauche
  * pris en pointe, 3 droits ; demi-cercle est ; ligne sud vers l'ouest : 2 droits, aiguillage
  * droit pris en talon (entré par sa voie directe), 4 droits ; demi-cercle ouest. Chaque voie
  * déviée est redressée par une courbe R40 puis prolongée par 3 droits vers l'est, à l'extérieur
@@ -113,8 +114,8 @@ makeTurnoutDemoCircuit(const RailCatalog &catalog);
  * @brief Construit le circuit de recette du relief (P6.C) : un ovale posé à un étage
  *        (kStoreyPlates) qui enjambe une ligne droite au sol.
  *
- * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=storey), en attendant la rampe de
- * P6.D qui créera l'altitude en jeu, et les supports de P6.E (l'ovale flotte encore). Ligne nord
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=storey) ; l'ovale en hauteur repose
+ * sur ses supports automatiques. Ligne nord
  * de 6 droits de X = -6 à 6 en Z = -5, cap à l'est ; demi-cercle est de 8 courbes R40 ; ligne
  * sud de 6 droits ; demi-cercle ouest. La ligne au sol, 9 droits en X = -1 de Z = 9 à Z = -9,
  * passe sous les deux lignes droites : leurs empreintes se chevauchent avec la séparation d'un

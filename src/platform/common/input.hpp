@@ -11,9 +11,7 @@
 #include <cmath>
 #include <optional>
 
-/**
- * @brief Contrats et traitements communs aux plateformes.
- */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Entrées brutes échantillonnées par le lanceur. */

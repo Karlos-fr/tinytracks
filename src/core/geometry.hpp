@@ -7,9 +7,7 @@
 #include <cmath>
 #include <optional>
 
-/**
- * @brief Types de données indépendants du moteur graphique.
- */
+/** @brief Types et outils fondamentaux du jeu, sans dépendance au moteur ni aux autres modules. */
 namespace tinytracks::core {
 
 /** @brief Position ou déplacement à deux composantes. */

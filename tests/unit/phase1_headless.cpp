@@ -3,12 +3,12 @@
  * @brief Recette autonome des briques de phase 1 indépendantes des dépendances tierces.
  */
 #include "app/frame_loop.hpp"
+#include "core/flat_board.hpp"
+#include "platform/common/file_services.hpp"
 #include "platform/common/input.hpp"
-#include "platform/desktop/file_services.hpp"
 #include "rendering/camera.hpp"
 #include "rendering/resource_cache.hpp"
 #include "require_value.hpp"
-#include "world/flat_board.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -159,13 +159,13 @@ void checkCamera() {
     require(std::abs(camera.view().target.x) < 1e-8 &&
                 std::abs(camera.view().verticalSize - 12.0) < 1e-8,
             "recenter");
-    camera.setTargetBounds(tinytracks::world::FlatBoard::kHalfExtent);
+    camera.setTargetBounds(tinytracks::core::FlatBoard::kHalfExtent);
     camera.pan({-10000.0, -10000.0}, viewport);
     for (int i = 0; i < 10; ++i) {
         camera.update(0.25);
     }
-    require(std::abs(camera.view().target.x) <= tinytracks::world::FlatBoard::kHalfExtent &&
-                std::abs(camera.view().target.z) <= tinytracks::world::FlatBoard::kHalfExtent,
+    require(std::abs(camera.view().target.x) <= tinytracks::core::FlatBoard::kHalfExtent &&
+                std::abs(camera.view().target.z) <= tinytracks::core::FlatBoard::kHalfExtent,
             "bounded camera target");
     // Le zoom à la molette garde immobile le point du sol situé sous le curseur.
     tinytracks::rendering::CameraController focused;
@@ -181,8 +181,8 @@ void checkCamera() {
             "zoom toward cursor");
     focused.zoomAt(0.3, {std::numeric_limits<double>::quiet_NaN(), 0.0}, viewport);
     require(std::isfinite(focused.view().target.x), "invalid cursor zoom stays finite");
-    require(tinytracks::world::FlatBoard::contains({-64.0, 0.0, 64.0}), "board edges");
-    require(!tinytracks::world::FlatBoard::contains({64.01, 0.0, 0.0}), "outside board");
+    require(tinytracks::core::FlatBoard::contains({-64.0, 0.0, 64.0}), "board edges");
+    require(!tinytracks::core::FlatBoard::contains({64.01, 0.0, 0.0}), "outside board");
 }
 
 /**

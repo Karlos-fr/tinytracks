@@ -313,7 +313,8 @@ std::string_view actionLabelKey(Action action) noexcept {
 }
 
 /**
- * @brief Donne la clé de traduction du libellé d'une touche nommée.
+ * @brief Donne la clé de traduction du libellé d'une touche nommée ; sert aux tests de
+ *        complétude des catalogues (chordLabel lit la même table).
  * @param key Touche examinée.
  * @return Clé « ui.key.<nom> », ou absence pour les touches affichées par leur glyphe.
  */
@@ -424,7 +425,7 @@ ActionChords KeyBindings::chords(Action action) const noexcept {
 }
 
 /**
- * @brief Trouve l'action déclenchée par une combinaison.
+ * @brief Trouve l'action affectée à une combinaison ; point d'inspection des tests.
  * @param chord Combinaison appuyée, avec l'état exact de Ctrl.
  * @return Action affectée, ou absence.
  */
@@ -492,26 +493,6 @@ std::expected<void, BindingError> KeyBindings::clear(Action action, std::size_t 
     }
     table_[static_cast<std::size_t>(action)][slot].reset();
     return {};
-}
-
-/**
- * @brief Rend à une action ses combinaisons par défaut, par échange doux.
- * @param action Action à réinitialiser.
- * @return Aucun (void).
- */
-void KeyBindings::resetAction(Action action) noexcept {
-    if (!knownAction(action)) {
-        return;
-    }
-    const auto defaults = defaultTable()[static_cast<std::size_t>(action)];
-    for (std::size_t slot = 0; slot < kSlotsPerAction; ++slot) {
-        if (defaults[slot]) {
-            // Les valeurs par défaut sont affectables : l'appel ne peut pas échouer.
-            static_cast<void>(assign(action, slot, *defaults[slot]));
-        } else {
-            table_[static_cast<std::size_t>(action)][slot].reset();
-        }
-    }
 }
 
 /**

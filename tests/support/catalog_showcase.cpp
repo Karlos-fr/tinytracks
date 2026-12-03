@@ -1,10 +1,9 @@
 /**
  * @file catalog_showcase.cpp
- * @brief Assemble la présentation des cinq pièces du kit par leurs ports.
+ * @brief Assemble, pour les tests, la chaîne de présentation de cinq pièces par leurs ports.
  */
-#include "catalog_showcase.hpp"
+#include "support/catalog_showcase.hpp"
 
-#include <algorithm>
 #include <array>
 #include <string_view>
 #include <utility>
@@ -28,38 +27,14 @@ constexpr std::array kShowcasePieces{
     ShowcasePiece{"rail.turnout_r40_left", "straight"},
 };
 
-/**
- * @brief Recherche une définition par son identifiant stable.
- * @param catalog Catalogue validé à parcourir linéairement.
- * @param id Identifiant exact de la définition.
- * @return Pointeur non propriétaire ou nullptr.
- */
-[[nodiscard]] const tinytracks::railway::CatalogPiece *
-findPiece(const tinytracks::railway::RailCatalog &catalog, std::string_view id) noexcept {
-    const auto piece =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return piece == catalog.pieces.end() ? nullptr : &*piece;
-}
-
-/**
- * @brief Recherche un port nommé dans une définition.
- * @param piece Définition valide à parcourir.
- * @param id Identifiant exact du port.
- * @return Pointeur non propriétaire ou nullptr.
- */
-[[nodiscard]] const tinytracks::railway::CatalogPort *
-findPort(const tinytracks::railway::CatalogPiece &piece, std::string_view id) noexcept {
-    const auto port = std::ranges::find(piece.ports, id, &tinytracks::railway::CatalogPort::id);
-    return port == piece.ports.end() ? nullptr : &*port;
-}
-
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
- * @brief Assemble les cinq pièces du kit en utilisant uniquement leurs ports catalogue.
+ * @brief Assemble cinq pièces du catalogue (droit, courbe R40, deux aiguillages, croisement) en
+ *        utilisant uniquement leurs ports catalogue.
  * @param catalog Catalogue validé qui fournit géométrie et identifiants stables.
  * @return Liste de cinq rails raccordés ou erreur de cohérence.
  */
@@ -72,7 +47,7 @@ makeCatalogShowcase(const RailCatalog &catalog) {
         return std::unexpected(CatalogShowcaseError::InvalidGeometry);
     }
     for (std::size_t index = 0; index < kShowcasePieces.size(); ++index) {
-        const auto *piece = findPiece(catalog, kShowcasePieces[index].type);
+        const auto *piece = findCatalogPiece(catalog, kShowcasePieces[index].type);
         if (piece == nullptr) {
             return std::unexpected(CatalogShowcaseError::MissingPiece);
         }
@@ -82,9 +57,9 @@ makeCatalogShowcase(const RailCatalog &catalog) {
         if (index + 1 == kShowcasePieces.size()) {
             continue;
         }
-        const auto *output = findPort(*piece, kShowcasePieces[index].output);
-        const auto *next = findPiece(catalog, kShowcasePieces[index + 1].type);
-        const auto *entry = next == nullptr ? nullptr : findPort(*next, "entry");
+        const auto *output = findCatalogPort(*piece, kShowcasePieces[index].output);
+        const auto *next = findCatalogPiece(catalog, kShowcasePieces[index + 1].type);
+        const auto *entry = next == nullptr ? nullptr : findCatalogPort(*next, "entry");
         if (output == nullptr || next == nullptr || entry == nullptr) {
             return std::unexpected(next == nullptr ? CatalogShowcaseError::MissingPiece
                                                    : CatalogShowcaseError::MissingPort);

@@ -1,10 +1,10 @@
 /**
  * @file placed_rail_list.cpp
- * @brief Implémente les ajouts, recherches et retraits de rails posés.
+ * @brief Implémente les ajouts, déplacements, recherches et retraits des pièces posées.
  */
 #include "placed_rail_list.hpp"
 
-#include "world/flat_board.hpp"
+#include "core/flat_board.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -15,7 +15,7 @@ namespace {
 
 /** @brief Limite du plateau convertie dans l'unité entière des poses. */
 constexpr std::int64_t kBoardPoseLimit =
-    static_cast<std::int64_t>(tinytracks::world::FlatBoard::kHalfExtent) *
+    static_cast<std::int64_t>(tinytracks::core::FlatBoard::kHalfExtent) *
     tinytracks::railway::kPoseScale;
 
 /**
@@ -32,7 +32,7 @@ constexpr std::int64_t kBoardPoseLimit =
 
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**

@@ -11,9 +11,10 @@
 #include "i18n/catalog.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
-#include "ui/toolbar.hpp"
+#include "ui/rect.hpp"
 #include "ui/tween.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -39,8 +40,6 @@ inline constexpr double kOptionsTabInset{4.0};
 inline constexpr double kOptionsTabGap{14.0};
 /** @brief Espace entre le contenu de l'onglet et la zone des messages à l'échelle 1. */
 inline constexpr double kOptionsNoticeGap{10.0};
-/** @brief Hauteur d'un intitulé de section à l'échelle 1. */
-inline constexpr double kOptionsSectionHeight{26.0};
 /** @brief Hauteur d'une ligne de choix ou de touche à l'échelle 1. */
 inline constexpr double kOptionsRowHeight{36.0};
 /** @brief Espace vertical entre deux lignes à l'échelle 1. */
@@ -49,8 +48,11 @@ inline constexpr double kOptionsRowGap{6.0};
 inline constexpr double kOptionsSectionGap{14.0};
 /** @brief Largeur de la colonne unique du contenu (onglets compris) à l'échelle 1. */
 inline constexpr double kOptionsContentWidth{460.0};
-/** @brief Espace horizontal entre deux pastilles de choix à l'échelle 1. */
-inline constexpr double kOptionsChipGap{6.0};
+/**
+ * @brief Espace horizontal entre deux éléments voisins (onglets, boutons de circuit, cases de
+ *        touche, titre et Fermer) à l'échelle 1.
+ */
+inline constexpr double kOptionsItemGap{6.0};
 /** @brief Largeur d'une case de touche à l'échelle 1. */
 inline constexpr double kOptionsSlotWidth{110.0};
 /** @brief Diamètre du bouton Fermer à l'échelle 1. */
@@ -89,10 +91,12 @@ inline constexpr std::size_t kOptionsWeatherCount{4};
 inline constexpr std::size_t kOptionsQualityCount{3};
 /** @brief Nombre de styles d'ouvrage proposés. */
 inline constexpr std::size_t kOptionsStructureCount{2};
-/** @brief Nombre d'éléments du flou de profondeur : un interrupteur. */
-inline constexpr std::size_t kOptionsDepthBlurCount{1};
 /** @brief Nombre de listes déroulantes : langue, ambiance, durée, météo, qualité. */
 inline constexpr std::size_t kOptionsDropdownCount{5};
+/** @brief Plus grand nombre d'entrées d'une liste déroulante (les cinq ambiances). */
+inline constexpr std::size_t kOptionsMaxDropdownEntries{
+    std::max({kOptionsMaxLanguages, kOptionsAmbienceCount, kOptionsDayLengthCount,
+              kOptionsWeatherCount, kOptionsQualityCount})};
 /** @brief Hauteur d'une ligne de réglage « libellé / contrôle » à l'échelle 1. */
 inline constexpr double kOptionsSettingRowHeight{48.0};
 /** @brief Largeur du contrôle à droite d'une ligne de réglage à l'échelle 1. */
@@ -113,19 +117,30 @@ inline constexpr double kOptionsDropdownSeconds{0.22};
 inline constexpr std::size_t kOptionsTabCount{3};
 /** @brief Nombre de boutons de la section Circuit (P7.A). */
 inline constexpr std::size_t kOptionsCircuitCount{4};
+/** @brief Boutons de circuit par rangée : Enregistrer et Charger, puis Vider et Démonstration. */
+inline constexpr std::size_t kOptionsCircuitPerRow{2};
 /** @brief Durée pendant laquelle un bouton de circuit attend son second clic, en secondes. */
 inline constexpr double kOptionsConfirmSeconds{4.0};
 /**
  * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, sept lignes de
- *        choix, deux lignes de circuit, une par action, Réinitialiser, Fermer ; chaque onglet
- *        n'en parcourt qu'une partie.
+ *        réglage (cinq listes, sélecteur d'ouvrage, interrupteur), deux rangées de circuit, une
+ *        par action, Réinitialiser, Fermer ; chaque onglet n'en parcourt qu'une partie.
  */
 inline constexpr std::size_t kOptionsRowCount{10 + settings::kActionCount + 2};
-/** @brief Nombre d'éléments interactifs du menu, tous onglets confondus. */
-inline constexpr std::size_t kOptionsItemCapacity{
-    kOptionsTabCount + kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsDayLengthCount +
-    kOptionsWeatherCount + kOptionsQualityCount + kOptionsStructureCount + kOptionsDepthBlurCount +
-    kOptionsCircuitCount + settings::kActionCount * settings::kSlotsPerAction + 2};
+/**
+ * @brief Nombre d'éléments de la grille de navigation, tous onglets confondus : onglets, champs
+ *        des listes, segments d'ouvrage, interrupteur, boutons de circuit, cases de touche,
+ *        Réinitialiser et Fermer. Les entrées des listes n'en font pas partie.
+ */
+inline constexpr std::size_t kOptionsNavigableCount{
+    kOptionsTabCount + kOptionsDropdownCount + kOptionsStructureCount + 1 + kOptionsCircuitCount +
+    settings::kActionCount * settings::kSlotsPerAction + 2};
+/**
+ * @brief Nombre maximal d'éléments décrits par une vue : la grille de navigation et les entrées
+ *        d'une liste dépliée.
+ */
+inline constexpr std::size_t kOptionsItemCapacity{kOptionsNavigableCount +
+                                                  kOptionsMaxDropdownEntries};
 /** @brief Clé de traduction du titre du menu. */
 inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
 
@@ -193,6 +208,15 @@ enum class OptionsDropdown : std::uint8_t {
 [[nodiscard]] OptionsSection optionsDropdownSection(OptionsDropdown dropdown) noexcept;
 
 /**
+ * @brief Donne le nombre d'entrées d'une liste déroulante.
+ * @param dropdown Liste connue.
+ * @param includePseudo Vrai si la pseudo-locale est proposée (quatrième langue).
+ * @return Nombre de choix de la liste, au plus kOptionsMaxDropdownEntries.
+ */
+[[nodiscard]] std::size_t optionsDropdownEntryCount(OptionsDropdown dropdown,
+                                                    bool includePseudo) noexcept;
+
+/**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
  * @param section Section connue.
  * @return Clé « ui.options.section.<nom> », vide si inconnue.
@@ -207,8 +231,8 @@ enum class OptionsDropdown : std::uint8_t {
 [[nodiscard]] OptionsTab optionsSectionTab(OptionsSection section) noexcept;
 
 /**
- * @brief Donne la clé de traduction d'une pastille du flou de profondeur.
- * @param enabled Vrai pour la pastille « Activé », faux pour « Désactivé ».
+ * @brief Donne la clé de traduction de l'état affiché par l'interrupteur du flou de profondeur.
+ * @param enabled Vrai si le flou est activé.
  * @return Clé « ui.options.depth_blur.on » ou « ui.options.depth_blur.off ».
  */
 [[nodiscard]] std::string_view depthBlurLabelKey(bool enabled) noexcept;
@@ -224,7 +248,10 @@ struct OptionsMenuLayout {
     bool visible{};
     /** @brief Facteur d'échelle appliqué aux dimensions de référence. */
     double scale{1.0};
-    /** @brief Panneau centré dans le viewport. */
+    /**
+     * @brief Enveloppe du panneau, centrée dans le viewport, à la hauteur de l'onglet le plus
+     *        haut ; le panneau dessiné (OptionsMenuView::panel) n'en prend que le haut.
+     */
     Rect panel{};
     /** @brief Zone du titre, en haut à gauche du panneau. */
     Rect title{};
@@ -250,22 +277,21 @@ struct OptionsMenuLayout {
     std::array<Rect, kOptionsDropdownCount> dropdownFields{};
     /** @brief Fonds des listes déroulantes dépliées, dans l'ordre de OptionsDropdown. */
     std::array<Rect, kOptionsDropdownCount> dropdownLists{};
-    /** @brief Nombre de langues proposées (3, ou 4 avec Pseudo). */
-    std::size_t languageCount{};
-    /** @brief Entrées de la liste des langues, dans l'ordre de settings::languageChoices. */
-    std::array<Rect, kOptionsMaxLanguages> languageChips{};
-    /** @brief Entrées de la liste des ambiances, dans l'ordre de settings::ambienceChoices. */
-    std::array<Rect, kOptionsAmbienceCount> ambienceChips{};
-    /** @brief Entrées de la liste des durées, dans l'ordre de settings::dayLengthChoices. */
-    std::array<Rect, kOptionsDayLengthCount> dayLengthChips{};
-    /** @brief Entrées de la liste des météos, dans l'ordre de settings::weatherChoices. */
-    std::array<Rect, kOptionsWeatherCount> weatherChips{};
-    /** @brief Entrées de la liste des qualités, dans l'ordre de settings::qualityChoices. */
-    std::array<Rect, kOptionsQualityCount> qualityChips{};
+    /**
+     * @brief Nombre d'entrées de chaque liste, dans l'ordre de OptionsDropdown (langues : 3, ou
+     *        4 avec Pseudo).
+     */
+    std::array<std::size_t, kOptionsDropdownCount> dropdownEntryCounts{};
+    /**
+     * @brief Entrées des listes : [liste dans l'ordre de OptionsDropdown][choix dans l'ordre des
+     *        settings::*Choices] ; seules les dropdownEntryCounts premières de chaque liste servent.
+     */
+    std::array<std::array<Rect, kOptionsMaxDropdownEntries>, kOptionsDropdownCount>
+        dropdownEntries{};
     /** @brief Segments du sélecteur d'ouvrage, dans l'ordre de settings::structureStyleChoices. */
-    std::array<Rect, kOptionsStructureCount> structureChips{};
+    std::array<Rect, kOptionsStructureCount> structureSegments{};
     /** @brief Interrupteur du flou de profondeur. */
-    std::array<Rect, kOptionsDepthBlurCount> depthBlurChips{};
+    Rect depthBlurSwitch{};
     /** @brief Boutons de la section Circuit, dans l'ordre de CircuitCommand. */
     std::array<Rect, kOptionsCircuitCount> circuitButtons{};
     /** @brief Libellés des actions, dans l'ordre de settings::allActions. */
@@ -288,11 +314,12 @@ struct OptionsMenuLayout {
  *        viewport.
  *
  * L'échelle vaut 1 pour 600 pixels de haut, bornée comme la barre d'outils, puis réduite pour
- * que le panneau tienne avec une marge ; en dessous de kOptionsMinScale le menu est masqué. La
- * hauteur du contenu est celle de l'onglet le plus haut (Touches), pour que le panneau ne
- * change pas de taille d'un onglet à l'autre.
+ * que le panneau tienne avec une marge ; en dessous de kOptionsMinScale le menu est masqué.
+ * layout.panel est l'enveloppe à la hauteur de l'onglet le plus haut (Touches) ;
+ * tabPanelHeights donne la hauteur ajustée de chaque onglet, vers laquelle le contrôleur anime
+ * le panneau dessiné (OptionsMenuView::panel), haut fixe.
  * @param viewport Dimensions de la surface affichée, en pixels logiques.
- * @param includePseudo Vrai pour réserver une quatrième pastille de langue (Pseudo).
+ * @param includePseudo Vrai pour réserver une quatrième entrée de langue (Pseudo).
  * @return Disposition visible, ou invisible sur une surface trop petite ou invalide.
  */
 [[nodiscard]] OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport,
@@ -302,30 +329,25 @@ struct OptionsMenuLayout {
 enum class OptionsItemKind : std::uint8_t {
     /** @brief Languette d'onglet, index dans l'ordre de OptionsTab. */
     Tab,
-    /** @brief Entrée de la liste des langues, index dans settings::languageChoices. */
-    Language,
-    /** @brief Entrée de la liste des ambiances, index dans settings::ambienceChoices. */
-    Ambience,
-    /** @brief Entrée de la liste des qualités, index dans settings::qualityChoices. */
-    Quality,
+    /** @brief Champ d'une liste déroulante, index dans l'ordre de OptionsDropdown. */
+    Dropdown,
+    /**
+     * @brief Entrée d'une liste dépliée : index de la liste dans l'ordre de OptionsDropdown,
+     *        slot du choix dans l'ordre des settings::*Choices de cette liste.
+     */
+    DropdownEntry,
     /** @brief Segment de style d'ouvrage, index dans settings::structureStyleChoices. */
     Structure,
     /** @brief Interrupteur du flou de profondeur (index 0) : chaque activation l'inverse. */
     DepthBlur,
+    /** @brief Bouton de la section Circuit, index dans l'ordre de CircuitCommand. */
+    Circuit,
     /** @brief Case de touche : index d'action dans settings::allActions et emplacement. */
     Binding,
     /** @brief Bouton « Réinitialiser les touches ». */
     ResetKeys,
-    /** @brief Bouton de la section Circuit, index dans l'ordre de CircuitCommand. */
-    Circuit,
     /** @brief Bouton Fermer. */
     Close,
-    /** @brief Entrée de la liste des durées, index dans settings::dayLengthChoices. */
-    DayLength,
-    /** @brief Entrée de la liste des météos, index dans settings::weatherChoices. */
-    Weather,
-    /** @brief Champ d'une liste déroulante, index dans l'ordre de OptionsDropdown. */
-    Dropdown,
 };
 
 /** @brief Commandes de la section Circuit (P7.A), dans l'ordre d'affichage. */
@@ -354,13 +376,19 @@ enum class CircuitCommand : std::uint8_t {
 struct OptionsItem {
     /** @brief Nature de l'élément. */
     OptionsItemKind kind{OptionsItemKind::Close};
-    /** @brief Index du choix ou de l'action ; zéro pour les boutons. */
+    /**
+     * @brief Index de l'onglet, de la liste, du segment, du bouton de circuit ou de l'action ;
+     *        zéro pour les éléments uniques.
+     */
     std::size_t index{};
-    /** @brief Emplacement de touche (0 ou 1) ; zéro hors des cases de touche. */
+    /**
+     * @brief Emplacement de touche (0 ou 1) d'une case de touche, ou rang du choix d'une entrée
+     *        de liste ; zéro pour les autres éléments.
+     */
     std::size_t slot{};
 
     /**
-     * @brief Compare deux éléments.
+     * @brief Compare nature, index et emplacement de deux éléments.
      * @param other Élément comparé.
      * @return Vrai s'ils désignent le même élément.
      */
@@ -506,7 +534,7 @@ struct OptionsItemView {
     std::optional<settings::KeyChord> chord;
 };
 
-/** @brief Vue en lecture seule du menu, transmise au futur dessin. */
+/** @brief Vue en lecture seule du menu, transmise au renderer. */
 struct OptionsMenuView {
     /** @brief Disposition complètement ouverte de l'image. */
     OptionsMenuLayout layout{};
@@ -668,7 +696,7 @@ public:
     /**
      * @brief Ouvre le menu sur l'onglet mémorisé, focus sur la première ligne de son contenu
      *        (valeur courante pour une ligne de choix), sans capture ni message.
-     * @param settings Réglages courants, pour placer le focus sur la pastille choisie.
+     * @param settings Réglages courants, pour placer le focus sur la valeur courante.
      * @return Aucun (void).
      */
     void open(const settings::Settings &settings) noexcept;
@@ -757,44 +785,8 @@ private:
     void selectTab(OptionsTab tab) noexcept;
 
     /**
-     * @brief Donne le nombre d'éléments d'une ligne navigable.
-     * @param row Ligne, de 0 à kOptionsRowCount - 1.
-     * @return Nombre de colonnes de la ligne.
-     */
-    [[nodiscard]] std::size_t rowSize(std::size_t row) const noexcept;
-
-    /**
-     * @brief Donne l'élément situé à une ligne et une colonne.
-     * @param row Ligne, de 0 à kOptionsRowCount - 1.
-     * @param column Colonne, bornée à la taille de la ligne.
-     * @return Élément correspondant.
-     */
-    [[nodiscard]] OptionsItem itemAt(std::size_t row, std::size_t column) const noexcept;
-
-    /**
-     * @brief Donne la position flat d'un élément dans l'ordre de navigation.
-     * @param item Élément valide.
-     * @return Index de 0 à itemCount() - 1.
-     */
-    [[nodiscard]] std::size_t flatIndex(OptionsItem item) const noexcept;
-
-    /**
-     * @brief Donne le nombre d'éléments interactifs.
-     * @param none Aucun paramètre.
-     * @return Nombre d'éléments selon la présence de Pseudo.
-     */
-    [[nodiscard]] std::size_t itemCount() const noexcept;
-
-    /**
-     * @brief Donne l'élément d'une position flat.
-     * @param index Position de 0 à itemCount() - 1.
-     * @return Élément correspondant.
-     */
-    [[nodiscard]] OptionsItem itemFromFlat(std::size_t index) const noexcept;
-
-    /**
-     * @brief Place le focus sur une ligne, sur la pastille choisie pour les lignes de choix et
-     *        sur l'onglet actif pour la ligne des onglets.
+     * @brief Place le focus sur une ligne : sur le segment courant pour le sélecteur d'ouvrage,
+     *        sur l'onglet actif pour la ligne des onglets, sur le champ d'une liste.
      * @param row Ligne de destination.
      * @param settings Réglages courants.
      * @return Aucun (void).
@@ -849,13 +841,6 @@ private:
     void moveFocusRow(int step, const settings::Settings &settings) noexcept;
 
     /**
-     * @brief Donne le nombre de choix d'une liste déroulante.
-     * @param dropdown Liste connue.
-     * @return Nombre d'entrées (langues selon la présence de Pseudo).
-     */
-    [[nodiscard]] std::size_t choiceCount(OptionsDropdown dropdown) const noexcept;
-
-    /**
      * @brief Donne le rang du choix courant d'une liste déroulante.
      * @param dropdown Liste connue.
      * @param settings Réglages courants.
@@ -899,6 +884,15 @@ private:
      */
     void showNotice(OptionsNoticeKind kind, settings::Action action,
                     settings::KeyChord chord) noexcept;
+
+    /**
+     * @brief Complète l'apparence d'un élément d'après son état : libellé, valeur courante,
+     *        liste dépliée ou confirmation attendue.
+     * @param entry Apparence dont item et capturing sont déjà posés, complétée sur place.
+     * @param settings Réglages courants.
+     * @return Aucun (void).
+     */
+    void describeItem(OptionsItemView &entry, const settings::Settings &settings) const noexcept;
 
     /**
      * @brief Compose la vue en lecture seule de l'image.
@@ -955,8 +949,8 @@ private:
     bool pressedOutside_{};
     /** @brief Élément survolé à l'image courante. */
     std::optional<OptionsItem> hovered_;
-    /** @brief Ressorts d'échelle des éléments, dans l'ordre flat de tous les onglets. */
-    std::array<SpringState, kOptionsItemCapacity> springs_{};
+    /** @brief Ressorts d'échelle des éléments de la grille, dans l'ordre de navigation. */
+    std::array<SpringState, kOptionsNavigableCount> springs_{};
     /** @brief Message courant. */
     OptionsNotice notice_{};
     /** @brief Temps restant d'affichage du message, en secondes. */

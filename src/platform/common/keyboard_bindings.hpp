@@ -13,7 +13,7 @@
 #include <cstddef>
 #include <optional>
 
-/** @brief Contrats et traitements communs aux plateformes. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Code de touche nul : aucune touche (KEY_NULL de Raylib). */

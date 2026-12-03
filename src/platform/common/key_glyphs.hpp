@@ -7,7 +7,7 @@
 
 #include "settings/key_bindings.hpp"
 
-/** @brief Contrats et traitements communs aux plateformes. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /**

@@ -4,6 +4,8 @@
  */
 #include "rendering/day_cycle.hpp"
 
+#include "core/math_utils.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -11,18 +13,6 @@
 namespace {
 
 using tinytracks::rendering::Ambience;
-using tinytracks::rendering::ColorRgb;
-
-/**
- * @brief Mélange deux couleurs.
- * @param a Couleur de départ.
- * @param b Couleur d'arrivée.
- * @param t Avancement dans [0, 1].
- * @return Couleur intermédiaire.
- */
-ColorRgb mixColor(ColorRgb a, ColorRgb b, float t) noexcept {
-    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t};
-}
 
 /**
  * @brief Mélange deux réels.
@@ -155,7 +145,7 @@ Ambience momentAmbience(int index) noexcept {
 
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**
@@ -208,13 +198,13 @@ Ambience blendAmbience(const Ambience &from, const Ambience &to, float t) noexce
         std::fmod(to.sunAzimuthDegrees - from.sunAzimuthDegrees + 540.0F, 360.0F) - 180.0F;
     result.sunAzimuthDegrees = from.sunAzimuthDegrees + delta * t;
     result.sunElevationDegrees = mixFloat(from.sunElevationDegrees, to.sunElevationDegrees, t);
-    result.sunColor = mixColor(from.sunColor, to.sunColor, t);
-    result.skyColor = mixColor(from.skyColor, to.skyColor, t);
-    result.groundColor = mixColor(from.groundColor, to.groundColor, t);
+    result.sunColor = lerp(from.sunColor, to.sunColor, t);
+    result.skyColor = lerp(from.skyColor, to.skyColor, t);
+    result.groundColor = lerp(from.groundColor, to.groundColor, t);
     result.wrap = mixFloat(from.wrap, to.wrap, t);
-    result.rimColor = mixColor(from.rimColor, to.rimColor, t);
+    result.rimColor = lerp(from.rimColor, to.rimColor, t);
     result.specularStrength = mixFloat(from.specularStrength, to.specularStrength, t);
-    result.shadowFill = mixColor(from.shadowFill, to.shadowFill, t);
+    result.shadowFill = lerp(from.shadowFill, to.shadowFill, t);
     result.shadowRadiusTexels = mixFloat(from.shadowRadiusTexels, to.shadowRadiusTexels, t);
     result.contactStrength = mixFloat(from.contactStrength, to.contactStrength, t);
     result.emissiveBoost = mixFloat(from.emissiveBoost, to.emissiveBoost, t);
@@ -224,13 +214,13 @@ Ambience blendAmbience(const Ambience &from, const Ambience &to, float t) noexce
     result.focusHalfHeight = mixFloat(from.focusHalfHeight, to.focusHalfHeight, t);
     result.focusFalloff = mixFloat(from.focusFalloff, to.focusFalloff, t);
     result.tiltRadiusPixels = mixFloat(from.tiltRadiusPixels, to.tiltRadiusPixels, t);
-    result.tint = mixColor(from.tint, to.tint, t);
-    result.lift = mixColor(from.lift, to.lift, t);
+    result.tint = lerp(from.tint, to.tint, t);
+    result.lift = lerp(from.lift, to.lift, t);
     result.contrast = mixFloat(from.contrast, to.contrast, t);
     result.saturation = mixFloat(from.saturation, to.saturation, t);
     result.vignette = mixFloat(from.vignette, to.vignette, t);
-    result.vignetteColor = mixColor(from.vignetteColor, to.vignetteColor, t);
-    result.backgroundTint = mixColor(from.backgroundTint, to.backgroundTint, t);
+    result.vignetteColor = lerp(from.vignetteColor, to.vignetteColor, t);
+    result.backgroundTint = lerp(from.backgroundTint, to.backgroundTint, t);
     result.snowCover = mixFloat(from.snowCover, to.snowCover, t);
     result.wetness = mixFloat(from.wetness, to.wetness, t);
     return result;
@@ -256,7 +246,7 @@ Ambience dayCycleAmbience(double hours) noexcept {
             const double span = end.hours - start.hours;
             const double linear = span > 0.0 ? (hours - start.hours) / span : 1.0;
             // Lissage : chaque moment clé est tenu un instant avant la transition suivante.
-            const double eased = linear * linear * (3.0 - 2.0 * linear);
+            const double eased = core::smoothstep(linear);
             return blendAmbience(momentAmbience(start.ambience), momentAmbience(end.ambience),
                                  static_cast<float>(eased));
         }

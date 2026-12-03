@@ -3,8 +3,8 @@
  * @brief Déclare les ambiances du rendu « jouet » et les niveaux de qualité, sans Raylib.
  *
  * Les valeurs proviennent de la recherche d'ambiance P5.A validée par le propriétaire le
- * 2 décembre 2026 : « après-midi doré » par défaut, « matin doux » et « fin de journée » en
- * variantes. Les couleurs sont des facteurs sans unité appliqués directement aux couleurs des
+ * 2 décembre 2026 : « après-midi doré » en référence, « matin doux » et « fin de journée » en
+ * variantes ; la nuit et le cycle jour/nuit (P8.B1) en dérivent. Les couleurs sont des facteurs sans unité appliqués directement aux couleurs des
  * GLB (pas de conversion sRGB/linéaire, comme le rendu validé).
  */
 #pragma once
@@ -16,7 +16,7 @@
 #include <optional>
 #include <string_view>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Couleur ou facteur RVB en virgule flottante, sans unité, généralement dans [0, 1]. */
@@ -29,9 +29,24 @@ struct ColorRgb {
     float b{};
 };
 
-/** @brief Ambiances lumineuses prédéfinies, sélectionnables par le code (interface en P4.F). */
+/**
+ * @brief Mélange linéairement deux couleurs, composante par composante.
+ * @param from Couleur de départ (t = 0).
+ * @param to Couleur d'arrivée (t = 1).
+ * @param t Avancement, normalement dans [0, 1] ; il n'est pas borné.
+ * @return Couleur intermédiaire.
+ */
+[[nodiscard]] constexpr ColorRgb lerp(ColorRgb from, ColorRgb to, float t) noexcept {
+    return {from.r + (to.r - from.r) * t, from.g + (to.g - from.g) * t,
+            from.b + (to.b - from.b) * t};
+}
+
+/** @brief Ambiances lumineuses prédéfinies, choisies dans le menu Options. */
 enum class AmbiencePreset : std::uint8_t {
-    /** @brief Après-midi doré : ambiance de référence par défaut. */
+    /**
+     * @brief Après-midi doré : ambiance de référence, d'où dérivent les autres ; défaut des
+     *        réglages hors plateforme (la plateforme choisit DayCycle à l'ouverture).
+     */
     GoldenAfternoon,
     /** @brief Matin doux : soleil pâle venant de l'est, contraste réduit. */
     SoftMorning,
@@ -152,7 +167,7 @@ struct QualitySettings {
     int msaaSamples{};
 };
 
-/** @brief Réglages de rendu choisis par le joueur ou la plateforme (sans interface en P5.A). */
+/** @brief Réglages de rendu choisis par le joueur dans le menu Options ou par la plateforme. */
 struct RenderSettings {
     /** @brief Ambiance lumineuse active. */
     AmbiencePreset ambience{AmbiencePreset::GoldenAfternoon};

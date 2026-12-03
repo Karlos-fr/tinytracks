@@ -2,8 +2,8 @@
  * @file catalog_showcase_test.cpp
  * @brief Recette sans GPU du raccordement de la présentation P2.B.
  */
-#include "railway/catalog_showcase.hpp"
 #include "require_value.hpp"
+#include "support/catalog_showcase.hpp"
 
 #include <algorithm>
 #include <array>

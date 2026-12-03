@@ -19,8 +19,8 @@ namespace tinytracks::settings {
 /**
  * @brief Identifiant de stockage des réglages ; FileStorage l'écrit dans « settings.json ».
  *
- * Il est distinct de tout identifiant de monde (par exemple « world ») : les réglages ne
- * sont jamais mêlés aux sauvegardes de circuit.
+ * Il est distinct de l'identifiant du circuit (« circuit », persistence::kCircuitStorageKey) :
+ * les réglages ne sont jamais mêlés aux sauvegardes de circuit.
  */
 inline constexpr std::string_view kSettingsStorageKey{"settings"};
 

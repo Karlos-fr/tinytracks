@@ -2,9 +2,10 @@
  * @file rail_editor_test.cpp
  * @brief Recette sans GPU de l'aimantation, des collisions et de la sélection.
  */
-#include "railway/catalog_showcase.hpp"
+#include "core/geometry.hpp"
 #include "railway/rail_editor.hpp"
 #include "require_value.hpp"
+#include "support/catalog_showcase.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -28,6 +29,15 @@ void require(bool condition, const char *message) {
     if (!condition) {
         throw std::runtime_error(message);
     }
+}
+
+/**
+ * @brief Construit le rayon vertical qui vise un point du sol, comme un pointeur vu de dessus.
+ * @param point Point X/Z visé, en unités du monde.
+ * @return Rayon vertical descendant passant par ce point.
+ */
+tinytracks::core::Ray groundRay(tinytracks::railway::RailPoint point) {
+    return tinytracks::core::verticalRay({point.x, 0.0, point.z});
 }
 
 /**
@@ -103,11 +113,13 @@ void checkMagnetOptions(const tinytracks::railway::RailCatalog &catalog) {
     const auto diverging =
         requireValue(railway::positionPort(turnout.ports[2].geometry, origin), "diverging");
 
-    const auto ports = railway::findFreePorts(catalog, rails, network, diverging.point, 1.0);
+    const auto ports =
+        railway::findFreePortsAlong(catalog, rails, network, groundRay(diverging.point), 1.0);
     require(ports.size() == 1 && ports.front().reference.rail == turnoutId &&
                 ports.front().reference.port == "diverging" && ports.front().distance == 0.0,
             "free diverging port found");
-    require(railway::findFreePorts(catalog, rails, network, diverging.point, 5.0).size() == 3,
+    require(railway::findFreePortsAlong(catalog, rails, network, groundRay(diverging.point), 5.0)
+                    .size() == 3,
             "all three turnout ports free");
 
     const auto straight =

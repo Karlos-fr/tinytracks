@@ -9,24 +9,9 @@
 #include <algorithm>
 #include <cmath>
 
-namespace {
+namespace {} // namespace
 
-/**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue des pièces.
- * @param id Identifiant stable du type.
- * @return Pointeur non propriétaire, ou nullptr si le type est absent.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
-
-} // namespace
-
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -64,7 +49,7 @@ std::optional<core::InstanceId> decorSwitchAlong(const RailCatalog &catalog,
     std::optional<core::InstanceId> best;
     double bestDistance = radius;
     for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr) {
             continue;
         }

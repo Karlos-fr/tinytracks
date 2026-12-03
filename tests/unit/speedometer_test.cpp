@@ -8,6 +8,7 @@
 #include "simulation/train.hpp"
 #include "ui/sky_clock.hpp"
 #include "ui/speedometer.hpp"
+#include "ui/toolbar.hpp"
 
 #include <cmath>
 #include <iostream>

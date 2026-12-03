@@ -169,7 +169,8 @@ public:
     }
 
     /**
-     * @brief Sélectionne le singulier ou pluriel cardinal entier anglais/français.
+     * @brief Sélectionne le singulier ou pluriel cardinal entier anglais/français ; aucun texte du
+     *        jeu ne l'utilise encore, seuls les tests de catalogues l'exercent.
      * @param key Clé de base sans suffixe .one ou .other.
      * @param count Quantité entière positive ou nulle.
      * @return Texte formaté avec count ou erreur.

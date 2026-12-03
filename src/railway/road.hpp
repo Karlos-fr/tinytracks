@@ -12,7 +12,7 @@
 #include <optional>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Lampe d'un feu tricolore positionnée dans le monde. */

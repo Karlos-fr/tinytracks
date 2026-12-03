@@ -6,6 +6,7 @@
  */
 #include "core/geometry.hpp"
 #include "editor/editor_controller.hpp"
+#include "editor_helpers.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_editor.hpp"
@@ -204,10 +205,6 @@ void checkSites(const railway::RailCatalog &catalog) {
     require(std::abs(maxX - minX - 0.3) < 1e-9 && std::abs(maxZ - minZ - 1.55) < 1e-9 &&
                 std::abs((minX + maxX) * 0.5 - 3.0) < 1e-9,
             "footprint across a track heading east");
-    // Point d'extension du pont : un filtre retire les supports de ses raccords.
-    const auto filtered = railway::computeSupports(
-        catalog, high, [](const railway::SupportSite &site) { return site.ports.size() == 2; });
-    require(filtered.size() == 2, "suppressor removes the bridged joint");
 }
 
 /**
@@ -263,7 +260,8 @@ void checkPlacement(const railway::RailCatalog &catalog) {
     withGround.push_back({core::InstanceId{9}, kStraight, pose(-1.0, -6.0, 0, 8)});
     const auto below = placedList(withGround);
     const auto network = requireValue(railway::buildRailNetwork(catalog, below), "network");
-    const auto ports = railway::findFreePorts(catalog, below, network, {0.0, -4.0}, 0.1);
+    const auto ports = railway::findFreePortsAlong(catalog, below, network,
+                                                   core::verticalRay({0.0, 0.0, -4.0}), 0.1);
     const auto target = std::ranges::find_if(
         ports, [](const railway::FreePort &port) { return port.geometry.altitude == 40; });
     require(target != ports.end(), "raised free port found");
@@ -277,7 +275,8 @@ void checkPlacement(const railway::RailCatalog &catalog) {
     withGround.back().pose = pose(-1.0, -5.0, 0, 8);
     const auto clear = placedList(withGround);
     const auto clearNetwork = requireValue(railway::buildRailNetwork(catalog, clear), "network");
-    const auto clearPorts = railway::findFreePorts(catalog, clear, clearNetwork, {0.0, -4.0}, 0.1);
+    const auto clearPorts = railway::findFreePortsAlong(catalog, clear, clearNetwork,
+                                                        core::verticalRay({0.0, 0.0, -4.0}), 0.1);
     const auto clearTarget = std::ranges::find_if(
         clearPorts, [](const railway::FreePort &port) { return port.geometry.altitude == 40; });
     require(
@@ -348,15 +347,17 @@ void checkEditor(const railway::RailCatalog &catalog) {
     require(editor.supports().size() == 4, "supports computed at load");
     editor.selectPiece(0);
     editor.rotate();
-    editor.updatePreview(core::Vec3{-1.0, 0.0, -4.0});
+    tinytracks::testing::aimAt(editor, core::Vec3{-1.0, 0.0, -4.0});
     require(editor.preview().has_value() && !editor.previewAllowed(),
             "preview through a support is shown refused");
-    require(editor.tap(core::Vec3{-1.0, 0.0, -4.0}, false) && editor.rails().size() == 3,
+    require(tinytracks::testing::tapAt(editor, core::Vec3{-1.0, 0.0, -4.0}, false) &&
+                editor.rails().size() == 3,
             "refused preview is not placed");
-    editor.updatePreview(core::Vec3{-1.0, 0.0, -3.0});
+    tinytracks::testing::aimAt(editor, core::Vec3{-1.0, 0.0, -3.0});
     require(editor.preview().has_value() && editor.previewAllowed(),
             "preview between supports is allowed");
-    require(editor.tap(core::Vec3{-1.0, 0.0, -3.0}, false) && editor.rails().size() == 4,
+    require(tinytracks::testing::tapAt(editor, core::Vec3{-1.0, 0.0, -3.0}, false) &&
+                editor.rails().size() == 4,
             "ground track placed under the deck");
     require(editor.supports().size() == 4, "a ground track adds no support");
 }

@@ -30,7 +30,7 @@ static_assert(keyCodesComplete(), "kRaylibKeyCodes doit couvrir chaque touche un
 
 } // namespace
 
-/** @brief Contrats et traitements communs aux plateformes. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /**

@@ -1,0 +1,89 @@
+/**
+ * @file palette_groups.hpp
+ * @brief Regroupe les pièces de la palette sous les tuiles de la barre d'outils : taille de la
+ *        palette, groupes de variantes et tuile qui porte chaque pièce.
+ */
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <optional>
+
+/** @brief Composants d'interface indépendants du moteur graphique. */
+namespace tinytracks::ui {
+
+/** @brief Nombre de pièces de la palette, dans l'ordre de editor::kPalettePieces. */
+inline constexpr std::size_t kPaletteSize{27};
+/** @brief Nombre de tuiles de pièces de la barre, une par groupe de la palette. */
+inline constexpr std::size_t kPieceTileCount{9};
+/** @brief Plus grand nombre de variantes d'un groupe, donc de tuiles d'un menu déroulant. */
+inline constexpr std::size_t kMaxFlyoutItems{8};
+
+/** @brief Pièces consécutives de la palette réunies sous une même tuile de la barre. */
+struct PieceGroup {
+    /** @brief Index dans la palette de la première pièce du groupe. */
+    std::size_t first{};
+    /** @brief Nombre de pièces du groupe ; au-delà de 1, la tuile ouvre un menu déroulant. */
+    std::size_t count{1};
+    /** @brief Rang dans le groupe de la pièce montrée tant qu'aucune n'a été choisie. */
+    std::size_t initial{};
+
+    /**
+     * @brief Indique si une pièce de la palette appartient au groupe.
+     * @param piece Index dans la palette.
+     * @return Vrai si first <= piece < first + count.
+     */
+    [[nodiscard]] constexpr bool contains(std::size_t piece) const noexcept {
+        return piece >= first && piece < first + count;
+    }
+};
+
+/**
+ * @brief Groupes des tuiles de pièces, dans l'ordre de la barre : droit, rampe, courbes par rayon
+ *        croissant (R32, R40, R56, R72, R88, R104, R120 ; R40, la courbe standard, est montrée
+ *        par défaut), aiguillages gauche et droit, croisement, les décors (sapin de Noël,
+ *        P8.A1, montré par défaut, puis lampadaire, P8.B2), les routes (P8.A2 : droite montrée
+ *        par défaut, carrefour à feux, intersection en T avec stop, rond-point, passage à
+ *        niveau), puis les virages de route aux rayons des courbes ferroviaires (R32 à R120) et
+ *        à 90 degrés, montré par défaut.
+ */
+inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
+    PieceGroup{0, 1},  PieceGroup{1, 1},  PieceGroup{2, 7, 1},
+    PieceGroup{9, 1},  PieceGroup{10, 1}, PieceGroup{11, 1},
+    PieceGroup{12, 2}, PieceGroup{14, 5}, PieceGroup{19, 8, 7}};
+
+/**
+ * @brief Vérifie que les groupes couvrent la palette, dans l'ordre et sans trou.
+ * @param none Aucun paramètre.
+ * @return Vrai si chaque groupe commence où finit le précédent, sans dépasser kMaxFlyoutItems,
+ *         et montre par défaut une de ses pièces.
+ */
+[[nodiscard]] constexpr bool groupsCoverPalette() noexcept {
+    std::size_t next = 0;
+    for (const auto &group : kPieceGroups) {
+        if (group.first != next || group.count == 0 || group.count > kMaxFlyoutItems ||
+            group.initial >= group.count) {
+            return false;
+        }
+        next += group.count;
+    }
+    return next == kPaletteSize;
+}
+
+static_assert(groupsCoverPalette(), "les groupes de la barre doivent couvrir la palette");
+
+/**
+ * @brief Retrouve la tuile de la barre qui porte une pièce de la palette.
+ * @param piece Index dans la palette.
+ * @return Index de la tuile de pièce, ou absence si l'index est hors de la palette.
+ */
+[[nodiscard]] constexpr std::optional<std::size_t> pieceTileOf(std::size_t piece) noexcept {
+    for (std::size_t tile = 0; tile < kPieceGroups.size(); ++tile) {
+        if (kPieceGroups[tile].contains(piece)) {
+            return tile;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace tinytracks::ui

@@ -8,8 +8,16 @@
 
 #include <raylib.h>
 
-/** @brief Implémentation de ressources du backend graphique. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
+
+/**
+ * @brief Libère les allocations CPU d'un maillage sans appeler OpenGL, après la destruction ou
+ *        la perte du contexte, puis le remet à zéro.
+ * @param mesh Maillage dont les tableaux ont été alloués par Raylib (MemAlloc).
+ * @return Aucun (void).
+ */
+void freeMeshCpu(Mesh &mesh) noexcept;
 
 /** @brief Modèle statique sans textures propres ni squelette, possédé par le cache. */
 class RaylibModel final : public IResource {
@@ -46,9 +54,9 @@ public:
      * @brief Charge un GLB statique de confiance, sans textures ni animations.
      *
      * Les facteurs metallicFactor, roughnessFactor et emissiveFactor ignorés par Raylib 6 sont
-     * relus dans les cartes METALNESS, ROUGHNESS et EMISSION de chaque matériau ; les primitives
-     * sans normales (matériel roulant) ou à normales lissées à tort (traverses, coussinets)
-     * reçoivent des normales plates, en attendant la correction des générateurs de art/.
+     * relus dans les cartes METALNESS, ROUGHNESS et EMISSION de chaque matériau. Les GLB du jeu
+     * exportent leurs normales ; une primitive qui n'en a pas (prototype facultatif pastel.glb)
+     * reçoit des normales plates, comme l'exige glTF 2.0.
      * @param path Chemin d'un asset produit par le projet.
      * @return Succès ou erreur stable, sans conserver un modèle invalide.
      */

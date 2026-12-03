@@ -12,7 +12,7 @@
 #include <system_error>
 #include <utility>
 
-/** @brief Services de fichiers natifs utilisables dans un répertoire privé. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Taille maximale des documents et ressources de ce premier socle, en octets. */

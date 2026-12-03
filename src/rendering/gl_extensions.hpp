@@ -13,7 +13,7 @@
 #include <memory>
 #include <string>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Table des pointeurs de fonctions OpenGL, opaque hors de gl_extensions.cpp. */
@@ -156,18 +156,12 @@ public:
     bool disableColorBuffers(unsigned int framebuffer) const noexcept;
 
     /**
-     * @brief Lit et efface le premier code d'erreur OpenGL en attente.
+     * @brief Lit et efface le premier code d'erreur OpenGL en attente (recettes et inspection).
      * @param none Aucun paramètre.
      * @return Code glGetError, 0 si aucune erreur ou fonctions indisponibles.
      */
     [[nodiscard]] unsigned int takeError() const noexcept;
 
-    /**
-     * @brief Attend la fin de toutes les commandes GPU (mesures et recettes uniquement).
-     * @param none Aucun paramètre.
-     * @return Aucun (void).
-     */
-    void finish() const noexcept;
 
 private:
     /** @brief Pointeurs typés des fonctions OpenGL, définis dans gl_extensions.cpp. */

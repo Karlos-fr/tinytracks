@@ -20,7 +20,7 @@
 #include <string_view>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -344,7 +344,10 @@ struct BridgeLayout {
     std::vector<BridgeAbutment> abutments;
     /** @brief Supports automatiques restants (aucun sous un port de rail ponté). */
     std::vector<SupportSite> supports;
-    /** @brief Nombre de portées. */
+    /**
+     * @brief Nombre de portées distinctes (suites de rails pontés raccordés), numérotées de 0 à
+     *        spanCount - 1 dans l'ordre de leur premier rail.
+     */
     std::size_t spanCount{};
 };
 
@@ -365,20 +368,6 @@ struct BridgeLayout {
  */
 [[nodiscard]] BridgeLayout computeBridgeLayout(const RailCatalog &catalog,
                                                std::span<const PlacedRail> rails);
-
-/**
- * @brief Construit le filtre qui retire les supports automatiques des rails pontés.
- *
- * L'état « pont actif » de chaque pièce est calculé une fois et copié dans le filtre, qui est
- * lié aux index de la liste donnée (SupportSite::portOwners) : il ne doit servir qu'à
- * computeSupports sur cette même liste.
- * @param catalog Catalogue partagé, lu pendant l'appel seulement.
- * @param rails Pièces auxquelles s'appliquera computeSupports, lues pendant l'appel seulement.
- * @return Filtre vrai pour un support qui porte un port de rail ponté (raccord interne ou
- *         about, où la pile le remplace).
- */
-[[nodiscard]] SupportSuppressor bridgeSuppressor(const RailCatalog &catalog,
-                                                 std::span<const PlacedRail> rails);
 
 /**
  * @brief Calcule l'empreinte au sol de la pile d'un port d'about, dans le monde.

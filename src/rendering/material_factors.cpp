@@ -13,17 +13,11 @@
 namespace {
 
 /**
- * @brief Lit un facteur facultatif dans [0, 1].
- * @param owner Objet JSON qui peut contenir la clé.
- * @param key Nom de la propriété glTF.
- * @param fallback Valeur glTF par défaut si la clé est absente.
- * @return Valeur lue, ou absence si la propriété est invalide.
+ * @brief Lit une valeur JSON numérique dans [0, 1].
+ * @param value Valeur JSON à lire.
+ * @return Valeur lue, ou absence si elle n'est pas numérique, pas finie ou hors de [0, 1].
  */
-std::optional<float> unitFactor(const nlohmann::json &owner, const char *key, float fallback) {
-    if (!owner.contains(key)) {
-        return fallback;
-    }
-    const auto &value = owner[key];
+std::optional<float> unitValue(const nlohmann::json &value) {
     if (!value.is_number()) {
         return std::nullopt;
     }
@@ -34,9 +28,23 @@ std::optional<float> unitFactor(const nlohmann::json &owner, const char *key, fl
     return static_cast<float>(number);
 }
 
+/**
+ * @brief Lit un facteur facultatif dans [0, 1].
+ * @param owner Objet JSON qui peut contenir la clé.
+ * @param key Nom de la propriété glTF.
+ * @param fallback Valeur glTF par défaut si la clé est absente.
+ * @return Valeur lue, ou absence si la propriété est invalide.
+ */
+std::optional<float> unitFactor(const nlohmann::json &owner, const char *key, float fallback) {
+    if (!owner.contains(key)) {
+        return fallback;
+    }
+    return unitValue(owner[key]);
+}
+
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**
@@ -81,15 +89,11 @@ std::optional<std::vector<MaterialFactors>> readMaterialFactors(const nlohmann::
                 return std::nullopt;
             }
             for (std::size_t channel = 0; channel < factors.emissive.size(); ++channel) {
-                const auto &value = emissive[channel];
-                if (!value.is_number()) {
+                const auto value = unitValue(emissive[channel]);
+                if (!value) {
                     return std::nullopt;
                 }
-                const double number = value.get<double>();
-                if (!std::isfinite(number) || number < 0.0 || number > 1.0) {
-                    return std::nullopt;
-                }
-                factors.emissive[channel] = static_cast<float>(number);
+                factors.emissive[channel] = *value;
             }
         }
         if (material.contains("name") && !material["name"].is_string()) {

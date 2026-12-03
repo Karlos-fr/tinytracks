@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Durée d'un plan, en secondes. */
@@ -77,7 +77,8 @@ public:
     [[nodiscard]] double veil() const noexcept;
 
     /**
-     * @brief Donne la nature du plan en cours.
+     * @brief Donne la nature du plan en cours, pour les tests et l'inspection de
+     *        l'enchaînement (le jeu n'utilise que la pose et le voile).
      * @param none Aucun paramètre.
      * @return Plan en cours.
      */
@@ -86,7 +87,7 @@ public:
     }
 
     /**
-     * @brief Donne le temps écoulé dans le plan en cours.
+     * @brief Donne le temps écoulé dans le plan en cours, pour les tests et l'inspection.
      * @param none Aucun paramètre.
      * @return Secondes depuis le début du plan.
      */

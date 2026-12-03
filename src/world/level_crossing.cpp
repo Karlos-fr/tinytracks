@@ -4,10 +4,12 @@
  */
 #include "world/level_crossing.hpp"
 
+#include "core/math_utils.hpp"
+
 #include <algorithm>
 #include <cmath>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
+/** @brief Éléments vivants du monde (météo, guirlandes, feux, passages à niveau), sans rendu. */
 namespace tinytracks::world {
 
 /**
@@ -36,7 +38,7 @@ bool trainNearCrossing(double centerX, double centerZ, std::span<const core::Vec
  * @return Nouvelle fermeture, bornée à [0, 1].
  */
 double moveBarrier(double closure, bool alarm, double seconds) noexcept {
-    const double current = std::isfinite(closure) ? std::clamp(closure, 0.0, 1.0) : 0.0;
+    const double current = core::clamp01(closure);
     if (!std::isfinite(seconds) || seconds <= 0.0) {
         return current;
     }

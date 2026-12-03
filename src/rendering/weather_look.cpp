@@ -4,6 +4,8 @@
  */
 #include "rendering/weather_look.hpp"
 
+#include "core/math_utils.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -15,39 +17,14 @@ namespace {
 using tinytracks::rendering::ColorRgb;
 
 /**
- * @brief Mélange deux couleurs.
- * @param a Couleur de départ.
- * @param b Couleur d'arrivée.
- * @param t Avancement dans [0, 1].
- * @return Couleur intermédiaire.
- */
-ColorRgb mix(ColorRgb a, ColorRgb b, double t) noexcept {
-    const auto f = static_cast<float>(t);
-    return {a.r + (b.r - a.r) * f, a.g + (b.g - a.g) * f, a.b + (b.b - a.b) * f};
-}
-
-/**
- * @brief Multiplie une couleur.
- * @param c Couleur.
- * @param k Facteur.
- * @return Couleur multipliée.
+ * @brief Assombrit ou éclaircit une couleur d'un même facteur sur ses trois composantes.
+ * @param c Couleur à moduler.
+ * @param k Facteur sans unité (moins de 1 assombrit, plus de 1 éclaircit).
+ * @return Couleur modulée.
  */
 ColorRgb scale(ColorRgb c, double k) noexcept {
     const auto f = static_cast<float>(k);
     return {c.r * f, c.g * f, c.b * f};
-}
-
-/**
- * @brief Hache un entier en un réel de [0, 1) (mélangeur splitmix64).
- * @param value Entier à hacher.
- * @return Réel pseudo-aléatoire stable.
- */
-double hash01(std::uint64_t value) noexcept {
-    value += 0x9E3779B97F4A7C15ULL;
-    value = (value ^ (value >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    value = (value ^ (value >> 27U)) * 0x94D049BB133111EBULL;
-    value ^= value >> 31U;
-    return static_cast<double>(value >> 11U) / 9007199254740992.0;
 }
 
 /**
@@ -89,6 +66,7 @@ struct Draws {
  * @return Tirages de la particule.
  */
 Draws draws(std::size_t index, bool snow) noexcept {
+    using tinytracks::core::hash01;
     const auto key = static_cast<std::uint64_t>(index) * 8U + (snow ? 7919U : 0U);
     return {hash01(key) * 64.0, hash01(key + 1U) * 64.0,
             hash01(key + 2U),   hash01(key + 3U) * 2.0 * std::numbers::pi,
@@ -166,7 +144,7 @@ fall(std::size_t count, double seconds, const tinytracks::rendering::FallArea &a
 
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**
@@ -180,9 +158,7 @@ namespace tinytracks::rendering {
  */
 Ambience applyWeather(Ambience ambience, double rain, double snow, double snowCover,
                       double wetness) noexcept {
-    const auto clamp01 = [](double value) {
-        return std::isfinite(value) ? std::clamp(value, 0.0, 1.0) : 0.0;
-    };
+    using core::clamp01;
     rain = clamp01(rain);
     snow = clamp01(snow);
     // Les teintes visées suivent la luminosité de l'heure : la pluie ne doit pas éclaircir la
@@ -198,18 +174,21 @@ Ambience applyWeather(Ambience ambience, double rain, double snow, double snowCo
     // Pluie : soleil voilé, ombres adoucies, ciel gris, couleurs ternies et plus froides.
     ambience.sunColor = scale(ambience.sunColor, 1.0 - 0.5 * rain - 0.3 * snow);
     ambience.shadowStrength *= static_cast<float>((1.0 - 0.75 * rain) * (1.0 - 0.6 * snow));
-    ambience.skyColor = mix(ambience.skyColor, grey(ambience.skyColor, 0.95, kRainHue), 0.6 * rain);
-    ambience.groundColor =
-        mix(ambience.groundColor, grey(ambience.groundColor, 0.9, kRainHue), 0.5 * rain);
+    ambience.skyColor = lerp(ambience.skyColor, grey(ambience.skyColor, 0.95, kRainHue),
+                             static_cast<float>(0.6 * rain));
+    ambience.groundColor = lerp(ambience.groundColor, grey(ambience.groundColor, 0.9, kRainHue),
+                                static_cast<float>(0.5 * rain));
     ambience.saturation *= static_cast<float>(1.0 - 0.25 * rain - 0.2 * snow);
     ambience.contrast *= static_cast<float>(1.0 - 0.2 * rain);
     ambience.backgroundTint = scale(ambience.backgroundTint, 1.0 - 0.22 * rain);
     // Neige : lumière blanche venue de partout, le sol enneigé renvoie la lumière vers le haut.
-    ambience.skyColor = mix(ambience.skyColor, grey(ambience.skyColor, 1.25, kSnowHue), 0.5 * snow);
-    ambience.groundColor =
-        mix(ambience.groundColor, grey(ambience.skyColor, 0.9, kSnowHue), 0.5 * snow);
+    ambience.skyColor = lerp(ambience.skyColor, grey(ambience.skyColor, 1.25, kSnowHue),
+                             static_cast<float>(0.5 * snow));
+    ambience.groundColor = lerp(ambience.groundColor, grey(ambience.skyColor, 0.9, kSnowHue),
+                                static_cast<float>(0.5 * snow));
     ambience.backgroundTint =
-        mix(ambience.backgroundTint, grey(ambience.backgroundTint, 1.05, kSnowHue), 0.6 * snow);
+        lerp(ambience.backgroundTint, grey(ambience.backgroundTint, 1.05, kSnowHue),
+             static_cast<float>(0.6 * snow));
     ambience.snowCover = static_cast<float>(clamp01(snowCover));
     ambience.wetness = static_cast<float>(clamp01(wetness));
     return ambience;
@@ -234,7 +213,7 @@ bool isValidArea(const FallArea &area) noexcept {
  * @return Gouttes à dessiner.
  */
 std::vector<WeatherParticle> rainDrops(double intensity, double seconds, const FallArea &area) {
-    const double share = std::isfinite(intensity) ? std::clamp(intensity, 0.0, 1.0) : 0.0;
+    const double share = core::clamp01(intensity);
     return fall(static_cast<std::size_t>(std::lround(share * kMaxRainDrops)), seconds, area,
                 kRainSpeed, false);
 }
@@ -247,7 +226,7 @@ std::vector<WeatherParticle> rainDrops(double intensity, double seconds, const F
  * @return Flocons à dessiner.
  */
 std::vector<WeatherParticle> snowFlakes(double intensity, double seconds, const FallArea &area) {
-    const double share = std::isfinite(intensity) ? std::clamp(intensity, 0.0, 1.0) : 0.0;
+    const double share = core::clamp01(intensity);
     return fall(static_cast<std::size_t>(std::lround(share * kMaxSnowFlakes)), seconds, area,
                 kSnowSpeed, true);
 }
@@ -261,7 +240,7 @@ std::vector<WeatherParticle> snowFlakes(double intensity, double seconds, const 
  */
 std::vector<RainSplash> rainSplashes(double intensity, double seconds, const FallArea &area) {
     std::vector<RainSplash> splashes;
-    const double share = std::isfinite(intensity) ? std::clamp(intensity, 0.0, 1.0) : 0.0;
+    const double share = core::clamp01(intensity);
     if (!isValidArea(area) || !std::isfinite(seconds)) {
         return splashes;
     }

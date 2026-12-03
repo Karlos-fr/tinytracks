@@ -4,6 +4,8 @@
  */
 #include "rendering/toy_pipeline.hpp"
 
+#include "rendering/raylib_model.hpp"
+
 #include <raymath.h>
 #include <rlgl.h>
 
@@ -198,26 +200,9 @@ void unloadTarget(RenderTexture2D &target) noexcept {
     target = {};
 }
 
-/**
- * @brief Libère les allocations CPU d'un maillage généré sans appeler OpenGL.
- * @param mesh Maillage dont le contexte a disparu.
- * @return Aucun (void).
- */
-void freeMeshCpu(Mesh &mesh) noexcept {
-    MemFree(mesh.vboId);
-    MemFree(mesh.vertices);
-    MemFree(mesh.texcoords);
-    MemFree(mesh.normals);
-    MemFree(mesh.colors);
-    MemFree(mesh.tangents);
-    MemFree(mesh.texcoords2);
-    MemFree(mesh.indices);
-    mesh = {};
-}
-
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**
@@ -240,7 +225,7 @@ ToyPipeline::~ToyPipeline() {
 /**
  * @brief Compile les shaders du dialecte du contexte et crée la carte d'ombre.
  * @param shaderRoot Dossier assets/shaders contenant glsl330 et glsl300es.
- * @param settings Ambiance et qualité initiales.
+ * @param settings Ambiance, qualité et flou de profondeur initiaux.
  * @return Vrai si les quatre programmes sont compilés ; faux laisse la chaîne inactive.
  */
 bool ToyPipeline::load(const std::filesystem::path &shaderRoot, RenderSettings settings) {
@@ -342,15 +327,6 @@ void ToyPipeline::applySettings(RenderSettings settings) {
 }
 
 /**
- * @brief Consulte les réglages actifs.
- * @param none Aucun paramètre.
- * @return Ambiance et qualité.
- */
-const RenderSettings &ToyPipeline::settings() const noexcept {
-    return settings_;
-}
-
-/**
  * @brief Consulte l'ambiance active.
  * @param none Aucun paramètre.
  * @return Paramètres de lumière et de post-traitement.
@@ -369,7 +345,7 @@ int ToyPipeline::activeMsaaSamples() const noexcept {
 }
 
 /**
- * @brief Indique si les ombres projetées du soleil sont disponibles.
+ * @brief Indique si les ombres projetées du soleil sont disponibles (recettes et inspection).
  * @param none Aucun paramètre.
  * @return Vrai si la carte d'ombre et la comparaison de profondeur sont prêtes.
  */
@@ -387,7 +363,8 @@ int ToyPipeline::shadowMapSize() const noexcept {
 }
 
 /**
- * @brief Accède à la couche d'extensions OpenGL (recettes : erreurs et synchronisation).
+ * @brief Accède à la couche d'extensions OpenGL, pour les recettes et l'inspection (erreurs
+ *        OpenGL, synchronisation).
  * @param none Aucun paramètre.
  * @return Référence valable pendant la vie de la chaîne.
  */
@@ -722,16 +699,6 @@ void ToyPipeline::uploadSceneUniforms() {
 }
 
 /**
- * @brief Applique tilt-shift, étalonnage et vignettage vers la cible courante (l'écran).
- * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
- * @return Aucun (void).
- */
-void ToyPipeline::present(float tiltStrength) {
-    preparePostProcess(tiltStrength);
-    composite();
-}
-
-/**
  * @brief Calcule le flou de maquette séparable dans les deux cibles de résolution réduite.
  * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
  * @return Aucun (void).
@@ -797,7 +764,6 @@ void ToyPipeline::composite() {
     setFloat(grade, "uSaturation", a.saturation);
     setFloat(grade, "uVignette", a.vignette);
     setColor(grade, "uVignetteColor", a.vignetteColor);
-    setFloat(grade, "uGradeOn", 1.0F);
     SetShaderValueTexture(grade, GetShaderLocation(grade, "uSharp"), sceneTarget_.texture);
     SetShaderValueTexture(grade, GetShaderLocation(grade, "uBlurred"), blurTargetB_.texture);
     // Le rectangle couvre la cible courante, écran ou texture de même taille que les cibles.
@@ -868,16 +834,17 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
 }
 
 /**
- * @brief Dessine un plan horizontal unitaire mis à l'échelle (plateau), éclairé.
- * @param center Centre du plan, en unités du monde.
- * @param width Côté selon X, en unités du monde.
- * @param depth Côté selon Z, en unités du monde.
+ * @brief Dessine une primitive générée, mise à l'échelle et placée, éclairée et mate.
+ * @param mesh Maillage unitaire (plan ou boîte) ; rien n'est dessiné s'il n'est pas chargé.
+ * @param center Centre de la primitive, en unités du monde.
+ * @param size Facteurs d'échelle selon X, Y et Z, en unités du monde.
  * @param color Couleur de base opaque.
  * @return Aucun (void).
  */
-void ToyPipeline::drawGroundPlane(Vector3 center, float width, float depth, Color color) {
-    // Le sol reçoit les ombres sans en projeter : inutile dans la passe d'ombre.
-    if (pass_ == Pass::Shadow || unitPlane_.vboId == nullptr) {
+void ToyPipeline::drawPrimitive(const Mesh &mesh, Vector3 center, Vector3 size, Color color) {
+    // Le plateau et le socle reçoivent les ombres sans en projeter : inutiles dans la passe
+    // d'ombre.
+    if (pass_ == Pass::Shadow || mesh.vboId == nullptr) {
         return;
     }
     if (pass_ == Pass::Scene) {
@@ -888,10 +855,22 @@ void ToyPipeline::drawGroundPlane(Vector3 center, float width, float depth, Colo
     primitiveMaterial_.maps[MATERIAL_MAP_METALNESS].value = 0.0F;
     primitiveMaterial_.maps[MATERIAL_MAP_ROUGHNESS].value = kPrimitiveRoughness;
     primitiveMaterial_.maps[MATERIAL_MAP_EMISSION].color = BLACK;
-    drawMeshStyled(unitPlane_, primitiveMaterial_,
-                   MatrixMultiply(MatrixScale(width, 1.0F, depth),
+    drawMeshStyled(mesh, primitiveMaterial_,
+                   MatrixMultiply(MatrixScale(size.x, size.y, size.z),
                                   MatrixTranslate(center.x, center.y, center.z)),
                    DrawStyle::GroundLit);
+}
+
+/**
+ * @brief Dessine un plan horizontal unitaire mis à l'échelle (plateau), éclairé.
+ * @param center Centre du plan, en unités du monde.
+ * @param width Côté selon X, en unités du monde.
+ * @param depth Côté selon Z, en unités du monde.
+ * @param color Couleur de base opaque.
+ * @return Aucun (void).
+ */
+void ToyPipeline::drawGroundPlane(Vector3 center, float width, float depth, Color color) {
+    drawPrimitive(unitPlane_, center, {width, 1.0F, depth}, color);
 }
 
 /**
@@ -902,21 +881,7 @@ void ToyPipeline::drawGroundPlane(Vector3 center, float width, float depth, Colo
  * @return Aucun (void).
  */
 void ToyPipeline::drawBox(Vector3 center, Vector3 size, Color color) {
-    if (pass_ == Pass::Shadow || unitCube_.vboId == nullptr) {
-        return;
-    }
-    if (pass_ == Pass::Scene) {
-        const float receive = 1.0F;
-        SetShaderValue(toyShader_, toyLocations_.contactReceive, &receive, SHADER_UNIFORM_FLOAT);
-    }
-    primitiveMaterial_.maps[MATERIAL_MAP_DIFFUSE].color = color;
-    primitiveMaterial_.maps[MATERIAL_MAP_METALNESS].value = 0.0F;
-    primitiveMaterial_.maps[MATERIAL_MAP_ROUGHNESS].value = kPrimitiveRoughness;
-    primitiveMaterial_.maps[MATERIAL_MAP_EMISSION].color = BLACK;
-    drawMeshStyled(unitCube_, primitiveMaterial_,
-                   MatrixMultiply(MatrixScale(size.x, size.y, size.z),
-                                  MatrixTranslate(center.x, center.y, center.z)),
-                   DrawStyle::GroundLit);
+    drawPrimitive(unitCube_, center, size, color);
 }
 
 } // namespace tinytracks::rendering

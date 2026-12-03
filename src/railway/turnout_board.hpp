@@ -17,7 +17,7 @@
 #include <string_view>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Position commandée d'un aiguillage. */
@@ -107,18 +107,6 @@ struct TurnoutState {
  * @return Centre du boîtier au sol, ou absence pour une pièce qui n'est pas un aiguillage.
  */
 [[nodiscard]] std::optional<RailPoint> turnoutLeverPoint(const CatalogPiece &piece, RailPose pose);
-
-/**
- * @brief Recherche le levier d'aiguillage le plus proche d'un point du sol.
- * @param catalog Catalogue des pièces.
- * @param rails Rails posés.
- * @param point Point du sol visé, en unités du monde.
- * @param radius Rayon de la zone de clic autour de chaque levier, en unités du monde.
- * @return Aiguillage dont le levier est le plus proche à moins de radius, ou absence.
- */
-[[nodiscard]] std::optional<core::InstanceId>
-turnoutLeverAt(const RailCatalog &catalog, const PlacedRailList &rails, RailPoint point,
-               double radius = kTurnoutLeverPickRadius);
 
 /**
  * @brief Recherche le levier d'aiguillage visé par un rayon de pointeur, chacun à sa hauteur.

@@ -1,6 +1,6 @@
 /**
  * @file placed_rail_list.hpp
- * @brief Déclare la liste bornée des rails posés sur le plateau.
+ * @brief Déclare la liste bornée des pièces posées sur le plateau (rails, routes, décors).
  */
 #pragma once
 
@@ -12,10 +12,13 @@
 #include <span>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
-/** @brief Rail posé, indépendant du catalogue chargé et du moteur graphique. */
+/**
+ * @brief Pièce posée (rail, route, passage à niveau ou décor), indépendante du catalogue chargé
+ *        et du moteur graphique.
+ */
 struct PlacedRail {
     /** @brief Identifiant persistant de cette instance. */
     core::InstanceId id;
@@ -41,7 +44,7 @@ enum class RailPlacementError : std::uint8_t {
     OutOfBounds,
     /** @brief Une instance occupe déjà exactement cette pose. */
     DuplicatePose,
-    /** @brief La limite provisoire du nombre de rails est atteinte. */
+    /** @brief La liste contient déjà kCapacity pièces. */
     CapacityReached,
     /** @brief Tous les identifiants persistants ont été consommés. */
     IdExhausted,
@@ -49,10 +52,10 @@ enum class RailPlacementError : std::uint8_t {
     NotFound,
 };
 
-/** @brief Liste linéaire des rails posés, adaptée au premier circuit jouable. */
+/** @brief Liste linéaire des pièces posées (rails, routes, décors), dans leur ordre de pose. */
 class PlacedRailList {
 public:
-    /** @brief Nombre maximal provisoire de rails sur le plateau. */
+    /** @brief Nombre maximal de pièces posées sur le plateau, toutes familles confondues. */
     static constexpr std::size_t kCapacity{512};
 
     /**
@@ -124,7 +127,7 @@ public:
     [[nodiscard]] std::span<const PlacedRail> rails() const noexcept;
 
     /**
-     * @brief Retourne le nombre actuel de rails posés.
+     * @brief Retourne le nombre actuel de pièces posées.
      * @param none Aucun paramètre.
      * @return Taille comprise entre zéro et kCapacity.
      */

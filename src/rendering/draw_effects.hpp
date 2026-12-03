@@ -1,0 +1,86 @@
+/**
+ * @file draw_effects.hpp
+ * @brief Déclare le dessin des lumières de nuit, des halos, de la météo et de l'écran de
+ *        chargement, interne au backend Raylib.
+ */
+#pragma once
+
+#include "rendering/loading_screen.hpp"
+#include "rendering/renderer.hpp"
+#include "rendering/vehicle_lights.hpp"
+
+#include <raylib.h>
+
+#include <functional>
+#include <map>
+#include <span>
+#include <string>
+#include <vector>
+
+/** @brief Fonctions de dessin Raylib internes au backend, partagées par ses unités de traduction. */
+namespace tinytracks::rendering::drawing {
+
+/**
+ * @brief Rassemble les lumières de nuit de l'image : feux du train d'après les boîtes des
+ *        caisses, feux des voitures, puis lanternes des lampadaires et sources invisibles des
+ *        guirlandes, feux tricolores et feux de passage à niveau (RenderFrame::lamps).
+ * @param frame Image contenant le matériel roulant, les voitures et les lumières posées.
+ * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
+ * @return Lumières de l'image.
+ */
+[[nodiscard]] std::vector<NightLight>
+collectNightLights(const RenderFrame &frame,
+                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds);
+
+/**
+ * @brief Dessine les ampoules des lumières de nuit (P8.B2) : petites sphères colorées ; leur
+ *        halo doux est dessiné par drawGlows et la lumière qu'elles projettent par le shader
+ *        (localLightsFor). Une lumière de rayon nul (source invisible) n'est pas dessinée.
+ * @param lights Lumières de l'image.
+ * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawNightLights(std::span<const NightLight> lights, float nightGlow);
+
+/**
+ * @brief Dessine le rayonnement des ampoules : un halo doux, dégradé gaussien toujours tourné
+ *        vers la caméra, en mélange additif, caché par les objets placés devant (profondeur
+ *        lue, pas écrite). Plus large et plus vif la nuit.
+ * @param frame Image contenant les ampoules des guirlandes, feux tricolores et feux de passage
+ *        à niveau.
+ * @param lights Lumières de nuit de l'image (phares, feux, lanternes).
+ * @param camera Caméra de la scène.
+ * @param glow Texture du halo (dégradé radial blanc), ou texture vide : rien n'est dessiné.
+ * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, const Camera3D &camera,
+               const Texture2D &glow, float night);
+
+/**
+ * @brief Dessine la pluie et la neige qui tombent autour du point regardé (P8.B4) : gouttes en
+ *        traits fins inclinés par le vent, clapotis au sol (anneau et gouttelettes rejaillies),
+ *        flocons en petits disques doux ; testés en profondeur mais sans l'écrire, après les
+ *        objets opaques.
+ * @param frame Image donnant les intensités, le vent, le temps d'animation et la caméra.
+ * @param camera Caméra de la scène.
+ * @param flake Texture de dégradé radial blanc des flocons et des gouttelettes, ou texture vide :
+ *        ni neige ni gouttelettes.
+ * @param night Part de nuit de l'ambiance, de 0 à 1 : pluie et neige sont plus discrètes la nuit.
+ * @return Aucun (void).
+ */
+void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture2D &flake,
+                 float night);
+
+/**
+ * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,
+ *        train qui tourne en crachant de la vapeur, nom du jeu qui ondule et trois points qui
+ *        sautillent ; légère prise de recul pendant le fondu.
+ * @param animation État de l'animation.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée (sinon police par défaut de Raylib).
+ * @return Aucun (void).
+ */
+void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool fontReady);
+
+} // namespace tinytracks::rendering::drawing

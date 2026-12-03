@@ -5,6 +5,8 @@
  */
 #include "world/garland.hpp"
 
+#include "core/math_utils.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -33,26 +35,14 @@ double fraction(double value) noexcept {
 }
 
 /**
- * @brief Mélange un entier en un autre bien réparti (hachage de type SplitMix64).
- * @param value Entier à mélanger.
- * @return Entier pseudo-aléatoire déterministe.
- */
-std::uint64_t mix(std::uint64_t value) noexcept {
-    value += 0x9E3779B97F4A7C15ULL;
-    value = (value ^ (value >> 30U)) * 0xBF58476D1CE4E5B9ULL;
-    value = (value ^ (value >> 27U)) * 0x94D049BB133111EBULL;
-    return value ^ (value >> 31U);
-}
-
-/**
  * @brief Tire un réel déterministe dans [0, 1) à partir de deux entiers.
  * @param first Premier entier (ampoule, par exemple).
  * @param second Second entier (période, graine).
  * @return Réel pseudo-aléatoire.
  */
 double unit(std::uint64_t first, std::uint64_t second) noexcept {
-    return static_cast<double>(mix(first * 0x100000001B3ULL ^ mix(second)) >> 11U) /
-           static_cast<double>(1ULL << 53U);
+    return tinytracks::core::hash01(first * 0x100000001B3ULL ^
+                                    tinytracks::core::splitMix64(second));
 }
 
 /**
@@ -98,7 +88,7 @@ BulbColor fromHue(double hue, double intensity) noexcept {
 
 } // namespace
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
+/** @brief Éléments vivants du monde (météo, guirlandes, feux, passages à niveau), sans rendu. */
 namespace tinytracks::world {
 
 /**

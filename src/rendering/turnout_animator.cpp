@@ -41,7 +41,7 @@ std::span<float> normalsOf(const Mesh &mesh) noexcept {
 
 } // namespace
 
-/** @brief Implémentation de ressources du backend graphique. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**

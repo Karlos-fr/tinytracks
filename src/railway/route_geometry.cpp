@@ -50,7 +50,7 @@ tinytracks::railway::RouteSample makeSample(tinytracks::railway::RailPoint point
 
 } // namespace
 
-/** @brief Géométrie de déplacement sur les routes internes des pièces de voie. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**

@@ -4,6 +4,7 @@
  */
 #include "ui/speedometer.hpp"
 
+#include "core/math_utils.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -26,16 +27,6 @@ constexpr double kSenseEpsilon{1e-3};
  */
 double finiteOrZero(double value) noexcept {
     return std::isfinite(value) ? value : 0.0;
-}
-
-/**
- * @brief Courbe douce de 0 à 1 (smoothstep), utilisée pour les fondus.
- * @param progress Avancement, borné à [0, 1].
- * @return Valeur lissée, de dérivée nulle aux deux extrémités.
- */
-double smooth(double progress) noexcept {
-    const double t = std::clamp(progress, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
 }
 
 /**
@@ -69,8 +60,7 @@ SpeedometerLayout makeSpeedometerLayout(core::Viewport viewport) noexcept {
         viewport.width < 120.0 || viewport.height < 80.0) {
         return {};
     }
-    double scale =
-        std::clamp(viewport.height / theme::kReferenceHeight, theme::kMinScale, theme::kMaxScale);
+    double scale = theme::heightScale(viewport.height);
     scale =
         std::max(std::min(scale, viewport.width / kSpeedometerNeededWidth), theme::kNarrowScale);
 
@@ -169,7 +159,7 @@ const SpeedometerView &SpeedometerController::update(const SpeedometerInput &inp
     view_.reverseAlpha = approachLinear(
         view_.reverseAlpha, sense == TravelSense::Reverse ? 1.0 : 0.0, kReverseFadeSeconds, dt);
 
-    view_.alpha = smooth(appear_);
+    view_.alpha = core::smoothstep(appear_);
     view_.scale = appear_ > 0.0 ? easeOutBack(appear_) * (1.0 + pulse_.value) : 0.0;
     view_.wobble = wobble_.value;
     view_.needleAngle = needle_.value;

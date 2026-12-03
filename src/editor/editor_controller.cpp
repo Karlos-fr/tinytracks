@@ -4,8 +4,8 @@
  */
 #include "editor_controller.hpp"
 
+#include "core/flat_board.hpp"
 #include "railway/rail_pose.hpp"
-#include "world/flat_board.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -253,10 +253,8 @@ std::vector<core::InstanceId> EditorController::bridgeCandidates() const {
         if (rail == nullptr) {
             continue;
         }
-        const auto piece =
-            std::ranges::find(catalog_.pieces, rail->type.value, &railway::CatalogPiece::id);
-        if (piece != catalog_.pieces.end() &&
-            railway::bridgeEligibility(*piece, rail->pose).has_value()) {
+        const auto *piece = railway::findCatalogPiece(catalog_, rail->type.value);
+        if (piece != nullptr && railway::bridgeEligibility(*piece, rail->pose).has_value()) {
             result.push_back(id);
         }
     }
@@ -288,9 +286,8 @@ std::expected<BridgeToggle, railway::BridgeError> EditorController::toggleBridge
         if (rail == nullptr) {
             continue;
         }
-        const auto piece =
-            std::ranges::find(catalog_.pieces, rail->type.value, &railway::CatalogPiece::id);
-        const auto kind = piece == catalog_.pieces.end()
+        const auto *piece = railway::findCatalogPiece(catalog_, rail->type.value);
+        const auto kind = piece == nullptr
                               ? std::expected<railway::BridgeDeckKind, railway::BridgeError>(
                                     std::unexpected(railway::BridgeError::UnsupportedPiece))
                               : railway::bridgeEligibility(*piece, rail->pose);
@@ -337,15 +334,6 @@ std::expected<BridgeToggle, railway::BridgeError> EditorController::toggleBridge
 }
 
 /**
- * @brief Recalcule l'aperçu de pose sous le pointeur.
- * @param ground Point du sol sous le pointeur, absent si le pointeur est capturé par l'UI.
- * @return Aucun (void).
- */
-void EditorController::updatePreview(std::optional<core::Vec3> ground) {
-    aimPreview(ground ? std::optional<core::Ray>{core::verticalRay(*ground)} : std::nullopt);
-}
-
-/**
  * @brief Recalcule l'aperçu de pose d'après le rayon de visée du pointeur.
  * @param pointer Rayon de visée, absent si le pointeur est capturé par l'UI.
  * @return Aucun (void).
@@ -360,7 +348,7 @@ void EditorController::aimPreview(std::optional<core::Ray> pointer) {
     candidate_.reset();
     nearbyPorts_.clear();
     const auto ground = pointer ? core::pointAtHeight(*pointer, 0.0) : std::nullopt;
-    if (!activePiece_ || !ground || !world::FlatBoard::contains(*ground)) {
+    if (!activePiece_ || !ground || !core::FlatBoard::contains(*ground)) {
         resetMagnet();
         return;
     }
@@ -383,17 +371,6 @@ void EditorController::aimPreview(std::optional<core::Ray> pointer) {
         preview_->pose = prepared->pose;
         candidate_ = *prepared;
     }
-}
-
-/**
- * @brief Applique un tap : pose de l'aperçu valide, ou sélection du rail touché.
- * @param ground Point du sol touché, absent hors du plateau visible.
- * @param toggle Vrai pour ajouter ou retirer la pièce touchée de la sélection.
- * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
- */
-bool EditorController::tap(std::optional<core::Vec3> ground, bool toggle) {
-    return tapAlong(ground ? std::optional<core::Ray>{core::verticalRay(*ground)} : std::nullopt,
-                    toggle);
 }
 
 /**
@@ -466,50 +443,12 @@ void EditorController::selectRails(std::span<const core::InstanceId> ids, bool a
 }
 
 /**
- * @brief Vide la sélection.
- * @param none Aucun paramètre.
- * @return Aucun (void).
- */
-void EditorController::clearSelection() noexcept {
-    selection_.clear();
-}
-
-/**
- * @brief Recherche la pièce posée sous un point du sol.
- * @param point Point X/Z en unités du monde.
- * @return Dernière pièce dont l'empreinte contient le point, ou absence.
- */
-std::optional<core::InstanceId> EditorController::railAt(railway::RailPoint point) const {
-    return railway::findRailAt(catalog_, rails_, point);
-}
-
-/**
  * @brief Recherche la pièce posée visée par un rayon, à la hauteur de sa voie.
  * @param pointer Rayon de visée du pointeur.
  * @return Pièce la plus proche de la caméra et point touché, ou absence.
  */
 std::optional<railway::RailHit> EditorController::railAlong(const core::Ray &pointer) const {
     return railway::pickRail(catalog_, rails_, pointer);
-}
-
-/**
- * @brief Soulève la sélection pour la déplacer, à partir d'un point saisi sur une pièce.
- * @param grab Point du sol saisi, sur une pièce, en unités du monde.
- * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
- * @return Succès (le glissement commence) ou motif du refus.
- */
-std::expected<void, MoveRefusal>
-EditorController::beginMove(railway::RailPoint grab, std::span<const core::InstanceId> locked) {
-    cancelMove();
-    if (activePiece_) {
-        return std::unexpected(MoveRefusal{MoveError::PlacementMode, {}});
-    }
-    const auto hit = railAt(grab);
-    if (!hit) {
-        return std::unexpected(MoveRefusal{MoveError::NoRail, {}});
-    }
-    // Le pointeur est suivi au sol : c'est le contrat historique de cette commande.
-    return beginMoveOn(*hit, grab, 0.0, locked);
 }
 
 /**
@@ -569,8 +508,8 @@ EditorController::beginMoveOn(core::InstanceId hit, railway::RailPoint grab, dou
 }
 
 /**
- * @brief Fait suivre le pointeur au groupe soulevé, puis l'aimante et valide sa pose.
- * @param pointer Point du sol sous le pointeur, en unités du monde.
+ * @brief Fait suivre un point du sol au groupe en main, puis l'aimante et valide sa pose.
+ * @param pointer Point X/Z visé dans le plan du point saisi, en unités du monde.
  * @return Aucun (void).
  */
 void EditorController::updateMove(railway::RailPoint pointer) {
@@ -711,9 +650,8 @@ bool EditorController::copySelection() {
         if (!isSelected(rail.id)) {
             continue;
         }
-        const auto piece =
-            std::ranges::find(catalog_.pieces, rail.type.value, &railway::CatalogPiece::id);
-        if (piece == catalog_.pieces.end()) {
+        const auto *piece = railway::findCatalogPiece(catalog_, rail.type.value);
+        if (piece == nullptr) {
             return false;
         }
         const auto center = railway::footprintCenter(*piece, rail.pose);
@@ -950,7 +888,7 @@ bool EditorController::isSelected(core::InstanceId id) const noexcept {
 /**
  * @brief Indique si un groupe de pièces posées est soulevé (hors collage).
  * @param none Aucun paramètre.
- * @return Vrai entre beginMove réussi et commitMove ou cancelMove.
+ * @return Vrai entre beginMoveAlong réussi et commitMove ou cancelMove.
  */
 bool EditorController::moving() const noexcept {
     return moveScene_.has_value() && !pasting_;
@@ -997,9 +935,10 @@ std::optional<railway::GroupSnap> EditorController::moveSnap() const {
 }
 
 /**
- * @brief Expose le point saisi au début du déplacement.
+ * @brief Expose le point saisi, pivot du groupe en main.
  * @param none Aucun paramètre.
- * @return Point du sol en unités du monde, à l'origine du groupe.
+ * @return Point X/Z en unités du monde : point touché sur la voie saisie, ou origine du monde
+ *         pour un collage.
  */
 railway::RailPoint EditorController::moveGrab() const noexcept {
     return moveGrab_;
@@ -1024,7 +963,7 @@ std::optional<std::size_t> EditorController::activePiece() const noexcept {
 }
 
 /**
- * @brief Expose la rotation de pose courante.
+ * @brief Expose la rotation de pose de la palette, même sans aperçu.
  * @param none Aucun paramètre.
  * @return Cap en pas de 11,25 degrés, dans [0, kHeadingCount[.
  */
@@ -1053,7 +992,7 @@ std::optional<railway::FreePort> EditorController::magnetPort() const {
 /**
  * @brief Expose les variantes valides du port visé, dans leur ordre stable de défilement.
  * @param none Aucun paramètre.
- * @return Vue valable jusqu'au prochain updatePreview ; vide si l'aperçu n'est pas aimanté.
+ * @return Vue valable jusqu'au prochain aimPreview ; vide si l'aperçu n'est pas aimanté.
  */
 std::span<const railway::MagnetOption> EditorController::magnetOptions() const noexcept {
     return magnetOptions_;
@@ -1071,8 +1010,8 @@ std::size_t EditorController::magnetVariant() const noexcept {
 /**
  * @brief Expose les ports libres proches du pointeur, à signaler au joueur.
  * @param none Aucun paramètre.
- * @return Ports libres à moins de kFreePortHintRadius, du plus proche au plus lointain ; vide
- *         hors mode pose.
+ * @return Ports proches du pointeur avec une pièce en main, ou du groupe en main pendant un
+ *         déplacement ou un collage ; vide sinon.
  */
 std::span<const railway::FreePort> EditorController::nearbyFreePorts() const noexcept {
     return nearbyPorts_;

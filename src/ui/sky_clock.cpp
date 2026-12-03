@@ -41,9 +41,9 @@ SkyClockLayout makeSkyClockLayout(core::Viewport viewport) noexcept {
         viewport.width < 240.0 || viewport.height < 160.0) {
         return {};
     }
-    // Même échelle que le compteur de vitesse, en face de lui.
-    const double scale =
-        std::clamp(viewport.height / theme::kReferenceHeight, theme::kMinScale, theme::kMaxScale);
+    // Échelle de l'interface selon la hauteur, comme la barre et le compteur ; l'étiquette,
+    // étroite, n'a pas besoin de leur réduction en largeur.
+    const double scale = theme::heightScale(viewport.height);
     SkyClockLayout layout{};
     layout.visible = true;
     layout.scale = scale;

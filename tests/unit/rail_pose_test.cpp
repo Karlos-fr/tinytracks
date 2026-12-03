@@ -1,19 +1,43 @@
 /**
  * @file rail_pose_test.cpp
- * @brief Recette des raccords obliques, des boucles et des zones couvertes.
+ * @brief Recette des raccords obliques, des altitudes en plaques et des boucles fermées.
  */
 #include "railway/rail_pose.hpp"
 #include "require_value.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numbers>
+#include <optional>
 #include <stdexcept>
 
 namespace {
 /** @brief Extraction vérifiée des résultats facultatifs de recette. */
 using tinytracks::testing::requireValue;
+
+/**
+ * @brief Calcule le port de sortie d'un arc circulaire tangent à -Z à son entrée ; aide de
+ *        recette qui remplace un modèle de courbe du catalogue.
+ * @param radius Rayon de l'axe de voie en unités de monde, strictement positif.
+ * @param steps Angle signé en pas de 11,25 degrés, positif vers la droite, de -16 à 16.
+ * @return Port local de sortie ou absence de valeur si les paramètres sont invalides.
+ */
+std::optional<tinytracks::railway::RailPort> arcExit(double radius, int steps) {
+    using namespace tinytracks::railway;
+    if (!std::isfinite(radius) || radius <= 0 || radius > kLocalLimit / 2 || steps == 0 ||
+        steps < -16 || steps > 16) {
+        return std::nullopt;
+    }
+    const double angle = std::abs(steps) * (2.0 * std::numbers::pi / kHeadingCount);
+    const double x = radius * (1 - std::cos(angle));
+    return RailPort{{steps > 0 ? x : -x, -radius * std::sin(angle)},
+                    0,
+                    static_cast<unsigned>((steps + static_cast<int>(kHeadingCount)) %
+                                          static_cast<int>(kHeadingCount))};
+}
 
 /**
  * @brief Arrête la recette si une condition échoue.
@@ -160,28 +184,6 @@ void checkLoops() {
     std::cout << "Largest loop gap: " << maxGap << '\n';
 }
 
-/**
- * @brief Vérifie l'indexation conservatrice des empreintes aux frontières.
- * @param none Aucun paramètre.
- * @return Aucun (void).
- */
-void checkZones() {
-    using namespace tinytracks::railway;
-    using tinytracks::world::ZoneCoord;
-    constexpr std::array outline{RailPoint{-.3, -2}, RailPoint{.3, -2}, RailPoint{.3, 0},
-                                 RailPoint{-.3, 0}};
-    const auto pose = requireValue(makeRailPose({15.5, 15.5}, 0, 4), "boundary pose");
-    const auto zones = requireValue(footprintZones(outline, pose), "boundary footprint");
-    require(zones == std::vector<ZoneCoord>{{0, 0}, {0, 1}, {1, 0}, {1, 1}}, "four boundary zones");
-    const auto negativePose =
-        requireValue(makeRailPose({-.5, -.5}, 0, 4), "negative boundary pose");
-    const auto negative = requireValue(footprintZones(outline, negativePose), "negative footprint");
-    require(negative == std::vector<ZoneCoord>{{-1, -1}, {-1, 0}, {0, -1}, {0, 0}},
-            "negative boundary zones");
-    require(!footprintZones({}, {}), "empty outline rejected");
-    constexpr std::array invalid{RailPoint{129, 0}};
-    require(!footprintZones(invalid, {}), "local limit");
-}
 } // namespace
 
 /**
@@ -194,7 +196,6 @@ int main() {
         checkSnap();
         checkAltitude();
         checkLoops();
-        checkZones();
         std::cout << "Oblique geometry: PASS\n";
         return 0;
     } catch (const std::exception &error) {

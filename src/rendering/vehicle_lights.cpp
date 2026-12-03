@@ -32,6 +32,17 @@ Vec3 place(Vec3 origin, double yaw, double x, double y, double z) noexcept {
 }
 
 /**
+ * @brief Donne l'allumage des lumières de nuit selon l'heure : nul de jour, progressif entre un
+ *        quart et six dixièmes de nuit (crépuscule, aube), complet au-delà.
+ * @param nightGlow Part de nuit de l'ambiance, de 0 (jour) à 1 (nuit) ; non finie : jour.
+ * @return Allumage de 0 à 1.
+ */
+float nightRamp(float nightGlow) noexcept {
+    const float night = std::isfinite(nightGlow) ? nightGlow : 0.0F;
+    return std::clamp((night - 0.25F) / 0.35F, 0.0F, 1.0F);
+}
+
+/**
  * @brief Ajoute une paire de feux symétriques.
  * @param lights Liste complétée.
  * @param origin Origine monde du véhicule.
@@ -39,7 +50,8 @@ Vec3 place(Vec3 origin, double yaw, double x, double y, double z) noexcept {
  * @param side Écart latéral de chaque feu à l'axe.
  * @param y Hauteur locale des feux.
  * @param z Ordonnée locale des feux.
- * @param model Lumière modèle (couleur, rayon, intensité, flaque désactivée).
+ * @param model Lumière modèle (couleur, rayon, allumage) copiée pour chaque feu ; elle ne doit
+ *        pas encore projeter de lumière, la source de la paire étant ajoutée ensuite.
  * @return Aucun (void).
  */
 void addPair(std::vector<tinytracks::rendering::NightLight> &lights, Vec3 origin, double yaw,
@@ -94,7 +106,7 @@ void addBeam(tinytracks::rendering::NightLight &light, Vec3 origin, double yaw, 
 
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**
@@ -207,12 +219,7 @@ NightLight glowSource(core::Vec3 position, std::array<std::uint8_t, 3> color, fl
  */
 NightLight lampLight(core::Vec3 lantern) {
     NightLight light{lantern, kLampColor, 0.12F, 1.0F, true};
-    light.casts = true;
-    light.castFrom = lantern;
-    light.aim = lantern;
-    light.range = 6.0F;
-    light.coneCos = -2.0F;
-    light.intensity = 1.15F;
+    castPoint(light, lantern, 6.0F, 1.15F);
     return light;
 }
 
@@ -227,8 +234,7 @@ NightLight lampLight(core::Vec3 lantern) {
 std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights, float nightGlow,
                                        core::Vec3 focus, std::size_t max) {
     std::vector<std::pair<double, LocalLight>> found;
-    const float night = std::isfinite(nightGlow) ? nightGlow : 0.0F;
-    const float ramp = std::clamp((night - 0.25F) / 0.35F, 0.0F, 1.0F);
+    const float ramp = nightRamp(nightGlow);
     for (const auto &light : lights) {
         // Une lumière visible de jour (feu stop, clignotant) n'éclaire la scène que la nuit.
         const float level = nightLightLevel(light, nightGlow) * (light.nightOnly ? 1.0F : ramp);
@@ -277,9 +283,7 @@ float nightLightLevel(const NightLight &light, float nightGlow) noexcept {
     if (!light.nightOnly) {
         return level;
     }
-    const float night = std::isfinite(nightGlow) ? nightGlow : 0.0F;
-    // Allumage progressif entre un quart et six dixièmes de nuit (crépuscule, aube).
-    return level * std::clamp((night - 0.25F) / 0.35F, 0.0F, 1.0F);
+    return level * nightRamp(nightGlow);
 }
 
 } // namespace tinytracks::rendering

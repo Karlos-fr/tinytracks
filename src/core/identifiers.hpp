@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-/** @brief Types métier communs et indépendants du rendu. */
+/** @brief Types et outils fondamentaux du jeu, sans dépendance au moteur ni aux autres modules. */
 namespace tinytracks::core {
 
 /** @brief Identifiant d'une instance, zéro réservé aux références invalides. */

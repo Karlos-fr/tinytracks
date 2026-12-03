@@ -6,9 +6,7 @@
 
 #include <string_view>
 
-/**
- * @brief Interface technique du module de rendu.
- */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**

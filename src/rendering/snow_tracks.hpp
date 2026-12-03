@@ -11,7 +11,7 @@
 #include <span>
 #include <vector>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Côté de la carte des traces, en texels (16 texels par unité sur 128 unités). */
@@ -76,7 +76,8 @@ public:
     void clear() noexcept;
 
     /**
-     * @brief Donne la valeur d'un point du monde.
+     * @brief Donne la valeur d'un point du monde, pour les tests et l'inspection (le shader lit
+     *        la texture entière).
      * @param x Abscisse monde.
      * @param z Ordonnée monde.
      * @return Valeur du texel (0 intact, 255 dégagé), 0 hors du plateau.
@@ -109,7 +110,8 @@ public:
     }
 
     /**
-     * @brief Donne le demi-côté couvert.
+     * @brief Donne le demi-côté du plateau couvert par la carte, pour convertir une position du
+     *        monde en coordonnée de texture.
      * @param none Aucun paramètre.
      * @return Demi-côté du plateau, en unités.
      */

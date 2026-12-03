@@ -3,12 +3,13 @@
  * @brief Recette sans GPU du contrôleur d'édition : palette, aperçu, pose, sélection, graphe
  *        déplacement de groupes et copier-coller.
  */
+#include "core/flat_board.hpp"
 #include "editor/editor_controller.hpp"
-#include "railway/catalog_showcase.hpp"
+#include "editor_helpers.hpp"
 #include "railway/demo_circuit.hpp"
 #include "require_value.hpp"
 #include "simulation/train.hpp"
-#include "world/flat_board.hpp"
+#include "support/catalog_showcase.hpp"
 
 #include <algorithm>
 #include <array>
@@ -89,7 +90,7 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
 
     editor.selectPiece(editor::kPalettePieces.size());
     require(!editor.activePiece(), "out-of-range palette index ignored");
-    editor.updatePreview(core::Vec3{20.0, 0.0, 20.0});
+    tinytracks::testing::aimAt(editor, core::Vec3{20.0, 0.0, 20.0});
     require(!editor.preview(), "no preview without active piece");
 
     editor.selectPiece(0);
@@ -102,19 +103,19 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
     }
     require(editor.placementHeading() == 2, "four quarter turns come back around");
     const core::Vec3 free{20.0, 0.0, 20.0};
-    editor.updatePreview(free);
+    tinytracks::testing::aimAt(editor, free);
     const auto preview = requireValue(editor.preview(), "free preview");
     require(editor.previewAllowed() && preview.type.value == editor::kPalettePieces[0] &&
                 preview.pose.heading == 2,
             "free preview allowed with rotation");
 
-    editor.updatePreview(std::nullopt);
+    tinytracks::testing::aimAt(editor, std::nullopt);
     require(!editor.preview() && !editor.previewAllowed(), "captured pointer clears preview");
-    editor.updatePreview(core::Vec3{500.0, 0.0, 500.0});
+    tinytracks::testing::aimAt(editor, core::Vec3{500.0, 0.0, 500.0});
     require(!editor.preview(), "no preview outside the board");
 
-    editor.updatePreview(free);
-    require(editor.tap(free), "placement tap");
+    tinytracks::testing::aimAt(editor, free);
+    require(tinytracks::testing::tapAt(editor, free), "placement tap");
     require(editor.rails().size() == 1, "rail placed");
     const auto placed = editor.rails().front();
     require(selectedOnly(editor, placed.id) && editor.activePiece() == 0,
@@ -129,15 +130,16 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
     middle.z = (middle.z + exit.point.z) / 2;
     // Depuis P4.E1, le pointeur posé sur l'entrée libre aimante l'aperçu sur ce port ; le refus
     // pour chevauchement se vérifie donc au milieu du rail, décalé hors du rayon d'aimantation.
-    editor.updatePreview(free);
-    require(editor.previewMagnetized() && editor.previewAllowed(),
+    tinytracks::testing::aimAt(editor, free);
+    require(editor.magnetPort().has_value() && editor.previewAllowed(),
             "pointer on the free entry magnetizes");
     const auto side = railway::rotateRailPoint({0.3, 0.0}, placed.pose.heading);
     const core::Vec3 overlapping{middle.x + side.x, 0.0, middle.z + side.z};
-    editor.updatePreview(overlapping);
-    require(editor.preview() && !editor.previewMagnetized() && !editor.previewAllowed(),
+    tinytracks::testing::aimAt(editor, overlapping);
+    require(editor.preview() && !editor.magnetPort().has_value() && !editor.previewAllowed(),
             "overlap shown as refused preview");
-    require(editor.tap(overlapping) && editor.rails().size() == 1, "refused preview not placed");
+    require(tinytracks::testing::tapAt(editor, overlapping) && editor.rails().size() == 1,
+            "refused preview not placed");
 
     // Reposer la pièce en main garde la sélection, contrairement à l'annulation.
     editor.releasePiece();
@@ -147,7 +149,8 @@ void checkFreeEditing(const tinytracks::railway::RailCatalog &catalog) {
     editor.cancel();
     require(!editor.activePiece() && !editor.preview() && editor.selection().empty(),
             "cancel returns to selection mode");
-    require(editor.tap(middle) && selectedOnly(editor, placed.id), "selection tap finds the rail");
+    require(tinytracks::testing::tapAt(editor, middle) && selectedOnly(editor, placed.id),
+            "selection tap finds the rail");
     require(editor.removeSelected() && editor.rails().empty() && editor.selection().empty(),
             "selected rail removed");
     require(editor.removeSelected() && editor.rails().empty(), "removal without selection");
@@ -186,11 +189,11 @@ void checkSnappedEditing(const tinytracks::railway::RailCatalog &catalog) {
 
     auto near = groundAt(exact);
     near.x += 0.2;
-    editor.updatePreview(near);
+    tinytracks::testing::aimAt(editor, near);
     const auto preview = requireValue(editor.preview(), "snapped preview");
     require(editor.previewAllowed() && preview.pose.x == exact.x && preview.pose.z == exact.z,
             "preview snapped to the free port");
-    require(editor.tap(near), "snapped placement");
+    require(tinytracks::testing::tapAt(editor, near), "snapped placement");
     require(editor.rails().size() == initialRails + 1 &&
                 editor.network().externalCount() == initialLinks + 1,
             "network rebuilt with the new link");
@@ -270,8 +273,8 @@ tinytracks::core::Vec3 beyond(tinytracks::railway::RailPort port, double distanc
  * @return Aucun (void).
  */
 void setFreeHeading(tinytracks::editor::EditorController &editor, unsigned heading) {
-    editor.updatePreview(tinytracks::core::Vec3{40.0, 0.0, 40.0});
-    require(!editor.previewMagnetized(), "free preview far from the track");
+    tinytracks::testing::aimAt(editor, tinytracks::core::Vec3{40.0, 0.0, 40.0});
+    require(!editor.magnetPort().has_value(), "free preview far from the track");
     for (unsigned turn = 0; turn < 16 && editor.placementHeading() != heading; ++turn) {
         editor.rotateFine();
     }
@@ -288,7 +291,7 @@ void setFreeHeading(tinytracks::editor::EditorController &editor, unsigned headi
 void requireMagnetPose(const tinytracks::editor::EditorController &editor,
                        tinytracks::railway::RailPose expected, const char *message) {
     const auto &preview = editor.preview();
-    require(preview && editor.previewAllowed() && editor.previewMagnetized() &&
+    require(preview && editor.previewAllowed() && editor.magnetPort().has_value() &&
                 preview->pose.x == expected.x && preview->pose.z == expected.z &&
                 preview->pose.heading == expected.heading,
             message);
@@ -317,13 +320,13 @@ void checkTurnoutMagnet(const tinytracks::railway::RailCatalog &catalog) {
         require(editor.load(catalog, list), "turnout load");
         editor.selectPiece(0);
         setFreeHeading(editor, heading);
-        editor.updatePreview(beyond(diverging, 0.4));
+        tinytracks::testing::aimAt(editor, beyond(diverging, 0.4));
         requireMagnetPose(editor, onBranch, "straight aligned on the diverging branch");
         require(editor.magnetOptions().size() == 1, "folded-back straight excluded");
-        editor.updatePreview(beyond(straightExit, 0.4));
+        tinytracks::testing::aimAt(editor, beyond(straightExit, 0.4));
         requireMagnetPose(editor, onStraight, "straight aligned on the straight exit");
         // Pointeur sur l'aiguillage lui-même : la seule variante part quand même vers l'extérieur.
-        editor.updatePreview(beyond(entry, -0.3));
+        tinytracks::testing::aimAt(editor, beyond(entry, -0.3));
         requireMagnetPose(editor, onEntry, "straight aligned on the entry");
         require(editor.magnetOptions().size() == 1, "symmetric straight variants merged");
     }
@@ -333,7 +336,7 @@ void checkTurnoutMagnet(const tinytracks::railway::RailCatalog &catalog) {
     editor.selectPiece(0);
     setFreeHeading(editor, 10);
     const auto pointer = beyond(diverging, 0.4);
-    editor.updatePreview(pointer);
+    tinytracks::testing::aimAt(editor, pointer);
     const auto port = requireValue(editor.magnetPort(), "magnet port exposed");
     require(port.reference.rail == turnout.id && port.reference.port == "diverging",
             "magnet port identified");
@@ -341,10 +344,10 @@ void checkTurnoutMagnet(const tinytracks::railway::RailCatalog &catalog) {
                 editor.nearbyFreePorts(),
                 [](const railway::FreePort &free) { return free.reference.port == "straight"; }),
             "other free ports hinted nearby");
-    require(editor.tap(pointer) && editor.rails().size() == 2 &&
+    require(tinytracks::testing::tapAt(editor, pointer) && editor.rails().size() == 2 &&
                 editor.network().externalCount() == 1,
             "magnet placement creates the link");
-    editor.updatePreview(pointer);
+    tinytracks::testing::aimAt(editor, pointer);
     require(!editor.magnetPort() || editor.magnetPort()->reference.port != "diverging",
             "linked port no longer attracts");
 }
@@ -364,16 +367,16 @@ void checkCurveVariants(const tinytracks::railway::RailCatalog &catalog) {
     const auto left = expectedSnap(catalog, "rail.curve_r40", "exit", exit);
     editor::EditorController editor;
     require(editor.load(catalog, std::move(list)), "straight load");
-    editor.selectPiece(*editor::paletteIndexOf("rail.curve_r40"));
+    editor.selectPiece(*tinytracks::testing::paletteIndex("rail.curve_r40"));
 
     // Pointeur à droite du port : la courbe part vers la droite, et inversement.
-    editor.updatePreview(core::Vec3{exit.point.x + 0.5, 0.0, exit.point.z - 0.6});
+    tinytracks::testing::aimAt(editor, core::Vec3{exit.point.x + 0.5, 0.0, exit.point.z - 0.6});
     requireMagnetPose(editor, right, "curve leaves towards the pointer (right)");
     require(editor.magnetOptions().size() == 2 && editor.magnetVariant() == 0 &&
                 editor.magnetOptions()[0].localPort == "entry" &&
                 editor.magnetOptions()[1].localPort == "exit",
             "curve variants in catalogue order");
-    editor.updatePreview(core::Vec3{exit.point.x - 0.5, 0.0, exit.point.z - 0.6});
+    tinytracks::testing::aimAt(editor, core::Vec3{exit.point.x - 0.5, 0.0, exit.point.z - 0.6});
     requireMagnetPose(editor, left, "curve leaves towards the pointer (left)");
     require(editor.magnetOptions()[1].center.x < exit.point.x &&
                 editor.magnetOptions()[0].center.x > exit.point.x,
@@ -381,13 +384,13 @@ void checkCurveVariants(const tinytracks::railway::RailCatalog &catalog) {
 
     // Le défilement est cyclique et la variante choisie survit à un petit mouvement du pointeur.
     const core::Vec3 pointer{exit.point.x + 0.5, 0.0, exit.point.z - 0.6};
-    editor.updatePreview(pointer);
+    tinytracks::testing::aimAt(editor, pointer);
     requireMagnetPose(editor, right, "default variant");
     const auto heading = editor.placementHeading();
     editor.rotate();
     requireMagnetPose(editor, left, "rotate cycles to the other variant");
     require(editor.placementHeading() == heading, "free rotation untouched while magnetized");
-    editor.updatePreview(core::Vec3{pointer.x + 0.1, 0.0, pointer.z + 0.05});
+    tinytracks::testing::aimAt(editor, core::Vec3{pointer.x + 0.1, 0.0, pointer.z + 0.05});
     requireMagnetPose(editor, left, "chosen variant kept while the pointer moves");
     editor.rotateFine();
     requireMagnetPose(editor, right, "cycling wraps around");
@@ -395,14 +398,14 @@ void checkCurveVariants(const tinytracks::railway::RailCatalog &catalog) {
     requireMagnetPose(editor, left, "cycling is stable");
 
     // En quittant l'aimantation, la rotation libre reprend et le choix est oublié.
-    editor.updatePreview(core::Vec3{30.0, 0.0, 30.0});
-    require(!editor.previewMagnetized() && editor.magnetOptions().empty(),
+    tinytracks::testing::aimAt(editor, core::Vec3{30.0, 0.0, 30.0});
+    require(!editor.magnetPort().has_value() && editor.magnetOptions().empty(),
             "magnet released far away");
     editor.rotate();
     require(editor.placementHeading() == (heading + 8) % railway::kHeadingCount,
             "free rotation resumes");
-    editor.updatePreview(pointer);
-    require(editor.previewMagnetized() && editor.magnetVariant() == 0, "choice forgotten");
+    tinytracks::testing::aimAt(editor, pointer);
+    require(editor.magnetPort().has_value() && editor.magnetVariant() == 0, "choice forgotten");
 }
 
 /**
@@ -425,9 +428,9 @@ void checkBlockedMagnet(const tinytracks::railway::RailCatalog &catalog) {
     editor.selectPiece(0);
     const core::Vec3 pointer{straightExit.point.x, 0.0, straightExit.point.z - 0.2};
     const auto free = requireValue(railway::makeRailPose({pointer.x, pointer.z}, 0, 0), "free");
-    editor.updatePreview(pointer);
+    tinytracks::testing::aimAt(editor, pointer);
     const auto &preview = editor.preview();
-    require(preview && !editor.previewMagnetized() && !editor.previewAllowed() &&
+    require(preview && !editor.magnetPort().has_value() && !editor.previewAllowed() &&
                 preview->pose.x == free.x && preview->pose.z == free.z,
             "no valid variant: free behaviour and refused preview");
     require(editor.magnetOptions().empty() && !editor.magnetPort(), "no magnet exposed");
@@ -449,8 +452,8 @@ void checkLinkedPortIgnored(const tinytracks::railway::RailCatalog &catalog) {
     editor::EditorController editor;
     require(editor.load(catalog, list) && editor.network().externalCount() == 1, "linked pair");
     editor.selectPiece(0);
-    editor.updatePreview(core::Vec3{exit.point.x + 0.1, 0.0, exit.point.z - 0.1});
-    require(!editor.previewMagnetized(), "linked junction does not attract");
+    tinytracks::testing::aimAt(editor, core::Vec3{exit.point.x + 0.1, 0.0, exit.point.z - 0.1});
+    require(!editor.magnetPort().has_value(), "linked junction does not attract");
     const auto linkedHinted = [&exit](const railway::FreePort &free) {
         return std::hypot(free.geometry.point.x - exit.point.x,
                           free.geometry.point.z - exit.point.z) < 0.01;
@@ -459,7 +462,8 @@ void checkLinkedPortIgnored(const tinytracks::railway::RailCatalog &catalog) {
                 std::ranges::none_of(editor.nearbyFreePorts(), linkedHinted),
             "linked ports never hinted");
     editor.cancel();
-    require(editor.nearbyFreePorts().empty() && !editor.previewMagnetized(), "cancel clears hints");
+    require(editor.nearbyFreePorts().empty() && !editor.magnetPort().has_value(),
+            "cancel clears hints");
 }
 
 /**
@@ -526,13 +530,18 @@ void checkMultiSelection(const tinytracks::railway::RailCatalog &catalog) {
     };
     const core::Vec3 empty{5.0, 0.0, 5.0};
 
-    require(editor.tap(at(a)) && selectedOnly(editor, a), "simple click selects one piece");
-    require(editor.tap(at(b)) && selectedOnly(editor, b), "simple click replaces the selection");
-    require(editor.tap(at(a), true) && editor.selection().size() == 2 && editor.isSelected(a) &&
-                editor.isSelected(b),
+    require(tinytracks::testing::tapAt(editor, at(a)) && selectedOnly(editor, a),
+            "simple click selects one piece");
+    require(tinytracks::testing::tapAt(editor, at(b)) && selectedOnly(editor, b),
+            "simple click replaces the selection");
+    require(tinytracks::testing::tapAt(editor, at(a), true) && editor.selection().size() == 2 &&
+                tinytracks::testing::isSelected(editor, a) &&
+                tinytracks::testing::isSelected(editor, b),
             "shift click adds");
-    require(editor.tap(at(b), true) && selectedOnly(editor, a), "shift click removes");
-    require(editor.tap(empty, true) && selectedOnly(editor, a), "shift click on empty ground");
+    require(tinytracks::testing::tapAt(editor, at(b), true) && selectedOnly(editor, a),
+            "shift click removes");
+    require(tinytracks::testing::tapAt(editor, empty, true) && selectedOnly(editor, a),
+            "shift click on empty ground");
     const std::array<core::InstanceId, 4> boxed{c, b, c, core::InstanceId{999}};
     editor.selectRails(boxed, true);
     require(editor.selection().size() == 3 && editor.selection()[0] == a &&
@@ -541,9 +550,10 @@ void checkMultiSelection(const tinytracks::railway::RailCatalog &catalog) {
     const std::array<core::InstanceId, 1> only{c};
     editor.selectRails(only, false);
     require(selectedOnly(editor, c), "list selection replaces");
-    require(editor.tap(empty) && editor.selection().empty(), "click on empty ground clears");
+    require(tinytracks::testing::tapAt(editor, empty) && editor.selection().empty(),
+            "click on empty ground clears");
     editor.selectRails(boxed, false);
-    editor.clearSelection();
+    editor.selectRails({}, false);
     require(editor.selection().empty(), "clear selection");
 }
 
@@ -589,14 +599,15 @@ void checkFreeMove(const tinytracks::railway::RailCatalog &catalog) {
     require(editor.load(catalog, list), "free move load");
     const auto before = railOf(editor, id);
     const auto grab = centerOf(catalog, before);
-    const auto none = editor.beginMove({30.0, 30.0}, {});
+    const auto none = tinytracks::testing::liftAt(editor, {30.0, 30.0}, {});
     require(!none && none.error().reason == editor::MoveError::NoRail && !editor.moving(),
             "grabbing empty ground refused");
-    require(editor.beginMove(grab, {}).has_value() && editor.moving() && selectedOnly(editor, id),
+    require(tinytracks::testing::liftAt(editor, grab, {}).has_value() && editor.moving() &&
+                selectedOnly(editor, id),
             "grabbed piece becomes the selection and is lifted");
     require(editor.moveAllowed() && samePose(editor.moveGroup().front().pose, before.pose),
             "lifted piece starts at its origin");
-    editor.updateMove({grab.x + 5.0, grab.z + 3.0});
+    tinytracks::testing::dragTo(editor, {grab.x + 5.0, grab.z + 3.0});
     const auto expected = poseAt(5.0, 3.0, 4);
     require(editor.moveAllowed() && !editor.moveSnap() &&
                 samePose(editor.moveGroup().front().pose, expected) &&
@@ -610,7 +621,8 @@ void checkFreeMove(const tinytracks::railway::RailCatalog &catalog) {
 
     // Le clic sur une pièce pendant que la palette est active pose au lieu de saisir.
     editor.selectPiece(0);
-    const auto placing = editor.beginMove(centerOf(catalog, railOf(editor, id)), {});
+    const auto placing =
+        tinytracks::testing::liftAt(editor, centerOf(catalog, railOf(editor, id)), {});
     require(!placing && placing.error().reason == editor::MoveError::PlacementMode,
             "no lift with a piece in hand");
 }
@@ -638,13 +650,13 @@ void checkGroupMagnet(const tinytracks::railway::RailCatalog &catalog) {
     const auto target = worldPort(catalog, railOf(editor, anchor), "exit");
     const auto entry = worldPort(catalog, railOf(editor, first), "entry");
     const auto grab = centerOf(catalog, railOf(editor, first));
-    require(editor.beginMove(grab, {}).has_value() && editor.selection().size() == 2 &&
-                editor.moveGroup().size() == 2,
+    require(tinytracks::testing::liftAt(editor, grab, {}).has_value() &&
+                editor.selection().size() == 2 && editor.moveGroup().size() == 2,
             "selected group lifted from one of its pieces");
     // Le port d'entrée du groupe est amené à 0,36 unité de la sortie libre de l'ancre.
     const railway::RailPoint pointer{grab.x + target.point.x - entry.point.x + 0.3,
                                      grab.z + target.point.z - entry.point.z + 0.2};
-    editor.updateMove(pointer);
+    tinytracks::testing::dragTo(editor, pointer);
     const auto snap = requireValue(editor.moveSnap(), "group magnetized");
     require(snap.groupPort.rail == first && snap.groupPort.port == "entry" &&
                 snap.target.reference.rail == anchor && snap.target.reference.port == "exit",
@@ -678,7 +690,7 @@ void checkGroupMagnet(const tinytracks::railway::RailCatalog &catalog) {
     editor::EditorController turning;
     require(turning.load(catalog, single), "rotation load");
     const auto center = centerOf(catalog, railOf(turning, id));
-    require(turning.beginMove(center, {}).has_value(), "lone piece lifted");
+    require(tinytracks::testing::liftAt(turning, center, {}).has_value(), "lone piece lifted");
     turning.rotateMove(false);
     require(turning.moveRotation() == 8 && turning.moveGroup().front().pose.heading == 8,
             "quarter turn while dragging");
@@ -727,21 +739,22 @@ void checkInvalidRelease(const tinytracks::railway::RailCatalog &catalog) {
     const auto middle = centerOf(catalog, railOf(editor, fixed));
 
     // Rail transversal lâché en travers du milieu du rail fixe : ports trop loin pour s'aimanter.
-    require(editor.beginMove(grab, {}).has_value(), "mobile lifted");
-    editor.updateMove(middle);
+    require(tinytracks::testing::liftAt(editor, grab, {}).has_value(), "mobile lifted");
+    tinytracks::testing::dragTo(editor, middle);
     require(!editor.moveAllowed() && !editor.moveSnap(), "overlap refused while dragging");
     require(editor.commitMove({}) == editor::MoveOutcome::Returned && !editor.moving() &&
                 unchanged(),
             "overlapping release returns to the origin");
 
-    require(editor.beginMove(grab, {}).has_value(), "mobile lifted again");
-    editor.updateMove({world::FlatBoard::kHalfExtent + 6.0, 0.0});
+    require(tinytracks::testing::liftAt(editor, grab, {}).has_value(), "mobile lifted again");
+    tinytracks::testing::dragTo(editor, {core::FlatBoard::kHalfExtent + 6.0, 0.0});
     require(!editor.moveAllowed(), "outside the board refused while dragging");
     require(editor.commitMove({}) == editor::MoveOutcome::Returned && unchanged(),
             "release outside the board returns to the origin");
 
-    require(editor.beginMove(grab, {}).has_value(), "mobile lifted a third time");
-    editor.updateMove({grab.x + 4.0, grab.z + 4.0});
+    require(tinytracks::testing::liftAt(editor, grab, {}).has_value(),
+            "mobile lifted a third time");
+    tinytracks::testing::dragTo(editor, {grab.x + 4.0, grab.z + 4.0});
     require(editor.moveAllowed(), "free spot allowed");
     editor.cancelMove();
     require(!editor.moving() && unchanged() && editor.nearbyFreePorts().empty(),
@@ -770,7 +783,7 @@ void checkTrainLock(const tinytracks::railway::RailCatalog &catalog) {
             "rails under the locomotive enumerated");
     const auto before = editor.rails().size();
     const auto carried = railOf(editor, locked.back());
-    const auto refused = editor.beginMove(centerOf(catalog, carried), locked);
+    const auto refused = tinytracks::testing::liftAt(editor, centerOf(catalog, carried), locked);
     require(!refused && refused.error().reason == editor::MoveError::CarriesTrain &&
                 refused.error().blocking.size() == 1 &&
                 refused.error().blocking.front() == carried.id && !editor.moving(),
@@ -787,13 +800,15 @@ void checkTrainLock(const tinytracks::railway::RailCatalog &catalog) {
     const auto freeId = freeRail->id;
     const std::array<core::InstanceId, 2> mixed{freeId, carried.id};
     editor.selectRails(mixed, false);
-    const auto mixedRefusal = editor.beginMove(centerOf(catalog, railOf(editor, freeId)), locked);
+    const auto mixedRefusal =
+        tinytracks::testing::liftAt(editor, centerOf(catalog, railOf(editor, freeId)), locked);
     require(!mixedRefusal && mixedRefusal.error().blocking.size() == 1 && !editor.moving(),
             "group carrying the locomotive refused");
 
     // Une pièce libre se soulève ; si la locomotive l'atteint avant le relâchement, elle revient.
-    editor.clearSelection();
-    require(editor.beginMove(centerOf(catalog, railOf(editor, freeId)), locked).has_value(),
+    editor.selectRails({}, false);
+    require(tinytracks::testing::liftAt(editor, centerOf(catalog, railOf(editor, freeId)), locked)
+                .has_value(),
             "free rail lifted");
     const std::array<core::InstanceId, 1> reached{freeId};
     require(editor.commitMove(reached) == editor::MoveOutcome::Returned &&
@@ -928,7 +943,7 @@ void checkCopyPaste(const tinytracks::railway::RailCatalog &catalog) {
                 editor.network().externalCount() == links + 1,
             "same types and relative poses, internal link rebuilt");
 
-    editor.updateMove({30.0, 15.0});
+    tinytracks::testing::dragTo(editor, {30.0, 15.0});
     require(editor.moveAllowed() && editor.commitPaste() && editor.rails().size() == 7,
             "repeated paste, like a stamp");
     require(std::ranges::none_of(editor.selection(),
@@ -939,7 +954,7 @@ void checkCopyPaste(const tinytracks::railway::RailCatalog &catalog) {
             "second copy selected with its own identifiers");
 
     // Quart de tour du fantôme autour de son centre, puis rotation fine.
-    editor.updateMove({-30.0, 30.0});
+    tinytracks::testing::dragTo(editor, {-30.0, 30.0});
     const auto before = editor.moveGroup()[0].pose.heading;
     editor.rotateMove(false);
     require(editor.moveRotation() == 8 &&
@@ -1010,12 +1025,12 @@ void checkPasteRefusals(const tinytracks::railway::RailCatalog &catalog) {
     // Droit tourné d'un quart de tour, centré sur le droit A : ses ports sont trop loin de ceux
     // de A pour s'aimanter, et il le croise.
     editor.rotateMove(false);
-    editor.updateMove(centerOf(catalog, a));
+    tinytracks::testing::dragTo(editor, centerOf(catalog, a));
     require(!editor.moveAllowed() && !editor.moveSnap(), "overlapping ghost refused");
     require(!editor.commitPaste() && editor.rails().size() == count && editor.pasting() &&
                 editor.selection().size() == 1 && editor.selection().front() == a.id,
             "overlapping paste places nothing and keeps the ghost");
-    editor.updateMove({world::FlatBoard::kHalfExtent + 6.0, 0.0});
+    tinytracks::testing::dragTo(editor, {core::FlatBoard::kHalfExtent + 6.0, 0.0});
     require(!editor.moveAllowed() && !editor.commitPaste() && editor.rails().size() == count,
             "paste outside the board refused");
 
@@ -1059,8 +1074,8 @@ void checkPasteExclusivity(const tinytracks::railway::RailCatalog &catalog) {
             "choosing a palette piece drops the ghost");
     require(editor.beginPaste({30.0, 30.0}) && editor.pasting() && !editor.activePiece(),
             "pasting releases the palette piece");
-    require(editor.beginMove(centerOf(catalog, a), {}).has_value() && editor.moving() &&
-                !editor.pasting(),
+    require(tinytracks::testing::liftAt(editor, centerOf(catalog, a), {}).has_value() &&
+                editor.moving() && !editor.pasting(),
             "lifting a piece drops the ghost");
     require(editor.beginPaste({30.0, 30.0}) && editor.pasting() && !editor.moving() &&
                 editor.rails().size() == 3 && samePose(railOf(editor, a.id).pose, a.pose),
@@ -1093,8 +1108,9 @@ void checkHistory(const tinytracks::railway::RailCatalog &catalog) {
             "empty history");
     const auto place = [&editor](double x, double z) {
         const core::Vec3 point{x, 0.0, z};
-        editor.updatePreview(point);
-        require(editor.previewAllowed() && editor.tap(point), "history placement");
+        tinytracks::testing::aimAt(editor, point);
+        require(editor.previewAllowed() && tinytracks::testing::tapAt(editor, point),
+                "history placement");
     };
     editor.selectPiece(0);
     place(20.0, 20.0);
@@ -1130,8 +1146,8 @@ void checkHistory(const tinytracks::railway::RailCatalog &catalog) {
 
     // Déplacement annulé : la pièce revient à sa pose d'origine.
     const auto grab = centerOf(catalog, railOf(editor, first.id));
-    require(editor.beginMove(grab, {}).has_value(), "lift for history");
-    editor.updateMove({grab.x + 4.0, grab.z + 6.0});
+    require(tinytracks::testing::liftAt(editor, grab, {}).has_value(), "lift for history");
+    tinytracks::testing::dragTo(editor, {grab.x + 4.0, grab.z + 6.0});
     require(editor.commitMove({}) == editor::MoveOutcome::Placed &&
                 !samePose(railOf(editor, first.id).pose, first.pose),
             "rail moved");
@@ -1167,8 +1183,8 @@ void checkHistory(const tinytracks::railway::RailCatalog &catalog) {
     for (std::size_t index = 0; index < editor::kHistoryLimit + 5; ++index) {
         const core::Vec3 point{-60.0 + 3.0 * static_cast<double>(index % 40), 0.0,
                                -50.0 + 4.0 * static_cast<double>(index / 40)};
-        busy.updatePreview(point);
-        require(busy.previewAllowed() && busy.tap(point), "busy placement");
+        tinytracks::testing::aimAt(busy, point);
+        require(busy.previewAllowed() && tinytracks::testing::tapAt(busy, point), "busy placement");
     }
     std::size_t undone = 0;
     while (busy.undo() != editor::HistoryStep::None) {

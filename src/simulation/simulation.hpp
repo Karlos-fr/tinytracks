@@ -20,22 +20,23 @@
 #include <utility>
 #include <vector>
 
-/** @brief État logique du jeu avancé indépendamment du rendu. */
+/** @brief Simulation à pas fixes du train et de la circulation, indépendante du rendu. */
 namespace tinytracks::simulation {
 
 /**
  * @brief Avance l'état logique du jeu d'un nombre entier de pas fixes.
  *
- * Seul endroit où le temps logique progresse : l'orchestrateur lui transmet le nombre de pas
- * calculé par l'horloge, jamais un delta réel. Elle possède la locomotive, retirée dès que sa
- * voie disparaît ; la session la repose. Elle possède aussi les positions des aiguillages, dont
+ * L'orchestrateur lui transmet le nombre de pas calculé par l'horloge, jamais un delta réel ; à
+ * chacun de ces pas fixes, la session fait aussi avancer la météo et les voitures
+ * (GameSession::stepWorld). Elle possède le train, retiré dès que sa voie disparaît ; la session
+ * le repose. Elle possède aussi les positions des aiguillages, dont
  * les transitions avancent au même pas ; seul le joueur les commande : un train pris en talon par
  * la branche non commandée passe par sa branche sans modifier l'aiguillage.
  */
 class Simulation {
 public:
     /**
-     * @brief Remet la simulation à son état initial, sans locomotive.
+     * @brief Remet la simulation à son état initial, sans train ni aiguillage.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -137,7 +138,7 @@ public:
     }
 
     /**
-     * @brief Expose la locomotive, absente tant qu'elle n'est pas posée ou après son retrait.
+     * @brief Expose le train, absent tant qu'il n'est pas posé ou après son retrait.
      * @param none Aucun paramètre.
      * @return Locomotive en lecture seule, ou absence.
      */
@@ -146,7 +147,7 @@ public:
     }
 
     /**
-     * @brief Transmet la commande accélérer à la locomotive, si elle existe.
+     * @brief Transmet la commande accélérer au train, s'il existe.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -157,7 +158,7 @@ public:
     }
 
     /**
-     * @brief Transmet la commande ralentir (puis marche arrière) à la locomotive, si elle existe.
+     * @brief Transmet la commande ralentir (puis marche arrière) au train, s'il existe.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -168,7 +169,7 @@ public:
     }
 
     /**
-     * @brief Transmet la commande arrêter à la locomotive, si elle existe.
+     * @brief Transmet la commande arrêter au train, s'il existe.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -190,7 +191,7 @@ public:
 private:
     /** @brief Nombre de pas fixes exécutés. */
     std::uint64_t ticks_{};
-    /** @brief Locomotive posée sur la voie, absente après un retrait. */
+    /** @brief Train posé sur la voie (locomotive et wagons), absent après un retrait. */
     std::optional<Train> train_;
     /** @brief Positions commandées et transitions des aiguillages posés. */
     railway::TurnoutBoard turnouts_;

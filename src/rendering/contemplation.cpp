@@ -4,25 +4,13 @@
  */
 #include "rendering/contemplation.hpp"
 
+#include "core/math_utils.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
 
-namespace {
-
-/**
- * @brief Adoucit une rampe linéaire.
- * @param t Avancement, borné à [0, 1].
- * @return Avancement adouci.
- */
-double smooth(double t) noexcept {
-    t = std::clamp(t, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
-
-} // namespace
-
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**
@@ -121,8 +109,9 @@ CameraPose ContemplationDirector::pose(const ContemplationScene &scene, double s
  * @return Opacité de 0 à 1.
  */
 double ContemplationDirector::veil() const noexcept {
-    const double in = 1.0 - smooth(time_ / kShotFadeSeconds);
-    const double out = smooth((time_ - (kShotSeconds - kShotFadeSeconds)) / kShotFadeSeconds);
+    const double in = 1.0 - core::smoothstep(time_ / kShotFadeSeconds);
+    const double out =
+        core::smoothstep((time_ - (kShotSeconds - kShotFadeSeconds)) / kShotFadeSeconds);
     return std::max(in, out);
 }
 

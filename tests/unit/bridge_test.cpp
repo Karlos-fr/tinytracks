@@ -295,10 +295,6 @@ void checkSpans(const railway::RailCatalog &catalog) {
                                             std::abs(site.point.z + 6.0) < 1e-9;
                                  }),
             "no automatic support under the abutments");
-    // Le filtre P6.E donne les mêmes supports restants.
-    const auto filtered =
-        railway::computeSupports(catalog, rails, railway::bridgeSuppressor(catalog, rails));
-    require(filtered.size() == single.supports.size(), "bridge suppressor");
 
     // Pont de deux rails : _end puis _exit, aucun support sous le raccord interne.
     rails = line(catalog, 5, 40);

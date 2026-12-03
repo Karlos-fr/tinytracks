@@ -12,19 +12,6 @@
 namespace {
 
 /**
- * @brief Recherche une définition par identifiant de type.
- * @param catalog Catalogue à parcourir.
- * @param id Identifiant stable du type.
- * @return Pointeur non propriétaire, ou nullptr si le type est absent.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
-
-/**
  * @brief Retourne la position opposée.
  * @param position Position commandée.
  * @return L'autre position.
@@ -37,7 +24,7 @@ tinytracks::railway::TurnoutPosition opposite(tinytracks::railway::TurnoutPositi
 
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -113,40 +100,6 @@ std::optional<RailPoint> turnoutLeverPoint(const CatalogPiece &piece, RailPose p
 }
 
 /**
- * @brief Recherche le levier d'aiguillage le plus proche d'un point du sol.
- * @param catalog Catalogue des pièces.
- * @param rails Rails posés.
- * @param point Point du sol visé, en unités du monde.
- * @param radius Rayon de la zone de clic autour de chaque levier, en unités du monde.
- * @return Aiguillage dont le levier est le plus proche à moins de radius, ou absence.
- */
-std::optional<core::InstanceId> turnoutLeverAt(const RailCatalog &catalog,
-                                               const PlacedRailList &rails, RailPoint point,
-                                               double radius) {
-    if (!bounded(point, kPoseLimit) || !std::isfinite(radius) || radius <= 0.0) {
-        return std::nullopt;
-    }
-    std::optional<core::InstanceId> best;
-    double bestDistance = radius;
-    for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
-        if (piece == nullptr) {
-            continue;
-        }
-        const auto lever = turnoutLeverPoint(*piece, rail.pose);
-        if (!lever) {
-            continue;
-        }
-        const double distance = std::hypot(lever->x - point.x, lever->z - point.z);
-        if (distance <= bestDistance) {
-            best = rail.id;
-            bestDistance = distance;
-        }
-    }
-    return best;
-}
-
-/**
  * @brief Recherche le levier d'aiguillage visé par un rayon de pointeur, chacun à sa hauteur.
  * @param catalog Catalogue des pièces.
  * @param rails Rails posés.
@@ -166,7 +119,7 @@ std::optional<core::InstanceId> turnoutLeverAlong(const RailCatalog &catalog,
     double bestDistance = radius;
     Plates bestAltitude = kMinAltitudePlates;
     for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr) {
             continue;
         }
@@ -250,7 +203,7 @@ std::expected<TurnoutPosition, TurnoutSwitchError>
 TurnoutBoard::toggle(core::InstanceId rail, const RailCatalog &catalog, const PlacedRailList &rails,
                      std::span<const core::InstanceId> occupied) {
     const auto *placed = rails.find(rail);
-    const auto *piece = placed == nullptr ? nullptr : findPiece(catalog, placed->type.value);
+    const auto *piece = placed == nullptr ? nullptr : findCatalogPiece(catalog, placed->type.value);
     if (piece == nullptr) {
         return std::unexpected(TurnoutSwitchError::UnknownRail);
     }

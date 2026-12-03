@@ -8,7 +8,7 @@
 
 #include <string>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Référence stable d'un port appartenant à une instance. */

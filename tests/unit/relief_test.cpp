@@ -3,6 +3,7 @@
  * @brief Recette sans GPU du relief (P6.C) : dénivelé du catalogue, échantillonnage 3D, train en
  *        pente, aimantation par altitude, superposition entre niveaux et occupation.
  */
+#include "core/geometry.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_editor.hpp"
@@ -11,6 +12,8 @@
 #include "require_value.hpp"
 #include "simulation/simulation.hpp"
 #include "simulation/train.hpp"
+
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -395,8 +398,8 @@ void checkMagnet(const railway::RailCatalog &catalog) {
     track.network = requireValue(railway::buildRailNetwork(track.catalog, track.rails), "network");
     require(track.network.externalCount() == 0, "joint across different altitudes");
     // Le port haut de la rampe reste libre et porte son altitude.
-    const auto ports =
-        railway::findFreePorts(track.catalog, track.rails, track.network, {0.0, -2.0}, 0.1);
+    const auto ports = railway::findFreePortsAlong(track.catalog, track.rails, track.network,
+                                                   core::verticalRay({0.0, 0.0, -2.0}), 0.1);
     const auto high = std::ranges::find_if(ports, [ramp](const railway::FreePort &port) {
         return port.reference.rail == ramp && port.reference.port == "exit";
     });
@@ -422,8 +425,8 @@ void checkMagnet(const railway::RailCatalog &catalog) {
         track.rails.add(core::TypeId{"rail.straight"}, {5 * railway::kPoseScale, 0, 0, 0}),
         "lone straight");
     track.network = requireValue(railway::buildRailNetwork(track.catalog, track.rails), "network");
-    const auto lone =
-        railway::findFreePorts(track.catalog, track.rails, track.network, {5.0, -2.0}, 0.1);
+    const auto lone = railway::findFreePortsAlong(track.catalog, track.rails, track.network,
+                                                  core::verticalRay({5.0, 0.0, -2.0}), 0.1);
     require(lone.size() == 1 && lone.front().reference.rail == straight, "lone straight exit");
     const auto rampOptions = railway::magnetOptions(track.catalog, track.rails, track.network,
                                                     core::TypeId{std::string(kRamp)}, lone.front());

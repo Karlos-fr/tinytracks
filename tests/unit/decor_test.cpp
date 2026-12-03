@@ -6,11 +6,12 @@
  */
 #include "core/geometry.hpp"
 #include "editor/editor_controller.hpp"
+#include "editor_helpers.hpp"
+#include "persistence/circuit_file.hpp"
 #include "railway/decor.hpp"
 #include "railway/rail_network.hpp"
 #include "require_value.hpp"
 #include "simulation/train.hpp"
-#include "world/circuit_file.hpp"
 #include "world/garland.hpp"
 
 #include <algorithm>
@@ -64,8 +65,8 @@ const tinytracks::railway::CatalogPiece &tree(const tinytracks::railway::RailCat
 bool placeAt(tinytracks::editor::EditorController &editor, double x, double z) {
     const auto before = editor.rails().size();
     const tinytracks::core::Vec3 point{x, 0.0, z};
-    editor.updatePreview(point);
-    static_cast<void>(editor.tap(point));
+    tinytracks::testing::aimAt(editor, point);
+    static_cast<void>(tinytracks::testing::tapAt(editor, point));
     return editor.rails().size() == before + 1;
 }
 
@@ -77,7 +78,8 @@ bool placeAt(tinytracks::editor::EditorController &editor, double x, double z) {
  */
 void checkEditing(const tinytracks::railway::RailCatalog &catalog) {
     using namespace tinytracks;
-    const auto index = requireValue(editor::paletteIndexOf(kTree), "tree in the palette");
+    const auto index =
+        requireValue(tinytracks::testing::paletteIndex(kTree), "tree in the palette");
     editor::EditorController editor;
     railway::PlacedRailList list;
     static_cast<void>(requireValue(list.add(core::TypeId{"rail.straight"}, {0, 0, 0, 0}), "rail"));
@@ -220,30 +222,31 @@ void checkSave(const tinytracks::railway::RailCatalog &catalog) {
     const railway::TurnoutBoard board;
     const std::array garlands{std::pair{first, world::GarlandMode::Twinkle},
                               std::pair{second, world::GarlandMode::Auto}};
-    const auto text =
-        world::serializeCircuit(world::captureCircuit(list, board, std::nullopt, garlands));
+    const auto text = persistence::serializeCircuit(
+        persistence::captureCircuit(list, board, std::nullopt, garlands));
     require(text.find("\"garlands\"") != std::string::npos &&
                 text.find("\"twinkle\"") != std::string::npos &&
                 text.find("\"auto\"") == std::string::npos,
             "only non-automatic effects are saved");
-    const auto restored = requireValue(
-        world::restoreCircuit(requireValue(world::parseCircuit(text), "parse"), catalog),
-        "restore");
+    const auto restored =
+        requireValue(persistence::restoreCircuit(
+                         requireValue(persistence::parseCircuit(text), "parse"), catalog),
+                     "restore");
     require(restored.rails.size() == 3 && restored.garlands.size() == 1 &&
                 restored.garlands.front().second == world::GarlandMode::Twinkle &&
                 restored.rails.find(restored.garlands.front().first)->type.value == kTree,
             "effect restored on its tree");
     const std::array onRail{std::pair{rail, world::GarlandMode::Chase}};
-    const auto railText =
-        world::serializeCircuit(world::captureCircuit(list, board, std::nullopt, onRail));
-    const auto refused = world::restoreCircuit(
-        requireValue(world::parseCircuit(railText), "parse rail garland"), catalog);
-    require(!refused && refused.error().code == world::CircuitErrorCode::NotADecor,
+    const auto railText = persistence::serializeCircuit(
+        persistence::captureCircuit(list, board, std::nullopt, onRail));
+    const auto refused = persistence::restoreCircuit(
+        requireValue(persistence::parseCircuit(railText), "parse rail garland"), catalog);
+    require(!refused && refused.error().code == persistence::CircuitErrorCode::NotADecor,
             "effect on a rail refused");
     auto unknown = text;
     unknown.replace(unknown.find("\"twinkle\""), 9, "\"disco\"");
-    const auto parsed = world::parseCircuit(unknown);
-    require(!parsed && parsed.error().code == world::CircuitErrorCode::OutOfRange,
+    const auto parsed = persistence::parseCircuit(unknown);
+    require(!parsed && parsed.error().code == persistence::CircuitErrorCode::OutOfRange,
             "unknown effect name refused");
 }
 

@@ -1,8 +1,8 @@
 /**
  * @file demo_circuit.cpp
- * @brief Construit pièce par pièce la boucle de démonstration à trois croisements et les
- *        circuits de recette de développement (aiguillages, étage, rampe, pont, huit, R56,
- *        courbes TrixBrix).
+ * @brief Construit pièce par pièce la petite ville par défaut, la boucle à trois croisements et
+ *        les circuits de recette de développement (aiguillages, étage, rampe, pont, huit, R56,
+ *        courbes TrixBrix, routes).
  */
 #include "railway/demo_circuit.hpp"
 
@@ -23,7 +23,7 @@ namespace {
 
 /** @brief Nature d'une étape du tracé. */
 enum class StepKind : std::uint8_t {
-    /** @brief Droits successifs. */
+    /** @brief Droits rail.straight successifs, raccordés entrée sur sortie. */
     Straight,
     /** @brief Courbes tournant à droite (raccordées par leur entrée). */
     CurveRight,
@@ -39,9 +39,9 @@ enum class StepKind : std::uint8_t {
 
 /** @brief Étape du tracé : nature et nombre de pièces. */
 struct Step {
-    /** @brief Nature de l'étape. */
+    /** @brief Pièce posée ou traversée par l'étape. */
     StepKind kind;
-    /** @brief Nombre de pièces ou de traversées. */
+    /** @brief Nombre de pièces posées, ou de croisements traversés, par l'étape. */
     int count;
 };
 
@@ -67,39 +67,14 @@ constexpr std::array kSteps{
     Step{StepKind::Straight, 9},   Step{StepKind::CurveLeft, 8},
 };
 
-/** @brief Droits de la voie de garage en impasse du circuit par défaut, après sa courbe. */
+/** @brief Droits de la voie de garage en impasse de la boucle à trois croisements, après sa courbe. */
 constexpr int kSidingStraights{5};
-
-/**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue validé.
- * @param id Identifiant stable demandé.
- * @return Pointeur non propriétaire ou nullptr.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
-
-/**
- * @brief Recherche un port nommé dans une définition.
- * @param piece Définition validée.
- * @param id Identifiant du port.
- * @return Pointeur non propriétaire ou nullptr.
- */
-const tinytracks::railway::CatalogPort *findPort(const tinytracks::railway::CatalogPiece &piece,
-                                                 std::string_view id) {
-    const auto found = std::ranges::find(piece.ports, id, &tinytracks::railway::CatalogPort::id);
-    return found == piece.ports.end() ? nullptr : &*found;
-}
 
 /** @brief État courant de la construction : liste, port ouvert et premier port. */
 struct Builder {
     /** @brief Catalogue validé, non propriétaire. */
     const tinytracks::railway::RailCatalog &catalog;
-    /** @brief Rails posés. */
+    /** @brief Pièces déjà posées, dans l'ordre du tracé (la première porte la locomotive). */
     tinytracks::railway::PlacedRailList rails;
     /** @brief Port sortant de la dernière pièce, auquel la suivante se raccorde. */
     tinytracks::railway::RailPort open;
@@ -114,9 +89,9 @@ struct Builder {
     std::optional<tinytracks::railway::DemoCircuitError>
     place(std::string_view type, std::string_view join, std::string_view out) {
         using tinytracks::railway::DemoCircuitError;
-        const auto *piece = findPiece(catalog, type);
-        const auto *joinPort = piece == nullptr ? nullptr : findPort(*piece, join);
-        const auto *outPort = piece == nullptr ? nullptr : findPort(*piece, out);
+        const auto *piece = findCatalogPiece(catalog, type);
+        const auto *joinPort = piece == nullptr ? nullptr : findCatalogPort(*piece, join);
+        const auto *outPort = piece == nullptr ? nullptr : findCatalogPort(*piece, out);
         if (joinPort == nullptr || outPort == nullptr) {
             return DemoCircuitError::MissingPiece;
         }
@@ -143,8 +118,8 @@ struct Builder {
      */
     [[nodiscard]] std::optional<tinytracks::railway::RailPort> lastPort(std::string_view type,
                                                                         std::string_view id) const {
-        const auto *piece = findPiece(catalog, type);
-        const auto *port = piece == nullptr ? nullptr : findPort(*piece, id);
+        const auto *piece = findCatalogPiece(catalog, type);
+        const auto *port = piece == nullptr ? nullptr : findCatalogPort(*piece, id);
         if (port == nullptr || rails.size() == 0) {
             return std::nullopt;
         }
@@ -159,15 +134,15 @@ struct Builder {
     std::optional<tinytracks::railway::DemoCircuitError> passExisting() {
         using tinytracks::railway::DemoCircuitError;
         for (const auto &rail : rails.rails()) {
-            const auto *piece = findPiece(catalog, rail.type.value);
+            const auto *piece = findCatalogPiece(catalog, rail.type.value);
             if (piece == nullptr) {
                 return DemoCircuitError::MissingPiece;
             }
             for (const auto &route : piece->routes) {
                 for (const auto &[entry, exit] :
                      {std::pair{route.from, route.to}, std::pair{route.to, route.from}}) {
-                    const auto *port = findPort(*piece, entry);
-                    const auto *other = findPort(*piece, exit);
+                    const auto *port = findCatalogPort(*piece, entry);
+                    const auto *other = findCatalogPort(*piece, exit);
                     if (port == nullptr || other == nullptr) {
                         return DemoCircuitError::MissingPiece;
                     }
@@ -190,7 +165,7 @@ struct Builder {
 
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -236,7 +211,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeDemoCircuit(const RailCatalo
     }
     // La boucle doit retrouver l'entrée de la toute première pièce.
     const auto &first = builder.rails.rails().front();
-    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto *straight = findCatalogPiece(catalog, "rail.straight");
     const auto start = straight == nullptr
                            ? std::nullopt
                            : positionPort(straight->ports.front().geometry, first.pose);
@@ -292,7 +267,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeTurnoutDemoCircuit(const Rai
         return std::unexpected(*error);
     }
     const auto &first = builder.rails.rails().front();
-    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto *straight = findCatalogPiece(catalog, "rail.straight");
     const auto start = straight == nullptr
                            ? std::nullopt
                            : positionPort(straight->ports.front().geometry, first.pose);
@@ -341,7 +316,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeStoreyDemoCircuit(const Rail
         return std::unexpected(*error);
     }
     const auto &first = builder.rails.rails().front();
-    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto *straight = findCatalogPiece(catalog, "rail.straight");
     const auto start = straight == nullptr
                            ? std::nullopt
                            : positionPort(straight->ports.front().geometry, first.pose);
@@ -387,7 +362,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeRampLoop(const RailCatalog &
         return std::unexpected(*error);
     }
     const auto &first = builder.rails.rails().front();
-    const auto *ramp = findPiece(catalog, "rail.ramp");
+    const auto *ramp = findCatalogPiece(catalog, "rail.ramp");
     const auto start =
         ramp == nullptr ? std::nullopt : positionPort(ramp->ports.front().geometry, first.pose);
     if (!start || !portsMeet(*start, builder.open)) {
@@ -500,7 +475,7 @@ makeInfinityLoopDemoCircuit(const RailCatalog &catalog) {
         return std::unexpected(*error);
     }
     const auto &first = builder.rails.rails().front();
-    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto *straight = findCatalogPiece(catalog, "rail.straight");
     const auto start = straight == nullptr
                            ? std::nullopt
                            : positionPort(straight->ports.front().geometry, first.pose);
@@ -550,7 +525,7 @@ makeConcentricDemoCircuit(const RailCatalog &catalog) {
         if (error) {
             return false;
         }
-        const auto *straight = findPiece(catalog, "rail.straight");
+        const auto *straight = findCatalogPiece(catalog, "rail.straight");
         const auto start = straight == nullptr ? std::nullopt
                                                : positionPort(straight->ports.front().geometry,
                                                               builder.rails.rails()[first].pose);
@@ -615,7 +590,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeCurvesDemoCircuit(const Rail
     // Vérifie que la boucle commencée au rail first retrouve l'entrée de ce rail.
     const auto closes = [&builder, &catalog](std::size_t first) {
         const auto &rail = builder.rails.rails()[first];
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         const auto start = piece == nullptr
                                ? std::nullopt
                                : positionPort(piece->ports.front().geometry, rail.pose);
@@ -671,7 +646,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeRoadsDemoCircuit(const RailC
     // Vérifie que la boucle commencée à la pièce first retrouve l'entrée de cette pièce.
     const auto closes = [&builder, &catalog](std::size_t first) {
         const auto &rail = builder.rails.rails()[first];
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         const auto start = piece == nullptr
                                ? std::nullopt
                                : positionPort(piece->ports.front().geometry, rail.pose);
@@ -681,9 +656,9 @@ std::expected<PlacedRailList, DemoCircuitError> makeRoadsDemoCircuit(const RailC
     // ouvert vers le port routier opposé.
     const auto crossOver = [&builder, &catalog, &error](std::size_t index) {
         const auto &rail = builder.rails.rails()[index];
-        const auto *piece = findPiece(catalog, rail.type.value);
-        const auto *west = piece == nullptr ? nullptr : findPort(*piece, "west");
-        const auto *east = piece == nullptr ? nullptr : findPort(*piece, "east");
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
+        const auto *west = piece == nullptr ? nullptr : findCatalogPort(*piece, "west");
+        const auto *east = piece == nullptr ? nullptr : findCatalogPort(*piece, "east");
         if (error || west == nullptr || east == nullptr) {
             error = error.value_or(DemoCircuitError::MissingPiece);
             return;
@@ -818,7 +793,7 @@ std::expected<PlacedRailList, DemoCircuitError> makeTownDemoCircuit(const RailCa
     if (error) {
         return std::unexpected(*error);
     }
-    const auto *straight = findPiece(catalog, "rail.straight");
+    const auto *straight = findCatalogPiece(catalog, "rail.straight");
     if (straight == nullptr || !meets(positionPort(straight->ports.front().geometry,
                                                    builder.rails.rails().front().pose))) {
         return std::unexpected(DemoCircuitError::NotClosed);

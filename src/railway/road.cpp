@@ -1,6 +1,7 @@
 /**
  * @file road.cpp
- * @brief Implémente la géométrie monde des routes : lampes des feux tricolores.
+ * @brief Implémente la géométrie monde des routes : lampes des feux tricolores, centre, lisses et
+ *        feux clignotants des passages à niveau.
  */
 #include "railway/road.hpp"
 
@@ -8,7 +9,7 @@
 
 #include <array>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 namespace {

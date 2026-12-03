@@ -4,6 +4,8 @@
  */
 #include "railway/rail_catalog.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <cstddef>
 #include <fstream>
 #include <iostream>

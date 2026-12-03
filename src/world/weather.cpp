@@ -1,13 +1,14 @@
 /**
  * @file weather.cpp
- * @brief Implémente la météo du monde : épisodes automatiques, fondus, neige au sol, séchage.
+ * @brief Implémente la météo du monde : épisodes automatiques, fondus, vent, neige tenue sur le
+ *        dessus des objets, séchage.
  */
 #include "world/weather.hpp"
 
 #include <algorithm>
 #include <cmath>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
+/** @brief Éléments vivants du monde (météo, guirlandes, feux, passages à niveau), sans rendu. */
 namespace tinytracks::world {
 
 /**
@@ -93,7 +94,8 @@ void WeatherController::update(double seconds) noexcept {
     const double strength = (kCalmWind + kRainWind * state_.rain + kSnowWind * state_.snow) * gust;
     state_.windX = strength * std::cos(heading);
     state_.windZ = strength * std::sin(heading);
-    // La neige tient pendant qu'elle tombe et fond ensuite ; la pluie la fait fondre plus vite.
+    // La neige tient pendant qu'elle tombe et fond ensuite ; la pluie la fait fondre jusqu'à trois
+    // fois plus vite.
     if (state_.snow > 0.05) {
         state_.snowCover =
             std::min(1.0, state_.snowCover + seconds * state_.snow / kSnowCoverSeconds);

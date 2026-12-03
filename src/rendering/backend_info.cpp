@@ -6,9 +6,7 @@
 
 #include <rlgl.h>
 
-/**
- * @brief Implémentation technique du module de rendu.
- */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**

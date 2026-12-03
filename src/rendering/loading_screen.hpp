@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <vector>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Nombre de pièces du rond de rails de l'écran de chargement. */
@@ -66,7 +66,8 @@ public:
     void update(double seconds) noexcept;
 
     /**
-     * @brief Donne l'avancement affiché, lissé et jamais plus rapide que la durée minimale.
+     * @brief Donne l'avancement affiché, lissé et jamais plus rapide que la durée minimale ; le
+     *        dessin passe par les pièces posées, cette valeur sert aux tests et à l'inspection.
      * @param none Aucun paramètre.
      * @return Part affichée, de 0 à 1.
      */

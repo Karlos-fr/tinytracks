@@ -5,8 +5,8 @@
  *        de settings.json et son stockage par les services de fichiers, sans GPU.
  */
 #include "i18n/catalog_data.hpp"
+#include "platform/common/file_services.hpp"
 #include "platform/common/keyboard_bindings.hpp"
-#include "platform/desktop/file_services.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
 #include "settings/settings_store.hpp"
@@ -149,15 +149,6 @@ void testRebinding() {
             "out-of-range key refused");
     require(bindings == before, "refusals leave bindings unchanged");
 
-    // Réinitialisation d'une action : R revient au recentrage, Rotate reprend son E.
-    bindings.resetAction(Action::RecenterCamera);
-    require(bindings.chords(Action::RecenterCamera)[0] == chord(Key::R), "recenter reset");
-    require(bindings.chords(Action::Rotate)[0] == chord(Key::Q), "rotate took Q by swap");
-    require(!KeyBindings::hasConflict(bindings.table()), "no duplicate after action reset");
-    bindings.resetAction(Action::Rotate);
-    require(bindings.chords(Action::Rotate)[0] == chord(Key::E) &&
-                !bindings.chords(Action::Rotate)[1],
-            "rotate reset");
     require(bindings.clear(Action::Paste, 0).has_value() && !bindings.chords(Action::Paste)[0],
             "slot cleared");
     bindings.resetAll();

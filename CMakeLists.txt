@@ -128,5 +128,5 @@ endif()
 include(cmake/catalogs.cmake)
 include(cmake/rail_catalog.cmake)
 
-# Cibles applicatives de P1.02, indépendantes des sondes de phase 0.
+# Bibliothèques du jeu, application et tests, indépendantes des sondes de phase 0.
 include(cmake/targets.cmake)

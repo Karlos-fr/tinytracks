@@ -4,6 +4,8 @@
  */
 #include "rendering/vertex_blend.hpp"
 
+#include "core/math_utils.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -16,15 +18,12 @@ namespace {
  * @return Mélange simple précision utilisable.
  */
 float clampAmount(double amount) noexcept {
-    if (!std::isfinite(amount)) {
-        return 0.0F;
-    }
-    return static_cast<float>(std::clamp(amount, 0.0, 1.0));
+    return static_cast<float>(tinytracks::core::clamp01(amount));
 }
 
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**

@@ -91,7 +91,7 @@ template <typename Function> bool loadFunction(Function &target, const char *nam
 
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Pointeurs typés des fonctions OpenGL hors rlgl, valides pour un seul contexte. */
@@ -130,8 +130,6 @@ struct GlFunctionTable {
     void (*readBuffer)(unsigned int){};
     /** @brief glGetError. */
     unsigned int (*getError)(){};
-    /** @brief glFinish. */
-    void (*finish)(){};
 };
 
 /**
@@ -183,7 +181,6 @@ bool GlExtensions::load() noexcept {
     table.drawBuffers = reinterpret_cast<decltype(table.drawBuffers)>(&glDrawBuffers);
     table.readBuffer = reinterpret_cast<decltype(table.readBuffer)>(&glReadBuffer);
     table.getError = reinterpret_cast<decltype(table.getError)>(&glGetError);
-    table.finish = reinterpret_cast<decltype(table.finish)>(&glFinish);
     const bool complete = true;
 #else
     // Chaque appel est évalué : un échec n'empêche pas de tenter les suivants (journal complet).
@@ -204,8 +201,7 @@ bool GlExtensions::load() noexcept {
         loadFunction(table.getString, "glGetString"),
         loadFunction(table.drawBuffers, "glDrawBuffers"),
         loadFunction(table.readBuffer, "glReadBuffer"),
-        loadFunction(table.getError, "glGetError"),
-        loadFunction(table.finish, "glFinish")};
+        loadFunction(table.getError, "glGetError")};
     const bool complete = std::ranges::all_of(found, [](bool value) { return value; });
 #endif
     if (!complete) {
@@ -392,23 +388,12 @@ bool GlExtensions::disableColorBuffers(unsigned int framebuffer) const noexcept 
 }
 
 /**
- * @brief Lit et efface le premier code d'erreur OpenGL en attente.
+ * @brief Lit et efface le premier code d'erreur OpenGL en attente (recettes et inspection).
  * @param none Aucun paramètre.
  * @return Code glGetError, 0 si aucune erreur ou fonctions indisponibles.
  */
 unsigned int GlExtensions::takeError() const noexcept {
     return functions_ ? functions_->getError() : 0U;
-}
-
-/**
- * @brief Attend la fin de toutes les commandes GPU (mesures et recettes uniquement).
- * @param none Aucun paramètre.
- * @return Aucun (void).
- */
-void GlExtensions::finish() const noexcept {
-    if (functions_) {
-        functions_->finish();
-    }
 }
 
 } // namespace tinytracks::rendering

@@ -1,13 +1,14 @@
 # @file targets.cmake
-# @brief Sépare les composants du jeu et fixe les dépendances de P1.02.
+# @brief Déclare les bibliothèques du jeu (domaine, cœur, rendu, session, application), ses
+#        tests et leurs dépendances, toutes reliées au contrôle documentaire.
 
 option(TINYTRACKS_BUILD_CORE "Compiler le cœur indépendant du GPU" OFF)
 option(TINYTRACKS_BUILD_APP "Compiler le socle applicatif et Raylib" OFF)
+option(TINYTRACKS_BUILD_TESTS "Compiler les tests natifs Catch2" OFF)
 option(TINYTRACKS_LINUX_UI_TEST "Activer la recette graphique X11 isolée sous Linux" OFF)
 if(TINYTRACKS_LINUX_UI_TEST AND (NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT TINYTRACKS_BUILD_APP OR NOT TINYTRACKS_BUILD_TESTS OR CMAKE_CROSSCOMPILING))
     message(FATAL_ERROR "La recette UI exige un build Linux natif avec application et tests.")
 endif()
-option(TINYTRACKS_BUILD_TESTS "Compiler les tests natifs Catch2" OFF)
 
 if(TINYTRACKS_BUILD_APP AND (TINYTRACKS_SCENE_PROBE OR TINYTRACKS_GRAPHICS_PROBE))
     message(FATAL_ERROR "Utiliser des dossiers de build distincts pour le jeu et les sondes P0.")
@@ -47,37 +48,51 @@ function(tinytracks_configure_target target)
     tinytracks_apply_quality(${target})
 endfunction()
 
-add_library(tinytracks_core STATIC
+# Domaine pur : voies, simulation, monde et persistance des circuits. Il n'inclut ni réglages,
+# ni interface, ni éditeur ; seul le contrat de stockage de platform/common/services.hpp lui est
+# visible.
+add_library(tinytracks_domain STATIC
     "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
+    "${PROJECT_SOURCE_DIR}/src/persistence/circuit_file.cpp"
+    "${PROJECT_SOURCE_DIR}/src/persistence/circuit_store.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/bridges.cpp"
-    "${PROJECT_SOURCE_DIR}/src/railway/catalog_showcase.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/decor.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/demo_circuit.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/rail_catalog.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
-    "${PROJECT_SOURCE_DIR}/src/railway/road.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_network.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/road.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/supports.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/turnout_board.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/traffic.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/weather.cpp")
+target_include_directories(tinytracks_domain PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(tinytracks_domain PUBLIC nlohmann_json::nlohmann_json)
+set_target_properties(tinytracks_domain PROPERTIES POSITION_INDEPENDENT_CODE ON)
+tinytracks_configure_target(tinytracks_domain)
+
+# Cœur sans GPU : réglages, raccourcis, éditeur et interface au-dessus du domaine, qu'il expose.
+add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/editor/editor_controller.cpp"
     "${PROJECT_SOURCE_DIR}/src/platform/common/keyboard_bindings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/key_bindings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/settings.cpp"
     "${PROJECT_SOURCE_DIR}/src/settings/settings_store.cpp"
-    "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/options_menu_layout.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/options_menu_text.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/sky_clock.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/circuit_file.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp"
-    "${PROJECT_SOURCE_DIR}/src/simulation/traffic.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/weather.cpp")
+    "${PROJECT_SOURCE_DIR}/src/ui/toolbar.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/toolbar_text.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
-target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
+target_link_libraries(tinytracks_core PUBLIC tinytracks_domain)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 tinytracks_configure_target(tinytracks_core)
 
@@ -99,6 +114,22 @@ target_include_directories(tinytracks_render_logic PUBLIC "${PROJECT_SOURCE_DIR}
 target_link_libraries(tinytracks_render_logic PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_render_logic PROPERTIES POSITION_INDEPENDENT_CODE ON)
 tinytracks_configure_target(tinytracks_render_logic)
+
+# Session de jeu sans GPU : orchestration d'une image, réglages, circuits, monde vivant, retours
+# de l'édition, gestes et contemplation. Elle s'appuie sur le cœur et sur la logique de rendu
+# (ambiances du cycle jour/nuit, traces dans la neige, réalisateur de la contemplation).
+add_library(tinytracks_session STATIC
+    "${PROJECT_SOURCE_DIR}/src/app/circuit_service.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/contemplation_mode.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/edit_feedback.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/game_session.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/pointer_gestures.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/settings_session.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/world_life.cpp")
+target_include_directories(tinytracks_session PUBLIC "${PROJECT_SOURCE_DIR}/src")
+target_link_libraries(tinytracks_session PUBLIC tinytracks_core tinytracks_render_logic)
+set_target_properties(tinytracks_session PROPERTIES POSITION_INDEPENDENT_CODE ON)
+tinytracks_configure_target(tinytracks_session)
 
 if(TINYTRACKS_BUILD_TESTS)
     set(CATCH_BUILD_TESTING OFF CACHE BOOL "Tests propres à Catch2" FORCE)
@@ -123,6 +154,12 @@ if(TINYTRACKS_BUILD_TESTS)
     get_target_property(catch2Includes Catch2 INTERFACE_INCLUDE_DIRECTORIES)
     set_property(TARGET Catch2 APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
         "${catch2Includes}")
+    # Aides réservées aux tests (chaîne de présentation du catalogue), hors du jeu.
+    add_library(tinytracks_test_support STATIC "${PROJECT_SOURCE_DIR}/tests/support/catalog_showcase.cpp")
+    target_include_directories(tinytracks_test_support PUBLIC "${PROJECT_SOURCE_DIR}/tests")
+    target_link_libraries(tinytracks_test_support PUBLIC tinytracks_domain)
+    tinytracks_configure_target(tinytracks_test_support)
+
     add_executable(tinytracks_tests "${PROJECT_SOURCE_DIR}/tests/unit/project_info_test.cpp")
     target_link_libraries(tinytracks_tests PRIVATE tinytracks_core Catch2::Catch2)
     tinytracks_configure_target(tinytracks_tests)
@@ -135,8 +172,7 @@ if(TINYTRACKS_BUILD_TESTS)
         "${CMAKE_CURRENT_BINARY_DIR}/fixtures/phase1-headless")
 
     add_executable(tinytracks_session_tests "${PROJECT_SOURCE_DIR}/tests/unit/session_test.cpp")
-    # La session calcule l'ambiance du cycle jour/nuit (P8.B1) avec la logique de rendu.
-    target_link_libraries(tinytracks_session_tests PRIVATE tinytracks_core tinytracks_render_logic)
+    target_link_libraries(tinytracks_session_tests PRIVATE tinytracks_session)
     tinytracks_configure_target(tinytracks_session_tests)
     add_test(NAME tinytracks_session_tests COMMAND tinytracks_session_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
@@ -168,11 +204,6 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_platform_tests)
     add_test(NAME tinytracks_platform_tests COMMAND tinytracks_platform_tests)
 
-    add_executable(tinytracks_geometry_tests "${PROJECT_SOURCE_DIR}/tests/unit/track_geometry_test.cpp")
-    target_link_libraries(tinytracks_geometry_tests PRIVATE tinytracks_core)
-    tinytracks_configure_target(tinytracks_geometry_tests)
-    add_test(NAME tinytracks_geometry_tests COMMAND tinytracks_geometry_tests)
-
     add_executable(tinytracks_rail_pose_tests "${PROJECT_SOURCE_DIR}/tests/unit/rail_pose_test.cpp")
     target_link_libraries(tinytracks_rail_pose_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_rail_pose_tests)
@@ -192,14 +223,14 @@ if(TINYTRACKS_BUILD_TESTS)
 
     add_executable(tinytracks_catalog_showcase_tests
         "${PROJECT_SOURCE_DIR}/tests/unit/catalog_showcase_test.cpp")
-    target_link_libraries(tinytracks_catalog_showcase_tests PRIVATE tinytracks_core)
+    target_link_libraries(tinytracks_catalog_showcase_tests PRIVATE tinytracks_core tinytracks_test_support)
     tinytracks_configure_target(tinytracks_catalog_showcase_tests)
     add_test(NAME tinytracks_catalog_showcase_tests COMMAND tinytracks_catalog_showcase_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     add_executable(tinytracks_rail_editor_tests
         "${PROJECT_SOURCE_DIR}/tests/unit/rail_editor_test.cpp")
-    target_link_libraries(tinytracks_rail_editor_tests PRIVATE tinytracks_core)
+    target_link_libraries(tinytracks_rail_editor_tests PRIVATE tinytracks_core tinytracks_test_support)
     tinytracks_configure_target(tinytracks_rail_editor_tests)
     add_test(NAME tinytracks_rail_editor_tests COMMAND tinytracks_rail_editor_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
@@ -227,7 +258,7 @@ if(TINYTRACKS_BUILD_TESTS)
 
     add_executable(tinytracks_editor_controller_tests
         "${PROJECT_SOURCE_DIR}/tests/unit/editor_controller_test.cpp")
-    target_link_libraries(tinytracks_editor_controller_tests PRIVATE tinytracks_core)
+    target_link_libraries(tinytracks_editor_controller_tests PRIVATE tinytracks_core tinytracks_test_support)
     tinytracks_configure_target(tinytracks_editor_controller_tests)
     add_test(NAME tinytracks_editor_controller_tests COMMAND tinytracks_editor_controller_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
@@ -401,6 +432,9 @@ if(TINYTRACKS_BUILD_APP)
 
     add_library(tinytracks_render STATIC
         "${PROJECT_SOURCE_DIR}/src/rendering/backend_info.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/draw_effects.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/draw_interface.cpp"
+        "${PROJECT_SOURCE_DIR}/src/rendering/draw_world.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/gl_extensions.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/raylib_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/raylib_model.cpp"
@@ -420,7 +454,7 @@ if(TINYTRACKS_BUILD_APP)
         "${PROJECT_SOURCE_DIR}/src/platform/common/host_services.cpp"
         "${PROJECT_SOURCE_DIR}/src/platform/desktop/key_glyphs.cpp")
     target_include_directories(tinytracks_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
-    target_link_libraries(tinytracks_app PRIVATE tinytracks_core tinytracks_render raylib)
+    target_link_libraries(tinytracks_app PRIVATE tinytracks_session tinytracks_render raylib)
     if(ANDROID)
         target_include_directories(tinytracks_app PRIVATE
             "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")

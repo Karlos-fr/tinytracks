@@ -25,22 +25,9 @@ struct ElevatedPort {
     std::size_t owner{};
 };
 
-/**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue à parcourir.
- * @param id Identifiant stable demandé.
- * @return Pointeur non propriétaire ou nullptr.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
-
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -103,16 +90,14 @@ std::vector<SupportLayer> composeSupport(Plates height) {
  * @brief Calcule les supports automatiques d'un ensemble de pièces posées.
  * @param catalog Catalogue partagé contenant les ports.
  * @param rails Pièces posées (ou hypothétiques), dans un ordre stable.
- * @param suppress Filtre facultatif des supports à retirer (pont) ; vide pour tout garder.
  * @return Supports, au plus un par raccord.
  */
 std::vector<SupportSite> computeSupports(const RailCatalog &catalog,
-                                         std::span<const PlacedRail> rails,
-                                         const SupportSuppressor &suppress) {
+                                         std::span<const PlacedRail> rails) {
     std::vector<ElevatedPort> ports;
     for (std::size_t index = 0; index < rails.size(); ++index) {
         const auto &rail = rails[index];
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr) {
             continue;
         }
@@ -175,9 +160,6 @@ std::vector<SupportSite> computeSupports(const RailCatalog &catalog,
         if (std::ranges::find(site.owners, ports[index].owner) == site.owners.end()) {
             site.owners.push_back(ports[index].owner);
         }
-    }
-    if (suppress) {
-        std::erase_if(sites, [&suppress](const SupportSite &site) { return suppress(site); });
     }
     return sites;
 }

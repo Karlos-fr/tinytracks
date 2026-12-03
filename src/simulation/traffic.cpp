@@ -4,6 +4,7 @@
  */
 #include "simulation/traffic.hpp"
 
+#include "core/math_utils.hpp"
 #include "railway/altitude.hpp"
 #include "world/traffic_light.hpp"
 
@@ -18,19 +19,6 @@ namespace {
 
 /** @brief Pas de simulation maximal, en secondes. */
 constexpr double kMaxStep{1.0 / 30.0};
-
-/**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue des pièces.
- * @param id Identifiant stable du type.
- * @return Pointeur non propriétaire, ou nullptr si le type est absent.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
 
 /**
  * @brief Calcule les conflits des trajets d'un type de pièce : trajets venus de ports différents
@@ -111,7 +99,7 @@ double lengthOf(const tinytracks::simulation::TrafficLane &lane) {
 
 } // namespace
 
-/** @brief Simulation du train et de la circulation, indépendante du rendu. */
+/** @brief Simulation à pas fixes du train et de la circulation, indépendante du rendu. */
 namespace tinytracks::simulation {
 
 /**
@@ -149,7 +137,7 @@ bool Traffic::sync(const railway::RailCatalog &catalog,
                    std::span<const railway::PlacedRail> rails) {
     std::vector<PieceKey> signature;
     for (const auto &rail : rails) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece != nullptr && !piece->lanes.empty()) {
             signature.push_back({rail.id.value, rail.type.value, rail.pose.x, rail.pose.z,
                                  rail.pose.altitude, rail.pose.heading});
@@ -173,7 +161,7 @@ void Traffic::rebuild(const railway::RailCatalog &catalog,
                       std::span<const railway::PlacedRail> rails) {
     /** @brief Clé d'un trajet, stable d'un graphe à l'autre. */
     struct LaneKey {
-        /** @brief Pièce. */
+        /** @brief Valeur de l'identifiant d'instance de la pièce posée (TrafficLane::piece). */
         std::uint64_t piece;
         /** @brief Rang du trajet dans le catalogue ou kUTurnLane. */
         std::size_t source;
@@ -189,11 +177,11 @@ void Traffic::rebuild(const railway::RailCatalog &catalog,
     laneLength_ = 0.0;
     /** @brief Port routier posé, pour raccorder les trajets. */
     struct WorldPort {
-        /** @brief Rang de la pièce dans rails. */
+        /** @brief Rang de la pièce dans rails (et dans firstLane). */
         std::size_t rail;
-        /** @brief Identifiant du port. */
+        /** @brief Identifiant local du port dans le catalogue, par exemple « entry ». */
         std::string id;
-        /** @brief Géométrie monde. */
+        /** @brief Position, altitude et cap sortant du port dans le monde. */
         railway::RailPort geometry;
     };
     std::vector<WorldPort> ports;
@@ -202,7 +190,7 @@ void Traffic::rebuild(const railway::RailCatalog &catalog,
     for (std::size_t index = 0; index < rails.size(); ++index) {
         const auto &rail = rails[index];
         firstLane[index] = lanes_.size();
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr || piece->lanes.empty()) {
             continue;
         }
@@ -267,7 +255,7 @@ void Traffic::rebuild(const railway::RailCatalog &catalog,
         });
         const auto enter = [&](std::size_t rail, const std::string &port) {
             std::vector<std::size_t> result;
-            const auto *piece = findPiece(catalog, rails[rail].type.value);
+            const auto *piece = findCatalogPiece(catalog, rails[rail].type.value);
             for (std::size_t source = 0; source < piece->lanes.size(); ++source) {
                 if (piece->lanes[source].from == port) {
                     result.push_back(firstLane[rail] + source);
@@ -846,18 +834,15 @@ double driverTemperament(std::uint64_t id, std::size_t model) noexcept {
  * @brief Donne la prudence des voitures par mauvais temps.
  * @param rain Intensité de la pluie, de 0 à 1.
  * @param snow Intensité de la neige, de 0 à 1.
- * @return Facteur de la vitesse de croisière, de 0,5 à 1.
+ * @return Facteur de la vitesse naturelle des trajets (speedLimit × tempérament), de 0,5 à 1.
  */
 double weatherCaution(double rain, double snow) noexcept {
-    const auto clamp01 = [](double value) {
-        return std::isfinite(value) ? std::clamp(value, 0.0, 1.0) : 0.0;
-    };
-    return std::clamp(1.0 - 0.3 * clamp01(rain) - 0.45 * clamp01(snow), 0.5, 1.0);
+    return std::clamp(1.0 - 0.3 * core::clamp01(rain) - 0.45 * core::clamp01(snow), 0.5, 1.0);
 }
 
 /**
  * @brief Fixe la prudence des conducteurs.
- * @param factor Facteur de la vitesse de croisière.
+ * @param factor Facteur de la vitesse naturelle des trajets, borné à [0,5, 1] ; non fini : 1.
  * @return Aucun (void).
  */
 void Traffic::setCaution(double factor) noexcept {

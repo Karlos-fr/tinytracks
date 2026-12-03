@@ -15,7 +15,7 @@
 #include <array>
 #include <optional>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Données nécessaires au cadrage de la carte d'ombre d'une image. */
@@ -84,7 +84,8 @@ struct ShadowFrustum {
 [[nodiscard]] std::optional<ShadowFrustum> fitShadowFrustum(const ShadowFitInput &input) noexcept;
 
 /**
- * @brief Projette un point du monde dans le cube normalisé de la carte d'ombre.
+ * @brief Projette un point du monde dans le cube normalisé de la carte d'ombre ; le shader fait
+ *        ce calcul lui-même, cette fonction sert aux tests et à l'inspection du cadrage.
  * @param frustum Projection du soleil.
  * @param world Point du monde.
  * @return Coordonnées normalisées : x et y dans [-1, 1] sur la carte, z de -1 (proche) à 1.

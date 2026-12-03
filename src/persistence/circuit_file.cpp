@@ -2,7 +2,7 @@
  * @file circuit_file.cpp
  * @brief Écrit, lit strictement, capture et restaure le fichier de circuit versionné (P7.A).
  */
-#include "world/circuit_file.hpp"
+#include "persistence/circuit_file.hpp"
 
 #include "railway/bridges.hpp"
 #include "railway/rail_network.hpp"
@@ -20,53 +20,53 @@
 
 namespace {
 
-/** @brief Propriété de version du document. */
+/** @brief Clé JSON « format_version » : version entière du format (kCircuitFormatVersion). */
 constexpr std::string_view kVersionField{"format_version"};
-/** @brief Propriété du tableau des rails. */
+/** @brief Clé JSON « rails » : tableau des rails posés. */
 constexpr std::string_view kRailsField{"rails"};
-/** @brief Propriété du tableau des aiguillages. */
+/** @brief Clé JSON « turnouts » : tableau des aiguillages hors voie directe. */
 constexpr std::string_view kTurnoutsField{"turnouts"};
-/** @brief Propriété facultative du train. */
+/** @brief Clé JSON « train » : train à l'arrêt, facultatif. */
 constexpr std::string_view kTrainField{"train"};
-/** @brief Identifiant d'instance d'un rail. */
+/** @brief Clé JSON « id » : identifiant d'instance d'un rail. */
 constexpr std::string_view kIdField{"id"};
-/** @brief Identifiant catalogue d'un rail. */
+/** @brief Clé JSON « type » : identifiant catalogue d'un rail. */
 constexpr std::string_view kTypeField{"type"};
-/** @brief Abscisse en millionièmes d'unité. */
+/** @brief Clé JSON « x_millionths » : abscisse en millionièmes d'unité. */
 constexpr std::string_view kXField{"x_millionths"};
-/** @brief Ordonnée au sol en millionièmes d'unité. */
+/** @brief Clé JSON « z_millionths » : ordonnée au sol en millionièmes d'unité. */
 constexpr std::string_view kZField{"z_millionths"};
-/** @brief Cap en 32es de tour. */
+/** @brief Clé JSON « heading » : cap en 32es de tour, de 0 à 31. */
 constexpr std::string_view kHeadingField{"heading"};
-/** @brief Altitude en plaques. */
+/** @brief Clé JSON « altitude_plates » : altitude en plaques. */
 constexpr std::string_view kAltitudeField{"altitude_plates"};
-/** @brief Drapeau pont. */
+/** @brief Clé JSON « bridged » : booléen, rail habillé d'un pont. */
 constexpr std::string_view kBridgedField{"bridged"};
-/** @brief Référence à un rail du fichier. */
+/** @brief Clé JSON « rail » : référence à un rail du fichier. */
 constexpr std::string_view kRailField{"rail"};
-/** @brief Position commandée d'un aiguillage. */
+/** @brief Clé JSON « position » : position commandée d'un aiguillage. */
 constexpr std::string_view kPositionField{"position"};
-/** @brief Indice de route. */
+/** @brief Clé JSON « route » : indice de route dans la pièce. */
 constexpr std::string_view kRouteField{"route"};
-/** @brief Sens de parcours. */
+/** @brief Clé JSON « direction » : sens de parcours, « forward » ou « reverse ». */
 constexpr std::string_view kDirectionField{"direction"};
-/** @brief Distance le long de la route, en unités. */
+/** @brief Clé JSON « distance » : distance le long de la route, en unités. */
 constexpr std::string_view kDistanceField{"distance"};
-/** @brief Nombre de wagons. */
+/** @brief Clé JSON « wagons » : nombre de wagons. */
 constexpr std::string_view kWagonsField{"wagons"};
-/** @brief Routes couvertes par le train. */
+/** @brief Clé JSON « held_routes » : routes couvertes par le train. */
 constexpr std::string_view kHeldField{"held_routes"};
-/** @brief Propriété facultative des effets de guirlande. */
+/** @brief Clé JSON « garlands » : effets des guirlandes, facultatifs. */
 constexpr std::string_view kGarlandsField{"garlands"};
-/** @brief Référence à un décor du fichier. */
+/** @brief Clé JSON « decor » : référence à un décor du fichier. */
 constexpr std::string_view kDecorField{"decor"};
-/** @brief Effet de guirlande. */
+/** @brief Clé JSON « mode » : effet de guirlande. */
 constexpr std::string_view kModeField{"mode"};
 /** @brief Plus grand indice de route accepté, bien au-delà des pièces du catalogue. */
 constexpr std::size_t kMaxRouteIndex{64};
 
-using tinytracks::world::CircuitError;
-using tinytracks::world::CircuitErrorCode;
+using tinytracks::persistence::CircuitError;
+using tinytracks::persistence::CircuitErrorCode;
 
 /**
  * @brief Construit un refus typé.
@@ -174,13 +174,14 @@ std::expected<void, CircuitError> checkFields(const nlohmann::json &node, std::s
  * @param node Objet JSON du rail.
  * @return Rail du fichier, ou refus typé.
  */
-std::expected<tinytracks::world::SavedRail, CircuitError> readRail(const nlohmann::json &node) {
+std::expected<tinytracks::persistence::SavedRail, CircuitError>
+readRail(const nlohmann::json &node) {
     constexpr std::array<std::string_view, 7> kRequired{
         kIdField, kTypeField, kXField, kZField, kHeadingField, kAltitudeField, kBridgedField};
     if (auto checked = checkFields(node, kRailsField, kRequired, {}); !checked) {
         return std::unexpected(checked.error());
     }
-    tinytracks::world::SavedRail rail;
+    tinytracks::persistence::SavedRail rail;
     const auto id = readId(node[kIdField], kIdField);
     if (!id) {
         return std::unexpected(id.error());
@@ -223,13 +224,14 @@ std::expected<tinytracks::world::SavedRail, CircuitError> readRail(const nlohman
  * @param node Objet JSON du train.
  * @return Train du fichier, ou refus typé.
  */
-std::expected<tinytracks::world::SavedTrain, CircuitError> readTrain(const nlohmann::json &node) {
+std::expected<tinytracks::persistence::SavedTrain, CircuitError>
+readTrain(const nlohmann::json &node) {
     constexpr std::array<std::string_view, 6> kRequired{
         kRailField, kRouteField, kDirectionField, kDistanceField, kWagonsField, kHeldField};
     if (auto checked = checkFields(node, kTrainField, kRequired, {}); !checked) {
         return std::unexpected(checked.error());
     }
-    tinytracks::world::SavedTrain train;
+    tinytracks::persistence::SavedTrain train;
     const auto rail = readId(node[kRailField], kRailField);
     if (!rail) {
         return std::unexpected(rail.error());
@@ -294,8 +296,8 @@ std::expected<tinytracks::world::SavedTrain, CircuitError> readTrain(const nlohm
 
 } // namespace
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
-namespace tinytracks::world {
+/** @brief Persistance versionnée des circuits : document JSON et stockage, sans moteur. */
+namespace tinytracks::persistence {
 
 /**
  * @brief Écrit un fichier de circuit au format versionné.
@@ -351,7 +353,7 @@ std::string serializeCircuit(const CircuitFile &file) {
         for (const auto &garland : file.garlands) {
             nlohmann::ordered_json entry;
             entry[std::string(kDecorField)] = idText(garland.decor);
-            entry[std::string(kModeField)] = std::string(garlandModeName(garland.mode));
+            entry[std::string(kModeField)] = std::string(world::garlandModeName(garland.mode));
             garlands.push_back(std::move(entry));
         }
         document[std::string(kGarlandsField)] = std::move(garlands);
@@ -503,7 +505,8 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
             if (!node[kModeField].is_string()) {
                 return fail(CircuitErrorCode::WrongType, kModeField);
             }
-            const auto mode = parseGarlandMode(node[kModeField].get_ref<const std::string &>());
+            const auto mode =
+                world::parseGarlandMode(node[kModeField].get_ref<const std::string &>());
             if (!mode) {
                 return fail(CircuitErrorCode::OutOfRange, kModeField);
             }
@@ -523,10 +526,10 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
  *        le décor est posé sont enregistrés.
  * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
  */
-CircuitFile captureCircuit(const railway::PlacedRailList &rails,
-                           const railway::TurnoutBoard &turnouts,
-                           const std::optional<simulation::Train> &train,
-                           std::span<const std::pair<core::InstanceId, GarlandMode>> garlands) {
+CircuitFile
+captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
+               const std::optional<simulation::Train> &train,
+               std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands) {
     CircuitFile file;
     file.rails.reserve(rails.size());
     for (const auto &rail : rails.rails()) {
@@ -549,7 +552,7 @@ CircuitFile captureCircuit(const railway::PlacedRailList &rails,
         file.train = std::move(saved);
     }
     for (const auto &[decor, mode] : garlands) {
-        if (mode != GarlandMode::Auto && rails.find(decor) != nullptr) {
+        if (mode != world::GarlandMode::Auto && rails.find(decor) != nullptr) {
             file.garlands.push_back({decor.value, mode});
         }
     }
@@ -570,9 +573,8 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
     std::map<std::uint64_t, core::InstanceId> ids;
     std::vector<core::InstanceId> bridged;
     for (const auto &saved : file.rails) {
-        const auto piece =
-            std::ranges::find(catalog.pieces, saved.type, &railway::CatalogPiece::id);
-        if (piece == catalog.pieces.end()) {
+        const auto *piece = railway::findCatalogPiece(catalog, saved.type);
+        if (piece == nullptr) {
             return fail(CircuitErrorCode::UnknownType, saved.type);
         }
         const railway::RailPose pose{saved.x, saved.z, saved.altitude, saved.heading};
@@ -595,8 +597,7 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
     for (const auto &turnout : file.turnouts) {
         const auto id = ids.at(turnout.rail);
         const auto *rail = restored.rails.find(id);
-        const auto piece =
-            std::ranges::find(catalog.pieces, rail->type.value, &railway::CatalogPiece::id);
+        const auto *piece = railway::findCatalogPiece(catalog, rail->type.value);
         if (!railway::isTurnout(*piece)) {
             return fail(CircuitErrorCode::NotATurnout, idText(turnout.rail));
         }
@@ -606,8 +607,7 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
     for (const auto &garland : file.garlands) {
         const auto id = ids.at(garland.decor);
         const auto *rail = restored.rails.find(id);
-        const auto piece =
-            std::ranges::find(catalog.pieces, rail->type.value, &railway::CatalogPiece::id);
+        const auto *piece = railway::findCatalogPiece(catalog, rail->type.value);
         if (!railway::isDecor(*piece) || piece->bulbs.empty()) {
             return fail(CircuitErrorCode::NotADecor, idText(garland.decor));
         }
@@ -635,4 +635,4 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
     return restored;
 }
 
-} // namespace tinytracks::world
+} // namespace tinytracks::persistence

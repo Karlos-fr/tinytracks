@@ -6,6 +6,7 @@
  */
 #include "core/geometry.hpp"
 #include "editor/editor_controller.hpp"
+#include "editor_helpers.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_editor.hpp"
@@ -187,7 +188,7 @@ void checkMagnetDirection(const railway::RailCatalog &catalog) {
         railway::PlacedRailList rails;
         const auto ground = requireValue(rails.add(straight, {0, 0, 0, 0}), "ground");
         auto editor = aimRampAt(catalog, std::move(rails), camera, ground, "exit");
-        require(editor.previewMagnetized() && editor.previewAllowed(), "ramp snaps at ground");
+        require(editor.magnetPort().has_value() && editor.previewAllowed(), "ramp snaps at ground");
         require(editor.magnetOptions().size() == 1 && editor.preview()->pose.altitude == 0 &&
                     editor.magnetOptions()[0].localPort == "entry",
                 "only the climbing ramp at ground level");
@@ -198,7 +199,7 @@ void checkMagnetDirection(const railway::RailCatalog &catalog) {
         railway::PlacedRailList rails;
         const auto high = requireValue(rails.add(straight, {0, 0, 40, 0}), "high");
         auto editor = aimRampAt(catalog, std::move(rails), camera, high, "exit");
-        require(editor.previewMagnetized() && editor.magnetOptions().size() == 2,
+        require(editor.magnetPort().has_value() && editor.magnetOptions().size() == 2,
                 "two ramp variants on a raised flat port");
         require(editor.preview()->pose.altitude == 36 &&
                     editor.magnetOptions()[editor.magnetVariant()].localPort == "exit",
@@ -213,7 +214,7 @@ void checkMagnetDirection(const railway::RailCatalog &catalog) {
         railway::PlacedRailList rails;
         const auto up = requireValue(rails.add(ramp, {0, 0, 20, 0}), "rising ramp");
         auto editor = aimRampAt(catalog, std::move(rails), camera, up, "exit");
-        require(editor.previewMagnetized() && editor.preview()->pose.altitude == 24,
+        require(editor.magnetPort().has_value() && editor.preview()->pose.altitude == 24,
                 "a rising ramp keeps rising");
     }
     // Bas d'une rampe montante (entrée), vu comme le bas d'une descente : on continue de descendre.
@@ -221,7 +222,7 @@ void checkMagnetDirection(const railway::RailCatalog &catalog) {
         railway::PlacedRailList rails;
         const auto up = requireValue(rails.add(ramp, {0, 0, 20, 0}), "rising ramp");
         auto editor = aimRampAt(catalog, std::move(rails), camera, up, "entry");
-        require(editor.previewMagnetized() && editor.preview()->pose.altitude == 16,
+        require(editor.magnetPort().has_value() && editor.preview()->pose.altitude == 16,
                 "a descending ramp keeps descending");
     }
     // La règle ne change rien aux pièces plates : un droit garde la variante la plus proche.
@@ -229,7 +230,8 @@ void checkMagnetDirection(const railway::RailCatalog &catalog) {
         railway::PlacedRailList rails;
         const auto high = requireValue(rails.add(straight, {0, 0, 40, 0}), "high");
         const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
-        const auto ports = railway::findFreePorts(catalog, rails, network, {0.0, -2.0}, 0.1);
+        const auto ports = railway::findFreePortsAlong(catalog, rails, network,
+                                                       core::verticalRay({0.0, 0.0, -2.0}), 0.1);
         require(ports.size() == 1 && ports.front().reference.rail == high, "free raised port");
         require(railway::preferredClimb(catalog, rails, ports.front()) < 0,
                 "flat raised port prefers going down");
@@ -256,7 +258,8 @@ void checkStoreyChain(const railway::RailCatalog &catalog) {
         const auto pointer = rayThrough(
             camera, {open.point.x, railway::plateHeight(open.altitude), open.point.z - kAimAhead});
         editor.aimPreview(pointer);
-        require(editor.previewMagnetized() && editor.previewAllowed(), "chain preview snapped");
+        require(editor.magnetPort().has_value() && editor.previewAllowed(),
+                "chain preview snapped");
         require(editor.preview()->pose.altitude == altitude, "chain preview altitude");
         const auto before = editor.rails().size();
         require(editor.tapAlong(pointer), "chain tap");
@@ -295,7 +298,8 @@ void checkUnderground(const railway::RailCatalog &catalog) {
     const auto ground =
         requireValue(rails.add(core::TypeId{"rail.straight"}, {0, 0, 0, 0}), "ground straight");
     const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
-    const auto ports = railway::findFreePorts(catalog, rails, network, {0.0, -2.0}, 0.1);
+    const auto ports = railway::findFreePortsAlong(catalog, rails, network,
+                                                   core::verticalRay({0.0, 0.0, -2.0}), 0.1);
     require(ports.size() == 1 && ports.front().reference.rail == ground, "ground exit port");
     const auto options = railway::magnetOptions(catalog, rails, network, ramp, ports.front());
     require(options.size() == 1 && options.front().localPort == "entry",
@@ -312,10 +316,11 @@ void checkUnderground(const railway::RailCatalog &catalog) {
     editor.rotate();
     editor.rotate();
     require(editor.placementHeading() == 16, "ramp turned around");
-    editor.updatePreview(core::Vec3{0.0, 0.0, -4.0});
-    require(editor.preview() && !editor.previewAllowed() && !editor.previewMagnetized(),
+    tinytracks::testing::aimAt(editor, core::Vec3{0.0, 0.0, -4.0});
+    require(editor.preview() && !editor.previewAllowed() && !editor.magnetPort().has_value(),
             "underground ramp shown as refused");
-    require(editor.tap(core::Vec3{0.0, 0.0, -4.0}) && editor.rails().size() == 1,
+    require(tinytracks::testing::tapAt(editor, core::Vec3{0.0, 0.0, -4.0}) &&
+                editor.rails().size() == 1,
             "refused ramp not placed");
 }
 
@@ -449,7 +454,8 @@ void checkPicking(const railway::RailCatalog &catalog) {
     const auto leverRay = rayThrough(camera, {lever.x, 2.0, lever.z});
     require(railway::turnoutLeverAlong(catalog, raised, leverRay) == turnout,
             "raised lever picked where it is seen");
-    require(!railway::turnoutLeverAt(catalog, raised, {leverRay.origin.x, leverRay.origin.z}),
+    require(!railway::turnoutLeverAlong(
+                catalog, raised, core::verticalRay({leverRay.origin.x, 0.0, leverRay.origin.z})),
             "ground picking missed the raised lever");
 
     // Sélection et déplacement d'une pièce en hauteur : le groupe reste sous le pointeur.

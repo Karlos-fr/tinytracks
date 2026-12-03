@@ -1,8 +1,8 @@
 /**
  * @file settings.hpp
- * @brief Déclare les réglages du joueur (langue, ambiance, qualité, ouvrages, flou de
- *        profondeur, touches) et leur
- *        sérialisation JSON stricte, indépendante du monde et du moteur.
+ * @brief Déclare les réglages du joueur (langue, ambiance, durée du jour, météo, qualité,
+ *        ouvrages, flou de profondeur, touches) et leur sérialisation JSON stricte, indépendante
+ *        du monde et du moteur.
  */
 #pragma once
 
@@ -34,7 +34,7 @@ enum class LanguagePreference : std::uint8_t {
 
 /** @brief Ambiance lumineuse du plateau. */
 enum class Ambience : std::uint8_t {
-    /** @brief Après-midi doré (par défaut). */
+    /** @brief Après-midi doré, heure figée. */
     GoldenAfternoon,
     /** @brief Matin doux. */
     SoftMorning,
@@ -70,15 +70,15 @@ enum class Weather : std::uint8_t {
 
 /** @brief Niveau de qualité graphique demandé au rendu. */
 enum class GraphicsQuality : std::uint8_t {
-    /** @brief Haute : valeur par défaut sur bureau. */
+    /** @brief Haute (défaut sur bureau) : ombres 2048², 12 échantillons PCF, MSAA 4×. */
     High,
-    /** @brief Moyenne. */
+    /** @brief Moyenne (défaut sur Android et Web) : ombres 1024², 8 échantillons PCF, MSAA 4×. */
     Medium,
-    /** @brief Basse. */
+    /** @brief Basse : ombres 1024², 4 échantillons PCF, flou en quart de résolution, sans MSAA. */
     Low,
 };
 
-/** @brief Style des ouvrages d'art posés automatiquement (supports, plus tard ponts). */
+/** @brief Style des ouvrages d'art posés automatiquement (supports et ponts). */
 enum class StructureStyle : std::uint8_t {
     /** @brief Bois miel et laiton (par défaut). */
     WoodBrass,
@@ -145,7 +145,10 @@ enum class SettingsErrorCode : std::uint8_t {
     UnknownField,
     /** @brief Valeur du mauvais type JSON. */
     WrongType,
-    /** @brief Chaîne qui ne correspond à aucune valeur connue (langue, ambiance, qualité, style). */
+    /**
+     * @brief Chaîne qui ne correspond à aucune valeur connue (langue, ambiance, durée du jour,
+     *        météo, qualité, style).
+     */
     UnknownValue,
     /** @brief Nom d'action inconnu dans key_bindings. */
     UnknownAction,
@@ -177,7 +180,8 @@ struct SettingsError {
 /**
  * @brief Donne le nom stable d'une ambiance.
  * @param ambience Ambiance connue.
- * @return « golden_afternoon », « soft_morning » ou « evening » ; vide si inconnue.
+ * @return « day_cycle », « soft_morning », « golden_afternoon », « evening » ou « night » ;
+ *         vide si inconnue.
  */
 [[nodiscard]] std::string_view ambienceName(Ambience ambience) noexcept;
 
@@ -289,7 +293,7 @@ struct SettingsError {
 /**
  * @brief Énumère les ambiances dans l'ordre du menu.
  * @param none Aucun paramètre.
- * @return Vue statique des trois ambiances.
+ * @return Vue statique des cinq ambiances : cycle jour/nuit, puis les quatre heures figées.
  */
 [[nodiscard]] std::span<const Ambience> ambienceChoices() noexcept;
 

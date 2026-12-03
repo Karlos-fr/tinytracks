@@ -1,0 +1,957 @@
+/**
+ * @file game_session.cpp
+ * @brief Implémente l'orchestration d'une image de la session et les commandes du joueur qui
+ *        relient interface, édition, simulation et monde vivant.
+ */
+#include "app/game_session.hpp"
+
+#include "core/flat_board.hpp"
+#include "railway/decor.hpp"
+#include "railway/rail_catalog.hpp"
+#include "railway/turnout_board.hpp"
+#include "ui/theme.hpp"
+#include "ui/toolbar_text.hpp"
+#include "world/garland.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+/** @brief Nombre de wagons attelés au train posé automatiquement (P6.B : le premier wagon). */
+constexpr std::size_t kDemoWagons{1};
+
+/** @brief Position de pointeur hors de toute surface, donnée au monde sous un menu modal. */
+constexpr tinytracks::core::Vec2 kNowhere{-1.0e6, -1.0e6};
+
+/**
+ * @brief Donne la clé du message bref qui explique un refus de la commande pont ou viaduc.
+ * @param error Motif du refus ou de l'inéligibilité.
+ * @return Clé de traduction stable.
+ */
+std::string_view bridgeMessageKey(tinytracks::railway::BridgeError error) noexcept {
+    using tinytracks::railway::BridgeError;
+    switch (error) {
+    case BridgeError::TooLow:
+        return "ui.bridge.too_low";
+    case BridgeError::Sloped:
+        return "ui.bridge.sloped";
+    case BridgeError::PierConflict:
+        return "ui.bridge.pier_blocked";
+    case BridgeError::SupportConflict:
+        return "ui.bridge.support_blocked";
+    case BridgeError::Clearance:
+        return "ui.bridge.clearance";
+    case BridgeError::EmptySelection:
+    case BridgeError::UnsupportedPiece:
+        break;
+    }
+    return "ui.bridge.unsupported";
+}
+
+} // namespace
+
+/** @brief Orchestration commune du socle applicatif. */
+namespace tinytracks::app {
+
+/**
+ * @brief Associe un renderer dont la durée de vie dépasse celle de la session.
+ * @param renderer Interface de rendu non propriétaire.
+ * @param scene Plateau jouable normal ou diorama graphique de démonstration.
+ * @return Aucun (constructeur).
+ */
+GameSession::GameSession(rendering::IRenderer &renderer, rendering::SceneKind scene) noexcept
+    : renderer_(renderer), scene_(scene), settings_(renderer) {
+}
+
+/**
+ * @brief Choisit le circuit chargé par le prochain init.
+ * @param layout Petite ville par défaut, ou circuit de recette de développement.
+ * @return Aucun (void).
+ */
+void GameSession::setDemoLayout(railway::DemoLayout layout) noexcept {
+    circuits_.setDemoLayout(layout);
+}
+
+/**
+ * @brief Démarre la session avec une locale initiale.
+ * @param locale Identifiant système ou choix explicite de langue.
+ * @param services Services possédés par la session.
+ * @return Vrai si la session a été initialisée.
+ */
+bool GameSession::init(std::string_view locale, platform::HostServices services) {
+    if (!loop_.init()) {
+        return false;
+    }
+    services_ = std::move(services);
+    settings_.start(locale, services_.storage.get());
+    options_ = ui::OptionsMenuController{kOfferPseudoLocale};
+    toast_.clear();
+    circuits_.start(services_.storage.get());
+    world_.reset();
+    carMode_ = false;
+    camera_ = {};
+    editor_.clear();
+    if (scene_ == rendering::SceneKind::Board) {
+        camera_.setTargetBounds(core::FlatBoard::kHalfExtent);
+        if (services_.resources && !circuits_.loadInitial(*services_.resources, editor_)) {
+            shutdown();
+            return false;
+        }
+    }
+    input_.reset();
+    toolbar_.reset();
+    simulation_.reset();
+    clearWorldViews();
+    ensureTrain();
+    suppressInput_ = false;
+    return true;
+}
+
+/**
+ * @brief Oublie les vues et animations attachées aux rails du circuit en cours.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::clearWorldViews() {
+    selected_.reset();
+    vehicleCount_ = 0;
+    feedback_.reset();
+    world_.forgetCircuit();
+    gestures_.reset();
+}
+
+/**
+ * @brief Orchestre une image avec capture UI et suspension du temps logique.
+ * @param seconds Delta réel en secondes.
+ * @param raw État des entrées fourni par l'hôte.
+ * @param viewport Dimensions de la surface.
+ * @param lifecycle État de vie et disponibilité graphique fournis par l'hôte.
+ * @return Vrai si une image a été dessinée.
+ */
+bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Viewport viewport,
+                        platform::LifecycleSample lifecycle) {
+    if (lifecycle.quitRequested) {
+        shutdown();
+        return false;
+    }
+    if (!lifecycle.active || !lifecycle.graphicsReady) {
+        loop_.pause();
+        input_.reset();
+        toolbar_.releasePointer();
+        // Un glissement interrompu ne reçoit jamais son relâchement : il est annulé.
+        gestures_.abort(editor_, feedback_);
+        return false;
+    }
+    if (loop_.state() == AppState::Paused) {
+        loop_.resume();
+        seconds = 0.0;
+        // Un geste commencé avant la suspension ne doit pas produire de tap.
+        suppressInput_ = true;
+    }
+    const auto batch = loop_.frame(seconds);
+    if (!batch) {
+        return false;
+    }
+    if (const auto warning = settings_.poll(); !warning.empty()) {
+        toast_.show(warning);
+    }
+    serviceCircuit();
+    for (int step = 0; step < batch->steps; ++step) {
+        simulation_.step(editor_.catalog(), editor_.railList(), editor_.network());
+        world_.step(core::FrameClock::kStepSeconds, editor_, settings_.current().weather);
+    }
+    // Un rail supprimé sous la locomotive la retire : on la repose sur la première voie libre.
+    ensureTrain();
+    platform::RawInput effective = raw;
+    if (suppressInput_) {
+        suppressInput_ = raw.touchCount > 0 || raw.primaryDown || raw.panDown || raw.orbitDown;
+        effective = {};
+        effective.pointer = raw.pointer;
+    }
+    auto actions = input_.map(effective);
+    // Mode contemplation (P8.B3) : le premier geste en sort, sans agir sur le jeu.
+    if (updateContemplation(effective, actions, seconds)) {
+        actions = {};
+        actions.pointer = kNowhere;
+    }
+    routeEscape(actions);
+    // Menu visible = modal : il reçoit pointeur et clavier, le monde ne reçoit rien.
+    const bool modal = updateOptions(actions, viewport, seconds);
+    if (modal) {
+        actions = {};
+        actions.pointer = kNowhere;
+    }
+    const bool hasSelection = !editor_.selection().empty();
+    const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
+                                           !editor_.clipboard().empty(), editor_.pasting(),
+                                           hasSelection && editor_.bridgeAvailable(), hasSelection,
+                                           editor_.canUndo(), editor_.canRedo(), carMode_},
+                                          actions, viewport, seconds);
+    if (!modal) {
+        if (actions.recenter) {
+            camera_.recenter();
+        }
+        applyTrainControls(actions);
+        if (!applyEditorControls(controls, actions, viewport)) {
+            return false;
+        }
+    }
+    // Le stockage n'accepte qu'une requête à la fois : le circuit passe d'abord.
+    if (const auto warning = settings_.saveIfNeeded(options_.isOpen() || circuits_.busy());
+        !warning.empty()) {
+        toast_.show(warning);
+    }
+    toast_.update(seconds);
+    updateSpeedometer(viewport, seconds);
+    updateSkyClock(viewport);
+    camera_.update(seconds);
+    if (contemplation_.active()) {
+        camera_.setPose(contemplation_.shot(seconds, makeContemplationScene(editor_, vehicles())));
+    }
+    feedback_.update(seconds, editor_, camera_, simulation_.turnouts());
+    prepareViews();
+    draw();
+    return true;
+}
+
+/**
+ * @brief Consulte les réglages courants du joueur.
+ * @param none Aucun paramètre.
+ * @return Référence valable jusqu'à la prochaine image ou au prochain init.
+ */
+const settings::Settings &GameSession::settings() const noexcept {
+    return settings_.current();
+}
+
+/**
+ * @brief Installe le fournisseur des libellés de touche selon la disposition du clavier.
+ * @param glyphs Fournisseur de la plateforme, éventuellement vide.
+ * @return Aucun (void).
+ */
+void GameSession::setKeyGlyphProvider(settings::KeyGlyphProvider glyphs) {
+    keyGlyphs_ = std::move(glyphs);
+}
+
+/**
+ * @brief Indique si le menu Options est ouvert.
+ * @param none Aucun paramètre.
+ * @return Vrai entre son ouverture et sa fermeture.
+ */
+bool GameSession::optionsOpen() const noexcept {
+    return options_.isOpen();
+}
+
+/**
+ * @brief Arrête la session sans dépendre de la fermeture du contexte graphique.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::shutdown() noexcept {
+    settings_.stop();
+    circuits_.stop();
+    loop_.shutdown();
+    services_ = {};
+    editor_.clear();
+    input_.reset();
+    toolbar_.reset();
+}
+
+/**
+ * @brief Entre dans le mode contemplation ou en sort.
+ * @param raw Entrées brutes de l'image.
+ * @param actions Actions de l'image.
+ * @param seconds Durée réelle de l'image, en secondes.
+ * @return Vrai si le mode est actif à cette image.
+ */
+bool GameSession::updateContemplation(const platform::RawInput &raw,
+                                      const platform::InputActions &actions, double seconds) {
+    switch (contemplation_.watch(raw, actions, seconds, options_.isVisible())) {
+    case ContemplationChange::Leave:
+        camera_.returnTo(contemplation_.leave());
+        // Le geste de sortie ne doit pas finir en clic sur le plateau au relâchement.
+        suppressInput_ = true;
+        input_ = platform::InputMapper{};
+        return true;
+    case ContemplationChange::Enter:
+        editor_.releasePiece();
+        editor_.cancelPaste();
+        carMode_ = false;
+        contemplation_.enter(camera_.pose(), makeContemplationScene(editor_, vehicles()));
+        return true;
+    case ContemplationChange::None:
+        break;
+    }
+    return contemplation_.active();
+}
+
+/**
+ * @brief Indique si un outil est en cours.
+ * @param none Aucun paramètre.
+ * @return Vrai avec une pièce en main, un collage, un glissement, un rectangle ou une sélection.
+ */
+bool GameSession::toolActive() const noexcept {
+    return editor_.activePiece().has_value() || editor_.pasting() || editor_.moving() ||
+           gestures_.dragging() || !editor_.selection().empty();
+}
+
+/**
+ * @brief Applique la règle d'Échap.
+ * @param actions Gestes de l'image, modifiés sur place.
+ * @return Aucun (void).
+ */
+void GameSession::routeEscape(platform::InputActions &actions) {
+    if (!actions.cancel) {
+        return;
+    }
+    switch (ui::routeEscape(options_.isOpen(), options_.isCapturing(), toolActive())) {
+    case ui::EscapeRoute::OpenMenu:
+        options_.open(settings_.current());
+        actions.cancel = false;
+        actions.key.reset();
+        break;
+    case ui::EscapeRoute::CloseMenu:
+    case ui::EscapeRoute::CancelCapture:
+        // Le menu traite Échap comme une touche : fermeture ou fin de la capture.
+        actions.cancel = false;
+        actions.key = settings::KeyChord{settings::Key::Escape, false};
+        break;
+    case ui::EscapeRoute::CancelTool:
+        break;
+    }
+}
+
+/**
+ * @brief Fait vivre le menu Options et applique ses changements de réglages.
+ * @param actions Gestes de l'image.
+ * @param viewport Dimensions de la surface, en pixels logiques.
+ * @param seconds Durée réelle de l'image, en secondes.
+ * @return Vrai si le menu capte les entrées de cette image.
+ */
+bool GameSession::updateOptions(const platform::InputActions &actions, core::Viewport viewport,
+                                double seconds) {
+    if (!options_.isVisible()) {
+        return false;
+    }
+    ui::OptionsMenuInput input{actions.pointer, actions.pressed, actions.released, actions.tap,
+                               actions.key};
+    // Maj maintenue : Maj+Tab et Ctrl+Maj+Tab parcourent le menu à rebours.
+    input.shift = actions.fine;
+    const auto events = options_.update(settings_.edit(), input, viewport, seconds);
+    if (events.changed) {
+        settings_.markChanged();
+    } else if (events.languageChanged) {
+        settings_.apply();
+    }
+    if (events.closed) {
+        // Un bouton encore enfoncé à la fermeture ne doit pas agir sur le plateau.
+        suppressInput_ = true;
+    }
+    if (events.circuit) {
+        handleCircuitCommand(*events.circuit);
+    }
+    return events.consumed;
+}
+
+/**
+ * @brief Applique une commande de la section Circuit.
+ * @param command Commande demandée.
+ * @return Aucun (void).
+ */
+void GameSession::handleCircuitCommand(ui::CircuitCommand command) {
+    switch (command) {
+    case ui::CircuitCommand::Save:
+    case ui::CircuitCommand::Load:
+        circuits_.request(command);
+        serviceCircuit();
+        break;
+    case ui::CircuitCommand::Empty:
+        replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt, {});
+        options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitEmptied);
+        break;
+    case ui::CircuitCommand::Demo: {
+        auto demo = circuits_.demoRails(editor_.catalog());
+        if (demo) {
+            replaceCircuit(std::move(*demo), {}, std::nullopt, {});
+            options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitDemo);
+        }
+        break;
+    }
+    }
+}
+
+/**
+ * @brief Lance l'opération de circuit en attente, puis traite sa réponse.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::serviceCircuit() {
+    if (const auto command = circuits_.takeRequest(settings_.busy())) {
+        const bool saving = *command == ui::CircuitCommand::Save;
+        const bool accepted = saving ? circuits_.save(persistence::captureCircuit(
+                                           editor_.railList(), simulation_.turnouts(),
+                                           simulation_.train(), world_.savedGarlands()))
+                                     : circuits_.load();
+        if (!accepted) {
+            options_.showCircuitNotice(saving ? ui::OptionsNoticeKind::CircuitSaveFailed
+                                              : ui::OptionsNoticeKind::CircuitLoadFailed);
+        }
+    }
+    auto result = circuits_.poll(editor_.catalog());
+    if (!result) {
+        return;
+    }
+    if (result->restored) {
+        auto &restored = *result->restored;
+        replaceCircuit(std::move(restored.rails), restored.turnouts, std::move(restored.train),
+                       restored.garlands);
+    }
+    options_.showCircuitNotice(result->notice);
+}
+
+/**
+ * @brief Remplace le circuit en cours par un circuit déjà validé.
+ * @param rails Rails du nouveau circuit.
+ * @param turnouts Positions des aiguillages hors voie directe.
+ * @param train Train à l'arrêt, ou absence.
+ * @param garlands Effets des guirlandes des décors.
+ * @return Aucun (void).
+ */
+void GameSession::replaceCircuit(
+    railway::PlacedRailList rails,
+    std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
+    std::optional<simulation::Train> train,
+    std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands) {
+    // Étape annulable (P7.B) : Annuler retrouve le circuit remplacé.
+    if (!editor_.replaceRails(std::move(rails))) {
+        return;
+    }
+    simulation_.restore(turnouts, std::move(train));
+    world_.restoreGarlands(garlands);
+    clearWorldViews();
+    ensureTrain();
+}
+
+/**
+ * @brief Passe la guirlande d'un décor à l'effet suivant.
+ * @param decor Décor dont le boîtier a été cliqué.
+ * @return Aucun (void).
+ */
+void GameSession::cycleGarland(core::InstanceId decor) {
+    const auto mode = world_.cycleGarland(decor);
+    feedback_.startPlacementPulse(editor_, decor, std::nullopt, false);
+    toast_.show(world::garlandModeLabelKey(mode));
+}
+
+/**
+ * @brief Annule ou rétablit une modification du circuit.
+ * @param forward Vrai pour Rétablir, faux pour Annuler.
+ * @return Aucun (void).
+ */
+void GameSession::travelHistory(bool forward) {
+    const std::vector<railway::PlacedRail> before(editor_.rails().begin(), editor_.rails().end());
+    const auto step = forward ? editor_.redo() : editor_.undo();
+    if (step == editor::HistoryStep::None) {
+        return;
+    }
+    if (step == editor::HistoryStep::Replacement) {
+        simulation_.reset();
+        world_.restoreGarlands({});
+        clearWorldViews();
+        ensureTrain();
+        return;
+    }
+    selected_.reset();
+    for (const auto &rail : editor_.rails()) {
+        const auto previous = std::ranges::find(before, rail.id, &railway::PlacedRail::id);
+        const bool unchanged =
+            previous != before.end() && previous->pose.x == rail.pose.x &&
+            previous->pose.z == rail.pose.z && previous->pose.heading == rail.pose.heading &&
+            previous->pose.altitude == rail.pose.altitude && previous->bridged == rail.bridged;
+        if (!unchanged) {
+            feedback_.startPlacementPulse(editor_, rail.id, std::nullopt, false);
+        }
+    }
+}
+
+/**
+ * @brief Pose le train, locomotive et premier wagon, s'il est absent.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::ensureTrain() {
+    if (simulation_.train()) {
+        return;
+    }
+    const auto &catalog = editor_.catalog();
+    const auto &rails = editor_.railList();
+    const auto &network = editor_.network();
+    const auto coversTurnout = [&]() {
+        const auto covered = simulation_.train()->occupiedRails(
+            catalog, rails, network, &simulation_.turnouts(), simulation::kTurnoutClearance,
+            simulation::kTurnoutClearance);
+        return std::ranges::any_of(covered, [&](core::InstanceId id) {
+            const auto *rail = rails.find(id);
+            if (rail == nullptr) {
+                return false;
+            }
+            const auto *piece = railway::findCatalogPiece(catalog, rail->type.value);
+            return piece != nullptr && piece->family == "turnout";
+        });
+    };
+    for (const std::size_t wagons : {kDemoWagons, std::size_t{0}}) {
+        for (const bool clearOfTurnouts : {true, false}) {
+            for (const auto &rail : editor_.rails()) {
+                if (simulation_.placeTrain(rail.id, catalog, rails, network, wagons) &&
+                    (!clearOfTurnouts || !coversTurnout())) {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/**
+ * @brief Transmet les commandes clavier de conduite à la locomotive.
+ * @param actions Gestes normalisés de cette image.
+ * @return Aucun (void).
+ */
+void GameSession::applyTrainControls(const platform::InputActions &actions) {
+    if (actions.trainAccelerate) {
+        simulation_.accelerateTrain();
+    }
+    if (actions.trainDecelerate) {
+        simulation_.decelerateTrain();
+    }
+    if (actions.trainStop) {
+        simulation_.stopTrain();
+    }
+}
+
+/**
+ * @brief Anime le compteur de vitesse d'après la locomotive et compose son chiffre.
+ * @param viewport Dimensions de la surface, en pixels logiques.
+ * @param seconds Durée réelle de l'image, en secondes.
+ * @return Aucun (void).
+ */
+void GameSession::updateSpeedometer(core::Viewport viewport, double seconds) {
+    const auto &train = simulation_.train();
+    ui::SpeedometerInput input{};
+    input.present = train.has_value();
+    input.speed = train ? train->speed() : 0.0;
+    input.targetSpeed = train ? train->targetSpeed() : 0.0;
+    input.maxSpeed = simulation::kTrainMaxSpeed;
+    input.speedStep = simulation::kTrainSpeedStep;
+    input.hidden = options_.isVisible();
+    const auto &view = speedometer_.update(input, viewport, seconds);
+    speedText_ = std::to_string(view.displaySpeed);
+}
+
+/**
+ * @brief Compose l'horloge du ciel.
+ * @param viewport Dimensions de la surface, en pixels logiques.
+ * @return Aucun (void).
+ */
+void GameSession::updateSkyClock(core::Viewport viewport) {
+    const auto ambience = settings_.current().ambience;
+    skyClock_ = ui::makeSkyClockView(world_.displayHours(ambience),
+                                     ambience != settings::Ambience::DayCycle, viewport);
+}
+
+/**
+ * @brief Prépare les éléments du train à dessiner.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::updateTrainView() {
+    vehicleCount_ = 0;
+    const auto &train = simulation_.train();
+    if (!train) {
+        return;
+    }
+    const auto parts = train->vehicleInstances(editor_.catalog(), editor_.railList(),
+                                               editor_.network(), &simulation_.turnouts());
+    if (parts) {
+        vehicleCount_ = std::min(parts->size(), vehicles_.size());
+        std::copy_n(parts->begin(), vehicleCount_, vehicles_.begin());
+    }
+}
+
+/**
+ * @brief Applique les commandes d'édition de l'image.
+ * @param controls Actions produites par la barre d'outils pour cette image.
+ * @param actions Gestes normalisés de cette image.
+ * @param viewport Dimensions de la surface, pour le picking.
+ * @return Faux si l'éditeur signale un graphe incohérent.
+ */
+bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
+                                      const platform::InputActions &actions,
+                                      core::Viewport viewport) {
+    // Mode voitures (P8.A3) : exclusif de la pose de pièces et du collage.
+    if (controls.car) {
+        carMode_ = !carMode_;
+        if (carMode_) {
+            editor_.releasePiece();
+            editor_.cancelPaste();
+        }
+    }
+    if (controls.piece || (controls.toggled && !toolbar_.isOpen())) {
+        carMode_ = false;
+    }
+    // Recliquer sur la pièce tenue, ou replier la barre d'outils, repose la pièce en main.
+    if (controls.piece) {
+        if (editor_.activePiece() == *controls.piece) {
+            editor_.releasePiece();
+        } else {
+            editor_.selectPiece(*controls.piece);
+        }
+    }
+    if (controls.toggled && !toolbar_.isOpen()) {
+        editor_.releasePiece();
+        editor_.cancelPaste();
+    }
+    // Annuler et Rétablir passent avant les autres commandes de l'image : elles agissent sur
+    // le circuit tel que le joueur le voit.
+    if (controls.undo || actions.undo) {
+        travelHistory(false);
+    } else if (controls.redo || actions.redo) {
+        travelHistory(true);
+    }
+    applyClipboardControls(controls, actions, viewport);
+    // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés. Sur un
+    // aperçu aimanté, ces commandes font défiler les variantes de raccord du port visé ;
+    // pendant un glissement, elles tournent le groupe soulevé autour du point saisi.
+    const bool secondaryRotate =
+        actions.secondaryTap && !controls.consumed && editor_.activePiece().has_value();
+    if (editor_.moving()) {
+        if (actions.secondaryTap || actions.rotate) {
+            editor_.rotateMove(actions.fine);
+        }
+    } else if (editor_.pasting()) {
+        // Le fantôme du collage tourne autour de son centre, comme la pièce de la palette.
+        if (controls.rotate || actions.rotate || (actions.secondaryTap && !controls.consumed)) {
+            editor_.rotateMove(actions.fine);
+        }
+    } else if (controls.rotate || actions.rotate || secondaryRotate) {
+        if (actions.fine) {
+            editor_.rotateFine();
+        } else {
+            editor_.rotate();
+        }
+    }
+    if (!editor_.moving() && !editor_.pasting() && (controls.remove || actions.remove)) {
+        if (!editor_.removeSelected()) {
+            return false;
+        }
+        if (editor_.removalRefused()) {
+            // Couper le pont ici poserait une pile sur une voie : refus doux.
+            for (const auto id : editor_.selection()) {
+                feedback_.startShake(id);
+            }
+            toast_.show("ui.bridge.pier_blocked");
+        }
+    }
+    if (controls.bridge && !editor_.moving() && !editor_.pasting()) {
+        applyBridgeCommand();
+    }
+    // Un pointeur capturé par l'interface ne doit ni prévisualiser ni agir sur le plateau. Le
+    // rayon de visée trouve les ports et les pièces en hauteur là où ils apparaissent.
+    const auto pointer =
+        controls.consumed ? std::nullopt : camera_.pickRay(actions.pointer, viewport);
+    editor_.aimPreview(pointer);
+    if (editor_.pasting() && pointer) {
+        editor_.updateMoveAlong(*pointer);
+    }
+    feedback_.hoverLever(!controls.consumed && !actions.touch && leverCommandAvailable()
+                             ? leverUnder(actions.pointer, viewport)
+                             : std::nullopt);
+    if (!controls.consumed) {
+        camera_.pan(actions.pan, viewport);
+        camera_.orbit(actions.orbit);
+        camera_.zoomAt(actions.zoom, actions.pointer, viewport);
+        if (actions.tap && editor_.pasting()) {
+            // Le point visé est relu après le mouvement de caméra de cette image.
+            const auto target = camera_.pickRay(actions.pointer, viewport);
+            if (target) {
+                editor_.updateMoveAlong(*target);
+            }
+            finishPaste();
+        } else if (actions.tap && carMode_) {
+            // Clic sur une voiture : elle est retirée ; sur une route : une voiture s'ajoute.
+            const auto target = camera_.pickRay(actions.pointer, viewport);
+            const auto ground =
+                target ? core::pointAtHeight(*target, simulation::kRoadSurface) : std::nullopt;
+            if (ground) {
+                world_.toggleCarAt(ground->x, ground->z);
+            }
+        } else if (actions.tap && !actions.fine && leverCommandAvailable() &&
+                   toggleLeverAt(actions.pointer, viewport)) {
+            // Clic bref sur un levier : l'aiguillage bascule au lieu d'être sélectionné. Le
+            // marqueur de picking s'efface : l'anneau du levier suffit à montrer la cible.
+            selected_.reset();
+        } else if (actions.tap) {
+            // Le point touché est relu après le mouvement de caméra de cette image ; le
+            // marqueur se pose sur la voie touchée, à sa hauteur, sinon au sol.
+            const auto target = camera_.pickRay(actions.pointer, viewport);
+            selected_ = target ? core::pointAtHeight(*target, 0.0) : std::nullopt;
+            if (target && !editor_.activePiece()) {
+                if (const auto hit = editor_.railAlong(*target)) {
+                    selected_ = hit->point;
+                }
+            }
+            const auto magnet = editor_.magnetPort();
+            const auto railCount = editor_.rails().size();
+            if (!editor_.tapAlong(target, actions.fine)) {
+                return false;
+            }
+            if (editor_.rails().size() > railCount && !editor_.selection().empty()) {
+                std::optional<railway::RailPoint> ring;
+                if (magnet) {
+                    ring = magnet->geometry.point;
+                }
+                feedback_.startPlacementPulse(editor_, editor_.selection().front(), ring, true);
+            }
+        }
+    }
+    if (!gestures_.apply(controls.consumed, actions, viewport, editor_, simulation_, camera_,
+                         feedback_)) {
+        return false;
+    }
+    // Échap annule d'abord le glissement ou le rectangle en cours, puis le fantôme du collage
+    // (la sélection reste), enfin la pièce en main et la sélection.
+    if (actions.cancel && !gestures_.cancel(editor_, feedback_)) {
+        if (editor_.pasting()) {
+            editor_.cancelPaste();
+        } else {
+            selected_.reset();
+            editor_.cancel();
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Applique la commande pont ou viaduc à la sélection.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::applyBridgeCommand() {
+    const auto toggled = editor_.toggleBridge();
+    if (!toggled) {
+        auto shaken = editor_.bridgeCandidates();
+        if (shaken.empty()) {
+            shaken.assign(editor_.selection().begin(), editor_.selection().end());
+        }
+        for (const auto id : shaken) {
+            feedback_.startShake(id);
+        }
+        toast_.show(bridgeMessageKey(toggled.error()));
+        return;
+    }
+    bool first = true;
+    for (const auto id : toggled->changed) {
+        feedback_.startPlacementPulse(editor_, id, std::nullopt, first);
+        first = false;
+    }
+    if (!toggled->skipped.empty()) {
+        for (const auto id : toggled->skipped) {
+            feedback_.startShake(id);
+        }
+        toast_.show("ui.bridge.skipped");
+    }
+}
+
+/**
+ * @brief Applique Copier et Coller.
+ * @param controls Actions produites par la barre d'outils pour cette image.
+ * @param actions Gestes normalisés de cette image.
+ * @param viewport Dimensions de la surface, pour le picking du sol.
+ * @return Aucun (void).
+ */
+void GameSession::applyClipboardControls(const ui::ToolbarActions &controls,
+                                         const platform::InputActions &actions,
+                                         core::Viewport viewport) {
+    if ((controls.copy || actions.copy) && editor_.copySelection()) {
+        feedback_.startWink(editor_.selection());
+    }
+    if (!controls.paste && !actions.paste) {
+        return;
+    }
+    if (editor_.pasting()) {
+        if (controls.paste) {
+            editor_.cancelPaste();
+        }
+        return;
+    }
+    if (!gestures_.idle()) {
+        return;
+    }
+    auto ground = controls.consumed ? std::nullopt : camera_.pickGround(actions.pointer, viewport);
+    const bool fromInterface = !ground.has_value();
+    if (fromInterface) {
+        ground = camera_.pickGround({viewport.width * 0.5, viewport.height * 0.5}, viewport);
+    }
+    const railway::RailPoint start =
+        ground ? railway::RailPoint{ground->x, ground->z} : railway::RailPoint{};
+    if (editor_.beginPaste(start)) {
+        // Lancé depuis la barre, le fantôme apparaît au centre de la vue puis rejoint le
+        // pointeur en glissant dès qu'il revient sur le plateau.
+        feedback_.startLift(editor_, start, fromInterface);
+    }
+}
+
+/**
+ * @brief Pose une copie du fantôme, ou le secoue en cas de refus.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::finishPaste() {
+    const auto snap = editor_.moveSnap();
+    if (!editor_.commitPaste()) {
+        feedback_.shakeGhost();
+        return;
+    }
+    const std::vector<core::InstanceId> placed(editor_.selection().begin(),
+                                               editor_.selection().end());
+    const railway::RailPoint ring = snap ? snap->target.geometry.point : feedback_.liftCenter();
+    bool first = true;
+    for (const auto id : placed) {
+        feedback_.startPlacementPulse(editor_, id, ring, first);
+        first = false;
+    }
+    feedback_.stampGhost();
+}
+
+/**
+ * @brief Indique si un clic peut commander un levier.
+ * @param none Aucun paramètre.
+ * @return Vrai sans pièce de la palette, collage, déplacement ni geste de glissement.
+ */
+bool GameSession::leverCommandAvailable() const noexcept {
+    return !editor_.activePiece() && !editor_.pasting() && !editor_.moving() &&
+           !gestures_.dragging();
+}
+
+/**
+ * @brief Recherche le levier d'aiguillage sous le pointeur.
+ * @param pointer Position du pointeur, en pixels logiques.
+ * @param viewport Dimensions de la surface.
+ * @return Aiguillage dont le levier est visé, ou absence.
+ */
+std::optional<core::InstanceId> GameSession::leverUnder(core::Vec2 pointer,
+                                                        core::Viewport viewport) const {
+    const auto ray = camera_.pickRay(pointer, viewport);
+    if (!ray) {
+        return std::nullopt;
+    }
+    double radius = railway::kTurnoutLeverPickRadius;
+    const auto aside =
+        camera_.pickGround({pointer.x + ui::theme::kLeverMinPickPixels, pointer.y}, viewport);
+    if (aside) {
+        radius = std::max(radius, std::hypot(aside->x - ray->origin.x, aside->z - ray->origin.z));
+    }
+    return railway::turnoutLeverAlong(editor_.catalog(), editor_.railList(), *ray, radius);
+}
+
+/**
+ * @brief Bascule l'aiguillage dont le levier est visé, ou change l'effet d'une guirlande.
+ * @param pointer Position du pointeur, en pixels logiques.
+ * @param viewport Dimensions de la surface.
+ * @return Vrai si un levier ou un boîtier était visé.
+ */
+bool GameSession::toggleLeverAt(core::Vec2 pointer, core::Viewport viewport) {
+    const auto lever = leverUnder(pointer, viewport);
+    if (!lever) {
+        // Boîtier de guirlande d'un décor : le clic change l'effet au lieu de sélectionner.
+        const auto ray = camera_.pickRay(pointer, viewport);
+        const auto decor = ray ? railway::decorSwitchAlong(editor_.catalog(), editor_.railList(),
+                                                           *ray, railway::kDecorSwitchPickRadius)
+                               : std::nullopt;
+        if (!decor) {
+            return false;
+        }
+        cycleGarland(*decor);
+        return true;
+    }
+    const auto switched =
+        simulation_.toggleTurnout(*lever, editor_.catalog(), editor_.railList(), editor_.network());
+    if (!switched) {
+        feedback_.refuseLever(*lever, !simulation_.turnouts().moving(*lever));
+        if (switched.error() == railway::TurnoutSwitchError::Occupied) {
+            toast_.show("ui.turnout.occupied");
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Prépare les vues de l'image : train, monde vivant et supports.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::prepareViews() {
+    updateTrainView();
+    world_.update(editor_, vehicles(), feedback_.lifted(), feedback_.animationSeconds(),
+                  settings_.current());
+    const auto &bridgeTile = toolbar_.view().tiles[ui::kBridgeTile];
+    feedback_.updateSupportViews(editor_, bridgeTile.hovered && bridgeTile.enabled);
+}
+
+/**
+ * @brief Assemble l'image à partir des vues préparées et la transmet au renderer.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::draw() {
+    const auto &catalogs = settings_.catalogs();
+    const auto &current = settings_.current();
+    const auto &toolbar = toolbar_.view();
+    ui::composeToolbarTooltip(toolbar, current.bindings, catalogs, keyGlyphs_, tooltipText_);
+    rendering::RenderFrame frame{};
+    frame.scene = scene_;
+    frame.boardHalfExtent = core::FlatBoard::kHalfExtent;
+    frame.rails = editor_.rails();
+    frame.preview = editor_.preview();
+    frame.previewAllowed = editor_.previewAllowed();
+    frame.selection = editor_.selection();
+    frame.camera = camera_.view();
+    frame.toolbar = toolbar;
+    frame.pieceModels = editor::kPalettePieces;
+    frame.pieceBadges = ui::paletteBadges(catalogs);
+    frame.tooltip = tooltipText_;
+    frame.selectedGround = selected_;
+    frame.simulationTicks = simulation_.ticks();
+    frame.rollingStock = vehicles();
+    feedback_.describe(frame, editor_);
+    frame.selectionBox = gestures_.selectionBox();
+    if (options_.isVisible()) {
+        ui::composeOptionsMenuText(options_.view(), catalogs, keyGlyphs_, optionsText_);
+        frame.options = &options_.view();
+        frame.optionsText = &optionsText_;
+    } else {
+        // Horloge du ciel cachée avec le compteur quand le menu est ouvert.
+        frame.skyClock = &skyClock_;
+    }
+    frame.toast = toast_.key().empty() ? std::string_view{} : catalogs.text(toast_.key());
+    frame.toastAlpha = toast_.alpha();
+    frame.speedometer = speedometer_.view().alpha > 0.0 ? &speedometer_.view() : nullptr;
+    frame.speedText = speedText_;
+    frame.speedUnit = catalogs.text(ui::kSpeedUnitKey);
+    frame.reverseLabel = catalogs.text(ui::kReverseLabelKey);
+    frame.structureStyle = current.structureStyle;
+    world_.describe(frame, current);
+    frame.contemplation = contemplation_.active();
+    frame.veil = contemplation_.veil();
+    renderer_.draw(frame);
+}
+
+/**
+ * @brief Expose les éléments du train préparés pour l'image.
+ * @param none Aucun paramètre.
+ * @return Vue sur les vehicleCount_ premiers éléments de vehicles_.
+ */
+std::span<const core::VehicleInstance> GameSession::vehicles() const noexcept {
+    return {vehicles_.data(), vehicleCount_};
+}
+
+} // namespace tinytracks::app

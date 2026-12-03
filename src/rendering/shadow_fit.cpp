@@ -79,17 +79,17 @@ struct SunBasis {
 
 /** @brief Boîte alignée sur le repère du soleil : x, y sur la carte, profondeur le long du rayon. */
 struct SunBox {
-    /** @brief Minimum de x. */
+    /** @brief Bord gauche de l'emprise sur la carte (le long de axisX) ; +∞ tant que vide. */
     double minX{std::numeric_limits<double>::infinity()};
-    /** @brief Maximum de x. */
+    /** @brief Bord droit de l'emprise sur la carte (le long de axisX) ; -∞ tant que vide. */
     double maxX{-std::numeric_limits<double>::infinity()};
-    /** @brief Minimum de y. */
+    /** @brief Bord bas de l'emprise sur la carte (le long de axisY) ; +∞ tant que vide. */
     double minY{std::numeric_limits<double>::infinity()};
-    /** @brief Maximum de y. */
+    /** @brief Bord haut de l'emprise sur la carte (le long de axisY) ; -∞ tant que vide. */
     double maxY{-std::numeric_limits<double>::infinity()};
-    /** @brief Minimum de la profondeur (distance le long de -axisZ). */
+    /** @brief Point le plus proche du soleil (distance le long de -axisZ) ; +∞ tant que vide. */
     double minDepth{std::numeric_limits<double>::infinity()};
-    /** @brief Maximum de la profondeur. */
+    /** @brief Point le plus éloigné du soleil (distance le long de -axisZ) ; -∞ tant que vide. */
     double maxDepth{-std::numeric_limits<double>::infinity()};
 
     /**
@@ -113,7 +113,7 @@ struct SunBox {
 
 } // namespace
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /**

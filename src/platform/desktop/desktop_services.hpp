@@ -4,12 +4,12 @@
  */
 #pragma once
 
+#include "platform/common/file_services.hpp"
 #include "platform/common/host_services.hpp"
-#include "platform/desktop/file_services.hpp"
 
 #include <cstdlib>
 
-/** @brief Services natifs pour Windows et Linux. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /**

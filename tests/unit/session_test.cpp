@@ -5,6 +5,7 @@
  *        (Échap, modalité, réglages appliqués, sauvegardés et relus) et du levier des aiguillages.
  */
 #include "app/game_session.hpp"
+#include "app/render_preferences.hpp"
 #include "require_value.hpp"
 
 #include <algorithm>
@@ -228,7 +229,7 @@ void checkSession() {
     require(session.frame(1.0 / 60.0, raw, viewport, {}), "first frame");
     require(renderer.last.simulationTicks == 1, "fixed step in session");
     require(renderer.last.scene == tinytracks::rendering::SceneKind::Board &&
-                renderer.last.boardHalfExtent == tinytracks::world::FlatBoard::kHalfExtent,
+                renderer.last.boardHalfExtent == tinytracks::core::FlatBoard::kHalfExtent,
             "bounded board is the default scene");
     require(renderer.last.toolbar.layout.visible && !renderer.last.toolbar.open,
             "toolbar button visible, bar folded");
@@ -391,6 +392,8 @@ void checkSelectionGestures(const char *catalogPath) {
     const auto catalog = railway::parseRailCatalog(source);
     FakeRenderer renderer;
     app::GameSession session(renderer);
+    // Recette écrite sur l'ancienne boucle à trois croisements, plus la petite ville par défaut.
+    session.setDemoLayout(railway::DemoLayout::Crossings);
     platform::HostServices services;
     services.resources = std::make_unique<CatalogResources>(source);
     require(session.init("fr-FR", std::move(services)), "session with the demo circuit");
@@ -413,7 +416,7 @@ void checkSelectionGestures(const char *catalogPath) {
     // La caméra de la session reste à sa pose initiale : les images de test durent zéro seconde
     // ou ne changent pas la pose souhaitée.
     rendering::CameraController camera;
-    camera.setTargetBounds(world::FlatBoard::kHalfExtent);
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
     const core::Viewport viewport{800.0, 600.0};
     const auto railUnder = [&](core::Vec2 pixel) -> std::optional<core::InstanceId> {
         const auto ground = camera.pickGround(pixel, viewport);
@@ -577,6 +580,8 @@ void checkClipboardInSession(const char *catalogPath) {
     const auto catalog = railway::parseRailCatalog(source);
     FakeRenderer renderer;
     app::GameSession session(renderer);
+    // Recette écrite sur l'ancienne boucle à trois croisements, plus la petite ville par défaut.
+    session.setDemoLayout(railway::DemoLayout::Crossings);
     platform::HostServices services;
     services.resources = std::make_unique<CatalogResources>(source);
     require(session.init("fr-FR", std::move(services)), "session with the demo circuit");
@@ -585,7 +590,7 @@ void checkClipboardInSession(const char *catalogPath) {
     const std::vector<railway::PlacedRail> initial(renderer.last.rails.begin(),
                                                    renderer.last.rails.end());
     rendering::CameraController camera;
-    camera.setTargetBounds(world::FlatBoard::kHalfExtent);
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
     const core::Viewport viewport{800.0, 600.0};
     railway::PlacedRailList list;
     for (const auto &rail : initial) {
@@ -915,7 +920,8 @@ void checkOptionsInSession() {
     const auto layout = renderer.last.options->layout;
 
     // Menu modal : un clic dans le panneau, hors des éléments, n'atteint pas le plateau.
-    clickAt(session, raw, {layout.panel.x + 4.0, layout.panel.y + layout.panel.height - 4.0});
+    const auto drawn = renderer.last.options->panel;
+    clickAt(session, raw, {drawn.x + 4.0, drawn.y + drawn.height - 4.0});
     require(!renderer.last.selectedGround && session.optionsOpen(),
             "modal menu keeps the pointer from the board");
 
@@ -923,23 +929,23 @@ void checkOptionsInSession() {
     clickAt(session, raw, layout.tabs[1].center());
     require(renderer.last.options->tab == ui::OptionsTab::Graphics, "graphics tab clicked");
     clickAt(session, raw, layout.dropdownFields[1].center());
-    clickAt(session, raw, layout.ambienceChips[3].center());
+    clickAt(session, raw, layout.dropdownEntries[1][3].center());
     require(session.settings().ambience == settings::Ambience::Evening && renderer.active &&
                 renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
                 renderer.applied == 1,
             "evening ambience applied as late day");
     clickAt(session, raw, layout.dropdownFields[4].center());
-    clickAt(session, raw, layout.qualityChips[2].center());
+    clickAt(session, raw, layout.dropdownEntries[4][2].center());
     require(renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 2,
             "low quality applied");
     require(renderer.active->depthBlur, "depth blur on by default");
-    clickAt(session, raw, layout.depthBlurChips[0].center());
+    clickAt(session, raw, layout.depthBlurSwitch.center());
     require(!session.settings().depthBlur && !renderer.active->depthBlur &&
                 renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 3,
             "depth blur disabled immediately, quality kept");
     clickAt(session, raw, layout.tabs[0].center());
     clickAt(session, raw, layout.dropdownFields[0].center());
-    clickAt(session, raw, layout.languageChips[1].center());
+    clickAt(session, raw, layout.dropdownEntries[0][1].center());
     require(session.settings().language == settings::LanguagePreference::French &&
                 renderer.last.optionsText->sections[3] == "Touches" && renderer.applied == 3,
             "language switched without touching the renderer");
@@ -1015,7 +1021,7 @@ void checkTurnoutLeverInSession(const char *catalogPath) {
     const auto &definition =
         *std::ranges::find(catalog.pieces, turnoutRail->type.value, &railway::CatalogPiece::id);
     rendering::CameraController camera;
-    camera.setTargetBounds(world::FlatBoard::kHalfExtent);
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
     const core::Viewport viewport{800.0, 600.0};
     const auto leverPixel = testing::requireValue(
         camera.projectGround({first.leverX, 0.0, first.leverZ}, viewport), "lever on screen");
@@ -1099,7 +1105,7 @@ void checkSettingsPersistence() {
         const auto layout = renderer.last.options->layout;
         clickAt(session, raw, layout.tabs[1].center());
         clickAt(session, raw, layout.dropdownFields[1].center());
-        clickAt(session, raw, layout.ambienceChips[3].center());
+        clickAt(session, raw, layout.dropdownEntries[1][3].center());
         require(!documents.contains("settings"), "nothing written while the menu is open");
         escapeFrame(session, raw);
         require(documents.contains("settings") &&
@@ -1109,8 +1115,8 @@ void checkSettingsPersistence() {
         escapeFrame(session, raw);
         idleFrames(session, raw, 30);
         clickAt(session, raw, layout.dropdownFields[4].center());
-        clickAt(session, raw, layout.qualityChips[2].center());
-        clickAt(session, raw, layout.depthBlurChips[0].center());
+        clickAt(session, raw, layout.dropdownEntries[4][2].center());
+        clickAt(session, raw, layout.depthBlurSwitch.center());
         session.shutdown();
         require(documents.at("settings").find("\"low\"") != std::string::npos &&
                     documents.at("settings").find("\"depth_blur\": false") != std::string::npos,
@@ -1159,6 +1165,8 @@ void checkCircuitInSession(const char *catalogPath) {
     std::map<std::string, std::string, std::less<>> documents;
     FakeRenderer renderer;
     app::GameSession session(renderer);
+    // Recette écrite sur l'ancienne boucle à trois croisements (80 pièces), plus la petite ville.
+    session.setDemoLayout(railway::DemoLayout::Crossings);
     platform::HostServices services;
     services.resources = std::make_unique<CatalogResources>(source);
     services.storage = std::make_unique<MemoryStorage>(documents);

@@ -14,7 +14,7 @@
 #include <span>
 #include <vector>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Couleur des phares, blanc chaud. */
@@ -50,19 +50,22 @@ struct NightLight {
     float intensity{};
 };
 
-/** @brief Boîte englobante locale d'une caisse (avant vers -Z), en unités. */
+/**
+ * @brief Boîte englobante locale d'une caisse, en unités du modèle : X vers la droite, Y vers le
+ *        haut, avant vers -Z ; elle place les feux sur la carrosserie.
+ */
 struct BodyBox {
-    /** @brief Abscisse minimale. */
+    /** @brief Flanc gauche (abscisse minimale). */
     float minX{};
-    /** @brief Abscisse maximale. */
+    /** @brief Flanc droit (abscisse maximale). */
     float maxX{};
-    /** @brief Hauteur minimale. */
+    /** @brief Bas de caisse (hauteur minimale). */
     float minY{};
-    /** @brief Hauteur maximale. */
+    /** @brief Toit (hauteur maximale). */
     float maxY{};
-    /** @brief Ordonnée minimale (avant). */
+    /** @brief Face avant (ordonnée minimale), où sont les phares. */
     float minZ{};
-    /** @brief Ordonnée maximale (arrière). */
+    /** @brief Face arrière (ordonnée maximale), où sont les feux rouges. */
     float maxZ{};
 };
 

@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Motifs de refus d'un aperçu de pose. */
@@ -82,27 +82,12 @@ struct MagnetOption {
 [[nodiscard]] RailPoint footprintCenter(const CatalogPiece &piece, RailPose pose);
 
 /**
- * @brief Énumère les ports sans raccord externe situés dans un rayon autour d'un point.
- * @param catalog Catalogue partagé contenant les ports.
- * @param rails Liste actuelle des rails posés.
- * @param network Graphe reconstruit depuis cette même liste ; un port qui y figure dans une arête
- *        externe est considéré comme raccordé.
- * @param point Point X/Z du pointeur, en unités du monde.
- * @param radius Rayon de recherche en unités du monde.
- * @return Ports libres triés par distance croissante, puis par ordre de pose et de catalogue.
- */
-[[nodiscard]] std::vector<FreePort> findFreePorts(const RailCatalog &catalog,
-                                                  const PlacedRailList &rails,
-                                                  const RailNetwork &network, RailPoint point,
-                                                  double radius);
-
-/**
  * @brief Énumère les ports sans raccord externe proches du pointeur, chacun mesuré à sa hauteur.
  *
  * Le rayon de visée est intersecté avec le plan horizontal de chaque port (altitude en plaques
  * convertie par plateHeight) : un port posé en hauteur est trouvé là où il apparaît à l'écran,
- * et non à l'aplomb du point du sol visé. Avec core::verticalRay, le résultat est celui de la
- * version qui prend un point du sol.
+ * et non à l'aplomb du point du sol visé. Avec core::verticalRay, la recherche se fait autour
+ * d'un point du sol, quelle que soit l'altitude des ports.
  * @param catalog Catalogue partagé contenant les ports.
  * @param rails Liste actuelle des rails posés.
  * @param network Graphe reconstruit depuis cette même liste.
@@ -184,7 +169,7 @@ inline constexpr double kVariantTieDistance{0.05};
 /**
  * @brief Valide une pose et l'aimante au port libre compatible le plus proche.
  *
- * Depuis P4.E1, l'éditeur consulte d'abord l'aimantation intelligente (findFreePorts puis
+ * Depuis P4.E1, l'éditeur consulte d'abord l'aimantation intelligente (findFreePortsAlong puis
  * magnetOptions). Cette fonction reste le repli d'une pose libre : elle valide la pose demandée
  * et conserve l'aimantation fine historique (kSnapDistance) d'un port de la pièce déjà presque
  * aligné, utile lorsque le pointeur est loin du port libre mais la pièce bien orientée. Une
@@ -284,13 +269,11 @@ struct SupportConflict {
  * @param catalog Catalogue partagé contenant ports, routes et empreintes.
  * @param fixed Pièces immobiles, déjà validées.
  * @param changed Pièces posées, déplacées ou collées (identifiants éventuellement provisoires).
- * @param suppress Filtre des supports retirés (piles d'un futur pont), vide pour tout garder.
  * @return Premier conflit trouvé, ou absence si la pose est permise.
  */
 [[nodiscard]] std::optional<SupportConflict>
 findSupportConflict(const RailCatalog &catalog, std::span<const PlacedRail> fixed,
-                    std::span<const PlacedRail> changed,
-                    const SupportSuppressor &suppress = SupportSuppressor{});
+                    std::span<const PlacedRail> changed);
 
 /**
  * @brief Vérifie qu'un changement de drapeau « pont » garde le circuit cohérent.

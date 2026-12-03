@@ -2,13 +2,13 @@
  * @file circuit_store.cpp
  * @brief Implémente la lecture et l'écriture asynchrones du circuit enregistré par IStorage.
  */
-#include "world/circuit_store.hpp"
+#include "persistence/circuit_store.hpp"
 
 #include <string>
 #include <utility>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
-namespace tinytracks::world {
+/** @brief Persistance versionnée des circuits : document JSON et stockage, sans moteur. */
+namespace tinytracks::persistence {
 
 /**
  * @brief Associe le magasin au stockage de la session.
@@ -114,4 +114,4 @@ bool CircuitStore::busy() const noexcept {
     return inFlight_.has_value() || ready_.has_value();
 }
 
-} // namespace tinytracks::world
+} // namespace tinytracks::persistence

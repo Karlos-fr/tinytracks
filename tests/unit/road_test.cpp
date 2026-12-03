@@ -8,6 +8,8 @@
  */
 #include "core/geometry.hpp"
 #include "editor/editor_controller.hpp"
+#include "editor_helpers.hpp"
+#include "persistence/circuit_file.hpp"
 #include "railway/bridges.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_editor.hpp"
@@ -15,7 +17,6 @@
 #include "railway/road.hpp"
 #include "require_value.hpp"
 #include "simulation/train.hpp"
-#include "world/circuit_file.hpp"
 #include "world/level_crossing.hpp"
 #include "world/traffic_light.hpp"
 
@@ -110,7 +111,7 @@ void checkCatalog(const tinytracks::railway::RailCatalog &catalog, const std::st
                                                    port.geometry.altitude == 0;
                                         }),
                 "road definition");
-        require(editor::paletteIndexOf(id).has_value(), "road in the palette");
+        require(tinytracks::testing::paletteIndex(id).has_value(), "road in the palette");
     }
     const auto &cross = pieceOf(catalog, "road.cross_lights");
     require(cross.trafficLights.size() == 4 &&
@@ -126,7 +127,7 @@ void checkCatalog(const tinytracks::railway::RailCatalog &catalog, const std::st
         require(railway::isRoad(roadCurve) && roadExit.heading == railExit.heading &&
                     std::abs(roadExit.point.x - railExit.point.x) < 1e-9 &&
                     std::abs(roadExit.point.z - railExit.point.z) < 1e-9 &&
-                    editor::paletteIndexOf(roadCurve.id).has_value(),
+                    tinytracks::testing::paletteIndex(roadCurve.id).has_value(),
                 "road bend follows its rail curve");
     }
     // Passage à niveau : voie ferrée entry → exit, route west → east, deux lisses, quatre feux.
@@ -138,7 +139,7 @@ void checkCatalog(const tinytracks::railway::RailCatalog &catalog, const std::st
                 crossing.ports[2].geometry.gauge == railway::kRoadGauge &&
                 crossing.ports[3].geometry.gauge == railway::kRoadGauge &&
                 crossing.barriers.size() == 2 && crossing.warningLights.size() == 4 &&
-                editor::paletteIndexOf(crossing.id).has_value(),
+                tinytracks::testing::paletteIndex(crossing.id).has_value(),
             "level crossing definition");
     const auto &curve = pieceOf(catalog, "road.curve");
     require(std::abs(curve.ports[1].geometry.point.x - 6.0) < 1e-9 &&
@@ -419,10 +420,12 @@ void checkSave(const tinytracks::railway::RailCatalog &catalog) {
     static_cast<void>(requireValue(
         list.add(core::TypeId{"road.cross_lights"}, pose(0.0, -12.0, 0, 0)), "crossroads"));
     const railway::TurnoutBoard board;
-    const auto text = world::serializeCircuit(world::captureCircuit(list, board, std::nullopt, {}));
-    const auto restored = requireValue(
-        world::restoreCircuit(requireValue(world::parseCircuit(text), "parse"), catalog),
-        "restore");
+    const auto text =
+        persistence::serializeCircuit(persistence::captureCircuit(list, board, std::nullopt, {}));
+    const auto restored =
+        requireValue(persistence::restoreCircuit(
+                         requireValue(persistence::parseCircuit(text), "parse"), catalog),
+                     "restore");
     require(restored.rails.size() == 2 &&
                 restored.rails.rails()[1].type.value == "road.cross_lights" &&
                 samePose(restored.rails.rails()[1].pose, pose(0.0, -12.0, 0, 0)),

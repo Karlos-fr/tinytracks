@@ -6,7 +6,7 @@
 #pragma once
 
 #include "core/geometry.hpp"
-#include "ui/toolbar.hpp"
+#include "ui/rect.hpp"
 #include "ui/tween.hpp"
 
 #include <cstdint>
@@ -182,7 +182,7 @@ public:
     [[nodiscard]] const SpeedometerView &view() const noexcept;
 
 private:
-    /** @brief Vue publiée à chaque image. */
+    /** @brief Dernière vue calculée par update, rendue par view() jusqu'à l'image suivante. */
     SpeedometerView view_{};
     /** @brief Angle de l'aiguille (radians) et sa vitesse. */
     SpringState needle_{};

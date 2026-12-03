@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include "platform/desktop/file_services.hpp"
+#include "platform/common/file_services.hpp"
 
 extern "C" {
 /**
@@ -43,7 +43,7 @@ int tinytracks_web_copy(char *data, int size);
 void tinytracks_web_clear();
 }
 
-/** @brief Services propres à la cible Web. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Adaptateur propriétaire d'au plus une requête IDBFS par module Web. */

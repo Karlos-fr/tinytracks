@@ -5,15 +5,15 @@
  */
 #pragma once
 
+#include "persistence/circuit_file.hpp"
 #include "platform/common/services.hpp"
-#include "world/circuit_file.hpp"
 
 #include <cstdint>
 #include <expected>
 #include <optional>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
-namespace tinytracks::world {
+/** @brief Persistance versionnée des circuits : document JSON et stockage, sans moteur. */
+namespace tinytracks::persistence {
 
 /** @brief Opération du stockage du circuit. */
 enum class CircuitOperation : std::uint8_t {
@@ -104,4 +104,4 @@ private:
     std::optional<CircuitStoreEvent> ready_;
 };
 
-} // namespace tinytracks::world
+} // namespace tinytracks::persistence

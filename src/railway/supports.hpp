@@ -13,17 +13,16 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
  * @brief Catalogue partagé des pièces, défini dans rail_catalog.hpp ; déclaré ici pour que
- *        l'interface de rendu n'en dépende pas (le catalogue tire nlohmann::json).
+ *        l'interface de rendu n'inclue pas toutes ses définitions.
  */
 struct RailCatalog;
 
@@ -152,15 +151,6 @@ struct SupportSite {
 };
 
 /**
- * @brief Filtre facultatif des supports : renvoie vrai pour supprimer un support.
- *
- * Point d'extension du pont (P6.F) : un ouvrage qui porte lui-même ses raccords (piles de pont)
- * supprime les supports automatiques sous ses ports (bridgeSuppressor). Un filtre vide garde
- * tous les supports.
- */
-using SupportSuppressor = std::function<bool(const SupportSite &)>;
-
-/**
  * @brief Calcule les supports automatiques d'un ensemble de pièces posées.
  *
  * Chaque port dont l'altitude est strictement positive reçoit un support à sa position, à sa
@@ -171,12 +161,10 @@ using SupportSuppressor = std::function<bool(const SupportSite &)>;
  * puis des ports du catalogue du premier port de chaque support.
  * @param catalog Catalogue partagé contenant les ports.
  * @param rails Pièces posées (ou hypothétiques), dans un ordre stable.
- * @param suppress Filtre facultatif des supports à retirer (pont) ; vide pour tout garder.
  * @return Supports, au plus un par raccord.
  */
-[[nodiscard]] std::vector<SupportSite>
-computeSupports(const RailCatalog &catalog, std::span<const PlacedRail> rails,
-                const SupportSuppressor &suppress = SupportSuppressor{});
+[[nodiscard]] std::vector<SupportSite> computeSupports(const RailCatalog &catalog,
+                                                       std::span<const PlacedRail> rails);
 
 /**
  * @brief Calcule l'empreinte au sol d'un support, dans le monde.

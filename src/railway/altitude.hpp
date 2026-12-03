@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-/** @brief Géométrie logique des voies ferrées. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -54,7 +54,7 @@ inline constexpr Plates kMinStackSeparationPlates = kStoreyPlates - kDeckPlates;
 
 /**
  * @brief Pente maximale d'une route du catalogue, en dénivelé par unité de longueur horizontale
- *        (25 %) ; la rampe prévue en P6.D monte à 10 %.
+ *        (25 %) ; la rampe du catalogue (rail.ramp) monte à 10 %.
  */
 inline constexpr double kMaxRouteGrade = 0.25;
 

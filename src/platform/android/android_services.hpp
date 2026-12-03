@@ -4,8 +4,8 @@
  */
 #pragma once
 
+#include "platform/common/file_services.hpp"
 #include "platform/common/host_services.hpp"
-#include "platform/desktop/file_services.hpp"
 
 #include <android/asset_manager.h>
 #include <android_native_app_glue.h>
@@ -21,7 +21,7 @@ extern "C" {
 struct android_app *GetAndroidApp(void);
 }
 
-/** @brief Services propres à Android. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Lecteur des assets intégrés à l'APK, sans extraction globale. */

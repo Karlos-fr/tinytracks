@@ -13,7 +13,7 @@
 #include <string_view>
 #include <utility>
 
-/** @brief Ressources graphiques abstraites, sans types de Raylib. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Motifs stables des erreurs de chargement graphique. */
@@ -131,7 +131,8 @@ public:
     }
 
     /**
-     * @brief Invalide toutes les ressources GPU perdues en conservant leurs sources.
+     * @brief Invalide toutes les ressources GPU perdues en conservant leurs sources ; simule ou
+     *        traite une perte de contexte (tests de restauration).
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -146,7 +147,8 @@ public:
     }
 
     /**
-     * @brief Recharge les sources après restauration ; une erreur laisse les entrées manquantes retentables.
+     * @brief Recharge les sources après une perte de contexte (tests de restauration) ; une
+     *        erreur laisse les entrées manquantes retentables.
      * @param none Aucun paramètre.
      * @return Succès si toutes les ressources ont été restaurées, sinon première erreur.
      */

@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 
 /** @brief Thème visuel commun de l'interface, exprimé en données neutres. */
@@ -64,8 +65,22 @@ inline constexpr double kReferenceHeight{600.0};
 inline constexpr double kMinScale{0.75};
 /** @brief Échelle maximale de l'interface sur une grande fenêtre. */
 inline constexpr double kMaxScale{1.6};
-/** @brief Échelle plancher imposée par une fenêtre trop étroite : la barre de 17 tuiles tient dans 400 pixels. */
+/**
+ * @brief Échelle plancher imposée par une fenêtre trop étroite : la barre de 17 tuiles tient dans
+ *        400 pixels.
+ */
 inline constexpr double kNarrowScale{0.32};
+/**
+ * @brief Calcule l'échelle de l'interface selon la hauteur de la fenêtre : 1 pour
+ *        kReferenceHeight pixels, bornée à [kMinScale, kMaxScale].
+ * @param height Hauteur de la surface affichée, en pixels logiques, finie.
+ * @return Échelle commune de la barre, du compteur, de l'horloge et du menu, avant la réduction
+ *         en largeur propre à chacun.
+ */
+[[nodiscard]] constexpr double heightScale(double height) noexcept {
+    return std::clamp(height / kReferenceHeight, kMinScale, kMaxScale);
+}
+
 /** @brief Marge extérieure du panneau, en pixels à l'échelle 1. */
 inline constexpr double kMargin{10.0};
 /** @brief Diamètre du bouton rond, en pixels à l'échelle 1. */
@@ -201,19 +216,19 @@ inline constexpr double kLeverCueRadius{0.26};
 inline constexpr Rgba kVeil{58, 44, 32, 120};
 /** @brief Rayon des coins du panneau Options à l'échelle 1, en pixels logiques. */
 inline constexpr double kOptionsPanelRadius{24.0};
-/** @brief Rayon des coins des pastilles et des cases du menu à l'échelle 1. */
-inline constexpr double kOptionsChipRadius{12.0};
+/** @brief Rayon des coins des cases de touche du menu Options à l'échelle 1. */
+inline constexpr double kOptionsKeyRadius{12.0};
 /** @brief Taille du titre du menu Options à l'échelle 1, en pixels logiques. */
 inline constexpr double kOptionsTitleTextSize{32.0};
 /** @brief Taille des intitulés de section du menu à l'échelle 1. */
 inline constexpr double kOptionsSectionTextSize{16.0};
-/** @brief Taille des libellés des pastilles, actions et boutons à l'échelle 1. */
+/** @brief Taille des libellés des champs, entrées, actions et boutons à l'échelle 1. */
 inline constexpr double kOptionsTextSize{17.0};
 /** @brief Taille minimale d'un libellé réduit pour tenir dans sa case, à l'échelle 1. */
 inline constexpr double kOptionsMinTextSize{11.0};
 /** @brief Épaisseur du « socle » des cases de touche, qui évoque une touche de clavier. */
 inline constexpr double kKeycapDepth{3.0};
-/** @brief Taille du texte du message bref de stockage à l'échelle 1. */
+/** @brief Taille du texte du message bref affiché en haut de l'écran, à l'échelle 1. */
 inline constexpr double kToastTextSize{16.0};
 
 } // namespace tinytracks::ui::theme

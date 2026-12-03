@@ -147,7 +147,8 @@ void frameWeb(void *data) {
     if (session.restore) {
         session.restore = false;
         static_cast<void>(session.game.frame(0.0, {}, {}, {false, false, false}));
-        // Même reconstruction de fenêtre que la sonde P0.07 ; aucun modèle GPU persistant à ce stade.
+        // Même reconstruction de fenêtre que la sonde P0.07 : close libère modèles, textures et
+        // pipeline du contexte perdu, open les recharge tous dans le nouveau contexte.
         session.renderer.close();
         if (!session.renderer.open()) {
             session.game.shutdown();

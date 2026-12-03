@@ -8,19 +8,6 @@
 
 namespace {
 
-/**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue à parcourir.
- * @param id Identifiant stable demandé.
- * @return Pointeur non propriétaire ou nullptr.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
-}
-
 /** @brief Port absolu accompagné de sa référence stable. */
 struct PositionedPort {
     /** @brief Référence sérialisable. */
@@ -33,11 +20,11 @@ struct PositionedPort {
 
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
- * @brief Compte les raccords entre instances.
+ * @brief Compte les raccords entre instances ; point d'inspection des tests de circuits.
  * @param none Aucun paramètre.
  * @return Nombre d'arêtes externes réciproques.
  */
@@ -57,7 +44,7 @@ std::expected<RailNetwork, RailNetworkError> buildRailNetwork(const RailCatalog 
     RailNetwork result;
     std::vector<PositionedPort> ports;
     for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr) {
             return std::unexpected(RailNetworkError::MissingType);
         }

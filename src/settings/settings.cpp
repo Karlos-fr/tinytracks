@@ -17,12 +17,12 @@ namespace {
 
 using tinytracks::settings::Ambience;
 using tinytracks::settings::DayLength;
-using tinytracks::settings::Weather;
 using tinytracks::settings::GraphicsQuality;
 using tinytracks::settings::LanguagePreference;
 using tinytracks::settings::SettingsError;
 using tinytracks::settings::SettingsErrorCode;
 using tinytracks::settings::StructureStyle;
+using tinytracks::settings::Weather;
 
 /**
  * @brief Associe une valeur d'énumération à son nom stable et à sa clé de traduction.
@@ -420,7 +420,7 @@ std::span<const LanguagePreference> languageChoices(bool includePseudo) noexcept
 /**
  * @brief Énumère les ambiances dans l'ordre du menu.
  * @param none Aucun paramètre.
- * @return Vue statique des trois ambiances.
+ * @return Vue statique des cinq ambiances : cycle jour/nuit, puis les quatre heures figées.
  */
 std::span<const Ambience> ambienceChoices() noexcept {
     return kAmbienceValues;

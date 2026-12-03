@@ -6,7 +6,7 @@
 
 #include <string_view>
 
-/** @brief Types métier communs et indépendants du rendu. */
+/** @brief Types et outils fondamentaux du jeu, sans dépendance au moteur ni aux autres modules. */
 namespace tinytracks::core {
 
 /** @brief Pièce de matériel roulant positionnée dans le monde (caisse, bogie ou essieu monté). */

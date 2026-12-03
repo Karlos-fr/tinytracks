@@ -334,7 +334,8 @@ struct BindingChange {
 [[nodiscard]] std::string_view actionLabelKey(Action action) noexcept;
 
 /**
- * @brief Donne la clé de traduction du libellé d'une touche nommée.
+ * @brief Donne la clé de traduction du libellé d'une touche nommée ; sert aux tests de
+ *        complétude des catalogues (chordLabel lit la même table).
  * @param key Touche examinée.
  * @return Clé « ui.key.<nom> » pour les touches nommées (flèches, Espace, Suppr…), ou absence
  *         pour les lettres, chiffres, touches de fonction et signes affichés tels quels.
@@ -431,7 +432,7 @@ public:
     [[nodiscard]] ActionChords chords(Action action) const noexcept;
 
     /**
-     * @brief Trouve l'action déclenchée par une combinaison.
+     * @brief Trouve l'action affectée à une combinaison ; point d'inspection des tests.
      * @param chord Combinaison appuyée, avec l'état exact de Ctrl.
      * @return Action affectée, ou absence.
      */
@@ -454,16 +455,6 @@ public:
      * @return Succès, ou erreur sans aucune modification.
      */
     [[nodiscard]] std::expected<void, BindingError> clear(Action action, std::size_t slot) noexcept;
-
-    /**
-     * @brief Rend à une action ses combinaisons par défaut, par échange doux.
-     *
-     * Une action qui détenait entre-temps l'une de ces combinaisons reçoit l'ancienne
-     * combinaison de l'emplacement correspondant, comme pour assign.
-     * @param action Action à réinitialiser.
-     * @return Aucun (void).
-     */
-    void resetAction(Action action) noexcept;
 
     /**
      * @brief Rend à toutes les actions leurs combinaisons par défaut.

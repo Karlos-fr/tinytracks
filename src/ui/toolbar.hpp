@@ -6,6 +6,8 @@
 
 #include "core/geometry.hpp"
 #include "platform/common/input.hpp"
+#include "ui/palette_groups.hpp"
+#include "ui/rect.hpp"
 #include "ui/theme.hpp"
 #include "ui/tween.hpp"
 
@@ -14,114 +16,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <numbers>
 #include <optional>
 
 /** @brief Composants d'interface indépendants du moteur graphique. */
 namespace tinytracks::ui {
 
-/** @brief Rectangle en pixels logiques, origine en haut à gauche. */
-struct Rect {
-    /** @brief Abscisse du bord gauche. */
-    double x{};
-    /** @brief Ordonnée du bord supérieur. */
-    double y{};
-    /** @brief Largeur du rectangle. */
-    double width{};
-    /** @brief Hauteur du rectangle. */
-    double height{};
-
-    /**
-     * @brief Teste si un point est dans le rectangle semi-ouvert.
-     * @param point Position écran en pixels logiques.
-     * @return Vrai si le point est à l'intérieur.
-     */
-    [[nodiscard]] bool contains(core::Vec2 point) const noexcept {
-        return point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
-    }
-
-    /**
-     * @brief Calcule le centre du rectangle.
-     * @param none Aucun paramètre.
-     * @return Centre en pixels logiques.
-     */
-    [[nodiscard]] core::Vec2 center() const noexcept {
-        return {x + width * 0.5, y + height * 0.5};
-    }
-};
-
-/** @brief Nombre de pièces de la palette, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kPaletteSize{27};
-/** @brief Nombre de tuiles de pièces de la barre, une par groupe de la palette. */
-inline constexpr std::size_t kPieceTileCount{9};
-/** @brief Plus grand nombre de variantes d'un groupe, donc de tuiles d'un menu déroulant. */
-inline constexpr std::size_t kMaxFlyoutItems{8};
-
-/** @brief Pièces consécutives de la palette réunies sous une même tuile de la barre. */
-struct PieceGroup {
-    /** @brief Index dans la palette de la première pièce du groupe. */
-    std::size_t first{};
-    /** @brief Nombre de pièces du groupe ; au-delà de 1, la tuile ouvre un menu déroulant. */
-    std::size_t count{1};
-    /** @brief Rang dans le groupe de la pièce montrée tant qu'aucune n'a été choisie. */
-    std::size_t initial{};
-
-    /**
-     * @brief Indique si une pièce de la palette appartient au groupe.
-     * @param piece Index dans la palette.
-     * @return Vrai si first <= piece < first + count.
-     */
-    [[nodiscard]] constexpr bool contains(std::size_t piece) const noexcept {
-        return piece >= first && piece < first + count;
-    }
-};
-
-/**
- * @brief Groupes des tuiles de pièces, dans l'ordre de la barre : droit, rampe, courbes par rayon
- *        croissant (R32, R40, R56, R72, R88, R104, R120 ; R40, la courbe standard, est montrée
- *        par défaut), aiguillages gauche et droit, croisement, les décors (sapin de Noël,
- *        P8.A1, montré par défaut, puis lampadaire, P8.B2), les routes (P8.A2 : droite montrée par défaut, carrefour à feux, intersection en
- *        T avec stop, rond-point, passage à niveau), puis les virages de route aux rayons des
- *        courbes ferroviaires (R32 à R120) et à 90 degrés, montré par défaut.
- */
-inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
-    PieceGroup{0, 1},  PieceGroup{1, 1},  PieceGroup{2, 7, 1},
-    PieceGroup{9, 1},  PieceGroup{10, 1}, PieceGroup{11, 1},
-    PieceGroup{12, 2}, PieceGroup{14, 5}, PieceGroup{19, 8, 7}};
-
-/**
- * @brief Vérifie que les groupes couvrent la palette, dans l'ordre et sans trou.
- * @param none Aucun paramètre.
- * @return Vrai si chaque groupe commence où finit le précédent, sans dépasser kMaxFlyoutItems,
- *         et montre par défaut une de ses pièces.
- */
-[[nodiscard]] constexpr bool groupsCoverPalette() noexcept {
-    std::size_t next = 0;
-    for (const auto &group : kPieceGroups) {
-        if (group.first != next || group.count == 0 || group.count > kMaxFlyoutItems ||
-            group.initial >= group.count) {
-            return false;
-        }
-        next += group.count;
-    }
-    return next == kPaletteSize;
-}
-
-static_assert(groupsCoverPalette(), "les groupes de la barre doivent couvrir la palette");
-
-/**
- * @brief Retrouve la tuile de la barre qui porte une pièce de la palette.
- * @param piece Index dans la palette.
- * @return Index de la tuile de pièce, ou absence si l'index est hors de la palette.
- */
-[[nodiscard]] constexpr std::optional<std::size_t> pieceTileOf(std::size_t piece) noexcept {
-    for (std::size_t tile = 0; tile < kPieceGroups.size(); ++tile) {
-        if (kPieceGroups[tile].contains(piece)) {
-            return tile;
-        }
-    }
-    return std::nullopt;
-}
 /** @brief Index de la tuile « Tourner ». */
 inline constexpr std::size_t kRotateTile{kPieceTileCount};
 /** @brief Index de la tuile « Supprimer ». */
@@ -210,13 +109,17 @@ struct ToolbarLayout {
     Rect panel{};
     /** @brief Largeur du panneau replié, égale à sa hauteur (disque autour du bouton). */
     double collapsedWidth{};
-    /** @brief Tuiles au repos : six tuiles de pièces, Tourner, Supprimer, Pont / viaduc, Copier
-     *         puis Coller. */
+    /**
+     * @brief Tuiles au repos : les kPieceTileCount tuiles de pièces, puis Tourner, Supprimer,
+     *        Pont / viaduc, Voitures, Copier, Coller, Annuler et Rétablir.
+     */
     std::array<Rect, kToolTileCount> tiles{};
     /** @brief Trait vertical séparant les pièces des commandes. */
     Rect separator{};
-    /** @brief Trait vertical séparant les commandes d'édition (Tourner, Supprimer, Pont) du
-     *         presse-papiers (Copier, Coller). */
+    /**
+     * @brief Trait vertical séparant les commandes d'édition (Tourner, Supprimer, Pont / viaduc,
+     *        Voitures) du presse-papiers et de l'historique (Copier, Coller, Annuler, Rétablir).
+     */
     Rect clipboardSeparator{};
 };
 
@@ -236,11 +139,11 @@ struct ToolbarLayout {
     // Largeur nécessaire à l'échelle 1 : marges, disque du bouton, tuiles suivies chacune d'un
     // espace (la dernière exceptée), deux séparateurs suivis d'un espace, et bout arrondi.
     constexpr double kPanelHeight = theme::kTileSize + 2.0 * theme::kPanelPadding;
-    constexpr double kNeededWidth =
-        2.0 * theme::kMargin + kPanelHeight + kToolTileCount * theme::kTileSize +
-        kToolTileCount * theme::kTileGap + 2.0 * theme::kSeparatorWidth + theme::kPanelEndPadding;
-    double scale =
-        std::clamp(viewport.height / theme::kReferenceHeight, theme::kMinScale, theme::kMaxScale);
+    constexpr double kNeededWidth = 2.0 * theme::kMargin + kPanelHeight +
+                                    kToolTileCount * theme::kTileSize +
+                                    (kToolTileCount + 1) * theme::kTileGap +
+                                    2.0 * theme::kSeparatorWidth + theme::kPanelEndPadding;
+    double scale = theme::heightScale(viewport.height);
     scale = std::max(std::min(scale, viewport.width / kNeededWidth), theme::kNarrowScale);
 
     ToolbarLayout layout{};
@@ -354,8 +257,9 @@ struct ToolbarContext {
  * @brief Indique si une tuile de commande est disponible dans un contexte donné.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
  * @param context État du jeu affiché par la barre.
- * @return Vrai pour les pièces et Tourner ; selon la sélection (rails éligibles pour le pont)
- *         ou le presse-papiers sinon.
+ * @return Toujours vrai pour les pièces, Tourner et Voitures ; sinon selon la sélection
+ *         (Supprimer, Copier, rails éligibles pour Pont / viaduc), le presse-papiers ou le
+ *         collage en cours (Coller) et l'historique (Annuler, Rétablir).
  */
 [[nodiscard]] constexpr bool toolEnabled(std::size_t tile, const ToolbarContext &context) noexcept {
     switch (toolKind(tile)) {
@@ -489,9 +393,9 @@ struct ToolbarView {
     Rect panel{};
     /** @brief Opacité du panneau, de 0 (replié et caché) à 1. */
     double panelAlpha{};
-    /** @brief Opacité du contenu du panneau (tuiles et séparateur), de 0 à 1. */
+    /** @brief Opacité du contenu du panneau (tuiles et séparateurs), de 0 à 1. */
     double contentAlpha{};
-    /** @brief Apparence des onze tuiles. */
+    /** @brief Apparence des kToolTileCount tuiles, dans l'ordre de la barre. */
     std::array<ToolbarTileView, kToolTileCount> tiles{};
     /** @brief Menu déroulant du groupe ouvert, ou en cours de fermeture. */
     FlyoutView flyout{};
@@ -532,86 +436,28 @@ public:
      */
     [[nodiscard]] ToolbarActions update(const ToolbarContext &context,
                                         const platform::InputActions &input,
-                                        core::Viewport viewport, double seconds) noexcept {
-        ToolbarActions result{};
-        const auto layout = makeToolbarLayout(viewport);
-        const double dt =
-            std::isfinite(seconds) && seconds > 0.0 ? std::min(seconds, kMaxAnimationStep) : 0.0;
-        if (!layout.visible) {
-            releasePointer();
-            view_ = {};
-            return result;
-        }
-        const Hit hit = hitTest(layout, input.pointer);
-        if (input.cancel) {
-            result.consumed = capturing_;
-            capturing_ = false;
-        }
-        if (input.pressed && flyoutTile_ && !belongsToFlyout(hit)) {
-            // Un appui hors du menu déroulant et de sa tuile le referme. Sur le monde, ce geste
-            // ne sert qu'à fermer : il appartient à l'interface jusqu'au relâchement, pour ne
-            // pas poser une pièce par mégarde.
-            flyoutTile_.reset();
-            if (hit.kind == HitKind::None) {
-                capture_ = {HitKind::Dismiss, 0};
-                capturing_ = true;
-            }
-        }
-        if (input.pressed && hit.kind != HitKind::None) {
-            capture_ = hit;
-            capturing_ = true;
-            tooltipSuppressed_ = true;
-        }
-        result.consumed = result.consumed || capturing_ || hit.kind != HitKind::None;
-        if (input.released && capturing_) {
-            if (input.tap && hit == capture_) {
-                trigger(hit, context, result);
-            }
-            capturing_ = false;
-        }
-        if (!open_) {
-            flyoutTile_.reset();
-        }
-        updateHover(capturing_ && !(hit == capture_) ? Hit{} : hit, dt);
-        unfold_ = approachLinear(unfold_, open_ ? 1.0 : 0.0, theme::kUnfoldSeconds, dt);
-        flyout_ = approachLinear(flyout_, flyoutTile_ ? 1.0 : 0.0, theme::kFlyoutSeconds, dt);
-        // La pièce choisie à cette image est affichée active sans attendre l'image suivante.
-        ToolbarContext shown = context;
-        if (result.piece) {
-            shown.activePiece = result.piece;
-        }
-        rememberChoice(shown);
-        animate(shown, hit, dt);
-        buildView(layout, shown);
-        return result;
-    }
+                                        core::Viewport viewport, double seconds) noexcept;
 
     /**
      * @brief Consulte l'état à dessiner, calculé lors du dernier update.
      * @param none Aucun paramètre.
      * @return Vue en lecture seule, valable jusqu'au prochain update.
      */
-    [[nodiscard]] const ToolbarView &view() const noexcept {
-        return view_;
-    }
+    [[nodiscard]] const ToolbarView &view() const noexcept;
 
     /**
      * @brief Indique si la barre est ouverte (ou en cours d'ouverture).
      * @param none Aucun paramètre.
      * @return Vrai après une ouverture par le bouton rond.
      */
-    [[nodiscard]] bool isOpen() const noexcept {
-        return open_;
-    }
+    [[nodiscard]] bool isOpen() const noexcept;
 
     /**
      * @brief Donne la tuile de groupe dont le menu déroulant est ouvert.
      * @param none Aucun paramètre.
      * @return Index de la tuile, ou absence si aucun menu n'est ouvert.
      */
-    [[nodiscard]] std::optional<std::size_t> openFlyout() const noexcept {
-        return flyoutTile_;
-    }
+    [[nodiscard]] std::optional<std::size_t> openFlyout() const noexcept;
 
     /**
      * @brief Donne la pièce que montre une tuile de pièce : la pièce choisie si elle est du
@@ -621,15 +467,7 @@ public:
      * @return Index dans la palette ; la pièce initiale du groupe tant que rien n'a été choisi.
      */
     [[nodiscard]] std::size_t shownPiece(std::size_t tile,
-                                         std::optional<std::size_t> activePiece) const noexcept {
-        if (tile >= kPieceTileCount) {
-            return 0;
-        }
-        if (activePiece && kPieceGroups[tile].contains(*activePiece)) {
-            return *activePiece;
-        }
-        return choice_[tile];
-    }
+                                         std::optional<std::size_t> activePiece) const noexcept;
 
     /**
      * @brief Libère le pointeur et oublie le survol, par exemple lors d'une suspension.
@@ -638,24 +476,14 @@ public:
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
-    void releasePointer() noexcept {
-        capturing_ = false;
-        capture_ = {};
-        hovered_ = {};
-        hoverSeconds_ = 0.0;
-        tooltipAlpha_ = 0.0;
-        tooltipShown_ = {};
-        tooltipSuppressed_ = false;
-    }
+    void releasePointer() noexcept;
 
     /**
      * @brief Revient à l'état initial : barre fermée, animations au repos.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
-    void reset() noexcept {
-        *this = ToolbarController{};
-    }
+    void reset() noexcept;
 
 private:
     /**
@@ -721,11 +549,11 @@ private:
         Button,
         /** @brief Fond du panneau, entre les tuiles. */
         Panel,
-        /** @brief Une tuile, désignée par Hit::tile. */
+        /** @brief Une tuile, dont Hit::index est l'index dans la barre. */
         Tile,
         /** @brief Fond du menu déroulant, entre ses variantes. */
         FlyoutPanel,
-        /** @brief Une variante du menu déroulant ; Hit::tile est son index dans la palette. */
+        /** @brief Une variante du menu déroulant, dont Hit::index est l'index dans la palette. */
         FlyoutItem,
         /** @brief Geste sur le monde qui a refermé le menu déroulant, sans autre effet. */
         Dismiss,
@@ -735,8 +563,8 @@ private:
     struct Hit {
         /** @brief Nature de l'élément. */
         HitKind kind{HitKind::None};
-        /** @brief Index de tuile (Tile) ou de pièce de la palette (FlyoutItem). */
-        std::size_t tile{};
+        /** @brief Index de tuile (Tile) ou de pièce de la palette (FlyoutItem), zéro sinon. */
+        std::size_t index{};
 
         /**
          * @brief Compare deux éléments désignés.
@@ -745,7 +573,7 @@ private:
          */
         [[nodiscard]] bool operator==(const Hit &other) const noexcept {
             const bool indexed = kind == HitKind::Tile || kind == HitKind::FlyoutItem;
-            return kind == other.kind && (!indexed || tile == other.tile);
+            return kind == other.kind && (!indexed || index == other.index);
         }
     };
 
@@ -754,24 +582,14 @@ private:
      * @param hit Élément désigné par le pointeur.
      * @return Vrai pour le fond et les variantes du menu, et pour la tuile qui le porte.
      */
-    [[nodiscard]] bool belongsToFlyout(const Hit &hit) const noexcept {
-        return hit.kind == HitKind::FlyoutPanel || hit.kind == HitKind::FlyoutItem ||
-               (hit.kind == HitKind::Tile && flyoutTile_ && hit.tile == *flyoutTile_);
-    }
+    [[nodiscard]] bool belongsToFlyout(const Hit &hit) const noexcept;
 
     /**
      * @brief Mémorise, pour chaque groupe, la variante choisie en dernier.
      * @param context État du jeu de l'image, pièce choisie à cette image comprise.
      * @return Aucun (void).
      */
-    void rememberChoice(const ToolbarContext &context) noexcept {
-        if (!context.activePiece) {
-            return;
-        }
-        if (const auto tile = pieceTileOf(*context.activePiece)) {
-            choice_[*tile] = *context.activePiece;
-        }
-    }
+    void rememberChoice(const ToolbarContext &context) noexcept;
 
     /**
      * @brief Avancement de l'apparition d'une variante, en cascade de haut en bas.
@@ -779,143 +597,40 @@ private:
      * @param count Nombre de variantes du menu.
      * @return Avancement de 0 (cachée) à 1 (en place).
      */
-    [[nodiscard]] double itemProgress(std::size_t index, std::size_t count) const noexcept {
-        const double span = 1.0 + theme::kFlyoutStagger * static_cast<double>(count - 1);
-        return std::clamp(flyout_ * span - theme::kFlyoutStagger * static_cast<double>(index), 0.0,
-                          1.0);
-    }
+    [[nodiscard]] double itemProgress(std::size_t index, std::size_t count) const noexcept;
 
     /**
      * @brief Calcule la largeur animée du panneau d'après l'avancement du dépliement.
      * @param layout Disposition dépliée de l'image.
      * @return Panneau à sa largeur courante, avec dépassement easeOutBack.
      */
-    [[nodiscard]] Rect animatedPanel(const ToolbarLayout &layout) const noexcept {
-        Rect panel = layout.panel;
-        panel.width = layout.collapsedWidth +
-                      (layout.panel.width - layout.collapsedWidth) * easeOutBack(unfold_);
-        return panel;
-    }
+    [[nodiscard]] Rect animatedPanel(const ToolbarLayout &layout) const noexcept;
 
     /**
      * @brief Opacité du contenu, qui apparaît pendant la seconde partie du dépliement.
      * @param none Aucun paramètre.
      * @return Opacité de 0 à 1.
      */
-    [[nodiscard]] double contentAlpha() const noexcept {
-        return std::clamp((unfold_ - 0.3) / 0.7, 0.0, 1.0);
-    }
+    [[nodiscard]] double contentAlpha() const noexcept;
 
     /**
      * @brief Détermine l'élément de l'interface situé sous le pointeur.
      * @param layout Disposition dépliée de l'image.
      * @param pointer Position du pointeur en pixels logiques.
-     * @return Bouton, tuile, fond du panneau ou aucun élément.
+     * @return Bouton rond, variante ou fond du menu déroulant ouvert, tuile, fond du panneau, ou
+     *         aucun élément.
      */
-    [[nodiscard]] Hit hitTest(const ToolbarLayout &layout, core::Vec2 pointer) const noexcept {
-        if (!std::isfinite(pointer.x) || !std::isfinite(pointer.y)) {
-            return {};
-        }
-        const double dx = pointer.x - layout.buttonCenter.x;
-        const double dy = pointer.y - layout.buttonCenter.y;
-        if (dx * dx + dy * dy <= layout.buttonRadius * layout.buttonRadius) {
-            return {HitKind::Button, 0};
-        }
-        // Les variantes ne réagissent qu'une fois le menu assez ouvert pour être lisible.
-        if (flyoutTile_ && flyout_ >= 0.5) {
-            const auto flyout = makeFlyoutLayout(layout, *flyoutTile_);
-            for (std::size_t index = 0; index < flyout.count; ++index) {
-                if (flyout.items[index].contains(pointer)) {
-                    return {HitKind::FlyoutItem, kPieceGroups[*flyoutTile_].first + index};
-                }
-            }
-            if (flyout.panel.contains(pointer)) {
-                return {HitKind::FlyoutPanel, 0};
-            }
-        }
-        if (unfold_ <= 0.0 || !animatedPanel(layout).contains(pointer)) {
-            return {};
-        }
-        // Les tuiles ne réagissent que sur une barre ouverte dont le contenu est lisible.
-        if (open_ && contentAlpha() >= 0.5) {
-            for (std::size_t index = 0; index < kToolTileCount; ++index) {
-                if (layout.tiles[index].contains(pointer)) {
-                    return {HitKind::Tile, index};
-                }
-            }
-        }
-        return {HitKind::Panel, 0};
-    }
+    [[nodiscard]] Hit hitTest(const ToolbarLayout &layout, core::Vec2 pointer) const noexcept;
 
     /**
      * @brief Produit la commande associée à un élément cliqué.
      * @param hit Élément pressé puis relâché sans glissement.
-     * @param context État du jeu, pour n'autoriser la suppression qu'avec une sélection.
+     * @param context État du jeu (pièce choisie, sélection, presse-papiers, historique) : une
+     *        commande indisponible n'est pas émise.
      * @param result Commandes de l'image, complétées sur place.
      * @return Aucun (void).
      */
-    void trigger(const Hit &hit, const ToolbarContext &context, ToolbarActions &result) noexcept {
-        if (hit.kind == HitKind::Button) {
-            open_ = !open_;
-            result.toggled = true;
-            return;
-        }
-        if (hit.kind == HitKind::FlyoutItem) {
-            // Choisir une variante referme le menu ; la tuile du groupe la montre désormais.
-            result.piece = hit.tile;
-            flyoutTile_.reset();
-            return;
-        }
-        if (hit.kind != HitKind::Tile) {
-            return;
-        }
-        switch (toolKind(hit.tile)) {
-        case ToolKind::Piece:
-            if (kPieceGroups[hit.tile].count < 2) {
-                result.piece = kPieceGroups[hit.tile].first;
-            } else if (flyoutTile_ == hit.tile) {
-                // Recliquer referme le menu et repose la pièce tenue, comme une tuile simple : la
-                // session relâche la pièce qu'on lui redemande.
-                flyoutTile_.reset();
-                if (context.activePiece && kPieceGroups[hit.tile].contains(*context.activePiece)) {
-                    result.piece = context.activePiece;
-                }
-            } else {
-                // Un clic prend aussitôt en main la variante montrée et déroule les autres.
-                flyoutTile_ = hit.tile;
-                flyoutShown_ = hit.tile;
-                const auto shown = shownPiece(hit.tile, context.activePiece);
-                if (context.activePiece != shown) {
-                    result.piece = shown;
-                }
-            }
-            break;
-        case ToolKind::Rotate:
-            result.rotate = true;
-            break;
-        case ToolKind::Delete:
-            result.remove = context.deleteEnabled;
-            break;
-        case ToolKind::Copy:
-            result.copy = context.copyEnabled;
-            break;
-        case ToolKind::Bridge:
-            result.bridge = context.bridgeEnabled || context.bridgeExplains;
-            break;
-        case ToolKind::Car:
-            result.car = true;
-            break;
-        case ToolKind::Paste:
-            result.paste = toolEnabled(hit.tile, context);
-            break;
-        case ToolKind::Undo:
-            result.undo = context.undoEnabled;
-            break;
-        case ToolKind::Redo:
-            result.redo = context.redoEnabled;
-            break;
-        }
-    }
+    void trigger(const Hit &hit, const ToolbarContext &context, ToolbarActions &result) noexcept;
 
     /**
      * @brief Met à jour le survol, sa minuterie et le fondu de l'info-bulle.
@@ -923,30 +638,7 @@ private:
      * @param dt Durée réelle de l'image, en secondes.
      * @return Aucun (void).
      */
-    void updateHover(const Hit &hovered, double dt) noexcept {
-        const bool describable = hovered.kind == HitKind::Button || hovered.kind == HitKind::Tile ||
-                                 hovered.kind == HitKind::FlyoutItem;
-        if (!(hovered == hovered_)) {
-            // Passer d'une tuile à sa voisine pendant qu'une bulle est visible l'enchaîne sans
-            // nouvelle attente, comme dans les barres d'outils habituelles.
-            const bool warm = tooltipAlpha_ > 0.5 && describable;
-            hovered_ = hovered;
-            hoverSeconds_ = warm ? theme::kTooltipDelay : 0.0;
-            tooltipSuppressed_ = false;
-        } else {
-            hoverSeconds_ += dt;
-        }
-        const bool wanted =
-            describable && !tooltipSuppressed_ && hoverSeconds_ >= theme::kTooltipDelay;
-        if (wanted) {
-            tooltipShown_ = hovered_;
-        }
-        tooltipAlpha_ =
-            approachLinear(tooltipAlpha_, wanted ? 1.0 : 0.0, theme::kTooltipFadeSeconds, dt);
-        if (tooltipAlpha_ <= 0.0 && !wanted) {
-            tooltipShown_ = {};
-        }
-    }
+    void updateHover(const Hit &hovered, double dt) noexcept;
 
     /**
      * @brief Fait avancer les ressorts du bouton et des tuiles ainsi que la respiration.
@@ -955,42 +647,7 @@ private:
      * @param dt Durée réelle de l'image, en secondes.
      * @return Aucun (void).
      */
-    void animate(const ToolbarContext &context, const Hit &hit, double dt) noexcept {
-        const bool buttonPressed =
-            capturing_ && capture_.kind == HitKind::Button && hit == capture_;
-        double buttonTarget = 1.0;
-        if (buttonPressed) {
-            buttonTarget = theme::kButtonPressScale;
-        } else if (hovered_.kind == HitKind::Button) {
-            buttonTarget = theme::kButtonHoverScale;
-        }
-        advanceSpring(button_, buttonTarget, theme::kSpringStiffness, theme::kSpringDamping, dt);
-        for (std::size_t index = 0; index < kToolTileCount; ++index) {
-            const Hit self{HitKind::Tile, index};
-            const bool enabled = toolEnabled(index, context);
-            double target = 1.0;
-            if (capturing_ && capture_ == self && hit == self) {
-                target = theme::kTilePressScale;
-            } else if (hovered_ == self && enabled) {
-                target = theme::kTileHoverScale;
-            }
-            advanceSpring(tiles_[index], target, theme::kSpringStiffness, theme::kSpringDamping,
-                          dt);
-        }
-        const auto &group = kPieceGroups[flyoutShown_];
-        for (std::size_t index = 0; index < kMaxFlyoutItems; ++index) {
-            const Hit self{HitKind::FlyoutItem, group.first + index};
-            double target = 1.0;
-            if (capturing_ && capture_ == self && hit == self) {
-                target = theme::kTilePressScale;
-            } else if (hovered_ == self) {
-                target = theme::kTileHoverScale;
-            }
-            advanceSpring(items_[index], target, theme::kSpringStiffness, theme::kSpringDamping,
-                          dt);
-        }
-        breathSeconds_ = std::fmod(breathSeconds_ + dt, theme::kBreathPeriod);
-    }
+    void animate(const ToolbarContext &context, const Hit &hit, double dt) noexcept;
 
     /**
      * @brief Compose la vue en lecture seule de l'image.
@@ -998,38 +655,7 @@ private:
      * @param context État du jeu affiché par la barre.
      * @return Aucun (void).
      */
-    void buildView(const ToolbarLayout &layout, const ToolbarContext &context) noexcept {
-        view_.layout = layout;
-        view_.open = open_;
-        view_.buttonScale = button_.value;
-        view_.panel = animatedPanel(layout);
-        view_.panelAlpha = std::clamp(unfold_ * 5.0, 0.0, 1.0);
-        view_.contentAlpha = contentAlpha();
-        const double breath =
-            1.0 + theme::kBreathAmplitude *
-                      std::sin(2.0 * std::numbers::pi * breathSeconds_ / theme::kBreathPeriod);
-        for (std::size_t index = 0; index < kToolTileCount; ++index) {
-            auto &tile = view_.tiles[index];
-            const bool piece = toolKind(index) == ToolKind::Piece;
-            const bool active = (piece && context.activePiece &&
-                                 kPieceGroups[index].contains(*context.activePiece)) ||
-                                (index == kPasteTile && context.pasteActive) ||
-                                (index == kCarTile && context.carActive);
-            tile.bounds = layout.tiles[index];
-            tile.kind = toolKind(index);
-            tile.hovered = hovered_ == Hit{HitKind::Tile, index};
-            tile.active = active;
-            tile.enabled = toolEnabled(index, context);
-            tile.scale = tiles_[index].value * (active ? breath : 1.0);
-            const double hoverAmount = (tiles_[index].value - 1.0) / (theme::kTileHoverScale - 1.0);
-            tile.lift = theme::kTileLift * layout.scale * std::clamp(hoverAmount, 0.0, 1.5);
-            tile.piece = piece ? shownPiece(index, context.activePiece) : 0;
-            tile.group = piece && kPieceGroups[index].count > 1;
-            tile.chevron = tile.group && index == flyoutShown_ ? easeOutBack(flyout_) : 0.0;
-        }
-        buildFlyoutView(layout, context, breath);
-        buildTooltipView(layout, context);
-    }
+    void buildView(const ToolbarLayout &layout, const ToolbarContext &context) noexcept;
 
     /**
      * @brief Compose la vue du menu déroulant : panneau qui s'allonge, variantes en cascade.
@@ -1039,37 +665,7 @@ private:
      * @return Aucun (void).
      */
     void buildFlyoutView(const ToolbarLayout &layout, const ToolbarContext &context,
-                         double breath) noexcept {
-        auto &flyout = view_.flyout;
-        const auto rest = makeFlyoutLayout(layout, flyoutShown_);
-        flyout.tile = flyoutShown_;
-        flyout.count = flyout_ > 0.0 ? rest.count : 0;
-        flyout.alpha = std::clamp(flyout_ * 4.0, 0.0, 1.0) * contentAlpha();
-        flyout.panel = rest.panel;
-        // Le panneau descend de la barre avec un léger dépassement, comme la barre elle-même.
-        flyout.panel.height = rest.panel.height * std::max(0.0, easeOutBack(flyout_));
-        for (std::size_t index = 0; index < kMaxFlyoutItems; ++index) {
-            auto &item = flyout.items[index];
-            if (index >= flyout.count) {
-                item = {};
-                continue;
-            }
-            const double progress = itemProgress(index, flyout.count);
-            const double eased = easeOutBack(progress);
-            const std::size_t piece = kPieceGroups[flyoutShown_].first + index;
-            const bool active = context.activePiece == piece;
-            item.bounds = rest.items[index];
-            item.piece = piece;
-            item.hovered = hovered_ == Hit{HitKind::FlyoutItem, piece};
-            item.active = active;
-            item.alpha = std::clamp(progress * 2.0, 0.0, 1.0);
-            item.scale = (theme::kFlyoutStartScale + (1.0 - theme::kFlyoutStartScale) * eased) *
-                         items_[index].value * (active ? breath : 1.0);
-            const double hoverAmount = (items_[index].value - 1.0) / (theme::kTileHoverScale - 1.0);
-            item.lift = theme::kTileLift * layout.scale * std::clamp(hoverAmount, 0.0, 1.5) +
-                        (1.0 - eased) * theme::kFlyoutDrop * layout.scale;
-        }
-    }
+                         double breath) noexcept;
 
     /**
      * @brief Compose l'info-bulle : sous une tuile de la barre, ou à droite d'une variante.
@@ -1077,49 +673,7 @@ private:
      * @param context État du jeu (pièce montrée par une tuile de groupe).
      * @return Aucun (void).
      */
-    void buildTooltipView(const ToolbarLayout &layout, const ToolbarContext &context) noexcept {
-        switch (tooltipShown_.kind) {
-        case HitKind::Button:
-            view_.tooltipTarget = TooltipTarget::Button;
-            break;
-        case HitKind::Tile:
-            view_.tooltipTarget = TooltipTarget::Tile;
-            break;
-        case HitKind::FlyoutItem:
-            view_.tooltipTarget = TooltipTarget::FlyoutItem;
-            break;
-        default:
-            view_.tooltipTarget = TooltipTarget::None;
-            break;
-        }
-        view_.tooltipTile = tooltipShown_.kind == HitKind::Tile ? tooltipShown_.tile : 0;
-        view_.tooltipPiece = 0;
-        if (tooltipShown_.kind == HitKind::FlyoutItem) {
-            view_.tooltipPiece = tooltipShown_.tile;
-        } else if (tooltipShown_.kind == HitKind::Tile && tooltipShown_.tile < kPieceTileCount) {
-            view_.tooltipPiece = shownPiece(tooltipShown_.tile, context.activePiece);
-        }
-        view_.tooltipAlpha = view_.tooltipTarget == TooltipTarget::None ? 0.0 : tooltipAlpha_;
-        view_.tooltipBeside = view_.tooltipTarget == TooltipTarget::FlyoutItem;
-        const double slide = (1.0 - view_.tooltipAlpha) * theme::kTooltipSlide * layout.scale;
-        if (view_.tooltipBeside) {
-            // Bulle à droite de la variante, pointe vers la gauche, centrée sur sa hauteur.
-            const auto rest = makeFlyoutLayout(layout, flyoutShown_);
-            const std::size_t index = tooltipShown_.tile - kPieceGroups[flyoutShown_].first;
-            const Rect &item = rest.items[std::min(index, kMaxFlyoutItems - 1)];
-            view_.tooltipAnchor = {rest.panel.x + rest.panel.width +
-                                       theme::kTooltipGap * layout.scale,
-                                   item.center().y};
-            view_.tooltipOffset = slide;
-            return;
-        }
-        const double anchorX = tooltipShown_.kind == HitKind::Tile
-                                   ? layout.tiles[tooltipShown_.tile].center().x
-                                   : layout.buttonCenter.x;
-        view_.tooltipAnchor = {anchorX, layout.panel.y + layout.panel.height +
-                                            theme::kTooltipGap * layout.scale};
-        view_.tooltipOffset = slide;
-    }
+    void buildTooltipView(const ToolbarLayout &layout, const ToolbarContext &context) noexcept;
 
     /** @brief Vrai si la barre est ouverte ou en cours d'ouverture. */
     bool open_{};

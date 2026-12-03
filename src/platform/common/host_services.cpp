@@ -13,7 +13,7 @@
 #include <raylib.h>
 #endif
 
-/** @brief Services de la plateforme courante. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /**

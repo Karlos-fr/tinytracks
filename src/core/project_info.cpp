@@ -4,9 +4,7 @@
  */
 #include "project_info.hpp"
 
-/**
- * @brief Fonctions indépendantes du moteur graphique.
- */
+/** @brief Types et outils fondamentaux du jeu, sans dépendance au moteur ni aux autres modules. */
 namespace tinytracks::core {
 
 /**

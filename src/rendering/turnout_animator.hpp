@@ -16,7 +16,7 @@
 #include <string_view>
 #include <vector>
 
-/** @brief Implémentation de ressources du backend graphique. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Suffixe de la clé de cache du modèle en voie déviée d'un aiguillage. */

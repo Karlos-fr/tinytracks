@@ -24,7 +24,7 @@
 #include <optional>
 #include <span>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Manière de dessiner un modèle selon son rôle dans la scène. */
@@ -101,7 +101,7 @@ public:
      * OpenGL ES 3.0 / WebGL2. Sans extensions OpenGL, la chaîne fonctionne sans MSAA ni ombres
      * projetées plutôt que d'échouer.
      * @param shaderRoot Dossier assets/shaders contenant glsl330 et glsl300es.
-     * @param settings Ambiance et qualité initiales.
+     * @param settings Ambiance, qualité et flou de profondeur initiaux.
      * @return Vrai si les quatre programmes sont compilés ; faux laisse la chaîne inactive.
      */
     bool load(const std::filesystem::path &shaderRoot, RenderSettings settings);
@@ -127,13 +127,6 @@ public:
      * @return Aucun (void).
      */
     void applySettings(RenderSettings settings);
-
-    /**
-     * @brief Consulte les réglages actifs.
-     * @param none Aucun paramètre.
-     * @return Ambiance et qualité.
-     */
-    [[nodiscard]] const RenderSettings &settings() const noexcept;
 
     /**
      * @brief Consulte l'ambiance active.
@@ -175,7 +168,7 @@ public:
     [[nodiscard]] int activeMsaaSamples() const noexcept;
 
     /**
-     * @brief Indique si les ombres projetées du soleil sont disponibles.
+     * @brief Indique si les ombres projetées du soleil sont disponibles (recettes et inspection).
      * @param none Aucun paramètre.
      * @return Vrai si la carte d'ombre et la comparaison de profondeur sont prêtes.
      */
@@ -189,7 +182,8 @@ public:
     [[nodiscard]] int shadowMapSize() const noexcept;
 
     /**
-     * @brief Accède à la couche d'extensions OpenGL (recettes : erreurs et synchronisation).
+     * @brief Accède à la couche d'extensions OpenGL, pour les recettes et l'inspection (erreurs
+     *        OpenGL, synchronisation).
      * @param none Aucun paramètre.
      * @return Référence valable pendant la vie de la chaîne.
      */
@@ -237,16 +231,9 @@ public:
     void endScenePass();
 
     /**
-     * @brief Applique tilt-shift, étalonnage et vignettage vers la cible courante (l'écran).
-     * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
-     * @return Aucun (void).
-     */
-    void present(float tiltStrength);
-
-    /**
      * @brief Calcule le flou de maquette séparable dans les deux cibles de résolution réduite.
      *
-     * Première moitié de present(), à appeler hors de toute BeginTextureMode de l'appelant.
+     * Première étape du post-traitement, à appeler hors de toute BeginTextureMode de l'appelant.
      * La force passe par effectiveTiltStrength : flou de profondeur désactivé, aucune passe
      * de flou n'est dessinée et composite() n'utilise que la scène nette.
      * @param tiltStrength Force du flou de maquette, de 0 (aucun) à 1 (ambiance complète).
@@ -257,8 +244,8 @@ public:
     /**
      * @brief Compose l'image finale (net/flou, étalonnage, vignettage) dans la cible courante.
      *
-     * Seconde moitié de present() : la cible courante peut être l'écran ou une texture de la
-     * taille de l'image (recettes).
+     * Seconde étape du post-traitement, après preparePostProcess : la cible courante peut être
+     * l'écran ou une texture de la taille de l'image (recettes).
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -307,15 +294,18 @@ private:
         Scene,
     };
 
-    /** @brief Emplacements des uniformes de toy.fs modifiés à chaque dessin. */
+    /**
+     * @brief Emplacements des uniformes de toy.fs modifiés à chaque dessin, lus une fois au
+     *        chargement plutôt qu'à chaque maillage ; -1 si l'uniforme est absent.
+     */
     struct ToyLocations {
-        /** @brief uMetallic. */
+        /** @brief Métal de la matière (uMetallic), de 0 à 1. */
         int metallic{-1};
-        /** @brief uRoughness. */
+        /** @brief Rugosité de la matière (uRoughness), de 0 à 1. */
         int roughness{-1};
-        /** @brief uEmissive. */
+        /** @brief Couleur émissive de la matière (uEmissive), multipliée par l'ambiance. */
         int emissive{-1};
-        /** @brief uContactReceive. */
+        /** @brief Réception des ombres de contact (uContactReceive) : 1 au sol, 0 véhicules. */
         int contactReceive{-1};
     };
 
@@ -354,6 +344,16 @@ private:
      * @return Aucun (void).
      */
     void uploadSceneUniforms();
+
+    /**
+     * @brief Dessine une primitive générée, mise à l'échelle et placée, éclairée et mate.
+     * @param mesh Maillage unitaire (plan ou boîte) ; rien n'est dessiné s'il n'est pas chargé.
+     * @param center Centre de la primitive, en unités du monde.
+     * @param size Facteurs d'échelle selon X, Y et Z, en unités du monde.
+     * @param color Couleur de base opaque.
+     * @return Aucun (void).
+     */
+    void drawPrimitive(const Mesh &mesh, Vector3 center, Vector3 size, Color color);
 
     /**
      * @brief Dessine un maillage avec un matériau en fixant ses uniformes de matière.
@@ -418,7 +418,7 @@ private:
     Mesh unitCube_{};
     /** @brief Matériau par défaut réutilisé pour les primitives générées. */
     Material primitiveMaterial_{};
-    /** @brief Passe en cours. */
+    /** @brief Passe ouverte (ombre, scène ou aucune), qui choisit le shader de drawModel. */
     Pass pass_{Pass::None};
     /** @brief Caméra de l'image en cours. */
     Camera3D camera_{};

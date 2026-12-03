@@ -5,9 +5,9 @@
 #pragma once
 
 #include "platform/common/services.hpp"
-#include "railway/bridges.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
+#include "rendering/draw_world.hpp"
 #include "rendering/loading_screen.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
@@ -26,24 +26,8 @@
 #include <string_view>
 #include <vector>
 
-/** @brief Backend initial de présentation. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
-
-/**
- * @brief Modèles du pont (P6.F) d'un style d'ouvrage, résolus dans le cache ; un modèle absent
- *        (nullptr) n'est pas dessiné.
- */
-struct BridgeModels {
-    /**
-     * @brief Travées ou panneaux, indexés par BridgeDeckKind puis par TrussPanel : le bois a la
-     *        même travée pour les quatre panneaux, le treillis un panneau par cas.
-     */
-    std::array<std::array<const Model *, 4>, railway::kBridgeDeckModels.size()> decks{};
-    /** @brief Extrémité posée hors du pont à chaque port d'about (bois seulement). */
-    const Model *end{};
-    /** @brief Éléments de pile, dans l'ordre de PierElement. */
-    std::array<const Model *, railway::kPierElementCount> pier{};
-};
 
 /** @brief Possède la fenêtre Raylib et affiche les données de présentation du socle. */
 class RaylibRenderer final : public IRenderer {
@@ -141,15 +125,20 @@ public:
     void idle() noexcept;
 
     /**
-     * @brief Dessine la scène puis la barre d'outils et son info-bulle traduite.
+     * @brief Dessine la scène par la chaîne « jouet » (ou en rendu plat de repli), puis
+     *        l'interface 2D nette par-dessus : marqueur, rectangle de sélection, barre d'outils,
+     *        compteur de vitesse, horloge du ciel, info-bulle, menu Options, message bref et
+     *        écran de chargement ; en contemplation, seulement le voile du fondu et l'écran de
+     *        chargement.
      * @param frame Données de présentation de l'image.
      * @return Aucun (void).
      */
     void draw(const RenderFrame &frame) override;
 
     /**
-     * @brief Change l'ambiance et la qualité du rendu choisies dans le menu Options.
-     * @param settings Ambiance et niveau de qualité à appliquer, y compris avant open().
+     * @brief Change les réglages de rendu choisis dans le menu Options.
+     * @param settings Ambiance, niveau de qualité et flou de profondeur à appliquer, y compris
+     *        avant open().
      * @return Aucun (void).
      */
     void applyRenderSettings(const RenderSettings &settings) override;
@@ -157,22 +146,16 @@ public:
     /**
      * @brief Consulte les réglages de rendu actifs pour la session.
      * @param none Aucun paramètre.
-     * @return Ambiance et niveau de qualité actifs (défaut de la plateforme après open()).
+     * @return Ambiance, niveau de qualité et flou de profondeur actifs (défaut de la plateforme
+     *         après open()).
      */
     [[nodiscard]] std::optional<RenderSettings> activeRenderSettings() const override;
-
-    /**
-     * @brief Consulte les réglages de rendu actifs.
-     * @param none Aucun paramètre.
-     * @return Ambiance et niveau de qualité.
-     */
-    [[nodiscard]] const RenderSettings &renderSettings() const noexcept;
 
 private:
     /**
      * @brief Charge les modèles statiques indiqués par le catalogue distribué.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Vrai si chaque définition du petit catalogue possède un modèle utilisable.
+     * @return Vrai si chaque pièce du catalogue possède un modèle utilisable.
      */
     bool loadRailModels(std::string_view applicationDirectory);
 
@@ -188,10 +171,11 @@ private:
                          const railway::CatalogPiece &piece);
 
     /**
-     * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté ; puis
-     *        les voitures des routes (P8.A3), facultatives.
+     * @brief Charge les modèles du matériel roulant : locomotive, wagon, bogie et essieu monté ;
+     *        puis les voitures des routes (P8.A3), facultatives.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Vrai si les trois modèles sont chargés ; sinon le cache ferroviaire est libéré.
+     * @return Vrai si les quatre modèles du matériel roulant sont chargés ; sinon tout le cache
+     *         ferroviaire est libéré.
      */
     bool loadRollingStockModels(std::string_view applicationDirectory);
 
@@ -276,7 +260,8 @@ private:
 
     /**
      * @brief Lit les réglages de développement : TINYTRACKS_AMBIENCE (afternoon, morning,
-     *        evening), TINYTRACKS_RENDER_QUALITY (high, medium, low) et TINYTRACKS_FRAME_STATS=1.
+     *        evening, night, cycle), TINYTRACKS_RENDER_QUALITY (high, medium, low) et
+     *        TINYTRACKS_FRAME_STATS=1.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -290,7 +275,8 @@ private:
     void cacheBodyBounds(const std::string &id);
 
     /**
-     * @brief Crée la texture des halos lumineux : dégradé radial gaussien blanc.
+     * @brief Crée la texture de dégradé radial gaussien blanc des halos des ampoules, des flocons
+     *        et des gouttelettes.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -370,7 +356,10 @@ private:
     bool fontReady_{};
     /** @brief Vignettes des pièces, indexées par identifiant catalogue, possédées ici. */
     std::map<std::string, RenderTexture2D, std::less<>> thumbnails_;
-    /** @brief Texture du halo doux des ampoules (dégradé radial), créée à l'ouverture. */
+    /**
+     * @brief Texture de dégradé radial blanc des halos des ampoules, des flocons et des
+     *        gouttelettes, créée à l'ouverture.
+     */
     Texture2D glowTexture_{};
     /** @brief Animation de l'écran de chargement, dessinée jusqu'à la fin de son fondu. */
     LoadingAnimation loading_;
@@ -378,7 +367,10 @@ private:
     Texture2D snowTracksTexture_{};
     /** @brief Boîtes englobantes locales des caisses, pour leurs ombres de contact. */
     std::map<std::string, BoundingBox, std::less<>> bodyBounds_;
-    /** @brief Réglages de rendu ; défaut de la plateforme appliqué à open() s'ils sont libres. */
+    /**
+     * @brief Réglages de rendu (ambiance, qualité, flou de profondeur) ; défaut de la plateforme
+     *        appliqué à open() s'ils sont libres.
+     */
     RenderSettings renderSettings_{};
     /** @brief Affectations du clavier lues par sampleInput. */
     settings::KeyBindings bindings_{};

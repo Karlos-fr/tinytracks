@@ -1,6 +1,7 @@
 /**
  * @file flat_board.hpp
- * @brief Définit les limites du plateau plat initial du jeu.
+ * @brief Définit le plateau carré de jeu (128 unités de côté) et le test d'appartenance d'une
+ *        position.
  */
 #pragma once
 
@@ -8,10 +9,10 @@
 
 #include <cmath>
 
-/** @brief Données logiques du monde jouable. */
-namespace tinytracks::world {
+/** @brief Types et outils fondamentaux du jeu, sans dépendance au moteur ni aux autres modules. */
+namespace tinytracks::core {
 
-/** @brief Plateau carré provisoire centré sur l'origine et exprimé en unités du monde. */
+/** @brief Plateau carré de jeu (128 × 128 unités), centré sur l'origine du repère X/Z. */
 struct FlatBoard {
     /** @brief Longueur d'un côté du plateau en unités du monde. */
     static constexpr double kSize{128.0};
@@ -30,4 +31,4 @@ struct FlatBoard {
     }
 };
 
-} // namespace tinytracks::world
+} // namespace tinytracks::core

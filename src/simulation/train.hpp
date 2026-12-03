@@ -1,6 +1,7 @@
 /**
  * @file train.hpp
- * @brief Déclare le curseur de voie, son avance sur le graphe et la locomotive simulée.
+ * @brief Déclare le curseur de voie, son avance sur le graphe et le train simulé (locomotive et
+ *        wagons).
  */
 #pragma once
 
@@ -21,7 +22,7 @@
 #include <string_view>
 #include <vector>
 
-/** @brief État logique du jeu avancé indépendamment du rendu. */
+/** @brief Simulation à pas fixes du train et de la circulation, indépendante du rendu. */
 namespace tinytracks::simulation {
 
 /**
@@ -121,9 +122,9 @@ struct AdvanceResult {
 
 /** @brief Position 3D et direction dans le monde, sur l'axe de la voie. */
 struct WorldPose {
-    /** @brief Abscisse monde. */
+    /** @brief Abscisse X du point de l'axe de voie, en unités de monde. */
     double x{};
-    /** @brief Ordonnée monde. */
+    /** @brief Ordonnée Z du point de l'axe de voie, en unités de monde. */
     double z{};
     /** @brief Cap en radians, horaire depuis -Z : direction (sin angle, -cos angle). */
     double angle{};
@@ -146,11 +147,11 @@ struct TrainPlacement {
     WorldPose rearBogie;
 };
 
-/** @brief Motifs de refus de pose de la locomotive. */
+/** @brief Motifs de refus de pose du train. */
 enum class TrainPlacementError : std::uint8_t {
     /** @brief Le rail demandé n'existe pas ou son type est inconnu. */
     UnknownRail,
-    /** @brief La voie ne peut pas contenir la locomotive à partir de ce rail. */
+    /** @brief La voie ne peut pas contenir la locomotive et ses wagons à partir de ce rail. */
     TrackTooShort,
 };
 
@@ -282,7 +283,7 @@ public:
     void stop() noexcept;
 
     /**
-     * @brief Avance la locomotive d'un pas de temps.
+     * @brief Avance le train (locomotive et wagons) d'un pas de temps.
      * @param dt Durée du pas en secondes, finie et positive ou nulle.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
@@ -378,7 +379,8 @@ public:
                                                             double behind, double ahead) const;
 
     /**
-     * @brief Expose les routes couvertes par la locomotive à la fin du dernier pas.
+     * @brief Expose les routes couvertes par le train, d'un tampon à l'autre, à la fin du
+     *        dernier pas.
      * @param none Aucun paramètre.
      * @return Routes sans doublon, de l'arrière vers l'avant.
      */
@@ -406,14 +408,14 @@ public:
     [[nodiscard]] const TrackCursor &cursor() const noexcept;
 
     /**
-     * @brief Retourne la distance totale parcourue, sans signe.
+     * @brief Retourne la distance totale parcourue, sans signe ; sert à l'inspection (tests).
      * @param none Aucun paramètre.
      * @return Somme des déplacements en unités de monde.
      */
     [[nodiscard]] double odometer() const noexcept;
 
     /**
-     * @brief Retourne l'angle de roulis des roues.
+     * @brief Retourne l'angle de roulis des roues ; sert à l'inspection (tests).
      * @param none Aucun paramètre.
      * @return Distance signée parcourue vers l'avant divisée par kWheelRadius, dans [0, 2 pi).
      */

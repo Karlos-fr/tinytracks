@@ -2,11 +2,11 @@
  * @file flat_normals.hpp
  * @brief Calcule des normales plates (une par triangle) pour les maillages qui n'en ont pas.
  *
- * Les GLB du matériel roulant, produits par trimesh, ne contiennent que les positions ; le rendu
- * plat d'avant P5.A s'en passait, l'éclairage stylisé non. Les triangles sont « dés-indexés »
- * (trois sommets propres par triangle) et reçoivent la normale de leur face, d'où des facettes
- * nettes cohérentes avec des pièces moulées. Correctif de chargement provisoire : l'export des
- * normales par les générateurs de art/ sera traité séparément. Calcul pur, sans Raylib.
+ * Les GLB versionnés du jeu exportent leurs normales ; ce calcul sert aux modèles qui n'en ont
+ * pas, comme le prototype facultatif pastel.glb, car l'éclairage stylisé en exige et glTF 2.0
+ * impose alors des normales plates. Les triangles sont « dés-indexés » (trois sommets propres
+ * par triangle) et reçoivent la normale de leur face, d'où des facettes nettes cohérentes avec
+ * des pièces moulées. Calcul pur, sans Raylib.
  */
 #pragma once
 
@@ -15,7 +15,7 @@
 #include <span>
 #include <vector>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Triangles indépendants : trois sommets par triangle, chacun avec sa normale. */

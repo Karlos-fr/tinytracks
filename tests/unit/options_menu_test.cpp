@@ -237,7 +237,7 @@ void testLayout() {
     require(inside(layout.panel, Rect{0.0, 0.0, kDesktop.width, kDesktop.height}),
             "panel inside viewport");
     require(layout.panel.width < 640.0, "single column panel is compact");
-    require(layout.languageCount == 3, "three languages without pseudo");
+    require(layout.dropdownEntryCounts[0] == 3, "three languages without pseudo");
     require(inside(layout.close, layout.panel) && inside(layout.resetKeys, layout.panel) &&
                 inside(layout.notice, layout.panel) && inside(layout.title, layout.panel),
             "buttons inside panel");
@@ -277,25 +277,27 @@ void testLayout() {
                     !overlaps(layout.dropdownFields[index], layout.dropdownFields[index - 1]),
                 "graphics rows stacked");
     }
-    for (std::size_t index = 0; index < layout.languageCount; ++index) {
-        require(inside(layout.languageChips[index], layout.dropdownLists[0]), "entries in list");
+    for (std::size_t index = 0; index < layout.dropdownEntryCounts[0]; ++index) {
+        require(inside(layout.dropdownEntries[0][index], layout.dropdownLists[0]),
+                "entries in list");
         if (index > 0) {
-            require(!overlaps(layout.languageChips[index - 1], layout.languageChips[index]) &&
-                        layout.languageChips[index].y > layout.languageChips[index - 1].y,
-                    "language entries stacked");
+            require(
+                !overlaps(layout.dropdownEntries[0][index - 1], layout.dropdownEntries[0][index]) &&
+                    layout.dropdownEntries[0][index].y > layout.dropdownEntries[0][index - 1].y,
+                "language entries stacked");
         }
     }
     const auto &blurRow = layout.sectionRows[static_cast<std::size_t>(OptionsSection::DepthBlur)];
     const auto &styleRow = layout.sectionRows[static_cast<std::size_t>(OptionsSection::Structures)];
-    require(inside(layout.depthBlurChips[0], blurRow) && blurRow.y > styleRow.y &&
-                layout.depthBlurChips[0].x + layout.depthBlurChips[0].width >
+    require(inside(layout.depthBlurSwitch, blurRow) && blurRow.y > styleRow.y &&
+                layout.depthBlurSwitch.x + layout.depthBlurSwitch.width >
                     layout.dropdownFields[1].x + layout.dropdownFields[1].width - 1e-9,
             "blur switch right-aligned on the last row");
-    require(inside(layout.structureChips[0], styleRow) &&
-                inside(layout.structureChips[1], styleRow) &&
-                !overlaps(layout.structureChips[0], layout.structureChips[1]) &&
-                std::abs(layout.structureChips[0].x + layout.structureChips[0].width -
-                         layout.structureChips[1].x) < 1e-9,
+    require(inside(layout.structureSegments[0], styleRow) &&
+                inside(layout.structureSegments[1], styleRow) &&
+                !overlaps(layout.structureSegments[0], layout.structureSegments[1]) &&
+                std::abs(layout.structureSegments[0].x + layout.structureSegments[0].width -
+                         layout.structureSegments[1].x) < 1e-9,
             "two adjacent style segments");
     for (std::size_t action = 0; action < tinytracks::settings::kActionCount; ++action) {
         const auto &slots = layout.bindingSlots[action];
@@ -314,7 +316,7 @@ void testLayout() {
             "keys tab has no section header");
 
     const auto narrow = makeOptionsMenuLayout({800.0, 600.0}, true);
-    require(narrow.visible && narrow.languageCount == 4, "narrow scale and pseudo chip");
+    require(narrow.visible && narrow.dropdownEntryCounts[0] == 4, "narrow scale and pseudo entry");
     require(inside(narrow.panel, Rect{0.0, 0.0, 800.0, 600.0}), "narrow panel fits");
     const auto small = makeOptionsMenuLayout({640.0, 480.0}, false);
     require(small.visible && small.scale < 1.0 && inside(small.panel, Rect{0.0, 0.0, 640.0, 480.0}),
@@ -360,6 +362,15 @@ void testOpenClose() {
     openFully(menu, settings);
     const auto outside = click(menu, settings, {5.0, 5.0});
     require(outside.closed && !menu.isOpen(), "click outside closes");
+
+    // Onglet Général, plus court : un clic sous le panneau dessiné, mais dans le panneau
+    // maximal de l'onglet Touches, est un clic extérieur.
+    openFully(menu, settings);
+    const auto &opened = menu.view().layout;
+    const double below = opened.panel.y + opened.tabPanelHeights[0] + 10.0;
+    require(below < opened.panel.y + opened.panel.height, "general panel shorter than keys");
+    const auto under = click(menu, settings, {opened.panel.center().x, below});
+    require(under.closed && !menu.isOpen(), "click below the drawn panel closes");
 
     openFully(menu, settings);
     const auto shrink = menu.update(settings, {}, {150.0, 100.0}, kFrame);
@@ -463,14 +474,14 @@ void testKeyboard() {
     // Entrée déplie la liste sur la valeur courante ; haut et bas parcourent, Entrée choisit.
     static_cast<void>(press(menu, settings, Key::Enter));
     require(menu.view().dropdown == OptionsDropdown::Language &&
-                itemView(menu.view(), {OptionsItemKind::Language, 1, 0}).focused &&
-                itemView(menu.view(), {OptionsItemKind::Language, 1, 0}).selected &&
+                itemView(menu.view(), {OptionsItemKind::DropdownEntry, 0, 1}).focused &&
+                itemView(menu.view(), {OptionsItemKind::DropdownEntry, 0, 1}).selected &&
                 itemView(menu.view(), languageField).selected,
             "enter unfolds the list on the current language");
     static_cast<void>(press(menu, settings, Key::Down));
     static_cast<void>(press(menu, settings, Key::Down));
     static_cast<void>(press(menu, settings, Key::Down));
-    require(itemView(menu.view(), {OptionsItemKind::Language, 2, 0}).focused,
+    require(itemView(menu.view(), {OptionsItemKind::DropdownEntry, 0, 2}).focused,
             "down is clamped to the last language");
     static_cast<void>(press(menu, settings, Key::Up));
     require(!press(menu, settings, Key::Enter).changed && !menu.view().dropdown,
@@ -502,7 +513,7 @@ void testKeyboard() {
             "right switches to graphics");
     require(!isShown(menu.view(), languageField) &&
                 isShown(menu.view(), {OptionsItemKind::Dropdown, 1, 0}) &&
-                !isShown(menu.view(), {OptionsItemKind::Ambience, 0, 0}),
+                !isShown(menu.view(), {OptionsItemKind::DropdownEntry, 1, 0}),
             "only the graphics fields are shown, lists folded");
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Dropdown, 1, 0}).focused,
@@ -523,8 +534,8 @@ void testKeyboard() {
     static_cast<void>(press(menu, settings, Key::Down));
     static_cast<void>(press(menu, settings, Key::Enter));
     require(menu.view().dropdown == OptionsDropdown::DayLength &&
-                itemView(menu.view(), {OptionsItemKind::DayLength, 1, 0}).focused &&
-                itemView(menu.view(), {OptionsItemKind::DayLength, 1, 0}).selected,
+                itemView(menu.view(), {OptionsItemKind::DropdownEntry, 2, 1}).focused &&
+                itemView(menu.view(), {OptionsItemKind::DropdownEntry, 2, 1}).selected,
             "day length list, ten minutes by default");
     static_cast<void>(press(menu, settings, Key::Down));
     const auto longer = press(menu, settings, Key::Enter);
@@ -674,7 +685,7 @@ void testTabs() {
 
     // Un élément d'un autre onglet n'est pas cliquable : à sa place, rien ne change.
     const Settings before = settings;
-    static_cast<void>(click(menu, settings, layout.depthBlurChips[0].center()));
+    static_cast<void>(click(menu, settings, layout.depthBlurSwitch.center()));
     require(settings.depthBlur == before.depthBlur, "hidden blur switch not clickable");
     menu.close();
     settle(menu, settings);
@@ -716,7 +727,7 @@ void testTabs() {
     const OptionsItem ambienceField{OptionsItemKind::Dropdown, 1, 0};
     static_cast<void>(clickItem(menu, settings, ambienceField));
     require(view.dropdown == OptionsDropdown::Ambience &&
-                isShown(view, {OptionsItemKind::Ambience, 4, 0}),
+                isShown(view, {OptionsItemKind::DropdownEntry, 1, 4}),
             "click unfolds the ambience list");
     double tallest = 0.0;
     for (int frame = 0; frame < 30; ++frame) {
@@ -725,7 +736,7 @@ void testTabs() {
     }
     require(tallest > 1.0 && std::abs(view.dropdownProgress - 1.0) < 1e-9,
             "the list unfolds with a little bounce");
-    const auto night = clickItem(menu, settings, {OptionsItemKind::Ambience, 4, 0});
+    const auto night = clickItem(menu, settings, {OptionsItemKind::DropdownEntry, 1, 4});
     require(night.changed && settings.ambience == tinytracks::settings::Ambience::Night &&
                 !view.dropdown,
             "click on an entry selects it and folds the list");
@@ -746,7 +757,7 @@ void testTabs() {
     static_cast<void>(press(menu, settings, Key::Escape));
     clickTab(menu, settings, OptionsTab::General);
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 0, 0}));
-    const auto english = clickItem(menu, settings, {OptionsItemKind::Language, 2, 0});
+    const auto english = clickItem(menu, settings, {OptionsItemKind::DropdownEntry, 0, 2});
     require(english.languageChanged &&
                 settings.language == tinytracks::settings::LanguagePreference::English,
             "click on English in the language list");
@@ -772,7 +783,7 @@ void testMouseAndCapture() {
                 itemView(menu.view(), qualityField).scale > 1.01,
             "hover grows the field");
     static_cast<void>(clickItem(menu, settings, qualityField));
-    const OptionsItem low{OptionsItemKind::Quality, 2, 0};
+    const OptionsItem low{OptionsItemKind::DropdownEntry, 4, 2};
     OptionsMenuInput hover{};
     hover.pointer = optionsItemBounds(menu.view().layout, low).center();
     static_cast<void>(menu.update(settings, hover, kDesktop, kFrame));
@@ -800,11 +811,12 @@ void testMouseAndCapture() {
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 1, 0}));
     OptionsMenuInput down{};
     down.pointer =
-        optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 1, 0}).center();
+        optionsItemBounds(menu.view().layout, {OptionsItemKind::DropdownEntry, 1, 1}).center();
     down.pressed = true;
     static_cast<void>(menu.update(settings, down, kDesktop, kFrame));
     OptionsMenuInput up{};
-    up.pointer = optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 2, 0}).center();
+    up.pointer =
+        optionsItemBounds(menu.view().layout, {OptionsItemKind::DropdownEntry, 1, 2}).center();
     up.released = true;
     require(!menu.update(settings, up, kDesktop, kFrame).changed &&
                 settings.ambience == ambienceBefore,
@@ -1032,7 +1044,7 @@ void testComposedText() {
             "French tab names");
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 0, 0}));
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
-    require(label({OptionsItemKind::Language, 1, 0}) == "Français", "language entry");
+    require(label({OptionsItemKind::DropdownEntry, 0, 1}) == "Français", "language entry");
     static_cast<void>(press(menu, settings, Key::Escape));
     clickTab(menu, settings, OptionsTab::Graphics);
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
@@ -1042,16 +1054,16 @@ void testComposedText() {
             "fields show the current ambience, day length and weather");
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 1, 0}));
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
-    require(label({OptionsItemKind::Ambience, 3, 0}) == "Soir", "ambience entry");
+    require(label({OptionsItemKind::DropdownEntry, 1, 3}) == "Soir", "ambience entry");
     static_cast<void>(press(menu, settings, Key::Escape));
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 3, 0}));
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
-    require(label({OptionsItemKind::Weather, 3, 0}) == "Neige", "weather entry");
+    require(label({OptionsItemKind::DropdownEntry, 3, 3}) == "Neige", "weather entry");
     static_cast<void>(press(menu, settings, Key::Escape));
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
     require(label({OptionsItemKind::Structure, 0, 0}) == "Bois et laiton" &&
                 label({OptionsItemKind::Structure, 1, 0}) == "Briques grises",
-            "structure chips");
+            "structure segments");
     require(label({OptionsItemKind::DepthBlur, 0, 0}) == "Activé", "depth blur switch state");
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::DepthBlur, 0, 0}));
     catalogs.setLocale(tinytracks::i18n::Locale::English);

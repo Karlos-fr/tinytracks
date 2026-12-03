@@ -4,10 +4,10 @@
  */
 #include "rail_editor.hpp"
 
+#include "core/flat_board.hpp"
 #include "railway/bridges.hpp"
 #include "railway/route_geometry.hpp"
 #include "railway/supports.hpp"
-#include "world/flat_board.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -68,19 +68,6 @@ bool samePorts(std::span<const tinytracks::railway::RailPort> first,
                        tinytracks::railway::kJoinTolerance;
         });
     });
-}
-
-/**
- * @brief Recherche une définition par identifiant.
- * @param catalog Catalogue à parcourir.
- * @param id Identifiant stable demandé.
- * @return Pointeur non propriétaire ou nullptr.
- */
-const tinytracks::railway::CatalogPiece *findPiece(const tinytracks::railway::RailCatalog &catalog,
-                                                   std::string_view id) {
-    const auto found =
-        std::ranges::find(catalog.pieces, id, &tinytracks::railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
 }
 
 /**
@@ -188,7 +175,7 @@ bool occupied(const tinytracks::railway::RailCatalog &catalog,
         if (other.id == owner) {
             continue;
         }
-        const auto *piece = findPiece(catalog, other.type.value);
+        const auto *piece = findCatalogPiece(catalog, other.type.value);
         if (piece == nullptr) {
             continue;
         }
@@ -218,9 +205,9 @@ constexpr double kStackTolerance{1e-9};
 
 /** @brief Intervalle d'altitudes absolues d'une pièce, en plaques éventuellement fractionnaires. */
 struct AltitudeRange {
-    /** @brief Altitude minimale. */
+    /** @brief Altitude la plus basse de la voie, en plaques ; +infini tant qu'elle est vide. */
     double min{std::numeric_limits<double>::infinity()};
-    /** @brief Altitude maximale. */
+    /** @brief Altitude la plus haute de la voie, en plaques ; -infini tant qu'elle est vide. */
     double max{-std::numeric_limits<double>::infinity()};
 };
 
@@ -357,13 +344,13 @@ bool conflicts(const tinytracks::railway::CatalogPiece &first,
 
 /** @brief Boîte englobante alignée sur les axes d'une empreinte, en unités du monde. */
 struct Bounds {
-    /** @brief Abscisse minimale. */
+    /** @brief Plus petite abscisse X ; +infini pour une boîte vide. */
     double minX{std::numeric_limits<double>::infinity()};
-    /** @brief Ordonnée Z minimale. */
+    /** @brief Plus petite ordonnée Z ; +infini pour une boîte vide. */
     double minZ{std::numeric_limits<double>::infinity()};
-    /** @brief Abscisse maximale. */
+    /** @brief Plus grande abscisse X ; -infini pour une boîte vide. */
     double maxX{-std::numeric_limits<double>::infinity()};
-    /** @brief Ordonnée Z maximale. */
+    /** @brief Plus grande ordonnée Z ; -infini pour une boîte vide. */
     double maxZ{-std::numeric_limits<double>::infinity()};
 };
 
@@ -395,18 +382,6 @@ bool boundsTouch(const Bounds &first, const Bounds &second) noexcept {
 }
 
 /**
- * @brief Recherche un port local dans la définition d'une pièce.
- * @param piece Définition de la pièce.
- * @param id Identifiant local du port.
- * @return Pointeur non propriétaire vers le port, ou nullptr.
- */
-const tinytracks::railway::CatalogPort *findPort(const tinytracks::railway::CatalogPiece &piece,
-                                                 std::string_view id) {
-    const auto found = std::ranges::find(piece.ports, id, &tinytracks::railway::CatalogPort::id);
-    return found == piece.ports.end() ? nullptr : &*found;
-}
-
-/**
  * @brief Positionne un port d'une pièce du groupe à sa pose courante.
  * @param catalog Catalogue partagé contenant les ports.
  * @param moved Poses courantes du groupe.
@@ -422,8 +397,8 @@ positionGroupPort(const tinytracks::railway::RailCatalog &catalog,
     if (rail == moved.end()) {
         return std::nullopt;
     }
-    const auto *piece = findPiece(catalog, rail->type.value);
-    const auto *port = piece == nullptr ? nullptr : findPort(*piece, reference.port);
+    const auto *piece = findCatalogPiece(catalog, rail->type.value);
+    const auto *port = piece == nullptr ? nullptr : findCatalogPort(*piece, reference.port);
     if (port == nullptr) {
         return std::nullopt;
     }
@@ -560,20 +535,15 @@ bool conflicts(const tinytracks::railway::CatalogPiece &first,
  * @param catalog Catalogue partagé contenant ports, routes et empreintes.
  * @param all Pièces fixes (les fixedCount premières) puis pièces modifiées.
  * @param fixedCount Nombre de pièces fixes en tête de all.
- * @param suppress Filtre des supports retirés, vide pour tout garder.
  * @return Premier conflit trouvé, ou absence.
  */
 std::optional<tinytracks::railway::SupportConflict>
 supportConflictIn(const tinytracks::railway::RailCatalog &catalog,
-                  std::span<const tinytracks::railway::PlacedRail> all, std::size_t fixedCount,
-                  const tinytracks::railway::SupportSuppressor &suppress) {
+                  std::span<const tinytracks::railway::PlacedRail> all, std::size_t fixedCount) {
     using namespace tinytracks::railway;
     // Les supports des rails pontés cèdent la place aux piles de leurs ports d'about.
     auto layout = computeBridgeLayout(catalog, all);
-    auto &sites = layout.supports;
-    if (suppress) {
-        std::erase_if(sites, [&suppress](const SupportSite &site) { return suppress(site); });
-    }
+    const auto &sites = layout.supports;
     if (sites.empty() && layout.abutments.empty()) {
         return std::nullopt;
     }
@@ -584,7 +554,7 @@ supportConflictIn(const tinytracks::railway::RailCatalog &catalog,
     polygons.reserve(all.size());
     boxes.reserve(all.size());
     for (const auto &rail : all) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         pieces.push_back(piece);
         polygons.push_back(piece == nullptr ? std::vector<RailPoint>{}
                                             : worldPolygon(*piece, rail.pose));
@@ -649,7 +619,7 @@ supportConflictIn(const tinytracks::railway::RailCatalog &catalog,
 
 } // namespace
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /**
@@ -673,44 +643,6 @@ RailPoint footprintCenter(const CatalogPiece &piece, RailPose pose) {
 }
 
 /**
- * @brief Énumère les ports sans raccord externe situés dans un rayon autour d'un point.
- * @param catalog Catalogue partagé contenant les ports.
- * @param rails Liste actuelle des rails posés.
- * @param network Graphe reconstruit depuis cette même liste ; un port qui y figure dans une arête
- *        externe est considéré comme raccordé.
- * @param point Point X/Z du pointeur, en unités du monde.
- * @param radius Rayon de recherche en unités du monde.
- * @return Ports libres triés par distance croissante, puis par ordre de pose et de catalogue.
- */
-std::vector<FreePort> findFreePorts(const RailCatalog &catalog, const PlacedRailList &rails,
-                                    const RailNetwork &network, RailPoint point, double radius) {
-    std::vector<FreePort> result;
-    if (!bounded(point, kPoseLimit) || !std::isfinite(radius) || radius < 0.0) {
-        return result;
-    }
-    for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
-        if (piece == nullptr) {
-            continue;
-        }
-        for (const auto &port : piece->ports) {
-            const auto geometry = positionPort(port.geometry, rail.pose);
-            if (!geometry) {
-                continue;
-            }
-            const double distance =
-                std::hypot(geometry->point.x - point.x, geometry->point.z - point.z);
-            if (distance <= radius && !externallyLinked(network, rail.id, port.id)) {
-                result.push_back({{rail.id, port.id}, *geometry, distance});
-            }
-        }
-    }
-    // Tri stable : à distance égale, l'ordre de pose puis celui du catalogue départagent.
-    std::ranges::stable_sort(result, {}, &FreePort::distance);
-    return result;
-}
-
-/**
  * @brief Énumère les ports sans raccord externe proches du pointeur, chacun mesuré à sa hauteur.
  * @param catalog Catalogue partagé contenant les ports.
  * @param rails Liste actuelle des rails posés.
@@ -729,7 +661,7 @@ std::vector<FreePort> findFreePortsAlong(const RailCatalog &catalog, const Place
         return result;
     }
     for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr) {
             continue;
         }
@@ -769,7 +701,7 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
                                         const FreePort &target) {
     std::vector<MagnetOption> result;
     std::vector<std::vector<RailPort>> accepted;
-    const auto *piece = findPiece(catalog, type.value);
+    const auto *piece = findCatalogPiece(catalog, type.value);
     if (piece == nullptr) {
         return result;
     }
@@ -780,7 +712,7 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
         }
         const core::Vec3 pivot{static_cast<double>(pose->x) / kPoseScale, 0.0,
                                static_cast<double>(pose->z) / kPoseScale};
-        if (!world::FlatBoard::contains(pivot)) {
+        if (!core::FlatBoard::contains(pivot)) {
             continue;
         }
         // Chaque port de la variante doit rencontrer au plus un port, lui-même encore libre :
@@ -796,7 +728,7 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
             placedPorts.push_back(*absolute);
             unsigned meetings = 0;
             for (const auto &rail : rails.rails()) {
-                const auto *existing = findPiece(catalog, rail.type.value);
+                const auto *existing = findCatalogPiece(catalog, rail.type.value);
                 if (existing == nullptr) {
                     continue;
                 }
@@ -825,7 +757,7 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
         const auto polygon = worldPolygon(*piece, *pose);
         const bool overlapping = std::ranges::any_of(
             rails.rails(), [&catalog, &polygon, piece, &pose](const PlacedRail &rail) {
-                const auto *existing = findPiece(catalog, rail.type.value);
+                const auto *existing = findCatalogPiece(catalog, rail.type.value);
                 const PlacedRail candidate{{}, {}, *pose, false};
                 return existing != nullptr && conflicts(*piece, candidate, polygon, *existing, rail,
                                                         worldPolygon(*existing, rail.pose));
@@ -854,7 +786,7 @@ std::vector<MagnetOption> magnetOptions(const RailCatalog &catalog, const Placed
 int preferredClimb(const RailCatalog &catalog, const PlacedRailList &rails,
                    const FreePort &target) {
     const auto *owner = rails.find(target.reference.rail);
-    const auto *piece = owner == nullptr ? nullptr : findPiece(catalog, owner->type.value);
+    const auto *piece = owner == nullptr ? nullptr : findCatalogPiece(catalog, owner->type.value);
     if (piece != nullptr) {
         for (const auto &route : piece->routes) {
             // Dénivelé parcouru en arrivant sur le port visé par cette route.
@@ -898,7 +830,7 @@ std::size_t defaultMagnetVariant(const RailCatalog &catalog, const PlacedRailLis
             nearest = index;
         }
     }
-    const auto *piece = findPiece(catalog, type.value);
+    const auto *piece = findCatalogPiece(catalog, type.value);
     if (piece == nullptr || flatPiece(*piece)) {
         return nearest;
     }
@@ -936,13 +868,13 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
                                                                   const PlacedRailList &rails,
                                                                   const core::TypeId &type,
                                                                   RailPose desired) {
-    const auto *piece = findPiece(catalog, type.value);
+    const auto *piece = findCatalogPiece(catalog, type.value);
     if (piece == nullptr) {
         return std::unexpected(RailEditError::UnknownType);
     }
     const RailPoint pivot{static_cast<double>(desired.x) / kPoseScale,
                           static_cast<double>(desired.z) / kPoseScale};
-    if (!posable(*piece, desired) || !world::FlatBoard::contains({pivot.x, 0.0, pivot.z})) {
+    if (!posable(*piece, desired) || !core::FlatBoard::contains({pivot.x, 0.0, pivot.z})) {
         return std::unexpected(RailEditError::InvalidPose);
     }
     std::optional<PlacementCandidate> best;
@@ -950,7 +882,7 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
     std::int64_t bestClimb = std::numeric_limits<std::int64_t>::max();
     bool nearby = false;
     for (const auto &rail : rails.rails()) {
-        const auto *existing = findPiece(catalog, rail.type.value);
+        const auto *existing = findCatalogPiece(catalog, rail.type.value);
         if (existing == nullptr) {
             continue;
         }
@@ -1000,7 +932,7 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
         if (result.snappedTo == rail.id) {
             continue;
         }
-        const auto *existing = findPiece(catalog, rail.type.value);
+        const auto *existing = findCatalogPiece(catalog, rail.type.value);
         const PlacedRail placedCandidate{{}, type, result.pose, false};
         if (existing && conflicts(*piece, placedCandidate, candidate, *existing, rail,
                                   worldPolygon(*existing, rail.pose))) {
@@ -1019,13 +951,11 @@ std::expected<PlacementCandidate, RailEditError> preparePlacement(const RailCata
  * @param catalog Catalogue partagé contenant ports, routes et empreintes.
  * @param fixed Pièces immobiles, déjà validées.
  * @param changed Pièces posées, déplacées ou collées (identifiants éventuellement provisoires).
- * @param suppress Filtre des supports retirés (piles d'un futur pont), vide pour tout garder.
  * @return Premier conflit trouvé, ou absence si la pose est permise.
  */
 std::optional<SupportConflict> findSupportConflict(const RailCatalog &catalog,
                                                    std::span<const PlacedRail> fixed,
-                                                   std::span<const PlacedRail> changed,
-                                                   const SupportSuppressor &suppress) {
+                                                   std::span<const PlacedRail> changed) {
     if (changed.empty()) {
         return std::nullopt;
     }
@@ -1033,7 +963,7 @@ std::optional<SupportConflict> findSupportConflict(const RailCatalog &catalog,
     all.reserve(fixed.size() + changed.size());
     all.insert(all.end(), fixed.begin(), fixed.end());
     all.insert(all.end(), changed.begin(), changed.end());
-    return supportConflictIn(catalog, all, fixed.size(), suppress);
+    return supportConflictIn(catalog, all, fixed.size());
 }
 
 /**
@@ -1055,7 +985,7 @@ std::expected<void, BridgeError> checkBridgeChange(const RailCatalog &catalog,
     pieces.reserve(all.size());
     polygons.reserve(all.size());
     for (const auto &rail : all) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         pieces.push_back(piece);
         polygons.push_back(piece == nullptr ? std::vector<RailPoint>{}
                                             : worldPolygon(*piece, rail.pose));
@@ -1078,7 +1008,7 @@ std::expected<void, BridgeError> checkBridgeChange(const RailCatalog &catalog,
             }
         }
     }
-    if (const auto conflict = supportConflictIn(catalog, all, fixed.size(), {})) {
+    if (const auto conflict = supportConflictIn(catalog, all, fixed.size())) {
         return std::unexpected(conflict->pier ? BridgeError::PierConflict
                                               : BridgeError::SupportConflict);
     }
@@ -1155,7 +1085,7 @@ std::optional<RailHit> pickRail(const RailCatalog &catalog, const PlacedRailList
     constexpr int kSlopeIterations{6};
     std::optional<RailHit> found;
     for (auto rail = rails.rails().rbegin(); rail != rails.rails().rend(); ++rail) {
-        const auto *piece = findPiece(catalog, rail->type.value);
+        const auto *piece = findCatalogPiece(catalog, rail->type.value);
         if (piece == nullptr) {
             continue;
         }
@@ -1201,7 +1131,7 @@ std::optional<GroupMoveScene> makeGroupMoveScene(const RailCatalog &catalog,
     GroupMoveScene scene;
     std::vector<GroupedPort> ports;
     for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr) {
             return std::nullopt;
         }
@@ -1239,7 +1169,7 @@ std::optional<GroupMoveScene> makeGroupPasteScene(const RailCatalog &catalog,
     for (std::size_t index = 0; index < group.size(); ++index) {
         const auto &rail = group[index];
         const auto later = group.subspan(index + 1);
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (!rail.id.valid() || piece == nullptr ||
             std::ranges::find(later, rail.id, &PlacedRail::id) != later.end() ||
             !appendScenePorts(*piece, rail, true, ports)) {
@@ -1248,7 +1178,7 @@ std::optional<GroupMoveScene> makeGroupPasteScene(const RailCatalog &catalog,
         scene.group.push_back(rail);
     }
     for (const auto &rail : rails.rails()) {
-        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
         if (piece == nullptr || !appendScenePorts(*piece, rail, false, ports)) {
             return std::nullopt;
         }
@@ -1345,8 +1275,8 @@ std::optional<std::vector<PlacedRail>> snapGroup(const RailCatalog &catalog,
     if (rail == moved.end()) {
         return std::nullopt;
     }
-    const auto *piece = findPiece(catalog, rail->type.value);
-    const auto *port = piece == nullptr ? nullptr : findPort(*piece, groupPort.port);
+    const auto *piece = findCatalogPiece(catalog, rail->type.value);
+    const auto *port = piece == nullptr ? nullptr : findCatalogPort(*piece, groupPort.port);
     if (port == nullptr) {
         return std::nullopt;
     }
@@ -1399,8 +1329,8 @@ bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene
     for (const auto &rail : moved) {
         const core::Vec3 pivot{static_cast<double>(rail.pose.x) / kPoseScale, 0.0,
                                static_cast<double>(rail.pose.z) / kPoseScale};
-        const auto *piece = findPiece(catalog, rail.type.value);
-        if (piece == nullptr || !posable(*piece, rail.pose) || !world::FlatBoard::contains(pivot)) {
+        const auto *piece = findCatalogPiece(catalog, rail.type.value);
+        if (piece == nullptr || !posable(*piece, rail.pose) || !core::FlatBoard::contains(pivot)) {
             return false;
         }
         const auto polygon = worldPolygon(*piece, rail.pose);
@@ -1413,7 +1343,7 @@ bool groupPlacementValid(const RailCatalog &catalog, const GroupMoveScene &scene
                 std::ranges::find(joined, link) != joined.end()) {
                 continue;
             }
-            const auto *otherPiece = findPiece(catalog, other.type.value);
+            const auto *otherPiece = findCatalogPiece(catalog, other.type.value);
             if (otherPiece == nullptr ||
                 conflicts(*piece, rail, polygon, *otherPiece, other, otherPolygon)) {
                 return false;

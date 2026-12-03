@@ -142,7 +142,7 @@ std::optional<std::string> windowsGlyph(Key key) {
 
 } // namespace
 
-/** @brief Contrats et traitements communs aux plateformes. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /**

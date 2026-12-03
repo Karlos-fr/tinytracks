@@ -30,7 +30,8 @@ std::uint32_t littleEndian(const unsigned char *bytes) noexcept {
 }
 
 /**
- * @brief Lit les métadonnées d'un GLB original dans le sous-ensemble supporté.
+ * @brief Lit les métadonnées d'un GLB original dans le sous-ensemble supporté (conteneur, maillages,
+ *        tampon interne, ni textures ni animations).
  * @param path Chemin d'un fichier de confiance, jamais issu d'une sauvegarde importée.
  * @return Document JSON validé superficiellement ou absence de valeur.
  */
@@ -71,25 +72,7 @@ std::optional<nlohmann::json> readMetadata(const std::string &path) {
             return std::nullopt;
         }
     }
-    if (data.contains("materials") && !data["materials"].is_array()) {
-        return std::nullopt;
-    }
-    for (const auto &material : data.value("materials", nlohmann::json::array())) {
-        if (!material.is_object()) {
-            return std::nullopt;
-        }
-        if (material.contains("emissiveFactor")) {
-            const auto &factor = material["emissiveFactor"];
-            if (!factor.is_array() || factor.size() != 3) {
-                return std::nullopt;
-            }
-            for (const auto &value : factor) {
-                if (!value.is_number() || value.get<double>() < 0.0 || value.get<double>() > 1.0) {
-                    return std::nullopt;
-                }
-            }
-        }
-    }
+    // Les matières sont validées par readMaterialFactors au chargement.
     return data;
 }
 
@@ -101,19 +84,7 @@ std::optional<nlohmann::json> readMetadata(const std::string &path) {
 void freeCpuModel(Model &model) noexcept {
     // Structure vérifiée dans UnloadMesh/UnloadModel du commit Raylib épinglé.
     for (int i = 0; i < model.meshCount; ++i) {
-        const auto &mesh = model.meshes[i];
-        MemFree(mesh.vboId);
-        MemFree(mesh.vertices);
-        MemFree(mesh.texcoords);
-        MemFree(mesh.normals);
-        MemFree(mesh.colors);
-        MemFree(mesh.tangents);
-        MemFree(mesh.texcoords2);
-        MemFree(mesh.indices);
-        MemFree(mesh.boneWeights);
-        MemFree(mesh.boneIndices);
-        MemFree(mesh.animVertices);
-        MemFree(mesh.animNormals);
+        tinytracks::rendering::freeMeshCpu(model.meshes[i]);
     }
     for (int i = 0; i < model.materialCount; ++i) {
         MemFree(model.materials[i].maps);
@@ -170,8 +141,29 @@ bool replaceWithFlatNormals(Mesh &mesh) {
 
 } // namespace
 
-/** @brief Implémentation de ressources du backend graphique. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
+
+/**
+ * @brief Libère les allocations CPU d'un maillage sans appeler OpenGL, puis le remet à zéro.
+ * @param mesh Maillage dont les tableaux ont été alloués par Raylib (MemAlloc).
+ * @return Aucun (void).
+ */
+void freeMeshCpu(Mesh &mesh) noexcept {
+    MemFree(mesh.vboId);
+    MemFree(mesh.vertices);
+    MemFree(mesh.texcoords);
+    MemFree(mesh.normals);
+    MemFree(mesh.colors);
+    MemFree(mesh.tangents);
+    MemFree(mesh.texcoords2);
+    MemFree(mesh.indices);
+    MemFree(mesh.boneWeights);
+    MemFree(mesh.boneIndices);
+    MemFree(mesh.animVertices);
+    MemFree(mesh.animNormals);
+    mesh = {};
+}
 
 /**
  * @brief Libère le modèle tant que son contexte reste valide.

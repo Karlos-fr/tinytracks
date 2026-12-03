@@ -7,7 +7,7 @@
 #pragma once
 
 #include "core/geometry.hpp"
-#include "ui/toolbar.hpp"
+#include "ui/rect.hpp"
 
 #include <string>
 

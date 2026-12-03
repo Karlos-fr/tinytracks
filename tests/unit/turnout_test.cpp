@@ -5,7 +5,9 @@
  *        locomotive posée sur la branche non commandée, conservation de l'état
  *        lors des éditions, levier cliquable et ovale de recette.
  */
+#include "core/geometry.hpp"
 #include "editor/editor_controller.hpp"
+#include "editor_helpers.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_editor.hpp"
 #include "railway/turnout_board.hpp"
@@ -31,6 +33,15 @@ namespace {
 
 using namespace tinytracks;
 using testing::requireValue;
+
+/**
+ * @brief Construit le rayon vertical qui vise un point du sol, comme un pointeur vu de dessus.
+ * @param point Point X/Z visé, en unités du monde.
+ * @return Rayon vertical descendant passant par ce point.
+ */
+core::Ray groundRay(railway::RailPoint point) {
+    return core::verticalRay({point.x, 0.0, point.z});
+}
 
 /** @brief Nombre maximal de pas d'une conduite de test (une minute de jeu). */
 constexpr int kMaxSteps = 3600;
@@ -581,8 +592,8 @@ void checkEditing(const railway::RailCatalog &catalog) {
     const auto &definition = piece(catalog, "rail.turnout_r40_left");
     const auto center = railway::footprintCenter(definition, editor.railList().find(turnout)->pose);
     editor.selectRails(std::array{turnout}, false);
-    require(editor.beginMove(center, {}).has_value(), "lift the turnout");
-    editor.updateMove({center.x + 12.0, center.z + 12.0});
+    require(tinytracks::testing::liftAt(editor, center, {}).has_value(), "lift the turnout");
+    tinytracks::testing::dragTo(editor, {center.x + 12.0, center.z + 12.0});
     require(editor.commitMove({}) == editor::MoveOutcome::Placed, "turnout moved");
     const auto *moved = editor.railList().find(turnout);
     require(moved != nullptr && moved->pose.x != junction.track.rails.find(turnout)->pose.x,
@@ -595,7 +606,7 @@ void checkEditing(const railway::RailCatalog &catalog) {
     require(editor.copySelection(), "copy");
     const auto movedCenter = railway::footprintCenter(definition, moved->pose);
     require(editor.beginPaste({movedCenter.x - 20.0, movedCenter.z}), "paste");
-    editor.updateMove({movedCenter.x - 20.0, movedCenter.z});
+    tinytracks::testing::dragTo(editor, {movedCenter.x - 20.0, movedCenter.z});
     require(editor.commitPaste(), "paste committed");
     const auto copy = editor.selection().front();
     require(copy != turnout && editor.railList().find(copy) != nullptr, "copy placed");
@@ -631,14 +642,16 @@ void checkLever(const railway::RailCatalog &catalog) {
             const auto pose = requireValue(railway::makeRailPose({3.0, -2.0}, 0, heading), "pose");
             const auto id = requireValue(rails.add(core::TypeId{definition.id}, pose), "add");
             const auto lever = requireValue(railway::turnoutLeverPoint(definition, pose), "lever");
-            require(railway::turnoutLeverAt(catalog, rails, lever) == id, "click on the lever");
-            require(railway::turnoutLeverAt(catalog, rails, {lever.x + 0.3, lever.z - 0.2}) == id,
+            require(railway::turnoutLeverAlong(catalog, rails, groundRay(lever)) == id,
+                    "click on the lever");
+            require(railway::turnoutLeverAlong(catalog, rails,
+                                               groundRay({lever.x + 0.3, lever.z - 0.2})) == id,
                     "generous lever zone");
             const auto center = railway::footprintCenter(definition, pose);
-            require(!railway::turnoutLeverAt(catalog, rails, center) &&
+            require(!railway::turnoutLeverAlong(catalog, rails, groundRay(center)) &&
                         railway::findRailAt(catalog, rails, center) == id,
                     "click on the piece selects it instead");
-            require(railway::turnoutLeverAt(catalog, rails, center, 5.0) == id,
+            require(railway::turnoutLeverAlong(catalog, rails, groundRay(center), 5.0) == id,
                     "a wider zone (zoomed-out camera) reaches the lever");
         }
     }
@@ -651,8 +664,8 @@ void checkLever(const railway::RailCatalog &catalog) {
     const auto second = requireValue(rails.add(core::TypeId{right.id}, secondPose), "second add");
     const auto firstLever = requireValue(railway::turnoutLeverPoint(right, firstPose), "lever 1");
     const auto secondLever = requireValue(railway::turnoutLeverPoint(right, secondPose), "lever 2");
-    require(railway::turnoutLeverAt(catalog, rails, firstLever, 2.0) == first &&
-                railway::turnoutLeverAt(catalog, rails, secondLever, 2.0) == second,
+    require(railway::turnoutLeverAlong(catalog, rails, groundRay(firstLever), 2.0) == first &&
+                railway::turnoutLeverAlong(catalog, rails, groundRay(secondLever), 2.0) == second,
             "nearest lever wins");
     require(!railway::turnoutLeverPoint(piece(catalog, "rail.straight"), firstPose),
             "fixed rail has no lever");

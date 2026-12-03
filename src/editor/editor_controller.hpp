@@ -1,7 +1,8 @@
 /**
  * @file editor_controller.hpp
  * @brief Déclare le contrôleur d'édition du circuit : palette, aperçu, pose, sélection
- *        multiple et déplacement de groupes.
+ *        multiple, déplacement de groupes, copier-coller, pont ou viaduc et historique
+ *        annuler / rétablir.
  */
 #pragma once
 
@@ -58,20 +59,6 @@ inline constexpr std::array<std::string_view, 27> kPalettePieces{"rail.straight"
                                                                  "road.curve_r104",
                                                                  "road.curve_r120",
                                                                  "road.curve"};
-
-/**
- * @brief Retrouve la position d'un type dans la palette.
- * @param type Identifiant catalogue recherché.
- * @return Index dans kPalettePieces, ou absence si le type n'y figure pas.
- */
-[[nodiscard]] constexpr std::optional<std::size_t> paletteIndexOf(std::string_view type) noexcept {
-    for (std::size_t index = 0; index < kPalettePieces.size(); ++index) {
-        if (kPalettePieces[index] == type) {
-            return index;
-        }
-    }
-    return std::nullopt;
-}
 
 /** @brief Rayon autour du pointeur dans lequel les ports libres sont signalés, en unités. */
 inline constexpr double kFreePortHintRadius{3.0};
@@ -146,7 +133,8 @@ enum class HistoryStep : std::uint8_t {
  *
  * Trois modes de « main pleine » sont exclusifs : pièce de la palette, groupe déplacé et groupe
  * collé. Le déplacement et le collage partagent le même groupe en main (moveGroup, moveSnap,
- * updateMove, rotateMove) ; seul le collage n'a pas de pièce d'origine dans la liste.
+ * updateMoveAlong, rotateMove) ; seul le collage n'a pas de pièce d'origine dans la liste. Le
+ * pointeur est toujours un rayon de visée : core::verticalRay vise un point du sol vu de dessus.
  */
 class EditorController {
 public:
@@ -244,8 +232,8 @@ public:
     [[nodiscard]] bool removalRefused() const noexcept;
 
     /**
-     * @brief Énumère les rails sélectionnés éligibles au pont (droits et courbes R40 à plat, à
-     *        au moins kMinBridgeAltitudePlates).
+     * @brief Énumère les rails sélectionnés éligibles au pont : pièces à plat dont le modèle
+     *        figure dans railway::kBridgeDeckModels, à au moins kMinBridgeAltitudePlates.
      * @param none Aucun paramètre.
      * @return Identifiants dans l'ordre de la sélection.
      */
@@ -273,44 +261,27 @@ public:
     [[nodiscard]] std::expected<BridgeToggle, railway::BridgeError> toggleBridge();
 
     /**
-     * @brief Recalcule l'aperçu de pose sous le pointeur.
-     * @param ground Point du sol sous le pointeur, absent si le pointeur est capturé par l'UI.
-     * @return Aucun (void).
-     */
-    void updatePreview(std::optional<core::Vec3> ground);
-
-    /**
      * @brief Recalcule l'aperçu de pose d'après le rayon de visée du pointeur.
      *
      * Les ports libres sont cherchés chacun dans le plan de son altitude : viser un port en
      * hauteur aimante la pièce en main à ce port, là où il apparaît à l'écran. Sans aimantation,
-     * l'aperçu suit le point du sol visé (pose libre au plateau). updatePreview(ground) équivaut
-     * à cette commande avec un rayon vertical.
+     * l'aperçu suit le point du sol visé (pose libre au plateau).
      * @param pointer Rayon de visée, absent si le pointeur est capturé par l'UI.
      * @return Aucun (void).
      */
     void aimPreview(std::optional<core::Ray> pointer);
 
     /**
-     * @brief Applique un tap : pose de l'aperçu valide, ou sélection du rail touché.
+     * @brief Applique un tap visé par un rayon : pose de l'aperçu valide, ou sélection de la
+     *        pièce la plus proche de la caméra le long du rayon (pickRail).
      *
      * En mode sélection, un tap simple sélectionne la seule pièce touchée, ou vide la sélection
      * sur le sol vide ; avec toggle (Maj), la pièce touchée est ajoutée ou retirée et un tap sur
      * le sol vide ne change rien.
-     * @param ground Point du sol touché, absent hors du plateau visible.
-     * @param toggle Vrai pour ajouter ou retirer la pièce touchée de la sélection.
-     * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
-     * @pre updatePreview a été appelé pour la même image.
-     */
-    [[nodiscard]] bool tap(std::optional<core::Vec3> ground, bool toggle = false);
-
-    /**
-     * @brief Applique un tap visé par un rayon : pose de l'aperçu, ou sélection de la pièce la
-     *        plus proche de la caméra le long du rayon (pickRail).
      * @param pointer Rayon de visée, absent hors du plateau visible.
      * @param toggle Vrai pour ajouter ou retirer la pièce touchée de la sélection.
      * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
-     * @pre aimPreview ou updatePreview a été appelé pour la même image.
+     * @pre aimPreview a été appelé pour la même image.
      */
     [[nodiscard]] bool tapAlong(std::optional<core::Ray> pointer, bool toggle = false);
 
@@ -323,20 +294,6 @@ public:
     void selectRails(std::span<const core::InstanceId> ids, bool additive);
 
     /**
-     * @brief Vide la sélection.
-     * @param none Aucun paramètre.
-     * @return Aucun (void).
-     */
-    void clearSelection() noexcept;
-
-    /**
-     * @brief Recherche la pièce posée sous un point du sol.
-     * @param point Point X/Z en unités du monde.
-     * @return Dernière pièce dont l'empreinte contient le point, ou absence.
-     */
-    [[nodiscard]] std::optional<core::InstanceId> railAt(railway::RailPoint point) const;
-
-    /**
      * @brief Recherche la pièce posée visée par un rayon, à la hauteur de sa voie.
      * @param pointer Rayon de visée du pointeur.
      * @return Pièce la plus proche de la caméra et point touché, ou absence.
@@ -344,21 +301,11 @@ public:
     [[nodiscard]] std::optional<railway::RailHit> railAlong(const core::Ray &pointer) const;
 
     /**
-     * @brief Soulève la sélection pour la déplacer, à partir d'un point saisi sur une pièce.
-     *
-     * Si la pièce saisie n'est pas sélectionnée, elle devient la sélection. Le soulèvement est
-     * refusé, sans rien déplacer, si une pièce du groupe porte la locomotive.
-     * @param grab Point du sol saisi, sur une pièce, en unités du monde.
-     * @param locked Pièces qui portent la locomotive et ne peuvent pas être soulevées.
-     * @return Succès (le glissement commence) ou motif du refus.
-     */
-    [[nodiscard]] std::expected<void, MoveRefusal>
-    beginMove(railway::RailPoint grab, std::span<const core::InstanceId> locked);
-
-    /**
      * @brief Soulève la sélection à partir de la pièce visée par un rayon (pickRail).
      *
-     * Le point saisi est pris sur la voie, à sa hauteur ; pendant le glissement, updateMoveAlong
+     * Si la pièce saisie n'est pas sélectionnée, elle devient la sélection. Le soulèvement est
+     * refusé, sans rien déplacer, si une pièce du groupe porte la locomotive. Le point saisi est
+     * pris sur la voie, à sa hauteur ; pendant le glissement, updateMoveAlong
      * suit le pointeur dans ce même plan horizontal, si bien que le groupe reste sous le curseur
      * même en hauteur.
      * @param pointer Rayon de visée de l'appui.
@@ -369,21 +316,11 @@ public:
     beginMoveAlong(const core::Ray &pointer, std::span<const core::InstanceId> locked);
 
     /**
-     * @brief Fait suivre le pointeur au groupe soulevé, puis l'aimante et valide sa pose.
-     *
-     * Le point saisi suit le pointeur rigidement. Parmi les paires (port libre du groupe, port
-     * libre du reste du circuit) distantes de moins de kMagnetRadius, la plus proche dont la pose
-     * aimantée est valide déplace et tourne tout le groupe ; sinon le groupe reste en pose libre.
-     * @param pointer Point du sol sous le pointeur, en unités du monde.
-     * @return Aucun (void).
-     */
-    void updateMove(railway::RailPoint pointer);
-
-    /**
      * @brief Fait suivre au groupe en main le point visé dans le plan du point saisi.
      *
      * Le plan est celui de la voie saisie (déplacement) ou de la pièce la plus basse du groupe
-     * (collage) ; le point où le rayon le traverse est transmis à updateMove.
+     * (collage) ; le point où le rayon le traverse est transmis à updateMove, qui aimante le
+     * groupe.
      * @param pointer Rayon de visée du pointeur.
      * @return Aucun (void).
      */
@@ -546,16 +483,9 @@ public:
     [[nodiscard]] std::span<const core::InstanceId> selection() const noexcept;
 
     /**
-     * @brief Indique si une pièce fait partie de la sélection.
-     * @param id Identifiant de l'instance.
-     * @return Vrai si la pièce est sélectionnée.
-     */
-    [[nodiscard]] bool isSelected(core::InstanceId id) const noexcept;
-
-    /**
      * @brief Indique si un groupe de pièces posées est soulevé (hors collage).
      * @param none Aucun paramètre.
-     * @return Vrai entre beginMove réussi et commitMove ou cancelMove.
+     * @return Vrai entre beginMoveAlong réussi et commitMove ou cancelMove.
      */
     [[nodiscard]] bool moving() const noexcept;
 
@@ -589,9 +519,10 @@ public:
     [[nodiscard]] std::optional<railway::GroupSnap> moveSnap() const;
 
     /**
-     * @brief Expose le point saisi au début du déplacement.
+     * @brief Expose le point saisi, pivot du groupe en main.
      * @param none Aucun paramètre.
-     * @return Point du sol en unités du monde, à l'origine du groupe.
+     * @return Point X/Z en unités du monde : point touché sur la voie saisie (déplacement), ou
+     *         origine du monde, centre du modèle du collage.
      */
     [[nodiscard]] railway::RailPoint moveGrab() const noexcept;
 
@@ -610,18 +541,12 @@ public:
     [[nodiscard]] std::optional<std::size_t> activePiece() const noexcept;
 
     /**
-     * @brief Expose la rotation de pose courante.
+     * @brief Expose la rotation de pose de la palette, même sans aperçu ; sert à la recette des
+     *        rotations, le jeu lisant le cap de l'aperçu.
      * @param none Aucun paramètre.
      * @return Cap en pas de 11,25 degrés, dans [0, kHeadingCount[.
      */
     [[nodiscard]] unsigned placementHeading() const noexcept;
-
-    /**
-     * @brief Indique si l'aperçu est aimanté sur un port libre par l'aimantation intelligente.
-     * @param none Aucun paramètre.
-     * @return Vrai si l'aperçu affiché est l'une des variantes de raccord du port visé.
-     */
-    [[nodiscard]] bool previewMagnetized() const noexcept;
 
     /**
      * @brief Expose le port libre sur lequel l'aperçu est aimanté.
@@ -633,7 +558,7 @@ public:
     /**
      * @brief Expose les variantes valides du port visé, dans leur ordre stable de défilement.
      * @param none Aucun paramètre.
-     * @return Vue valable jusqu'au prochain updatePreview ; vide si l'aperçu n'est pas aimanté.
+     * @return Vue valable jusqu'au prochain aimPreview ; vide si l'aperçu n'est pas aimanté.
      */
     [[nodiscard]] std::span<const railway::MagnetOption> magnetOptions() const noexcept;
 
@@ -647,13 +572,39 @@ public:
     /**
      * @brief Expose les ports libres proches du pointeur, à signaler au joueur.
      * @param none Aucun paramètre.
-     * @return Ports libres à moins de kFreePortHintRadius, du plus proche au plus lointain ; vide
-     *         hors mode pose. Pendant un déplacement : ports libres du reste du circuit proches
-     *         d'un port libre du groupe.
+     * @return Avec une pièce en main : ports libres à moins de kFreePortHintRadius du pointeur,
+     *         du plus proche au plus lointain. Pendant un déplacement ou un collage : ports libres
+     *         du reste du circuit à moins de kFreePortHintRadius d'un port libre du groupe. Vide
+     *         sinon.
      */
     [[nodiscard]] std::span<const railway::FreePort> nearbyFreePorts() const noexcept;
 
 private:
+    /**
+     * @brief Indique si une pièce fait partie de la sélection.
+     * @param id Identifiant de l'instance.
+     * @return Vrai si la pièce est sélectionnée.
+     */
+    [[nodiscard]] bool isSelected(core::InstanceId id) const noexcept;
+
+    /**
+     * @brief Indique si l'aperçu est aimanté sur un port libre par l'aimantation intelligente.
+     * @param none Aucun paramètre.
+     * @return Vrai si l'aperçu affiché est l'une des variantes de raccord du port visé.
+     */
+    [[nodiscard]] bool previewMagnetized() const noexcept;
+
+    /**
+     * @brief Fait suivre un point du sol au groupe en main, puis l'aimante et valide sa pose.
+     *
+     * Le point saisi suit le pointeur rigidement. Parmi les paires (port libre du groupe, port
+     * libre du reste du circuit) distantes de moins de kMagnetRadius, la plus proche dont la pose
+     * aimantée est valide déplace et tourne tout le groupe ; sinon le groupe reste en pose libre.
+     * @param pointer Point X/Z visé dans le plan du point saisi, en unités du monde.
+     * @return Aucun (void).
+     */
+    void updateMove(railway::RailPoint pointer);
+
     /**
      * @brief Reconstruit le graphe après une modification de la liste.
      * @param none Aucun paramètre.

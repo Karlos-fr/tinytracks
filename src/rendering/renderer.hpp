@@ -24,7 +24,7 @@
 #include <span>
 #include <string_view>
 
-/** @brief Contrat de présentation commun aux plateformes. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Scène choisie par l'application sans exposer de détail Raylib. */
@@ -150,8 +150,8 @@ struct BarrierView {
 };
 
 /**
- * @brief Ampoule de guirlande d'un décor (P8.A1) ou lampe de feu tricolore (P8.A2), déjà
- *        positionnée et colorée pour l'image.
+ * @brief Ampoule de guirlande d'un décor (P8.A1), lampe de feu tricolore ou feu clignotant de
+ *        passage à niveau (P8.A2), déjà positionnée et colorée pour l'image.
  */
 struct BulbView {
     /** @brief Abscisse monde du centre de l'ampoule. */
@@ -234,10 +234,11 @@ struct RenderFrame {
      *        modification du monde.
      */
     std::optional<core::Vec3> selectedGround;
-    /** @brief Nombre de pas fixes exécutés depuis le démarrage. */
+    /**
+     * @brief Nombre de pas fixes exécutés depuis le démarrage ; non dessiné, il sert aux tests
+     *        et à l'inspection de la cadence de la simulation.
+     */
     std::uint64_t simulationTicks{};
-    /** @brief Interpolation du pas courant. */
-    double interpolation{};
     /** @brief Matériel roulant à dessiner après les rails, vide sans locomotive. */
     std::span<const core::VehicleInstance> rollingStock;
     /**
@@ -295,7 +296,10 @@ struct RenderFrame {
     const ui::OptionsMenuView *options{};
     /** @brief Textes traduits du menu, non propriétaires, non nuls si options ne l'est pas. */
     const ui::OptionsMenuText *optionsText{};
-    /** @brief Message bref traduit (échec de lecture ou d'écriture des réglages), ou vide. */
+    /**
+     * @brief Message bref traduit (échec de stockage, refus expliqué, effet de guirlande), ou
+     *        vide.
+     */
     std::string_view toast;
     /** @brief Opacité du message bref, de 0 à 1. */
     double toastAlpha{};
@@ -344,7 +348,10 @@ struct RenderFrame {
     std::span<const railway::BridgeDeck> liftedDecks;
     /** @brief Rails que la commande pont ou viaduc changerait, surlignés pendant son survol. */
     std::span<const core::InstanceId> bridgeHints;
-    /** @brief Ampoules des guirlandes des décors posés (sans celles d'un décor en main). */
+    /**
+     * @brief Ampoules visibles à dessiner : guirlandes des décors posés (sans celles d'un décor en
+     *        main), lampes des feux tricolores et feux clignotants des passages à niveau.
+     */
     std::span<const BulbView> bulbs;
     /** @brief Lisses des barrières des passages à niveau posés. */
     std::span<const BarrierView> barriers;
@@ -357,7 +364,11 @@ struct RenderFrame {
     std::optional<Ambience> ambience;
     /** @brief Horloge du ciel en bas à gauche (P8.B1), ou nullptr quand elle est cachée. */
     const ui::SkyClockView *skyClock{};
-    /** @brief Lanternes des lampadaires posés (P8.B2), allumées selon la part de nuit. */
+    /**
+     * @brief Lumières de nuit posées (P8.B2) : lanternes des lampadaires et sources invisibles
+     *        (glowSource) des guirlandes, feux tricolores et feux de passage à niveau, allumées
+     *        selon la part de nuit.
+     */
     std::span<const NightLight> lamps;
     /** @brief Vrai en mode contemplation (P8.B3) : l'interface est masquée. */
     bool contemplation{};
@@ -397,10 +408,11 @@ public:
     virtual void draw(const RenderFrame &frame) = 0;
 
     /**
-     * @brief Change l'ambiance et la qualité du rendu choisies par le joueur.
+     * @brief Change les réglages de rendu (ambiance, qualité, flou de profondeur) choisis par le
+     *        joueur.
      *
      * Par défaut, le backend ignore la demande (rendu sans ambiance, tests sans GPU).
-     * @param settings Ambiance et niveau de qualité à appliquer.
+     * @param settings Ambiance, niveau de qualité et flou de profondeur à appliquer.
      * @return Aucun (void).
      */
     virtual void applyRenderSettings(const RenderSettings &settings) {

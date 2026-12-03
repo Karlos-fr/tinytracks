@@ -1,7 +1,8 @@
 /**
  * @file circuit_file.hpp
- * @brief Déclare le fichier de circuit versionné (P7.A) : rails, aiguillages et train, leur
- *        lecture stricte, leur capture depuis le jeu et leur restauration transactionnelle.
+ * @brief Déclare le fichier de circuit versionné (P7.A) : pièces posées et leurs ponts,
+ *        aiguillages, train et guirlandes, leur lecture stricte, leur capture depuis le jeu et leur
+ *        restauration transactionnelle.
  *
  * Le document est un JSON UTF-8 sans BOM, propriétés en snake_case, indenté de quatre espaces :
  *
@@ -44,8 +45,8 @@
 #include <utility>
 #include <vector>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
-namespace tinytracks::world {
+/** @brief Persistance versionnée des circuits : document JSON et stockage, sans moteur. */
+namespace tinytracks::persistence {
 
 /** @brief Version du format de fichier de circuit écrite et seule acceptée en lecture. */
 inline constexpr int kCircuitFormatVersion{1};
@@ -54,7 +55,7 @@ inline constexpr std::size_t kMaxCircuitBytes{1024U * 1024U};
 /** @brief Clé de stockage du circuit enregistré, distincte de celle des réglages. */
 inline constexpr std::string_view kCircuitStorageKey{"circuit"};
 
-/** @brief Rail du fichier, en unités entières du format. */
+/** @brief Pièce posée du fichier (rail, route ou décor), en unités entières du format. */
 struct SavedRail {
     /** @brief Identifiant d'instance dans le fichier, non nul. */
     std::uint64_t id{};
@@ -109,12 +110,12 @@ struct SavedGarland {
     /** @brief Identifiant, dans le fichier, du décor. */
     std::uint64_t decor{};
     /** @brief Effet choisi par le joueur. */
-    GarlandMode mode{GarlandMode::Auto};
+    world::GarlandMode mode{world::GarlandMode::Auto};
 };
 
 /** @brief Contenu d'un fichier de circuit, sans référence au moteur ni au rendu. */
 struct CircuitFile {
-    /** @brief Rails, dans l'ordre de pose. */
+    /** @brief Pièces posées, dans l'ordre de pose. */
     std::vector<SavedRail> rails;
     /** @brief Aiguillages hors voie directe. */
     std::vector<SavedTurnout> turnouts;
@@ -197,8 +198,8 @@ struct CircuitError {
 [[nodiscard]] CircuitFile
 captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
                const std::optional<simulation::Train> &train,
-               std::span<const std::pair<core::InstanceId, GarlandMode>> garlands =
-                   std::span<const std::pair<core::InstanceId, GarlandMode>>());
+               std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands =
+                   std::span<const std::pair<core::InstanceId, world::GarlandMode>>());
 
 /** @brief Circuit reconstruit et entièrement validé, prêt à remplacer la partie en cours. */
 struct RestoredCircuit {
@@ -209,7 +210,7 @@ struct RestoredCircuit {
     /** @brief Train reconstruit à l'arrêt, ou absence. */
     std::optional<simulation::Train> train;
     /** @brief Effets des guirlandes, par nouvel identifiant de décor. */
-    std::vector<std::pair<core::InstanceId, GarlandMode>> garlands;
+    std::vector<std::pair<core::InstanceId, world::GarlandMode>> garlands;
 };
 
 /**
@@ -222,4 +223,4 @@ struct RestoredCircuit {
 [[nodiscard]] std::expected<RestoredCircuit, CircuitError>
 restoreCircuit(const CircuitFile &file, const railway::RailCatalog &catalog);
 
-} // namespace tinytracks::world
+} // namespace tinytracks::persistence

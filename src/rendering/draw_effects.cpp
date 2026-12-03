@@ -1,0 +1,421 @@
+/**
+ * @file draw_effects.cpp
+ * @brief Dessine les lumières de nuit, les halos, la pluie, la neige et l'écran de chargement.
+ */
+#include "rendering/draw_effects.hpp"
+
+#include "core/project_info.hpp"
+#include "rendering/draw_helpers.hpp"
+#include "rendering/draw_world.hpp"
+#include "rendering/weather_look.hpp"
+#include "simulation/train.hpp"
+#include "ui/theme.hpp"
+#include "ui/tween.hpp"
+
+#include <raymath.h>
+#include <rlgl.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <numbers>
+#include <string_view>
+#include <utility>
+
+/** @brief Fonctions de dessin Raylib internes au backend, partagées par ses unités de traduction. */
+namespace tinytracks::rendering::drawing {
+
+namespace {
+
+/**
+ * @brief Donne un point du rond de rails de l'écran de chargement, vu en perspective douce.
+ * @param center Centre du rond, en pixels.
+ * @param radiusX Demi-largeur du rond, en pixels.
+ * @param radiusY Demi-hauteur du rond, en pixels.
+ * @param angle Position sur le rond, en radians (0 à droite, croissant vers l'avant).
+ * @return Point à l'écran.
+ */
+Vector2 loadingRingPoint(Vector2 center, float radiusX, float radiusY, double angle) noexcept {
+    return {center.x + radiusX * static_cast<float>(std::cos(angle)),
+            center.y + radiusY * static_cast<float>(std::sin(angle))};
+}
+
+/**
+ * @brief Dessine la petite locomotive jouet de l'écran de chargement, vue de profil, roues sur
+ *        l'origine, tournée vers les x positifs.
+ * @param seconds Temps d'animation, en secondes (roues et cahots).
+ * @param alpha Opacité, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawLoadingLocomotive(double seconds, double alpha) {
+    namespace theme = ui::theme;
+    const float bob = 1.2F * static_cast<float>(std::sin(seconds * 14.0));
+    // Caisse : chaudière brique, cabine miel, toit et cheminée chocolat, cerclages laiton.
+    DrawRectangleRounded({-12.0F, -27.0F + bob, 38.0F, 17.0F}, 0.6F, 12,
+                         toColor(theme::kBrick, alpha));
+    DrawRectangle(-2, static_cast<int>(-27.0F + bob), 3, 17, toColor(theme::kBrass, alpha));
+    DrawRectangle(11, static_cast<int>(-27.0F + bob), 3, 17, toColor(theme::kBrass, alpha));
+    DrawCircleV({4.0F, -27.0F + bob}, 5.0F, toColor(theme::kBrass, alpha));
+    DrawRectangleRounded({-29.0F, -39.0F + bob, 21.0F, 29.0F}, 0.25F, 8,
+                         toColor(theme::kHoney, alpha));
+    DrawRectangleRounded({-24.0F, -35.0F + bob, 11.0F, 10.0F}, 0.4F, 8,
+                         toColor(theme::kCreamLight, alpha));
+    DrawRectangleRounded({-32.0F, -44.0F + bob, 27.0F, 6.0F}, 0.8F, 8,
+                         toColor(theme::kTextBrown, alpha));
+    DrawRectangle(15, static_cast<int>(-37.0F + bob), 7, 11, toColor(theme::kTextBrown, alpha));
+    DrawRectangleRounded({12.5F, -41.0F + bob, 12.0F, 5.0F}, 0.8F, 8,
+                         toColor(theme::kTextBrown, alpha));
+    DrawTriangle({26.0F, -12.0F + bob}, {26.0F, -3.0F}, {34.0F, -3.0F},
+                 toColor(theme::kTextBrown, alpha));
+    // Roues qui tournent : bandage chocolat, moyeu crème, rayon.
+    const auto spin = static_cast<float>(seconds * 9.0);
+    for (const float x : {-18.0F, 0.0F, 17.0F}) {
+        const float radius = x < -10.0F ? 8.5F : 7.0F;
+        const Vector2 hub{x, -radius};
+        DrawCircleV(hub, radius, toColor(theme::kTextBrown, alpha));
+        DrawCircleV(hub, radius * 0.45F, toColor(theme::kCream, alpha));
+        DrawLineEx(
+            hub, {hub.x + radius * 0.85F * std::cos(spin), hub.y + radius * 0.85F * std::sin(spin)},
+            2.0F, toColor(theme::kCream, alpha));
+    }
+}
+
+} // namespace
+
+/**
+ * @brief Dessine les ampoules des lumières de nuit (P8.B2) : petites sphères colorées ; leur
+ *        halo doux est dessiné par drawGlows et la lumière qu'elles projettent par le shader
+ *        (localLightsFor). Une lumière de rayon nul (source invisible) n'est pas dessinée.
+ * @param lights Lumières de l'image.
+ * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawNightLights(std::span<const NightLight> lights, float nightGlow) {
+    std::vector<std::pair<const NightLight *, float>> lit;
+    for (const auto &light : lights) {
+        const float level = nightLightLevel(light, nightGlow);
+        if (level > 0.02F && light.radius > 0.0F) {
+            lit.emplace_back(&light, level);
+        }
+    }
+    if (lit.empty()) {
+        return;
+    }
+    const auto channel = [](std::uint8_t value, float level) {
+        return static_cast<unsigned char>(static_cast<float>(value) * (0.35F + 0.65F * level));
+    };
+    for (const auto &[light, level] : lit) {
+        const auto &rgb = light->color;
+        DrawSphereEx(
+            {static_cast<float>(light->position.x), static_cast<float>(light->position.y),
+             static_cast<float>(light->position.z)},
+            light->radius, 6, 8,
+            Color{channel(rgb[0], level), channel(rgb[1], level), channel(rgb[2], level), 255});
+    }
+}
+
+/**
+ * @brief Dessine le rayonnement des ampoules : un halo doux, dégradé gaussien toujours tourné
+ *        vers la caméra, en mélange additif, caché par les objets placés devant (profondeur
+ *        lue, pas écrite). Plus large et plus vif la nuit.
+ * @param frame Image contenant les ampoules des guirlandes, feux tricolores et feux de passage
+ *        à niveau.
+ * @param lights Lumières de nuit de l'image (phares, feux, lanternes).
+ * @param camera Caméra de la scène.
+ * @param glow Texture du halo (dégradé radial blanc), ou texture vide : rien n'est dessiné.
+ * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, const Camera3D &camera,
+               const Texture2D &glow, float night) {
+    if (glow.id == 0) {
+        return;
+    }
+    night = std::clamp(night, 0.0F, 1.0F);
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    BeginBlendMode(BLEND_ADDITIVE);
+    const float strength = 0.45F + 0.55F * night;
+    for (const auto &bulb : frame.bulbs) {
+        const float glowLevel = std::clamp(bulb.glow, 0.0F, 1.0F) * strength;
+        if (glowLevel <= 0.01F) {
+            continue;
+        }
+        DrawBillboard(
+            camera, glow, {bulb.x, bulb.y, bulb.z}, bulb.radius * (7.0F + 5.0F * night),
+            Color{bulb.red, bulb.green, bulb.blue, static_cast<unsigned char>(200.0F * glowLevel)});
+    }
+    for (const auto &light : lights) {
+        const float level = nightLightLevel(light, night);
+        if (level <= 0.02F || light.radius <= 0.0F) {
+            continue;
+        }
+        const auto &rgb = light.color;
+        DrawBillboard(
+            camera, glow,
+            {static_cast<float>(light.position.x), static_cast<float>(light.position.y),
+             static_cast<float>(light.position.z)},
+            light.radius * (8.0F + 6.0F * night),
+            Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(210.0F * level * strength)});
+    }
+    EndBlendMode();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
+ * @brief Dessine la pluie et la neige qui tombent autour du point regardé (P8.B4) : gouttes en
+ *        traits fins inclinés par le vent, clapotis au sol (anneau et gouttelettes rejaillies),
+ *        flocons en petits disques doux ; testés en profondeur mais sans l'écrire, après les
+ *        objets opaques.
+ * @param frame Image donnant les intensités, le vent, le temps d'animation et la caméra.
+ * @param camera Caméra de la scène.
+ * @param flake Texture de dégradé radial blanc des flocons et des gouttelettes, ou texture vide :
+ *        ni neige ni gouttelettes.
+ * @param night Part de nuit de l'ambiance, de 0 à 1 : pluie et neige sont plus discrètes la nuit.
+ * @return Aucun (void).
+ */
+void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture2D &flake,
+                 float night) {
+    if (frame.rain <= 0.01F && frame.snow <= 0.01F) {
+        return;
+    }
+    // Zone couverte proportionnelle au cadrage : la densité à l'écran reste semblable.
+    const double halfWidth = std::clamp(frame.camera.verticalSize * 0.8, 6.0, 40.0);
+    const FallArea area{
+        {frame.camera.target.x, 0.0, frame.camera.target.z}, halfWidth, frame.windX, frame.windZ};
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    if (frame.rain > 0.01F) {
+        // Pluie : traînées fines et inclinées par le vent, plus pâles vers la queue ; chaque goutte
+        // a sa vitesse, sa longueur et sa transparence. La nuit, elles se voient moins.
+        const float base = std::clamp(170.0F - 80.0F * night, 0.0F, 255.0F);
+        for (const auto &drop : rainDrops(frame.rain, frame.animationSeconds, area)) {
+            const Vector3 motion = Vector3Normalize({frame.windX, -drop.speed, frame.windZ});
+            const Vector3 top{static_cast<float>(drop.position.x),
+                              static_cast<float>(drop.position.y),
+                              static_cast<float>(drop.position.z)};
+            const Vector3 middle = Vector3Add(top, Vector3Scale(motion, drop.size * 0.55F));
+            const Vector3 head = Vector3Add(top, Vector3Scale(motion, drop.size));
+            const auto alpha = static_cast<unsigned char>(base * drop.alpha);
+            DrawLine3D(top, middle, Color{190, 202, 220, static_cast<unsigned char>(alpha / 3)});
+            DrawLine3D(middle, head, Color{206, 216, 232, alpha});
+        }
+        // Clapotis : un anneau qui s'élargit et s'efface, et trois gouttelettes qui rejaillissent
+        // en cloche, juste au-dessus de la chaussée des routes (0,06) et du marquage.
+        for (const auto &splash : rainSplashes(frame.rain, frame.animationSeconds, area)) {
+            const float age = std::clamp(splash.age, 0.0F, 1.0F);
+            // Anneau discret qui s'estompe vite : on devine l'impact sans voir des bulles.
+            const float fade = (1.0F - age) * (1.0F - age);
+            const auto ring = static_cast<unsigned char>(base * 0.55F * fade);
+            const Vector3 at{static_cast<float>(splash.position.x),
+                             static_cast<float>(splash.position.y) + 0.075F,
+                             static_cast<float>(splash.position.z)};
+            DrawCircle3D(at, 0.02F + 0.11F * age, {1.0F, 0.0F, 0.0F}, 90.0F,
+                         Color{214, 224, 238, ring});
+            if (flake.id == 0 || age > 0.7F) {
+                continue;
+            }
+            for (int droplet = 0; droplet < 3; ++droplet) {
+                const float angle = splash.seed * 6.2832F + static_cast<float>(droplet) * 2.094F;
+                const float reach = 0.16F * age;
+                const float hop = 0.5F * age * (1.0F - age / 0.7F);
+                DrawBillboard(
+                    camera, flake,
+                    {at.x + reach * std::cos(angle), at.y + hop, at.z + reach * std::sin(angle)},
+                    0.05F, Color{226, 234, 246, ring});
+            }
+        }
+    }
+    if (frame.snow > 0.01F && flake.id != 0) {
+        // Neige : flocons doux de tailles variées, les petits plus nombreux, chacun son opacité.
+        const float level = 235.0F - 60.0F * night;
+        for (const auto &flakePosition : snowFlakes(frame.snow, frame.animationSeconds, area)) {
+            DrawBillboard(
+                camera, flake,
+                {static_cast<float>(flakePosition.position.x),
+                 static_cast<float>(flakePosition.position.y),
+                 static_cast<float>(flakePosition.position.z)},
+                flakePosition.size * 2.6F,
+                Color{255, 255, 255, static_cast<unsigned char>(level * flakePosition.alpha)});
+        }
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
+ * @brief Rassemble les lumières de nuit de l'image : feux du train d'après les boîtes des
+ *        caisses, feux des voitures, puis lanternes des lampadaires et sources invisibles des
+ *        guirlandes, feux tricolores et feux de passage à niveau (RenderFrame::lamps).
+ * @param frame Image contenant le matériel roulant, les voitures et les lumières posées.
+ * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
+ * @return Lumières de l'image.
+ */
+std::vector<NightLight>
+collectNightLights(const RenderFrame &frame,
+                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds) {
+    std::vector<VehicleBody> bodies;
+    for (const auto &part : frame.rollingStock) {
+        const auto bounds = bodyBounds.find(part.model);
+        if (!isVehicleBody(part.model) || bounds == bodyBounds.end()) {
+            continue;
+        }
+        const BoundingBox &box = bounds->second;
+        bodies.push_back({{part.x, part.y, part.z},
+                          part.yaw,
+                          {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
+                          part.model == simulation::kLocomotiveModelId});
+    }
+    auto lights = trainLights(bodies);
+    std::vector<CarLamps> cars;
+    for (const auto &car : frame.cars) {
+        cars.push_back(
+            {{car.x, car.y, car.z}, car.yaw, car.length, car.tall, car.braking, car.indicator});
+    }
+    const auto carLamps = carLights(cars);
+    lights.insert(lights.end(), carLamps.begin(), carLamps.end());
+    lights.insert(lights.end(), frame.lamps.begin(), frame.lamps.end());
+    return lights;
+}
+
+/**
+ * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,
+ *        train qui tourne en crachant de la vapeur, nom du jeu qui ondule et trois points qui
+ *        sautillent ; légère prise de recul pendant le fondu.
+ * @param animation État de l'animation.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée (sinon police par défaut de Raylib).
+ * @return Aucun (void).
+ */
+void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool fontReady) {
+    namespace theme = ui::theme;
+    const double alpha = animation.overlayAlpha();
+    if (alpha <= 0.0) {
+        return;
+    }
+    const auto width = static_cast<float>(GetScreenWidth());
+    const auto height = static_cast<float>(GetScreenHeight());
+    const double t = animation.elapsed();
+    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), toColor(theme::kBackground, alpha));
+    const float scale =
+        std::clamp(height / 600.0F, 0.6F, 2.0F) * (1.0F + 0.08F * static_cast<float>(1.0 - alpha));
+    const Vector2 center{width * 0.5F, height * 0.44F};
+    // Halo miel qui respire derrière le rond.
+    const float glow = 230.0F * scale * (1.0F + 0.04F * static_cast<float>(std::sin(t * 2.0)));
+    DrawCircleGradient(center, glow, toColor(theme::kHoneyLight, alpha * 0.9),
+                       toColor(theme::kBackground, 0.0));
+    const float radiusX = 150.0F * scale;
+    const float radiusY = 64.0F * scale;
+    DrawEllipse(static_cast<int>(center.x), static_cast<int>(center.y + 6.0F * scale),
+                radiusX + 26.0F * scale, radiusY + 14.0F * scale,
+                toColor(theme::kShadow, alpha * 0.35));
+    // Rond de rails : chaque pièce tombe à sa place avec un rebond quand le chargement avance.
+    const double piece = 2.0 * std::numbers::pi / static_cast<double>(kLoadingSegments);
+    for (std::size_t segment = 0; segment < kLoadingSegments; ++segment) {
+        const double pop = animation.segmentPop(segment);
+        if (pop <= 0.0) {
+            continue;
+        }
+        const auto drop = static_cast<float>((1.0 - ui::easeOutBack(pop)) * -26.0) * scale;
+        const double segmentAlpha = alpha * std::clamp(pop * 3.0, 0.0, 1.0);
+        const double start = static_cast<double>(segment) * piece;
+        constexpr int kSleepers = 3;
+        for (int sleeper = 0; sleeper < kSleepers; ++sleeper) {
+            const double angle = start + (static_cast<double>(sleeper) + 0.5) * piece / kSleepers;
+            Vector2 inner =
+                loadingRingPoint(center, radiusX - 15.0F * scale, radiusY - 7.0F * scale, angle);
+            Vector2 outer =
+                loadingRingPoint(center, radiusX + 15.0F * scale, radiusY + 7.0F * scale, angle);
+            inner.y += drop;
+            outer.y += drop;
+            DrawLineEx(inner, outer, 6.0F * scale, toColor(theme::kWood, segmentAlpha));
+        }
+        constexpr int kSteps = 8;
+        for (const float offset : {-8.0F, 8.0F}) {
+            for (int step = 0; step < kSteps; ++step) {
+                const double a0 = start + piece * step / kSteps;
+                const double a1 = start + piece * (step + 1) / kSteps;
+                Vector2 from = loadingRingPoint(center, radiusX + offset * scale,
+                                                radiusY + offset * 0.43F * scale, a0);
+                Vector2 to = loadingRingPoint(center, radiusX + offset * scale,
+                                              radiusY + offset * 0.43F * scale, a1);
+                from.y += drop;
+                to.y += drop;
+                DrawLineEx(from, to, 3.2F * scale, toColor(theme::kBrassDark, segmentAlpha));
+                DrawCircleV(to, 1.6F * scale, toColor(theme::kBrassDark, segmentAlpha));
+            }
+        }
+    }
+    // Bouffées de vapeur : elles montent, gonflent et s'effacent.
+    for (const auto &puff : animation.puffs()) {
+        const double life = puff.age / kLoadingPuffLifetime;
+        const Vector2 base = loadingRingPoint(center, radiusX, radiusY, puff.angle);
+        const float facing = std::sin(puff.angle) > 0.0 ? -1.0F : 1.0F;
+        const auto grow = static_cast<float>(ui::easeOutBack(std::min(1.0, life * 4.0)));
+        const float radius = (5.0F + 11.0F * static_cast<float>(life)) * scale * grow;
+        const Vector2 at{base.x + facing * 18.0F * scale -
+                             static_cast<float>(life) * 22.0F * scale * facing,
+                         base.y - (44.0F + 70.0F * static_cast<float>(life)) * scale};
+        const double puffAlpha = alpha * 0.9 * std::pow(1.0 - life, 1.5);
+        DrawCircleV({at.x + 1.5F * scale, at.y + 2.0F * scale}, radius,
+                    toColor(theme::kShadow, puffAlpha * 0.5));
+        DrawCircleV(at, radius, toColor(theme::kCreamLight, puffAlpha));
+    }
+    // Le petit train, un peu plus grand à l'avant du rond, tourné dans son sens de marche.
+    {
+        const double angle = animation.trainAngle();
+        const Vector2 at = loadingRingPoint(center, radiusX, radiusY, angle);
+        const float depth = static_cast<float>(std::sin(angle));
+        const float facing = depth > 0.0F ? -1.0F : 1.0F;
+        const float size = scale * (0.92F + 0.12F * depth);
+        DrawEllipse(static_cast<int>(at.x), static_cast<int>(at.y + 2.0F * scale), 46.0F * size,
+                    8.0F * size, toColor(theme::kShadow, alpha * 0.8));
+        // Le miroir inverse le sens des triangles : sans culling, le train reste visible.
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        rlPushMatrix();
+        rlTranslatef(at.x, at.y, 0.0F);
+        rlScalef(facing * size * 1.35F, size * 1.35F, 1.0F);
+        drawLoadingLocomotive(t, alpha);
+        rlPopMatrix();
+        rlDrawRenderBatchActive();
+        rlEnableBackfaceCulling();
+    }
+    // Nom du jeu : chaque lettre ondule à son tour ; trois points sautillent dessous.
+    const std::string_view name = core::projectName();
+    const Font &face = fontReady ? font : GetFontDefault();
+    const float size = std::round(50.0F * scale);
+    float total = 0.0F;
+    std::vector<float> advances;
+    for (const char letter : name) {
+        const char glyph[2] = {letter, '\0'};
+        advances.push_back(MeasureTextEx(face, glyph, size, 0.0F).x + 1.0F * scale);
+        total += advances.back();
+    }
+    float x = center.x - total * 0.5F;
+    const float baseline = center.y + radiusY + 58.0F * scale;
+    for (std::size_t index = 0; index < name.size(); ++index) {
+        const char glyph[2] = {name[index], '\0'};
+        const float wave =
+            5.0F * scale *
+            static_cast<float>(std::sin(t * 3.2 - static_cast<double>(index) * 0.55));
+        DrawTextEx(face, glyph,
+                   {std::round(x + 2.0F * scale), std::round(baseline + wave + 3.0F * scale)}, size,
+                   0.0F, toColor(theme::kShadow, alpha));
+        DrawTextEx(face, glyph, {std::round(x), std::round(baseline + wave)}, size, 0.0F,
+                   toColor(index < 4 ? theme::kSageDark : theme::kBrick, alpha));
+        x += advances[index];
+    }
+    for (int dot = 0; dot < 3; ++dot) {
+        const double phase = std::fmod(t * 2.2 - dot * 0.22, 1.0);
+        const float hop =
+            phase < 0.5 ? static_cast<float>(std::sin(phase * 2.0 * std::numbers::pi)) : 0.0F;
+        DrawCircleV({center.x + (static_cast<float>(dot) - 1.0F) * 16.0F * scale,
+                     baseline + size + 18.0F * scale - hop * 9.0F * scale},
+                    4.5F * scale, toColor(theme::kHoney, alpha));
+    }
+}
+
+} // namespace tinytracks::rendering::drawing

@@ -11,7 +11,7 @@
 #include <optional>
 #include <string_view>
 
-/** @brief Plateau de jeu et données du monde indépendantes du moteur. */
+/** @brief Éléments vivants du monde (météo, guirlandes, feux, passages à niveau), sans rendu. */
 namespace tinytracks::world {
 
 /** @brief Effet d'une guirlande, changé par un clic sur son boîtier. */

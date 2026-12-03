@@ -9,7 +9,7 @@
 #include <numbers>
 #include <utility>
 
-/** @brief État logique du jeu avancé indépendamment du rendu. */
+/** @brief Simulation à pas fixes du train et de la circulation, indépendante du rendu. */
 namespace tinytracks::simulation {
 
 namespace {
@@ -46,17 +46,6 @@ void appendWheelsets(std::vector<core::VehicleInstance> &parts, const TrainPlace
                              bogie.pitch});
         }
     }
-}
-
-/**
- * @brief Recherche une définition de pièce par identifiant de type.
- * @param catalog Catalogue à parcourir.
- * @param id Identifiant stable du type.
- * @return Pointeur non propriétaire, ou nullptr si le type est absent.
- */
-const railway::CatalogPiece *findPiece(const railway::RailCatalog &catalog, std::string_view id) {
-    const auto found = std::ranges::find(catalog.pieces, id, &railway::CatalogPiece::id);
-    return found == catalog.pieces.end() ? nullptr : &*found;
 }
 
 /**
@@ -171,8 +160,9 @@ advanceForward(TrackCursor &cursor, double delta, const railway::RailCatalog &ca
             return result;
         }
         const auto *neighbourRail = rails.find(neighbour->rail);
-        const auto *neighbourPiece =
-            neighbourRail == nullptr ? nullptr : findPiece(catalog, neighbourRail->type.value);
+        const auto *neighbourPiece = neighbourRail == nullptr
+                                         ? nullptr
+                                         : findCatalogPiece(catalog, neighbourRail->type.value);
         if (neighbourPiece == nullptr) {
             return std::nullopt;
         }
@@ -207,7 +197,7 @@ std::optional<ResolvedRoute> resolveCursor(const TrackCursor &cursor,
     if (rail == nullptr) {
         return std::nullopt;
     }
-    const auto *piece = findPiece(catalog, rail->type.value);
+    const auto *piece = findCatalogPiece(catalog, rail->type.value);
     if (piece == nullptr || cursor.route >= piece->routes.size()) {
         return std::nullopt;
     }
@@ -412,7 +402,7 @@ void Train::stop() noexcept {
 }
 
 /**
- * @brief Avance la locomotive d'un pas de temps.
+ * @brief Avance le train (locomotive et wagons) d'un pas de temps.
  * @param dt Durée du pas en secondes, finie et positive ou nulle.
  * @param catalog Catalogue des pièces.
  * @param rails Liste des rails posés.
@@ -727,7 +717,8 @@ std::vector<OccupiedRoute> Train::occupiedRoutes(const railway::RailCatalog &cat
 }
 
 /**
- * @brief Expose les routes couvertes par la locomotive à la fin du dernier pas.
+ * @brief Expose les routes couvertes par le train, d'un tampon à l'autre, à la fin du
+ *        dernier pas.
  * @param none Aucun paramètre.
  * @return Routes sans doublon, de l'arrière vers l'avant.
  */
@@ -763,7 +754,7 @@ const TrackCursor &Train::cursor() const noexcept {
 }
 
 /**
- * @brief Retourne la distance totale parcourue, sans signe.
+ * @brief Retourne la distance totale parcourue, sans signe ; sert à l'inspection (tests).
  * @param none Aucun paramètre.
  * @return Somme des déplacements en unités de monde.
  */
@@ -772,7 +763,7 @@ double Train::odometer() const noexcept {
 }
 
 /**
- * @brief Retourne l'angle de roulis des roues.
+ * @brief Retourne l'angle de roulis des roues ; sert à l'inspection (tests).
  * @param none Aucun paramètre.
  * @return Distance signée parcourue vers l'avant divisée par kWheelRadius, dans [0, 2 pi).
  */

@@ -13,7 +13,7 @@
 #include <optional>
 #include <vector>
 
-/** @brief Modèle métier minimal des voies du circuit. */
+/** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
 
 /** @brief Rayon de la zone de clic autour du boîtier de guirlande, en unités du monde. */

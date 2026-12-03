@@ -108,9 +108,9 @@ public:
     }
 
 private:
-    /** @brief Horloge de simulation. */
+    /** @brief Horloge à pas fixe qui découpe le temps réel en pas de simulation et interpolation. */
     core::FrameClock clock_{};
-    /** @brief État de la session. */
+    /** @brief État de vie courant : arrêtée, en cours ou suspendue. */
     AppState state_{AppState::Stopped};
     /** @brief Premier delta de reprise à ignorer. */
     bool skipDelta_{};

@@ -8,7 +8,7 @@
 
 #include <memory>
 
-/** @brief Services de la plateforme courante. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Services dont la durée de vie suit celle de la session. */

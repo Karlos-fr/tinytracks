@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-/** @brief Services accessibles depuis l'application. */
+/** @brief Contrats et services des plateformes hôtes : fichiers, stockage, entrées. */
 namespace tinytracks::platform {
 
 /** @brief Motifs stables des échecs de service. */

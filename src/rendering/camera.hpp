@@ -11,7 +11,7 @@
 #include <numbers>
 #include <optional>
 
-/** @brief Données et traitements du rendu indépendant des API graphiques. */
+/** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
 /** @brief Paramètres lisibles par le backend graphique. */
@@ -59,9 +59,7 @@ public:
      * @return Aucun (void).
      */
     void setPose(const CameraPose &pose) noexcept {
-        if (!std::isfinite(pose.target.x) || !std::isfinite(pose.target.z) ||
-            !std::isfinite(pose.yaw) || !std::isfinite(pose.pitch) || !std::isfinite(pose.size) ||
-            pose.size <= 0.0) {
+        if (!isValidPose(pose)) {
             return;
         }
         desiredTarget_ = {pose.target.x, 0.0, pose.target.z};
@@ -80,9 +78,7 @@ public:
      * @return Aucun (void).
      */
     void returnTo(const CameraPose &pose) noexcept {
-        if (!std::isfinite(pose.target.x) || !std::isfinite(pose.target.z) ||
-            !std::isfinite(pose.yaw) || !std::isfinite(pose.pitch) || !std::isfinite(pose.size) ||
-            pose.size <= 0.0) {
+        if (!isValidPose(pose)) {
             return;
         }
         desiredTarget_ = {pose.target.x, 0.0, pose.target.z};
@@ -91,6 +87,7 @@ public:
         desiredSize_ = pose.size;
         clampTarget();
     }
+
     /**
      * @brief Borne la cible de la caméra dans un carré centré sur l'origine.
      * @param halfExtent Demi-côté strictement positif en unités du monde.
@@ -139,7 +136,8 @@ public:
     }
 
     /**
-     * @brief Rapproche ou éloigne la caméra autour de sa cible, sans changer sa projection.
+     * @brief Rapproche ou éloigne la caméra autour de sa cible en changeant la hauteur visible
+     *        de sa projection orthographique, bornée à [kMinSize, kMaxSize].
      * @param amount Variation logarithmique, positive pour rapprocher.
      * @return Aucun (void).
      */
@@ -323,6 +321,18 @@ public:
     }
 
 private:
+    /**
+     * @brief Indique si une pose imposée est utilisable.
+     * @param pose Pose à vérifier (la hauteur de sa cible est ignorée).
+     * @return Vrai si la cible X/Z, l'azimut, l'inclinaison et la hauteur de projection sont
+     *         finis et la hauteur de projection strictement positive.
+     */
+    [[nodiscard]] static bool isValidPose(const CameraPose &pose) noexcept {
+        return std::isfinite(pose.target.x) && std::isfinite(pose.target.z) &&
+               std::isfinite(pose.yaw) && std::isfinite(pose.pitch) && std::isfinite(pose.size) &&
+               pose.size > 0.0;
+    }
+
     /**
      * @brief Calcule la direction de visée unitaire, de l'observateur vers la cible affichée.
      * @param none Aucun paramètre.
