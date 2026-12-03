@@ -102,6 +102,7 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/contemplation.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/day_cycle.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/flat_normals.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/instance_data.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/palette_mesh.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"

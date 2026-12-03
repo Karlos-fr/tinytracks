@@ -205,6 +205,8 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
             const double scale = 1.0 + theme::kWinkScale * wink->amount;
             drawRail(rail, deck, chosen ? selected : WHITE, angle, x, z, scale, wink->centerX,
                      wink->centerZ, DrawStyle::GroundLit);
+            // Les pièces opaques en attente (N1.3) sont dessinées avant le mélange additif.
+            painter.flush();
             BeginBlendMode(BLEND_ADDITIVE);
             drawRail(rail, deck, toColor(theme::kHoney, theme::kWinkGlow * wink->amount), angle, x,
                      z, scale, wink->centerX, wink->centerZ, DrawStyle::Flat);
@@ -233,6 +235,7 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
             halo = toColor(theme::kHoney, kSelectionGlow * (0.6 + 0.4 * wave));
         }
         if (halo) {
+            painter.flush();
             BeginBlendMode(BLEND_ADDITIVE);
             drawRail(rail, deck, *halo, angle, x, z, scale, centerX, centerZ, DrawStyle::Flat);
             EndBlendMode();
@@ -792,6 +795,9 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
         drawSupports(frame, supportElements, painter, shadowPass);
         drawBridgeAbutments(frame, bridges, painter);
         if (!shadowPass) {
+            // Ombre du groupe soulevé et repères changent la profondeur et le mélange : les
+            // pièces opaques en attente (N1.3) sont dessinées avant, dans l'ordre d'origine.
+            painter.flush();
             drawLiftedRails(frame, models, animator, painter, bridges);
             drawPlacementCues(frame);
         }
@@ -829,6 +835,9 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
             DrawCylinder({2.4F, 1.08F, 1.8F}, 0.0F, 0.52F, 1.06F, 10, Color{96, 156, 112, 255});
         }
     }
+    // Instances encore en attente (matériel roulant, voitures, décor du diorama) : dessinées
+    // avant les ampoules, halos et particules de l'appelant.
+    painter.flush();
     if (frame.selectedGround && !shadowPass) {
         // Le marqueur flotte juste au-dessus du point touché : au sol, ou sur une voie en hauteur.
         auto marker = toRaylib(*frame.selectedGround);

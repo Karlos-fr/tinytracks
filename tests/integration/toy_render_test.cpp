@@ -312,6 +312,16 @@ int main(int argc, char **argv) {
         const auto palette = renderScene(pipeline, models, 800, 450, true, output / "palette.png");
         require(palette.hash == perPrimitive.hash, "palette draws the same pixels");
 
+        // N1.3 : les modèles palette opaques dessinés par lots instanciés (palette.png) donnent
+        // la même image que dessinés un par un.
+        require(pipeline.instancesDrawn() > 0, "palette frames drawn by instanced batches");
+        const auto instanced = pipeline.instancesDrawn();
+        pipeline.setInstancing(false);
+        const auto single = renderScene(pipeline, models, 800, 450, true, output / "single.png");
+        require(pipeline.instancesDrawn() == instanced, "no batch when instancing is off");
+        pipeline.setInstancing(true);
+        require(single.hash == palette.hash, "instanced batches draw the same pixels");
+
         reportEmbeddedVariants(assets / "shaders");
         pipeline.release();
         cache.release("straight");

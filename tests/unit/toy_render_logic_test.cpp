@@ -8,6 +8,7 @@
 #include "rendering/contemplation.hpp"
 #include "rendering/day_cycle.hpp"
 #include "rendering/flat_normals.hpp"
+#include "rendering/instance_data.hpp"
 #include "rendering/material_factors.hpp"
 #include "rendering/palette_mesh.hpp"
 #include "rendering/shadow_fit.hpp"
@@ -570,6 +571,61 @@ void checkPalette() {
 }
 
 /**
+ * @brief Vérifie l'emballage des instances (N1.3) : reconstruction exacte des matrices et de la
+ *        teinte comme dans toy.vs, refus des projections et transformations non affines.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkInstancePacking() {
+    using namespace tinytracks::rendering;
+    ColumnMatrix mvp{};
+    ColumnMatrix model{};
+    ColumnMatrix normal{};
+    for (std::size_t index = 0; index < 16; ++index) {
+        mvp[index] = 0.5F + static_cast<float>(index);
+        model[index] = -2.0F + 0.25F * static_cast<float>(index);
+        normal[index] = 10.0F + static_cast<float>(index);
+    }
+    for (auto *matrix : {&mvp, &model}) {
+        (*matrix)[3] = 0.0F;
+        (*matrix)[7] = 0.0F;
+        (*matrix)[11] = 0.0F;
+        (*matrix)[15] = 1.0F;
+    }
+    const std::array<float, 4> tint{1.0F, 0.5F, 0.25F, 0.75F};
+    const auto data = packInstance(mvp, model, normal, tint);
+    require(data.has_value(), "affine instance packed");
+    const auto &v = *data;
+    // Reconstruction de toy.vs : colonnes xyz, quatrième ligne (0, 0, 0, 1).
+    bool same = true;
+    for (std::size_t column = 0; column < 4; ++column) {
+        for (std::size_t row = 0; row < 4; ++row) {
+            const float expectedW = column == 3 ? 1.0F : 0.0F;
+            const float clip = row < 3 ? v[column * 4 + row] : expectedW;
+            const float world = row < 3 ? v[16 + column * 4 + row] : expectedW;
+            same = same && clip == mvp[column * 4 + row] && world == model[column * 4 + row];
+        }
+    }
+    const std::array<float, 9> normals{v[3], v[7], v[11], v[15], v[32], v[33], v[34], v[35], v[36]};
+    for (std::size_t column = 0; column < 3; ++column) {
+        for (std::size_t row = 0; row < 3; ++row) {
+            same = same && normals[column * 3 + row] == normal[column * 4 + row];
+        }
+    }
+    require(same, "matrices rebuilt exactly as in toy.vs");
+    require(v[19] == 1.0F && v[23] == 0.5F && v[27] == 0.25F && v[31] == 0.75F && v[37] == 0.0F &&
+                v[39] == 0.0F,
+            "tint carried by the free row of the model matrix");
+    ColumnMatrix perspective = mvp;
+    perspective[11] = -1.0F;
+    ColumnMatrix projective = model;
+    projective[15] = 2.0F;
+    require(!packInstance(perspective, model, normal, tint) &&
+                !packInstance(mvp, projective, normal, tint),
+            "non affine matrices are drawn alone");
+}
+
+/**
  * @brief Vérifie les normales plates d'un triangle, d'un cube indexé et les refus.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -847,6 +903,7 @@ int main(int argc, char **argv) {
         checkShadowFit();
         checkFlatNormals();
         checkPalette();
+        checkInstancePacking();
         checkMaterialFactors(argv[1]);
         checkExportedNormals(argv[1]);
         checkVertexBlend();

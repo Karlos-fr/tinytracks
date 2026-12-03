@@ -24,9 +24,10 @@ in vec3 vNormal;
 flat in vec4 vBaseColor;      // palette : baseColorFactor de la primitive
 flat in vec2 vMaterial;       // palette : metallicFactor, roughnessFactor
 flat in vec3 vEmissive;       // palette : emissiveFactor
+flat in vec4 vTint;           // teinte : colDiffuse, ou teinte de l'instance (N1.3)
 
 // --- Matériau : un appel par primitive du GLB, ou un appel par maillage palette (N1.2) ---
-uniform vec4 colDiffuse;      // primitive : baseColorFactor × teinte ; palette : teinte seule
+uniform vec4 colDiffuse;      // primitive : baseColorFactor × teinte ; palette : teinte (vTint)
 uniform float uMetallic;      // metallicFactor, 0..1 (primitive)
 uniform float uRoughness;     // roughnessFactor, 0..1 (primitive)
 uniform vec3 uEmissive;       // emissiveFactor (phares), 0..1 (primitive)
@@ -208,7 +209,7 @@ void main()
     vec3 l = normalize(uSunDir);
     vec3 v = normalize(uViewDir);
     bool palette = uPaletteOn > 0.5;
-    vec4 surface = palette ? paletteTint(vBaseColor, colDiffuse) : colDiffuse;
+    vec4 surface = palette ? paletteTint(vBaseColor, vTint) : colDiffuse;
     float metallic = palette ? vMaterial.x : uMetallic;
     float roughness = palette ? vMaterial.y : uRoughness;
     vec3 emissive = palette ? vEmissive : uEmissive;

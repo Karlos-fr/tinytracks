@@ -4,6 +4,7 @@
  */
 #include "rendering/toy_pipeline.hpp"
 
+#include "rendering/instance_data.hpp"
 #include "rendering/palette_mesh.hpp"
 #include "rendering/raylib_model.hpp"
 
@@ -255,6 +256,8 @@ bool ToyPipeline::load(const std::filesystem::path &shaderRoot, RenderSettings s
         return false;
     }
     cacheLocations();
+    // Instanciation (N1.3) : VAO et glDrawElementsInstanced exigent OpenGL 3.3 ou ES 3.0.
+    instancing_ = version == RL_OPENGL_33 || version == RL_OPENGL_43 || version == RL_OPENGL_ES_30;
     unitPlane_ = GenMeshPlane(1.0F, 1.0F, 1, 1);
     unitCube_ = GenMeshCube(1.0F, 1.0F, 1.0F);
     primitiveMaterial_ = LoadMaterialDefault();
@@ -316,6 +319,8 @@ void ToyPipeline::cacheLocations() {
     toyLocations_.tracksOn = toy("uTracksOn");
     toyLocations_.trackHalf = toy("uTrackHalf");
     toyLocations_.paletteOn = toy("uPaletteOn");
+    toyLocations_.instanced = toy("uInstanced");
+    depthInstancedLocation_ = GetShaderLocation(depthShader_, "uInstanced");
     const auto tilt = [this](const char *name) { return GetShaderLocation(tiltShader_, name); };
     tiltLocations_.direction = tilt("uDirection");
     tiltLocations_.outSize = tilt("uOutSize");
@@ -347,6 +352,12 @@ void ToyPipeline::cacheLocations() {
  * @return Aucun (void).
  */
 void ToyPipeline::release() noexcept {
+    runCount_ = 0;
+    if (instanceBuffer_ != 0) {
+        rlUnloadVertexBuffer(instanceBuffer_);
+    }
+    instanceBuffer_ = 0;
+    instanceCapacity_ = 0;
     releasePalettes(true);
     releaseTargets();
     releaseShadowMap();
@@ -590,6 +601,7 @@ void ToyPipeline::endShadowPass() {
     if (pass_ != Pass::Shadow) {
         return;
     }
+    flush();
     rlEnableBackfaceCulling();
     EndMode3D();
     EndTextureMode();
@@ -625,6 +637,7 @@ void ToyPipeline::endScenePass() {
     if (pass_ != Pass::Scene) {
         return;
     }
+    flush();
     EndMode3D();
     rlDrawRenderBatchActive();
     rlActiveTextureSlot(kShadowTextureSlot);
@@ -892,27 +905,36 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
     if (model.meshes == nullptr || model.materials == nullptr || model.meshMaterial == nullptr) {
         return;
     }
-    if (pass_ == Pass::Scene && style != DrawStyle::Flat) {
-        const float receive = style == DrawStyle::GroundLit ? 1.0F : 0.0F;
-        SetShaderValue(toyShader_, toyLocations_.contactReceive, &receive, SHADER_UNIFORM_FLOAT);
-    }
     const Matrix full = MatrixMultiply(model.transform, transform);
+    const std::vector<Mesh> *palette = nullptr;
     if (pass_ != Pass::None && style != DrawStyle::Flat) {
+        const auto found = palettes_.find(&model);
+        palette = found != palettes_.end() ? &found->second : nullptr;
+    }
+    // Modèle palette opaque (N1.3) : mis en attente, dessiné par lot avec ses semblables.
+    const bool opaque = style == DrawStyle::GroundLit || style == DrawStyle::VehicleLit;
+    if (palette != nullptr && opaque && instancing_ &&
+        enqueue(model, *palette, full, tint, style)) {
+        return;
+    }
+    // Tout autre dessin passe après les instances en attente, comme dans l'ordre d'appel.
+    flush();
+    if (pass_ == Pass::Scene && style != DrawStyle::Flat) {
+        setContactReceive(style);
+    }
+    if (palette != nullptr) {
         // Version palette (N1.2) : un envoi par tranche, même ordre de triangles que la boucle
         // ci-dessous ; la teinte seule passe par colDiffuse.
-        const auto palette = palettes_.find(&model);
-        if (palette != palettes_.end()) {
-            Material styled = primitiveMaterial_;
-            styled.shader = pass_ == Pass::Shadow ? depthShader_ : toyShader_;
-            styled.maps[MATERIAL_MAP_DIFFUSE].color = tint;
-            if (pass_ == Pass::Scene) {
-                setPaletteMode(true);
-            }
-            for (const Mesh &chunk : palette->second) {
-                DrawMesh(chunk, styled, full);
-            }
-            return;
+        Material styled = primitiveMaterial_;
+        styled.shader = pass_ == Pass::Shadow ? depthShader_ : toyShader_;
+        styled.maps[MATERIAL_MAP_DIFFUSE].color = tint;
+        if (pass_ == Pass::Scene) {
+            setPaletteMode(true);
         }
+        for (const Mesh &chunk : *palette) {
+            DrawMesh(chunk, styled, full);
+        }
+        return;
     }
     for (int index = 0; index < model.meshCount; ++index) {
         const Material &material = model.materials[model.meshMaterial[index]];
@@ -923,6 +945,166 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
         drawMeshStyled(model.meshes[index], material, full, style);
         base = saved;
     }
+}
+
+/**
+ * @brief Envoie la réception des ombres de contact de toy.fs selon le style.
+ * @param style Style du dessin.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setContactReceive(DrawStyle style) {
+    const float receive = style == DrawStyle::GroundLit ? 1.0F : 0.0F;
+    SetShaderValue(toyShader_, toyLocations_.contactReceive, &receive, SHADER_UNIFORM_FLOAT);
+}
+
+/**
+ * @brief Active ou non le dessin instancié.
+ * @param enabled Vrai pour mettre en attente et instancier les modèles palette opaques.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setInstancing(bool enabled) {
+    flush();
+    instancing_ = enabled;
+}
+
+/**
+ * @brief Compte les instances dessinées par lots depuis le chargement.
+ * @param none Aucun paramètre.
+ * @return Nombre d'instances envoyées par glDrawElementsInstanced.
+ */
+std::size_t ToyPipeline::instancesDrawn() const noexcept {
+    return instancesDrawn_;
+}
+
+/**
+ * @brief Met une instance en attente dans le lot de son modèle et de son style.
+ * @param model Modèle palette.
+ * @param meshes Maillages palette du modèle.
+ * @param full Transformation complète.
+ * @param tint Teinte de l'instance.
+ * @param style Style opaque.
+ * @return Vrai si l'instance est en attente.
+ */
+bool ToyPipeline::enqueue(const Model &model, const std::vector<Mesh> &meshes, const Matrix &full,
+                          Color tint, DrawStyle style) {
+    // Mêmes matrices, calculées dans le même ordre, que DrawMesh pour un dessin isolé.
+    const Matrix matModel = MatrixMultiply(full, rlGetMatrixTransform());
+    const Matrix matModelView = MatrixMultiply(matModel, rlGetMatrixModelview());
+    const Matrix mvp = MatrixMultiply(matModelView, rlGetMatrixProjection());
+    const Matrix normal = MatrixTranspose(MatrixInvert(matModel));
+    const auto columns = [](const Matrix &matrix) {
+        const float16 values = MatrixToFloatV(matrix);
+        ColumnMatrix result{};
+        std::copy_n(values.v, result.size(), result.begin());
+        return result;
+    };
+    const std::array<float, 4> color{
+        static_cast<float>(tint.r) / 255.0F, static_cast<float>(tint.g) / 255.0F,
+        static_cast<float>(tint.b) / 255.0F, static_cast<float>(tint.a) / 255.0F};
+    const auto data = packInstance(columns(mvp), columns(matModel), columns(normal), color);
+    if (!data) {
+        return false;
+    }
+    InstanceRun *run = nullptr;
+    for (std::size_t index = 0; index < runCount_; ++index) {
+        if (runs_[index].model == &model && runs_[index].style == style) {
+            run = &runs_[index];
+            break;
+        }
+    }
+    if (run == nullptr) {
+        if (runCount_ == runs_.size()) {
+            runs_.emplace_back();
+        }
+        run = &runs_[runCount_++];
+        run->model = &model;
+        run->meshes = &meshes;
+        run->style = style;
+        run->data.clear();
+    }
+    run->data.insert(run->data.end(), data->begin(), data->end());
+    return true;
+}
+
+/**
+ * @brief Dessine les instances en attente (N1.3), un envoi par lot et par tranche palette.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void ToyPipeline::flush() {
+    if (runCount_ == 0) {
+        return;
+    }
+    const std::size_t count = runCount_;
+    runCount_ = 0;
+    if (pass_ == Pass::None) {
+        return;
+    }
+    instanceUpload_.clear();
+    for (std::size_t index = 0; index < count; ++index) {
+        auto &run = runs_[index];
+        run.first = instanceUpload_.size() / kInstanceFloats;
+        instanceUpload_.insert(instanceUpload_.end(), run.data.begin(), run.data.end());
+    }
+    const std::size_t bytes = instanceUpload_.size() * sizeof(float);
+    if (bytes > instanceCapacity_) {
+        if (instanceBuffer_ != 0) {
+            rlUnloadVertexBuffer(instanceBuffer_);
+        }
+        instanceBuffer_ = rlLoadVertexBuffer(instanceUpload_.data(), static_cast<int>(bytes), true);
+        instanceCapacity_ = instanceBuffer_ != 0 ? bytes : 0;
+    } else {
+        rlUpdateVertexBuffer(instanceBuffer_, instanceUpload_.data(), static_cast<int>(bytes), 0);
+    }
+    if (instanceBuffer_ == 0) {
+        return;
+    }
+    const bool scene = pass_ == Pass::Scene;
+    const Shader shader = scene ? toyShader_ : depthShader_;
+    const int instancedLocation = scene ? toyLocations_.instanced : depthInstancedLocation_;
+    if (scene) {
+        setPaletteMode(true);
+    }
+    rlEnableShader(shader.id);
+    const float on = 1.0F;
+    rlSetUniform(instancedLocation, &on, SHADER_UNIFORM_FLOAT, 1);
+    constexpr int kStride = static_cast<int>(kInstanceFloats * sizeof(float));
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto &run = runs_[index];
+        if (scene) {
+            setContactReceive(run.style);
+            rlEnableShader(shader.id);
+        }
+        const auto instances = static_cast<int>(run.data.size() / kInstanceFloats);
+        const auto offset = static_cast<int>(run.first * kInstanceFloats * sizeof(float));
+        for (const Mesh &mesh : *run.meshes) {
+            if (!rlEnableVertexArray(mesh.vaoId)) {
+                continue;
+            }
+            rlEnableVertexBuffer(instanceBuffer_);
+            for (unsigned vector = 0; vector < kInstanceVectors; ++vector) {
+                const unsigned location = kInstanceFirstLocation + vector;
+                rlSetVertexAttribute(location, 4, RL_FLOAT, false, kStride,
+                                     offset + static_cast<int>(vector * 4 * sizeof(float)));
+                rlSetVertexAttributeDivisor(location, 1);
+                rlEnableVertexAttribute(location);
+            }
+            rlDrawVertexArrayElementsInstanced(0, mesh.triangleCount * 3, nullptr, instances);
+            instancesDrawn_ += static_cast<std::size_t>(instances);
+            // L'état des attributs appartient au VAO du maillage : il est rendu tel quel aux
+            // dessins isolés suivants.
+            for (unsigned vector = 0; vector < kInstanceVectors; ++vector) {
+                const unsigned location = kInstanceFirstLocation + vector;
+                rlDisableVertexAttribute(location);
+                rlSetVertexAttributeDivisor(location, 0);
+            }
+            rlDisableVertexArray();
+        }
+    }
+    rlDisableVertexBuffer();
+    rlEnableShader(shader.id);
+    const float off = 0.0F;
+    rlSetUniform(instancedLocation, &off, SHADER_UNIFORM_FLOAT, 1);
 }
 
 /**
@@ -1060,6 +1242,7 @@ void ToyPipeline::drawPrimitive(const Mesh &mesh, Vector3 center, Vector3 size, 
     if (pass_ == Pass::Shadow || mesh.vboId == nullptr) {
         return;
     }
+    flush();
     if (pass_ == Pass::Scene) {
         const float receive = 1.0F;
         SetShaderValue(toyShader_, toyLocations_.contactReceive, &receive, SHADER_UNIFORM_FLOAT);

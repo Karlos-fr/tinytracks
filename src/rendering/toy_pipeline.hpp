@@ -278,6 +278,33 @@ public:
     bool preparePalette(const Model &model);
 
     /**
+     * @brief Dessine les instances en attente (N1.3). drawModel met en attente les modèles
+     *        palette opaques (styles GroundLit et VehicleLit) et les dessine par lots, un envoi
+     *        par modèle et par style ; l'appelant doit vider la file avant tout changement d'état
+     *        qui ne doit pas s'appliquer à eux (mélange additif, masque de profondeur, test de
+     *        profondeur) et avant les dessins translucides qui doivent les recouvrir. La fin
+     *        d'une passe et tout dessin non mis en attente vident la file d'eux-mêmes.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void flush();
+
+    /**
+     * @brief Active ou non le dessin instancié (recettes de comparaison) ; actif par défaut
+     *        lorsque le contexte le permet (OpenGL 3.3 ou ES 3.0).
+     * @param enabled Vrai pour mettre en attente et instancier les modèles palette opaques.
+     * @return Aucun (void).
+     */
+    void setInstancing(bool enabled);
+
+    /**
+     * @brief Compte les instances dessinées par lots depuis le chargement (recettes).
+     * @param none Aucun paramètre.
+     * @return Nombre d'instances envoyées par glDrawElementsInstanced, toutes passes confondues.
+     */
+    [[nodiscard]] std::size_t instancesDrawn() const noexcept;
+
+    /**
      * @brief Dessine un plan horizontal unitaire mis à l'échelle (plateau), éclairé.
      * @param center Centre du plan, en unités du monde.
      * @param width Côté selon X, en unités du monde.
@@ -388,6 +415,22 @@ private:
         int trackHalf{-1};
         /** @brief Matière lue sur les sommets d'un maillage palette (uPaletteOn, N1.2). */
         int paletteOn{-1};
+        /** @brief Matrices et teinte lues dans les attributs d'instance (uInstanced, N1.3). */
+        int instanced{-1};
+    };
+
+    /** @brief Lot d'instances d'un même modèle palette et d'un même style (N1.3). */
+    struct InstanceRun {
+        /** @brief Modèle dessiné (non possédé). */
+        const Model *model{};
+        /** @brief Maillages palette du modèle (non possédés, tenus par palettes_). */
+        const std::vector<Mesh> *meshes{};
+        /** @brief Style commun aux instances. */
+        DrawStyle style{DrawStyle::GroundLit};
+        /** @brief Données des instances, kInstanceFloats flottants chacune, dans l'ordre. */
+        std::vector<float> data;
+        /** @brief Première instance du lot dans le tampon envoyé au GPU. */
+        std::size_t first{};
     };
 
     /** @brief Emplacements des uniformes de tiltshift.fs, lus une fois au chargement (N1.1). */
@@ -514,6 +557,26 @@ private:
     void setPaletteMode(bool on);
 
     /**
+     * @brief Met une instance en attente dans le lot de son modèle et de son style.
+     * @param model Modèle palette.
+     * @param meshes Maillages palette du modèle.
+     * @param full Transformation complète (model.transform puis placement).
+     * @param tint Teinte de l'instance.
+     * @param style Style opaque (GroundLit ou VehicleLit).
+     * @return Vrai si l'instance est en attente ; faux si elle doit être dessinée seule
+     *         (matrice non affine ou projection non orthographique).
+     */
+    bool enqueue(const Model &model, const std::vector<Mesh> &meshes, const Matrix &full,
+                 Color tint, DrawStyle style);
+
+    /**
+     * @brief Envoie la réception des ombres de contact de toy.fs selon le style.
+     * @param style Style du dessin.
+     * @return Aucun (void).
+     */
+    void setContactReceive(DrawStyle style);
+
+    /**
      * @brief Libère les maillages palette, avec le contexte (GPU) ou sans (mémoire seule).
      * @param withContext Vrai si le contexte OpenGL est encore valide.
      * @return Aucun (void).
@@ -583,6 +646,22 @@ private:
     std::unordered_map<const Model *, std::vector<Mesh>> palettes_;
     /** @brief Dernière valeur envoyée à uPaletteOn : -1 inconnue, 0 uniformes, 1 palette. */
     int paletteMode_{-1};
+    /** @brief Emplacement de uInstanced dans depthShader_ (N1.3). */
+    int depthInstancedLocation_{-1};
+    /** @brief Vrai si les modèles palette opaques sont mis en attente et instanciés. */
+    bool instancing_{true};
+    /** @brief Lots d'instances, valides sur les runCount_ premiers (capacité réutilisée). */
+    std::vector<InstanceRun> runs_;
+    /** @brief Nombre de lots en attente. */
+    std::size_t runCount_{};
+    /** @brief Données de tous les lots, contiguës, envoyées en une fois au GPU. */
+    std::vector<float> instanceUpload_;
+    /** @brief Tampon GPU des instances (0 s'il n'existe pas encore). */
+    unsigned instanceBuffer_{};
+    /** @brief Taille du tampon GPU des instances, en octets. */
+    std::size_t instanceCapacity_{};
+    /** @brief Instances dessinées par lots depuis le chargement. */
+    std::size_t instancesDrawn_{};
     /** @brief Passe ouverte (ombre, scène ou aucune), qui choisit le shader de drawModel. */
     Pass pass_{Pass::None};
     /** @brief Caméra de l'image en cours. */
