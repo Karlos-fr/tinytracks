@@ -470,6 +470,15 @@ void testKeyboard() {
                 settings.ambience == tinytracks::settings::Ambience::Evening,
             "right is clamped, space selects evening");
 
+    // Durée d'une journée (P8.B1), sous l'ambiance : focus sur la valeur courante (10 min).
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::DayLength, 1, 0}).focused &&
+                itemView(menu.view(), {OptionsItemKind::DayLength, 1, 0}).selected,
+            "day length row, ten minutes by default");
+    static_cast<void>(press(menu, settings, Key::Right));
+    const auto longer = press(menu, settings, Key::Enter);
+    require(longer.changed && settings.dayLength == tinytracks::settings::DayLength::Long,
+            "enter selects twenty-minute days");
     static_cast<void>(press(menu, settings, Key::Tab));
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Structure, 0, 0}).focused,
@@ -621,9 +630,16 @@ void testTabs() {
                 settings.depthBlur,
             "click enables the depth blur again");
     // Un clic à l'emplacement d'une langue tombe sur l'ambiance visible, pas sur la langue.
-    static_cast<void>(click(menu, settings, layout.languageChips[1].center()));
+    const auto spot = layout.languageChips[1].center();
+    std::size_t under = 0;
+    for (std::size_t index = 0; index < layout.ambienceChips.size(); ++index) {
+        if (layout.ambienceChips[index].contains(spot)) {
+            under = index;
+        }
+    }
+    static_cast<void>(click(menu, settings, spot));
     require(settings.language == tinytracks::settings::LanguagePreference::System &&
-                settings.ambience == tinytracks::settings::Ambience::SoftMorning,
+                settings.ambience == tinytracks::settings::ambienceChoices()[under] && under > 0,
             "only the visible tab reacts");
 }
 
@@ -662,6 +678,7 @@ void testMouseAndCapture() {
             "click selects wood and brass again");
 
     // Un glissement qui quitte l'élément n'active rien.
+    const auto ambienceBefore = settings.ambience;
     OptionsMenuInput down{};
     down.pointer =
         optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 1, 0}).center();
@@ -671,7 +688,7 @@ void testMouseAndCapture() {
     up.pointer = optionsItemBounds(menu.view().layout, {OptionsItemKind::Ambience, 2, 0}).center();
     up.released = true;
     require(!menu.update(settings, up, kDesktop, kFrame).changed &&
-                settings.ambience == tinytracks::settings::Ambience::GoldenAfternoon,
+                settings.ambience == ambienceBefore,
             "drag off an item does nothing");
 
     clickTab(menu, settings, OptionsTab::Keys);
@@ -875,7 +892,10 @@ void testComposedText() {
     require(label({OptionsItemKind::Language, 1, 0}) == "Français", "language chip");
     clickTab(menu, settings, OptionsTab::Graphics);
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
-    require(label({OptionsItemKind::Ambience, 2, 0}) == "Fin de journée", "ambience chip");
+    require(label({OptionsItemKind::Ambience, 3, 0}) == "Soir" &&
+                label({OptionsItemKind::Ambience, 0, 0}) == "Jour et nuit" &&
+                label({OptionsItemKind::DayLength, 2, 0}) == "20 min",
+            "ambience and day length chips");
     require(label({OptionsItemKind::Structure, 0, 0}) == "Bois et laiton" &&
                 label({OptionsItemKind::Structure, 1, 0}) == "Briques grises",
             "structure chips");

@@ -16,6 +16,7 @@
 namespace {
 
 using tinytracks::settings::Ambience;
+using tinytracks::settings::DayLength;
 using tinytracks::settings::GraphicsQuality;
 using tinytracks::settings::LanguagePreference;
 using tinytracks::settings::SettingsError;
@@ -43,12 +44,25 @@ constexpr std::array<NamedValue<LanguagePreference>, 4> kLanguages{{
     {LanguagePreference::Pseudo, "pseudo", "ui.options.language.pseudo"},
 }};
 
-/** @brief Ambiances dans l'ordre du menu. */
-constexpr std::array<NamedValue<Ambience>, 3> kAmbiences{{
-    {Ambience::GoldenAfternoon, "golden_afternoon", "ui.options.ambience.golden_afternoon"},
+/** @brief Ambiances dans l'ordre du menu : le cycle, puis les heures figées. */
+constexpr std::array<NamedValue<Ambience>, 5> kAmbiences{{
+    {Ambience::DayCycle, "day_cycle", "ui.options.ambience.day_cycle"},
     {Ambience::SoftMorning, "soft_morning", "ui.options.ambience.soft_morning"},
+    {Ambience::GoldenAfternoon, "golden_afternoon", "ui.options.ambience.golden_afternoon"},
     {Ambience::Evening, "evening", "ui.options.ambience.evening"},
+    {Ambience::Night, "night", "ui.options.ambience.night"},
 }};
+
+/** @brief Durées de journée dans l'ordre du menu. */
+constexpr std::array<NamedValue<DayLength>, 3> kDayLengths{{
+    {DayLength::Short, "short", "ui.options.day_length.short"},
+    {DayLength::Medium, "medium", "ui.options.day_length.medium"},
+    {DayLength::Long, "long", "ui.options.day_length.long"},
+}};
+
+/** @brief Valeurs seules des durées de journée, pour dayLengthChoices. */
+constexpr std::array<DayLength, 3> kDayLengthValues{DayLength::Short, DayLength::Medium,
+                                                    DayLength::Long};
 
 /** @brief Niveaux de qualité dans l'ordre du menu. */
 constexpr std::array<NamedValue<GraphicsQuality>, 3> kQualities{{
@@ -73,8 +87,9 @@ constexpr std::array<LanguagePreference, 4> kLanguageValues{
     LanguagePreference::Pseudo};
 
 /** @brief Valeurs seules des ambiances, pour ambienceChoices. */
-constexpr std::array<Ambience, 3> kAmbienceValues{Ambience::GoldenAfternoon, Ambience::SoftMorning,
-                                                  Ambience::Evening};
+constexpr std::array<Ambience, 5> kAmbienceValues{Ambience::DayCycle, Ambience::SoftMorning,
+                                                  Ambience::GoldenAfternoon, Ambience::Evening,
+                                                  Ambience::Night};
 
 /** @brief Valeurs seules des qualités, pour qualityChoices. */
 constexpr std::array<GraphicsQuality, 3> kQualityValues{
@@ -90,6 +105,8 @@ constexpr std::string_view kAmbienceField{"ambience"};
 constexpr std::string_view kQualityField{"graphics_quality"};
 /** @brief Propriété facultative du style des ouvrages. */
 constexpr std::string_view kStructureStyleField{"structure_style"};
+/** @brief Propriété facultative de la durée d'une journée du cycle jour/nuit. */
+constexpr std::string_view kDayLengthField{"day_length"};
 /** @brief Propriété facultative du flou de profondeur (booléen JSON). */
 constexpr std::string_view kDepthBlurField{"depth_blur"};
 /** @brief Propriété des affectations de touches. */
@@ -252,6 +269,52 @@ std::string_view structureStyleName(StructureStyle style) noexcept {
 }
 
 /**
+ * @brief Donne le nom stable d'une durée de journée.
+ * @param length Durée connue.
+ * @return Nom stable, vide si inconnue.
+ */
+std::string_view dayLengthName(DayLength length) noexcept {
+    const auto *entry = findValue(kDayLengths, length);
+    return entry ? entry->name : std::string_view{};
+}
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une durée de journée.
+ * @param length Durée connue.
+ * @return Clé de traduction, vide si inconnue.
+ */
+std::string_view dayLengthLabelKey(DayLength length) noexcept {
+    const auto *entry = findValue(kDayLengths, length);
+    return entry ? entry->labelKey : std::string_view{};
+}
+
+/**
+ * @brief Énumère les durées de journée dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique des trois durées.
+ */
+std::span<const DayLength> dayLengthChoices() noexcept {
+    return kDayLengthValues;
+}
+
+/**
+ * @brief Donne la durée réelle d'une journée.
+ * @param length Durée choisie.
+ * @return 240, 600 ou 1 200 secondes.
+ */
+double dayLengthSeconds(DayLength length) noexcept {
+    switch (length) {
+    case DayLength::Short:
+        return 240.0;
+    case DayLength::Long:
+        return 1200.0;
+    case DayLength::Medium:
+        break;
+    }
+    return 600.0;
+}
+
+/**
  * @brief Donne la clé de traduction du libellé d'un style d'ouvrage.
  * @param style Style connu.
  * @return Clé de traduction, vide si inconnu.
@@ -358,6 +421,7 @@ std::string serializeSettings(const Settings &settings) {
     document[std::string(kVersionField)] = kSettingsFormatVersion;
     document[std::string(kLanguageField)] = std::string(languageName(settings.language));
     document[std::string(kAmbienceField)] = std::string(ambienceName(settings.ambience));
+    document[std::string(kDayLengthField)] = std::string(dayLengthName(settings.dayLength));
     document[std::string(kQualityField)] = std::string(qualityName(settings.quality));
     document[std::string(kStructureStyleField)] =
         std::string(structureStyleName(settings.structureStyle));
@@ -419,7 +483,7 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
     for (const auto &[name, value] : document.items()) {
         if (name != kVersionField && name != kLanguageField && name != kAmbienceField &&
             name != kQualityField && name != kStructureStyleField && name != kDepthBlurField &&
-            name != kBindingsField) {
+            name != kDayLengthField && name != kBindingsField) {
             return fail(SettingsErrorCode::UnknownField, name);
         }
     }
@@ -447,6 +511,13 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
             return std::unexpected(value.error());
         }
         result.ambience = *value;
+    }
+    if (const auto node = document.find(kDayLengthField); node != document.end()) {
+        const auto value = readEnum(*node, kDayLengths, kDayLengthField);
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        result.dayLength = *value;
     }
     if (const auto node = document.find(kQualityField); node != document.end()) {
         const auto value = readEnum(*node, kQualities, kQualityField);

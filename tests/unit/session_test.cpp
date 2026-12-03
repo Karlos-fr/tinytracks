@@ -887,7 +887,7 @@ void checkOptionsInSession() {
     // Onglet Graphismes : ambiance, qualité et flou appliqués aussitôt au rendu.
     clickAt(session, raw, layout.tabs[1].center());
     require(renderer.last.options->tab == ui::OptionsTab::Graphics, "graphics tab clicked");
-    clickAt(session, raw, layout.ambienceChips[2].center());
+    clickAt(session, raw, layout.ambienceChips[3].center());
     require(session.settings().ambience == settings::Ambience::Evening && renderer.active &&
                 renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
                 renderer.applied == 1,
@@ -1060,7 +1060,7 @@ void checkSettingsPersistence() {
         idleFrames(session, raw, 30);
         const auto layout = renderer.last.options->layout;
         clickAt(session, raw, layout.tabs[1].center());
-        clickAt(session, raw, layout.ambienceChips[2].center());
+        clickAt(session, raw, layout.ambienceChips[3].center());
         require(!documents.contains("settings"), "nothing written while the menu is open");
         escapeFrame(session, raw);
         require(documents.contains("settings") &&

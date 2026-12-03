@@ -36,6 +36,13 @@ enum class AmbiencePreset : std::uint8_t {
     SoftMorning,
     /** @brief Fin de journée : soleil bas orangé, ombres longues, liseré plus marqué. */
     LateDay,
+    /** @brief Nuit (P8.B1) : clair de lune bleu, lumières vives. */
+    Night,
+    /**
+     * @brief Cycle jour/nuit (P8.B1) : l'ambiance suit l'horloge du monde, transmise à chaque
+     *        image ; hors du jeu, celle de kDayStartHours.
+     */
+    DayCycle,
 };
 
 /** @brief Paramètres complets d'une ambiance : lumière, ombres et post-traitement. */
@@ -84,6 +91,15 @@ struct Ambience {
     float vignette{};
     /** @brief Teinte vers laquelle tirent les bords de l'image (brun clair, jamais noir). */
     ColorRgb vignetteColor{};
+    /**
+     * @brief Force des ombres projetées, de 0 (effacées) à 1 (pleines) : elles s'estompent à
+     *        l'aube, au crépuscule et sous la lune (P8.B1).
+     */
+    float shadowStrength{1.0F};
+    /** @brief Part de nuit, de 0 (jour) à 1 (nuit) : halos des ampoules plus grands et vifs. */
+    float nightGlow{};
+    /** @brief Teinte multipliée à la couleur du fond hors du plateau (bleu nuit la nuit). */
+    ColorRgb backgroundTint{1.0F, 1.0F, 1.0F};
 };
 
 /** @brief Niveaux de qualité du rendu ; Haute par défaut sur bureau. */
@@ -151,12 +167,13 @@ inline constexpr float kReferenceImageHeight{900.0F};
 /**
  * @brief Choisit les réglages par défaut d'une plateforme.
  * @param constrainedDevice Vrai pour Android et le Web (GPU mobiles ou navigateur).
- * @return Après-midi doré, qualité Haute sur bureau et Moyenne sinon.
+ * @return Cycle jour/nuit, qualité Haute sur bureau et Moyenne sinon.
  */
 [[nodiscard]] RenderSettings defaultRenderSettings(bool constrainedDevice) noexcept;
 
 /**
- * @brief Lit un nom d'ambiance stable (afternoon, morning, evening), sensible à la casse.
+ * @brief Lit un nom d'ambiance stable (afternoon, morning, evening, night, cycle), sensible à
+ *        la casse.
  * @param name Nom ASCII à reconnaître.
  * @return Ambiance correspondante, ou absence si le nom est inconnu.
  */

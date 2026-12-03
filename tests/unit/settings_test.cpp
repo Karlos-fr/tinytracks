@@ -69,7 +69,8 @@ void testDefaults() {
 
     const Settings settings{};
     require(settings.language == LanguagePreference::System, "default language");
-    require(settings.ambience == Ambience::GoldenAfternoon, "default ambience");
+    require(settings.ambience == Ambience::DayCycle && settings.dayLength == DayLength::Medium,
+            "default ambience: day and night, ten-minute days");
     require(settings.quality == GraphicsQuality::High, "default quality");
 
     for (std::size_t index = 0; index < kKeyCount; ++index) {
@@ -396,6 +397,40 @@ void testStructureStyle() {
 }
 
 /**
+ * @brief Vérifie le cycle jour/nuit (P8.B1) : ambiances proposées, durée d'une journée écrite,
+ *        relue, absente ou refusée.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testDayCycle() {
+    const auto choices = ambienceChoices();
+    require(choices.size() == 5 && choices[0] == Ambience::DayCycle &&
+                choices[4] == Ambience::Night && ambienceName(Ambience::Night) == "night" &&
+                ambienceName(Ambience::DayCycle) == "day_cycle",
+            "day and night first, night last");
+    require(dayLengthChoices().size() == 3 && dayLengthSeconds(DayLength::Short) == 240.0 &&
+                dayLengthSeconds(DayLength::Medium) == 600.0 &&
+                dayLengthSeconds(DayLength::Long) == 1200.0 &&
+                dayLengthLabelKey(DayLength::Long) == "ui.options.day_length.long",
+            "four, ten or twenty minutes");
+    Settings slow;
+    slow.ambience = Ambience::Night;
+    slow.dayLength = DayLength::Long;
+    const std::string text = serializeSettings(slow);
+    require(text.find("    \"day_length\": \"long\"") != std::string::npos &&
+                text.find("\"ambience\": \"night\"") != std::string::npos,
+            "night and day length written");
+    const auto parsed = parseSettings(text, Settings{});
+    require(parsed && *parsed == slow, "day length round-trip");
+    const auto older = parseSettings(R"({"format_version": 1, "ambience": "evening"})", slow);
+    require(older && older->dayLength == DayLength::Long && older->ambience == Ambience::Evening,
+            "absent day length keeps fallback");
+    require(!parseSettings(R"({"format_version": 1, "day_length": "forever"})", Settings{}) &&
+                !parseSettings(R"({"format_version": 1, "day_length": 10})", Settings{}),
+            "unknown day length refused");
+}
+
+/**
  * @brief Vérifie le flou de profondeur : défaut, écriture, lecture, absence et refus de type.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -457,7 +492,7 @@ void testJsonRejections() {
                     "wrong language type");
     requireRejected(R"({"format_version": 1, "language": "FR"})", SettingsErrorCode::UnknownValue,
                     "case-sensitive language");
-    requireRejected(R"({"format_version": 1, "ambience": "night"})",
+    requireRejected(R"({"format_version": 1, "ambience": "midnight"})",
                     SettingsErrorCode::UnknownValue, "unknown ambience");
     requireRejected(R"({"format_version": 1, "graphics_quality": "ultra"})",
                     SettingsErrorCode::UnknownValue, "unknown quality");
@@ -605,6 +640,7 @@ int main() {
         testJsonRoundTrip();
         testStructureStyle();
         testDepthBlur();
+        testDayCycle();
         testJsonRejections();
         testStore();
         std::cout << "Settings: PASS\n";

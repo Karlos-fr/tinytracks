@@ -15,6 +15,7 @@
 #include "railway/demo_circuit.hpp"
 #include "railway/road.hpp"
 #include "railway/turnout_board.hpp"
+#include "rendering/day_cycle.hpp"
 #include "rendering/renderer.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
@@ -22,6 +23,7 @@
 #include "simulation/simulation.hpp"
 #include "simulation/traffic.hpp"
 #include "ui/options_menu.hpp"
+#include "ui/sky_clock.hpp"
 #include "ui/speedometer.hpp"
 #include "ui/theme.hpp"
 #include "ui/toolbar.hpp"
@@ -831,6 +833,32 @@ private:
     }
 
     /**
+     * @brief Fait avancer l'heure du monde (P8.B1) quand l'ambiance suit le cycle jour/nuit ;
+     *        une heure figée garde l'horloge arrêtée.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateDayClock() {
+        if (settings_.ambience == settings::Ambience::DayCycle) {
+            dayHours_ = rendering::advanceDayClock(dayHours_, frameSeconds_,
+                                                   settings::dayLengthSeconds(settings_.dayLength));
+        }
+    }
+
+    /**
+     * @brief Donne l'ambiance de l'image : celle de l'heure du monde dans le cycle jour/nuit,
+     *        sinon celle de l'heure figée choisie.
+     * @param none Aucun paramètre.
+     * @return Ambiance transmise au renderer.
+     */
+    [[nodiscard]] rendering::Ambience frameAmbience() const {
+        if (settings_.ambience == settings::Ambience::DayCycle) {
+            return rendering::dayCycleAmbience(dayHours_);
+        }
+        return rendering::ambienceFor(toAmbiencePreset(settings_.ambience));
+    }
+
+    /**
      * @brief Fait circuler les voitures (P8.A3) : graphe reconstruit si les routes ont changé,
      *        trafic automatique complété, pas de conduite avec les feux et les barrières de
      *        l'image, puis vues à dessiner.
@@ -1065,6 +1093,31 @@ private:
         input.hidden = options_.isVisible();
         const auto &view = speedometer_.update(input, viewport, seconds);
         speedText_ = std::to_string(view.displaySpeed);
+        // Horloge du ciel (P8.B1), cachée avec le compteur quand le menu est ouvert.
+        skyClock_ = ui::makeSkyClockView(
+            displayHours(), settings_.ambience != settings::Ambience::DayCycle, viewport);
+    }
+
+    /**
+     * @brief Donne l'heure montrée par l'horloge du ciel : celle du monde dans le cycle
+     *        jour/nuit, sinon l'heure du moment clé de l'ambiance figée.
+     * @param none Aucun paramètre.
+     * @return Heure dans [0, 24).
+     */
+    [[nodiscard]] double displayHours() const noexcept {
+        switch (settings_.ambience) {
+        case settings::Ambience::SoftMorning:
+            return 8.5;
+        case settings::Ambience::GoldenAfternoon:
+            return 15.5;
+        case settings::Ambience::Evening:
+            return 18.0;
+        case settings::Ambience::Night:
+            return 0.0;
+        case settings::Ambience::DayCycle:
+            break;
+        }
+        return dayHours_;
     }
 
     /**
@@ -2202,6 +2255,7 @@ private:
     void draw(double interpolation) {
         updateTrainView();
         updateBulbViews();
+        updateDayClock();
         updateTraffic();
         updateSupportViews();
         const auto &view = toolbar_.view();
@@ -2268,7 +2322,9 @@ private:
                         bridgeHints_,
                         bulbViews_,
                         barrierViews_,
-                        carViews_});
+                        carViews_,
+                        frameAmbience(),
+                        options_.isVisible() ? nullptr : &skyClock_});
     }
 
     /**
@@ -2567,6 +2623,10 @@ private:
     std::vector<rendering::BarrierView> barrierViews_;
     /** @brief Durée d'animation écoulée depuis l'image précédente, en secondes. */
     double frameSeconds_{};
+    /** @brief Heure du monde du cycle jour/nuit (P8.B1), en heures dans [0, 24). */
+    double dayHours_{rendering::kDayStartHours};
+    /** @brief Horloge du ciel de l'image (soleil ou lune, heure affichée). */
+    ui::SkyClockView skyClock_;
     /** @brief Circulation des voitures sur les routes (P8.A3). */
     simulation::Traffic traffic_;
     /** @brief Vrai si le mode voitures est actif : un clic ajoute ou retire une voiture. */

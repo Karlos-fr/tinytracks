@@ -143,6 +143,14 @@ public:
     [[nodiscard]] const Ambience &ambience() const noexcept;
 
     /**
+     * @brief Remplace l'ambiance pour les prochaines images (cycle jour/nuit, P8.B1), sans
+     *        toucher à la qualité ni aux cibles.
+     * @param ambience Ambiance de l'image.
+     * @return Aucun (void).
+     */
+    void setAmbience(const Ambience &ambience) noexcept;
+
+    /**
      * @brief Nombre d'échantillons MSAA réellement utilisés.
      * @param none Aucun paramètre.
      * @return 0 si le rendu hors écran est fait sans MSAA (repli ou qualité basse).

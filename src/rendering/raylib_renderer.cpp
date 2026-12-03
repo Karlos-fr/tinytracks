@@ -904,15 +904,19 @@ void drawCars(const tinytracks::rendering::RenderFrame &frame,
  *
  * Le halo n'écrit pas dans le tampon de profondeur : il ne masque ni les autres halos ni les
  * pièces dessinées après lui.
+ * La nuit (P8.B1), les halos grandissent et s'intensifient avec la part de nuit de l'ambiance.
  * @param frame Image contenant les ampoules.
+ * @param night Part de nuit de l'ambiance, de 0 à 1.
  * @return Aucun (void).
  */
-void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame) {
+void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame, float night) {
     if (frame.bulbs.empty()) {
         return;
     }
-    // Halo d'environ deux fois et demie le rayon de l'ampoule.
-    constexpr float kGlowScale = 2.45F;
+    night = std::clamp(night, 0.0F, 1.0F);
+    // Halo d'environ deux fois et demie le rayon de l'ampoule, presque quatre la nuit.
+    const float glowScale = 2.45F + 1.4F * night;
+    const float glowAlpha = 150.0F + 80.0F * night;
     for (const auto &bulb : frame.bulbs) {
         DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius, 6, 8,
                      Color{bulb.red, bulb.green, bulb.blue, 255});
@@ -921,11 +925,12 @@ void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame) {
     rlDisableDepthMask();
     BeginBlendMode(BLEND_ADDITIVE);
     for (const auto &bulb : frame.bulbs) {
-        const auto alpha = static_cast<unsigned char>(std::clamp(bulb.glow, 0.0F, 1.0F) * 150.0F);
+        const auto alpha =
+            static_cast<unsigned char>(std::clamp(bulb.glow, 0.0F, 1.0F) * glowAlpha);
         if (alpha == 0) {
             continue;
         }
-        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius * kGlowScale, 5, 8,
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius * glowScale, 5, 8,
                      Color{bulb.red, bulb.green, bulb.blue, alpha});
     }
     EndBlendMode();
@@ -1077,7 +1082,7 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
         drawCars(frame, models, painter);
         if (!shadowPass) {
             drawCrossingBarriers(frame);
-            drawGarlandBulbs(frame);
+            drawGarlandBulbs(frame, painter.ambience().nightGlow);
         }
     } else {
         if (!shadowPass) {
@@ -2089,6 +2094,7 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
                     break;
                 case OptionsItemKind::Language:
                 case OptionsItemKind::Ambience:
+                case OptionsItemKind::DayLength:
                 case OptionsItemKind::Quality:
                 case OptionsItemKind::Structure:
                 case OptionsItemKind::DepthBlur:
@@ -2224,6 +2230,60 @@ void drawCenteredText(const Font &font, const std::string &text, Vector2 center,
  * @param frame Image contenant la vue du compteur et ses textes traduits.
  * @param font Police de l'interface.
  * @param fontReady Vrai si la police est chargée ; sinon les textes sont omis.
+ * @return Aucun (void).
+ */
+void drawSpeedometer(const tinytracks::rendering::RenderFrame &frame, const Font &font,
+                     bool fontReady);
+
+/**
+ * @brief Dessine l'heure du monde (P8.B1) : étiquette arrondie en laiton, crème le jour et bleu
+ *        nuit la nuit, heure « HH:MM » et pastille de pause quand l'heure est figée.
+ * @param frame Image contenant la vue de l'étiquette.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée.
+ * @return Aucun (void).
+ */
+void drawSkyClock(const tinytracks::rendering::RenderFrame &frame, const Font &font,
+                  bool fontReady) {
+    namespace theme = tinytracks::ui::theme;
+    if (frame.skyClock == nullptr || !frame.skyClock->layout.visible) {
+        return;
+    }
+    const auto &view = *frame.skyClock;
+    const auto scale = static_cast<float>(view.layout.scale);
+    const Rectangle panel = toRaylib(view.layout.panel);
+    const float corner = panel.height * 0.5F;
+    fillRounded({panel.x, panel.y + 2.5F * scale, panel.width, panel.height}, corner,
+                toColor(theme::kShadow));
+    fillRounded(panel, corner, toColor(theme::kBrass));
+    const float border = 3.0F * scale;
+    const Rectangle inner{panel.x + border, panel.y + border, panel.width - 2.0F * border,
+                          panel.height - 2.0F * border};
+    const Color face = view.night ? Color{44, 58, 104, 255} : toColor(theme::kCreamLight);
+    const Color ink = view.night ? toColor(theme::kCreamLight) : toColor(theme::kTextBrown);
+    fillRounded(inner, corner - border, face);
+    const float shift = view.frozen ? -5.0F * scale : 0.0F;
+    if (fontReady) {
+        drawCenteredText(font, view.text,
+                         {inner.x + inner.width * 0.5F + shift, inner.y + inner.height * 0.5F},
+                         uiTextSize(18.0, scale), ink);
+    }
+    if (view.frozen) {
+        // Pastille de pause : l'heure ne tourne pas avec une ambiance figée.
+        const Vector2 pip{inner.x + inner.width - 11.0F * scale, inner.y + inner.height * 0.5F};
+        for (const float side : {-2.2F, 2.2F}) {
+            drawRoundedLine({pip.x + side * scale, pip.y - 4.5F * scale},
+                            {pip.x + side * scale, pip.y + 4.5F * scale}, 2.2F * scale,
+                            Color{ink.r, ink.g, ink.b, 190});
+        }
+    }
+}
+
+/**
+ * @brief Dessine le compteur de vitesse.
+ * @param frame Image contenant la vue du compteur.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée.
  * @return Aucun (void).
  */
 void drawSpeedometer(const tinytracks::rendering::RenderFrame &frame, const Font &font,
@@ -2483,15 +2543,20 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
         cacheBodyBounds(std::string(id));
     }
     // Voitures des routes (P8.A3) : facultatives, une voiture sans modèle n'est pas dessinée.
+    std::vector<std::string_view> optional;
     for (const auto &car : simulation::kCarModels) {
-        for (const auto id : {car.body, car.trim}) {
+        optional.push_back(car.body);
+        optional.push_back(car.trim);
+    }
+    {
+        for (const auto id : optional) {
             const auto path = root / "assets/models" / (std::string(id) + ".glb");
             std::error_code fileError;
             if (std::filesystem::is_regular_file(path, fileError) &&
                 models_.acquire(std::string(id), path.string())) {
                 railModelIds_.push_back(std::string(id));
             } else {
-                TraceLog(LOG_WARNING, "TinyTracks: voiture %s indisponible",
+                TraceLog(LOG_WARNING, "TinyTracks: modele %s indisponible",
                          std::string(id).c_str());
             }
         }
@@ -3110,6 +3175,9 @@ void RaylibRenderer::updateFrameStatistics() {
  * @return Aucun (void).
  */
 void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototype) {
+    if (frame.ambience) {
+        pipeline_.setAmbience(*frame.ambience);
+    }
     const auto supports = supportElements(frame.structureStyle);
     const auto bridges = bridgeModels(frame.structureStyle);
     const Camera3D camera = sceneCamera(frame);
@@ -3134,7 +3202,15 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
                          supports, bridges);
         pipeline_.endShadowPass();
     }
-    pipeline_.beginScenePass(toColor(ui::theme::kBackground));
+    // Fond hors du plateau teinté par l'heure : crème le jour, bleu nuit la nuit.
+    const auto &tint = pipeline_.ambience().backgroundTint;
+    const Color base = toColor(ui::theme::kBackground);
+    const auto shade = [](unsigned char channel, float factor) {
+        return static_cast<unsigned char>(
+            std::clamp(static_cast<float>(channel) * factor, 0.0F, 255.0F));
+    };
+    pipeline_.beginScenePass(
+        Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports,
                      bridges);
     pipeline_.endScenePass();
@@ -3181,6 +3257,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
     drawToolbar(frame, thumbnails_, font_);
     // Sous le menu Options : son voile le couvre pendant que le cadran s'efface.
     drawSpeedometer(frame, font_, fontReady_);
+    drawSkyClock(frame, font_, fontReady_);
     if (fontReady_) {
         drawTooltip(frame, font_);
         // Le menu Options passe par-dessus tout le jeu, le message de stockage par-dessus lui.

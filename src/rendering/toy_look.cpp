@@ -4,6 +4,8 @@
  */
 #include "rendering/toy_look.hpp"
 
+#include "rendering/day_cycle.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -106,6 +108,10 @@ Ambience ambienceFor(AmbiencePreset preset) noexcept {
         return softMorning();
     case AmbiencePreset::LateDay:
         return lateDay();
+    case AmbiencePreset::Night:
+        return nightAmbience();
+    case AmbiencePreset::DayCycle:
+        return dayCycleAmbience(kDayStartHours);
     case AmbiencePreset::GoldenAfternoon:
         break;
     }
@@ -147,15 +153,16 @@ QualitySettings qualitySettingsFor(RenderQuality quality) noexcept {
 /**
  * @brief Choisit les réglages par défaut d'une plateforme.
  * @param constrainedDevice Vrai pour Android et le Web (GPU mobiles ou navigateur).
- * @return Après-midi doré, qualité Haute sur bureau et Moyenne sinon.
+ * @return Cycle jour/nuit, qualité Haute sur bureau et Moyenne sinon.
  */
 RenderSettings defaultRenderSettings(bool constrainedDevice) noexcept {
-    return {AmbiencePreset::GoldenAfternoon,
+    return {AmbiencePreset::DayCycle,
             constrainedDevice ? RenderQuality::Medium : RenderQuality::High};
 }
 
 /**
- * @brief Lit un nom d'ambiance stable (afternoon, morning, evening), sensible à la casse.
+ * @brief Lit un nom d'ambiance stable (afternoon, morning, evening, night, cycle), sensible à
+ *        la casse.
  * @param name Nom ASCII à reconnaître.
  * @return Ambiance correspondante, ou absence si le nom est inconnu.
  */
@@ -168,6 +175,12 @@ std::optional<AmbiencePreset> parseAmbiencePreset(std::string_view name) noexcep
     }
     if (name == "evening") {
         return AmbiencePreset::LateDay;
+    }
+    if (name == "night") {
+        return AmbiencePreset::Night;
+    }
+    if (name == "cycle") {
+        return AmbiencePreset::DayCycle;
     }
     return std::nullopt;
 }

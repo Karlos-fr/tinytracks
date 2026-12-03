@@ -67,6 +67,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/settings/settings_store.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp"
+    "${PROJECT_SOURCE_DIR}/src/ui/sky_clock.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_file.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp"
@@ -82,6 +83,7 @@ tinytracks_configure_target(tinytracks_core)
 # Logique pure du rendu « jouet » (P5.A) : ambiances, qualité, cadrage des ombres, facteurs de
 # matière et normales plates. Sans Raylib, elle est testée sans GPU.
 add_library(tinytracks_render_logic STATIC
+    "${PROJECT_SOURCE_DIR}/src/rendering/day_cycle.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/flat_normals.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
@@ -127,7 +129,8 @@ if(TINYTRACKS_BUILD_TESTS)
         "${CMAKE_CURRENT_BINARY_DIR}/fixtures/phase1-headless")
 
     add_executable(tinytracks_session_tests "${PROJECT_SOURCE_DIR}/tests/unit/session_test.cpp")
-    target_link_libraries(tinytracks_session_tests PRIVATE tinytracks_core)
+    # La session calcule l'ambiance du cycle jour/nuit (P8.B1) avec la logique de rendu.
+    target_link_libraries(tinytracks_session_tests PRIVATE tinytracks_core tinytracks_render_logic)
     tinytracks_configure_target(tinytracks_session_tests)
     add_test(NAME tinytracks_session_tests COMMAND tinytracks_session_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")

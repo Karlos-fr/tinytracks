@@ -5,6 +5,7 @@
  *        mélange des deux poses des aiguillages.
  */
 #include "rendering/camera.hpp"
+#include "rendering/day_cycle.hpp"
 #include "rendering/flat_normals.hpp"
 #include "rendering/material_factors.hpp"
 #include "rendering/shadow_fit.hpp"
@@ -98,6 +99,71 @@ void checkAmbiences() {
 }
 
 /**
+ * @brief Vérifie le cycle jour/nuit (P8.B1) : nuit lisible et bleue, moments clés retrouvés,
+ *        transitions continues, ombres estompées au crépuscule, horloge qui boucle.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkDayCycle() {
+    using namespace tinytracks::rendering;
+    const auto night = nightAmbience();
+    require(night.sunColor.b > night.sunColor.r && night.skyColor.b > night.skyColor.r &&
+                night.skyColor.b > 0.4 && night.nightGlow == 1.0F && night.emissiveBoost > 1.5F &&
+                night.backgroundTint.b > night.backgroundTint.r,
+            "blue, still readable night with brighter lights");
+    require(near(dayCycleAmbience(2.0).sunColor.b, night.sunColor.b) &&
+                near(ambienceFor(AmbiencePreset::Night).skyColor.g, night.skyColor.g) &&
+                near(dayCycleAmbience(15.5).sunAzimuthDegrees,
+                     ambienceFor(AmbiencePreset::GoldenAfternoon).sunAzimuthDegrees) &&
+                near(dayCycleAmbience(18.0).sunElevationDegrees,
+                     ambienceFor(AmbiencePreset::LateDay).sunElevationDegrees) &&
+                near(dayCycleAmbience(8.5).sunAzimuthDegrees,
+                     ambienceFor(AmbiencePreset::SoftMorning).sunAzimuthDegrees),
+            "key moments of the day");
+    require(dayCycleAmbience(12.5).sunElevationDegrees > 55.0F &&
+                dayCycleAmbience(19.5).shadowStrength < 0.6F &&
+                dayCycleAmbience(12.5).shadowStrength == 1.0F &&
+                dayCycleAmbience(12.5).nightGlow == 0.0F,
+            "high noon sun, shadows fading at dusk");
+    // Continuité : d'une minute à la suivante, aucune grandeur ne saute.
+    auto previous = dayCycleAmbience(0.0);
+    for (int minute = 1; minute <= 24 * 60; ++minute) {
+        const auto current = dayCycleAmbience(minute / 60.0);
+        const float turn = std::abs(
+            std::fmod(current.sunAzimuthDegrees - previous.sunAzimuthDegrees + 540.0F, 360.0F) -
+            180.0F);
+        require(turn < 6.0F &&
+                    std::abs(current.sunElevationDegrees - previous.sunElevationDegrees) < 2.0F &&
+                    std::abs(current.sunColor.r - previous.sunColor.r) < 0.02F &&
+                    std::abs(current.skyColor.b - previous.skyColor.b) < 0.02F &&
+                    std::abs(current.nightGlow - previous.nightGlow) < 0.02F,
+                "smooth day cycle");
+        require(current.sunElevationDegrees >= 12.0F - 1e-4F, "sun never grazes the board");
+        previous = current;
+    }
+    const auto halfway = blendAmbience(ambienceFor(AmbiencePreset::LateDay), night, 0.5F);
+    require(near(halfway.sunColor.r, (0.86 + 0.30) / 2.0) &&
+                near(blendAmbience(night, night, 0.3F).sunAzimuthDegrees, 150.0) &&
+                near(blendAmbience(night, ambienceFor(AmbiencePreset::LateDay), 2.0F).wrap,
+                     ambienceFor(AmbiencePreset::LateDay).wrap),
+            "blend halfway, clamped");
+    // De -100 à 150 degrés, le plus court chemin passe par -180.
+    Ambience west = night;
+    west.sunAzimuthDegrees = -100.0F;
+    require(near(blendAmbience(west, night, 0.5F).sunAzimuthDegrees, -155.0),
+            "shortest azimuth turn");
+    require(near(advanceDayClock(10.0, 25.0, 600.0), 11.0) &&
+                near(advanceDayClock(23.5, 75.0, 600.0), 2.5) &&
+                near(advanceDayClock(6.0, -5.0, 600.0), 6.0) &&
+                near(advanceDayClock(6.0, 5.0, 0.0), 6.0) &&
+                near(advanceDayClock(std::nan(""), 0.0, 600.0), kDayStartHours),
+            "world clock wraps at midnight");
+    require(requireValue(parseAmbiencePreset("night"), "night") == AmbiencePreset::Night &&
+                requireValue(parseAmbiencePreset("cycle"), "cycle") == AmbiencePreset::DayCycle,
+            "night and cycle names");
+}
+
+/**
  * @brief Vérifie les trois niveaux de qualité et les réglages par défaut des plateformes.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -124,8 +190,7 @@ void checkQuality() {
             "decreasing PCF cost");
     const auto desktop = defaultRenderSettings(false);
     const auto constrained = defaultRenderSettings(true);
-    require(desktop.quality == RenderQuality::High &&
-                desktop.ambience == AmbiencePreset::GoldenAfternoon,
+    require(desktop.quality == RenderQuality::High && desktop.ambience == AmbiencePreset::DayCycle,
             "desktop default");
     require(constrained.quality == RenderQuality::Medium, "mobile and web default");
     require(requireValue(parseRenderQuality("low"), "low") == RenderQuality::Low &&
@@ -560,6 +625,7 @@ int main(int argc, char **argv) {
     }
     try {
         checkAmbiences();
+        checkDayCycle();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

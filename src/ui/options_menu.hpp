@@ -78,8 +78,10 @@ inline constexpr double kOptionsTabSlide{16.0};
 inline constexpr double kOptionsCapturePulsePeriod{1.1};
 /** @brief Nombre maximal de langues proposées (Pseudo comprise). */
 inline constexpr std::size_t kOptionsMaxLanguages{4};
-/** @brief Nombre d'ambiances proposées. */
-inline constexpr std::size_t kOptionsAmbienceCount{3};
+/** @brief Nombre d'ambiances proposées : cycle jour/nuit et quatre heures figées. */
+inline constexpr std::size_t kOptionsAmbienceCount{5};
+/** @brief Nombre de durées de journée proposées (P8.B1). */
+inline constexpr std::size_t kOptionsDayLengthCount{3};
 /** @brief Nombre de niveaux de qualité proposés. */
 inline constexpr std::size_t kOptionsQualityCount{3};
 /** @brief Nombre de styles d'ouvrage proposés. */
@@ -93,15 +95,15 @@ inline constexpr std::size_t kOptionsCircuitCount{4};
 /** @brief Durée pendant laquelle un bouton de circuit attend son second clic, en secondes. */
 inline constexpr double kOptionsConfirmSeconds{4.0};
 /**
- * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, cinq lignes de
+ * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, six lignes de
  *        choix, deux lignes de circuit, une par action, Réinitialiser, Fermer ; chaque onglet
  *        n'en parcourt qu'une partie.
  */
-inline constexpr std::size_t kOptionsRowCount{8 + settings::kActionCount + 2};
+inline constexpr std::size_t kOptionsRowCount{9 + settings::kActionCount + 2};
 /** @brief Nombre d'éléments interactifs du menu, tous onglets confondus. */
 inline constexpr std::size_t kOptionsItemCapacity{
-    kOptionsTabCount + kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount +
-    kOptionsStructureCount + kOptionsDepthBlurCount + kOptionsCircuitCount +
+    kOptionsTabCount + kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsDayLengthCount +
+    kOptionsQualityCount + kOptionsStructureCount + kOptionsDepthBlurCount + kOptionsCircuitCount +
     settings::kActionCount * settings::kSlotsPerAction + 2};
 /** @brief Clé de traduction du titre du menu. */
 inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
@@ -139,10 +141,12 @@ enum class OptionsSection : std::uint8_t {
     DepthBlur,
     /** @brief Circuit enregistré, vide ou de démonstration (onglet Général, sous la langue). */
     Circuit,
+    /** @brief Durée d'une journée du cycle jour/nuit (onglet Graphismes, sous l'ambiance). */
+    DayLength,
 };
 
 /** @brief Nombre de sections du menu. */
-inline constexpr std::size_t kOptionsSectionCount{7};
+inline constexpr std::size_t kOptionsSectionCount{8};
 
 /**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
@@ -196,6 +200,8 @@ struct OptionsMenuLayout {
     std::array<Rect, kOptionsMaxLanguages> languageChips{};
     /** @brief Pastilles d'ambiance, dans l'ordre de settings::ambienceChoices. */
     std::array<Rect, kOptionsAmbienceCount> ambienceChips{};
+    /** @brief Pastilles de durée de journée, dans l'ordre de settings::dayLengthChoices. */
+    std::array<Rect, kOptionsDayLengthCount> dayLengthChips{};
     /** @brief Pastilles de qualité, dans l'ordre de settings::qualityChoices. */
     std::array<Rect, kOptionsQualityCount> qualityChips{};
     /** @brief Pastilles de style d'ouvrage, dans l'ordre de settings::structureStyleChoices. */
@@ -251,6 +257,8 @@ enum class OptionsItemKind : std::uint8_t {
     Circuit,
     /** @brief Bouton Fermer. */
     Close,
+    /** @brief Pastille de durée de journée, index dans settings::dayLengthChoices. */
+    DayLength,
 };
 
 /** @brief Commandes de la section Circuit (P7.A), dans l'ordre d'affichage. */

@@ -40,6 +40,20 @@ enum class Ambience : std::uint8_t {
     SoftMorning,
     /** @brief Fin de journée. */
     Evening,
+    /** @brief Nuit (P8.B1). */
+    Night,
+    /** @brief Cycle jour/nuit (P8.B1, par défaut) : l'heure du monde avance. */
+    DayCycle,
+};
+
+/** @brief Durée réelle d'une journée du cycle jour/nuit (P8.B1). */
+enum class DayLength : std::uint8_t {
+    /** @brief Quatre minutes. */
+    Short,
+    /** @brief Dix minutes (par défaut). */
+    Medium,
+    /** @brief Vingt minutes. */
+    Long,
 };
 
 /** @brief Niveau de qualité graphique demandé au rendu. */
@@ -71,7 +85,12 @@ struct Settings {
     /** @brief Langue de l'interface. */
     LanguagePreference language{LanguagePreference::System};
     /** @brief Ambiance lumineuse. */
-    Ambience ambience{Ambience::GoldenAfternoon};
+    Ambience ambience{Ambience::DayCycle};
+    /**
+     * @brief Durée d'une journée du cycle ; propriété facultative « day_length » de
+     *        settings.json (format 1 inchangé), dix minutes si elle est absente.
+     */
+    DayLength dayLength{DayLength::Medium};
     /** @brief Qualité graphique. */
     GraphicsQuality quality{GraphicsQuality::High};
     /**
@@ -151,6 +170,34 @@ struct SettingsError {
  * @return « high », « medium » ou « low » ; vide si inconnu.
  */
 [[nodiscard]] std::string_view qualityName(GraphicsQuality quality) noexcept;
+
+/**
+ * @brief Donne le nom stable d'une durée de journée.
+ * @param length Durée connue.
+ * @return « short », « medium » ou « long » ; vide si inconnue.
+ */
+[[nodiscard]] std::string_view dayLengthName(DayLength length) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une durée de journée.
+ * @param length Durée connue.
+ * @return Clé « ui.options.day_length.<nom> », vide si inconnue.
+ */
+[[nodiscard]] std::string_view dayLengthLabelKey(DayLength length) noexcept;
+
+/**
+ * @brief Énumère les durées de journée dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique : courte, moyenne, longue.
+ */
+[[nodiscard]] std::span<const DayLength> dayLengthChoices() noexcept;
+
+/**
+ * @brief Donne la durée réelle d'une journée.
+ * @param length Durée choisie.
+ * @return 240, 600 ou 1 200 secondes.
+ */
+[[nodiscard]] double dayLengthSeconds(DayLength length) noexcept;
 
 /**
  * @brief Donne le nom stable d'un style d'ouvrage.

@@ -6,6 +6,7 @@
  */
 #include "i18n/catalog_data.hpp"
 #include "simulation/train.hpp"
+#include "ui/sky_clock.hpp"
 #include "ui/speedometer.hpp"
 
 #include <cmath>
@@ -278,6 +279,33 @@ void checkTranslations() {
 } // namespace
 
 /**
+ * @brief Vérifie l'heure du monde affichée (P8.B1) : étiquette en bas à gauche sans chevaucher
+ *        le compteur, heure par pas de dix minutes, teinte de nuit, pastille de pause.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkSkyClock() {
+    using namespace tinytracks::ui;
+    const tinytracks::core::Viewport viewport{960.0, 600.0};
+    const auto layout = makeSkyClockLayout(viewport);
+    const auto dial = makeSpeedometerLayout(viewport);
+    require(layout.visible && layout.panel.x < 40.0 &&
+                layout.panel.y + layout.panel.height < 600.0 &&
+                layout.panel.x + layout.panel.width < dial.bounds.x,
+            "clock bottom left, away from the speedometer");
+    require(!makeSkyClockLayout({200.0, 100.0}).visible, "hidden on a tiny surface");
+    const auto noon = makeSkyClockView(13.0, false, viewport);
+    const auto midnight = makeSkyClockView(25.0, true, viewport);
+    require(!noon.night && noon.text == "13:00" && midnight.night && midnight.frozen &&
+                midnight.text == "01:00" && !noon.frozen,
+            "day and night tags, frozen time");
+    require(formatClock(14.5) == "14:30" && formatClock(9.99) == "09:50" &&
+                formatClock(23.999) == "23:50" && formatClock(24.25) == "00:10" &&
+                formatClock(-1.0) == "23:00" && formatClock(std::nan("")) == "00:00",
+            "hours and minutes by ten");
+}
+
+/**
  * @brief Exécute la recette du compteur de vitesse sans GPU.
  * @param none Aucun paramètre.
  * @return Zéro en cas de succès, un sinon.
@@ -292,6 +320,7 @@ int main() {
         checkVisibility();
         checkFrameRate();
         checkTranslations();
+        checkSkyClock();
         std::cout << "Speedometer: layout, needle, reverse, bounces, frame rate: PASS\n";
         return 0;
     } catch (const std::exception &error) {

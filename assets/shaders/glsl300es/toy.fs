@@ -37,6 +37,7 @@ uniform float uSpecStrength;  // force globale du reflet spéculaire
 uniform vec3 uViewDir;        // direction normalisée VERS la caméra (orthographique : constante)
 uniform vec3 uShadowFill;     // lumière chaude ajoutée dans l'ombre (évite les ombres noires)
 uniform float uEmissiveBoost; // multiplicateur de l'émissif
+uniform float uShadowStrength; // force des ombres projetées, 0 (effacées) à 1 (pleines)
 
 // --- Ombre du soleil ---
 uniform int uShadowsOn;              // 0 : pas d'ombre projetée
@@ -156,7 +157,7 @@ void main()
     float visibility = 1.0;
     if (uShadowsOn != 0) {
         float facing = smoothstep(-0.05, 0.25, ndl);
-        visibility = mix(1.0, sunVisibility(vWorldPos, n, max(ndl, 0.0)), facing);
+        visibility = mix(1.0, sunVisibility(vWorldPos, n, max(ndl, 0.0)), facing * uShadowStrength);
     }
     float contact = contactOcclusion(vWorldPos);
     float ambientOcclusion = 1.0 - uContactStrength * contact;

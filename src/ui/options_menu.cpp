@@ -26,18 +26,20 @@ constexpr std::size_t kTabsRow{0};
 constexpr std::size_t kLanguageRow{1};
 /** @brief Ligne de navigation des ambiances (Graphismes). */
 constexpr std::size_t kAmbienceRow{2};
+/** @brief Ligne de navigation des durées de journée (Graphismes, P8.B1). */
+constexpr std::size_t kDayLengthRow{3};
 /** @brief Ligne de navigation des qualités (Graphismes). */
-constexpr std::size_t kQualityRow{3};
+constexpr std::size_t kQualityRow{4};
 /** @brief Ligne de navigation des styles d'ouvrage (Graphismes). */
-constexpr std::size_t kStructureRow{4};
+constexpr std::size_t kStructureRow{5};
 /** @brief Ligne de navigation du flou de profondeur (Graphismes). */
-constexpr std::size_t kDepthBlurRow{5};
+constexpr std::size_t kDepthBlurRow{6};
 /** @brief Ligne de navigation Enregistrer / Charger (Général, section Circuit). */
-constexpr std::size_t kCircuitRow{6};
+constexpr std::size_t kCircuitRow{7};
 /** @brief Ligne de navigation Circuit vide / Démonstration (Général, section Circuit). */
-constexpr std::size_t kCircuitResetRow{7};
+constexpr std::size_t kCircuitResetRow{8};
 /** @brief Première ligne de navigation des touches, une par action (Touches). */
-constexpr std::size_t kFirstBindingRow{8};
+constexpr std::size_t kFirstBindingRow{9};
 /** @brief Ligne de navigation du bouton « Réinitialiser les touches » (Touches). */
 constexpr std::size_t kResetRow{kFirstBindingRow + kActionCount};
 /** @brief Ligne de navigation du bouton Fermer, dernière ligne de chaque onglet. */
@@ -52,8 +54,8 @@ constexpr std::array<std::size_t, 5> kGeneralRows{kTabsRow, kLanguageRow, kCircu
 constexpr std::size_t kCircuitPerRow{2};
 
 /** @brief Lignes de l'onglet Graphismes, dans l'ordre de navigation. */
-constexpr std::array<std::size_t, 6> kGraphicsRows{kTabsRow,      kAmbienceRow,  kQualityRow,
-                                                   kStructureRow, kDepthBlurRow, kCloseRow};
+constexpr std::array<std::size_t, 7> kGraphicsRows{
+    kTabsRow, kAmbienceRow, kDayLengthRow, kQualityRow, kStructureRow, kDepthBlurRow, kCloseRow};
 
 /**
  * @brief Construit les lignes de l'onglet Touches : onglets, une par action, Réinitialiser,
@@ -115,6 +117,8 @@ RowColumn locateItem(OptionsItem item) noexcept {
         return {kLanguageRow, item.index};
     case OptionsItemKind::Ambience:
         return {kAmbienceRow, item.index};
+    case OptionsItemKind::DayLength:
+        return {kDayLengthRow, item.index};
     case OptionsItemKind::Quality:
         return {kQualityRow, item.index};
     case OptionsItemKind::Structure:
@@ -230,6 +234,8 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
         return "ui.options.section.depth_blur";
     case OptionsSection::Circuit:
         return "ui.options.section.circuit";
+    case OptionsSection::DayLength:
+        return "ui.options.section.day_length";
     }
     return {};
 }
@@ -242,6 +248,7 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
 OptionsTab optionsSectionTab(OptionsSection section) noexcept {
     switch (section) {
     case OptionsSection::Ambience:
+    case OptionsSection::DayLength:
     case OptionsSection::Quality:
     case OptionsSection::Structures:
     case OptionsSection::DepthBlur:
@@ -344,14 +351,16 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
 
     // Onglet Graphismes : ambiance, qualité, ouvrages et flou, chacun sur une ligne de pastilles.
     double y = contentTop;
-    const std::array<std::size_t, 4> counts{kOptionsAmbienceCount, kOptionsQualityCount,
-                                            kOptionsStructureCount, kOptionsDepthBlurCount};
-    const std::array<std::span<Rect>, 4> chips{
-        std::span<Rect>(layout.ambienceChips), std::span<Rect>(layout.qualityChips),
-        std::span<Rect>(layout.structureChips), std::span<Rect>(layout.depthBlurChips)};
-    const std::array<OptionsSection, 4> sections{OptionsSection::Ambience, OptionsSection::Quality,
-                                                 OptionsSection::Structures,
-                                                 OptionsSection::DepthBlur};
+    const std::array<std::size_t, 5> counts{kOptionsAmbienceCount, kOptionsDayLengthCount,
+                                            kOptionsQualityCount, kOptionsStructureCount,
+                                            kOptionsDepthBlurCount};
+    const std::array<std::span<Rect>, 5> chips{
+        std::span<Rect>(layout.ambienceChips), std::span<Rect>(layout.dayLengthChips),
+        std::span<Rect>(layout.qualityChips), std::span<Rect>(layout.structureChips),
+        std::span<Rect>(layout.depthBlurChips)};
+    const std::array<OptionsSection, 5> sections{
+        OptionsSection::Ambience, OptionsSection::DayLength, OptionsSection::Quality,
+        OptionsSection::Structures, OptionsSection::DepthBlur};
     for (std::size_t index = 0; index < counts.size(); ++index) {
         layout.sectionHeaders[static_cast<std::size_t>(sections[index])] = {left, y, column,
                                                                             section};
@@ -389,6 +398,8 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
         return item.index < layout.languageCount ? layout.languageChips[item.index] : Rect{};
     case OptionsItemKind::Ambience:
         return item.index < kOptionsAmbienceCount ? layout.ambienceChips[item.index] : Rect{};
+    case OptionsItemKind::DayLength:
+        return item.index < kOptionsDayLengthCount ? layout.dayLengthChips[item.index] : Rect{};
     case OptionsItemKind::Quality:
         return item.index < kOptionsQualityCount ? layout.qualityChips[item.index] : Rect{};
     case OptionsItemKind::Structure:
@@ -420,6 +431,7 @@ std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept {
     case OptionsItemKind::Circuit:
         return OptionsTab::General;
     case OptionsItemKind::Ambience:
+    case OptionsItemKind::DayLength:
     case OptionsItemKind::Quality:
     case OptionsItemKind::Structure:
     case OptionsItemKind::DepthBlur:
@@ -794,6 +806,9 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
     if (row == kAmbienceRow) {
         return kOptionsAmbienceCount;
     }
+    if (row == kDayLengthRow) {
+        return kOptionsDayLengthCount;
+    }
     if (row == kQualityRow) {
         return kOptionsQualityCount;
     }
@@ -828,6 +843,9 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
     }
     if (row == kAmbienceRow) {
         return {OptionsItemKind::Ambience, clamped, 0};
+    }
+    if (row == kDayLengthRow) {
+        return {OptionsItemKind::DayLength, clamped, 0};
     }
     if (row == kQualityRow) {
         return {OptionsItemKind::Quality, clamped, 0};
@@ -904,6 +922,8 @@ void OptionsMenuController::focusRow(std::size_t row, const settings::Settings &
         focusColumn_ = choiceIndex(settings::languageChoices(includePseudo_), settings.language);
     } else if (focusRow_ == kAmbienceRow) {
         focusColumn_ = choiceIndex(settings::ambienceChoices(), settings.ambience);
+    } else if (focusRow_ == kDayLengthRow) {
+        focusColumn_ = choiceIndex(settings::dayLengthChoices(), settings.dayLength);
     } else if (focusRow_ == kQualityRow) {
         focusColumn_ = choiceIndex(settings::qualityChoices(), settings.quality);
     } else if (focusRow_ == kStructureRow) {
@@ -994,6 +1014,14 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
         const auto choice = settings::ambienceChoices()[item.index];
         if (settings.ambience != choice) {
             settings.ambience = choice;
+            events.changed = true;
+        }
+        break;
+    }
+    case OptionsItemKind::DayLength: {
+        const auto choice = settings::dayLengthChoices()[item.index];
+        if (settings.dayLength != choice) {
+            settings.dayLength = choice;
             events.changed = true;
         }
         break;
@@ -1235,6 +1263,12 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             const auto value = settings::ambienceChoices()[item.index];
             entry.selected = value == settings.ambience;
             entry.labelKey = settings::ambienceLabelKey(value);
+            break;
+        }
+        case OptionsItemKind::DayLength: {
+            const auto value = settings::dayLengthChoices()[item.index];
+            entry.selected = value == settings.dayLength;
+            entry.labelKey = settings::dayLengthLabelKey(value);
             break;
         }
         case OptionsItemKind::Quality: {

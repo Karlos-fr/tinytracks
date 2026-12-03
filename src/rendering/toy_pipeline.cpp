@@ -586,6 +586,15 @@ void ToyPipeline::endScenePass() {
 }
 
 /**
+ * @brief Remplace l'ambiance pour les prochaines images.
+ * @param ambience Ambiance de l'image.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setAmbience(const Ambience &ambience) noexcept {
+    ambience_ = ambience;
+}
+
+/**
  * @brief Envoie au shader toy.fs les uniformes d'ambiance, d'ombre et de contact.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -606,6 +615,7 @@ void ToyPipeline::uploadSceneUniforms() {
               Vector3Normalize(Vector3Subtract(camera_.position, camera_.target)));
     setColor(shader, "uShadowFill", a.shadowFill);
     setFloat(shader, "uEmissiveBoost", a.emissiveBoost);
+    setFloat(shader, "uShadowStrength", std::clamp(a.shadowStrength, 0.0F, 1.0F));
     const bool shadows = frustum_.has_value();
     setInt(shader, "uShadowsOn", shadows ? 1 : 0);
     if (shadows) {

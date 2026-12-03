@@ -12,6 +12,7 @@
 #include "rendering/toy_look.hpp"
 #include "settings/settings.hpp"
 #include "ui/options_menu.hpp"
+#include "ui/sky_clock.hpp"
 #include "ui/speedometer.hpp"
 #include "ui/toolbar.hpp"
 
@@ -339,6 +340,13 @@ struct RenderFrame {
     std::span<const BarrierView> barriers;
     /** @brief Voitures en circulation sur les routes. */
     std::span<const CarDraw> cars;
+    /**
+     * @brief Ambiance de l'image (cycle jour/nuit, P8.B1) ; absente, le renderer garde celle de
+     *        ses réglages.
+     */
+    std::optional<Ambience> ambience;
+    /** @brief Horloge du ciel en bas à gauche (P8.B1), ou nullptr quand elle est cachée. */
+    const ui::SkyClockView *skyClock{};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

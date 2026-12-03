@@ -24,6 +24,10 @@ toAmbiencePreset(settings::Ambience ambience) noexcept {
         return rendering::AmbiencePreset::SoftMorning;
     case settings::Ambience::Evening:
         return rendering::AmbiencePreset::LateDay;
+    case settings::Ambience::Night:
+        return rendering::AmbiencePreset::Night;
+    case settings::Ambience::DayCycle:
+        return rendering::AmbiencePreset::DayCycle;
     case settings::Ambience::GoldenAfternoon:
         break;
     }
@@ -42,6 +46,10 @@ toSettingsAmbience(rendering::AmbiencePreset preset) noexcept {
         return settings::Ambience::SoftMorning;
     case rendering::AmbiencePreset::LateDay:
         return settings::Ambience::Evening;
+    case rendering::AmbiencePreset::Night:
+        return settings::Ambience::Night;
+    case rendering::AmbiencePreset::DayCycle:
+        return settings::Ambience::DayCycle;
     case rendering::AmbiencePreset::GoldenAfternoon:
         break;
     }
