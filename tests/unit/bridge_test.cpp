@@ -227,6 +227,13 @@ void checkEligibility(const railway::RailCatalog &catalog) {
     require(railway::bridgeEligibility(piece(catalog, "rail.curve_r56"), pose(0, 0, 40, 5)) ==
                 BridgeDeckKind::CurveR56,
             "R56 curve has its own deck");
+    require(railway::bridgeEligibility(piece(catalog, "rail.curve_r120"), pose(0, 0, 40, 5)) ==
+                BridgeDeckKind::CurveR120,
+            "R120 curve has its own deck");
+    const auto sharp =
+        railway::bridgeEligibility(piece(catalog, "rail.curve_r32"), pose(0, 0, 40, 0));
+    require(!sharp && sharp.error() == BridgeError::UnsupportedPiece,
+            "the sharp R32 curve leaves no room for the girders");
     const auto low = railway::bridgeEligibility(straight, pose(0, 0, 10, 0));
     require(!low && low.error() == BridgeError::TooLow, "under 11 plates is refused");
     const auto ramp = railway::bridgeEligibility(piece(catalog, "rail.ramp"), pose(0, 0, 40, 0));

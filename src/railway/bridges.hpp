@@ -104,7 +104,39 @@ enum class BridgeDeckKind : std::uint8_t {
     CurveR40,
     /** @brief Courbe R56 de 22,5 degrés (rail.curve_r56). */
     CurveR56,
+    /** @brief Courbe R72 de 11,25 degrés (rail.curve_r72). */
+    CurveR72,
+    /** @brief Courbe R88 de 11,25 degrés (rail.curve_r88). */
+    CurveR88,
+    /** @brief Courbe R104 de 11,25 degrés (rail.curve_r104). */
+    CurveR104,
+    /** @brief Courbe R120 de 11,25 degrés (rail.curve_r120). */
+    CurveR120,
 };
+
+/** @brief Gabarit habillable d'une pièce : son identifiant et le nom de sa travée. */
+struct BridgeDeckModel {
+    /** @brief Identifiant catalogue de la pièce habillée. */
+    std::string_view piece;
+    /** @brief Nom de la travée dans les GLB, après le préfixe de style (bridge_ ou bridge_tb_). */
+    std::string_view span;
+};
+
+/**
+ * @brief Pièces habillables d'un pont, dans l'ordre de BridgeDeckKind. La R32 n'y figure pas :
+ *        le gabarit des véhicules n'y laisse pas la marge exigée entre les poutres.
+ */
+inline constexpr std::array<BridgeDeckModel, 7> kBridgeDeckModels{
+    BridgeDeckModel{"rail.straight", "span"},
+    BridgeDeckModel{"rail.curve_r40", "span_curve_r40"},
+    BridgeDeckModel{"rail.curve_r56", "span_curve_r56"},
+    BridgeDeckModel{"rail.curve_r72", "span_curve_r72"},
+    BridgeDeckModel{"rail.curve_r88", "span_curve_r88"},
+    BridgeDeckModel{"rail.curve_r104", "span_curve_r104"},
+    BridgeDeckModel{"rail.curve_r120", "span_curve_r120"}};
+
+static_assert(static_cast<std::size_t>(BridgeDeckKind::CurveR120) + 1 == kBridgeDeckModels.size(),
+              "un gabarit de pont par valeur de BridgeDeckKind");
 
 /** @brief Panneau du pont à treillis traversant choisi pour un rail selon ses ports d'about. */
 enum class TrussPanel : std::uint8_t {

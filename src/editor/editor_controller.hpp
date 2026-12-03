@@ -27,12 +27,31 @@
 /** @brief Commandes d'édition du circuit, indépendantes du rendu et des entrées brutes. */
 namespace tinytracks::editor {
 
-/** @brief Ordre stable des types proposés dans la palette ; sert aussi de clés de traduction. */
-inline constexpr std::array<std::string_view, 7> kPalettePieces{
-    "rail.straight",         "rail.ramp",
-    "rail.curve_r40",        "rail.curve_r56",
-    "rail.turnout_r40_left", "rail.turnout_r40_right",
-    "rail.crossing_90"};
+/**
+ * @brief Ordre stable des types proposés dans la palette ; sert aussi de clés de traduction. Les
+ *        courbes se suivent par rayon croissant : la barre d'outils les réunit sous une tuile.
+ */
+inline constexpr std::array<std::string_view, 12> kPalettePieces{
+    "rail.straight",          "rail.ramp",
+    "rail.curve_r32",         "rail.curve_r40",
+    "rail.curve_r56",         "rail.curve_r72",
+    "rail.curve_r88",         "rail.curve_r104",
+    "rail.curve_r120",        "rail.turnout_r40_left",
+    "rail.turnout_r40_right", "rail.crossing_90"};
+
+/**
+ * @brief Retrouve la position d'un type dans la palette.
+ * @param type Identifiant catalogue recherché.
+ * @return Index dans kPalettePieces, ou absence si le type n'y figure pas.
+ */
+[[nodiscard]] constexpr std::optional<std::size_t> paletteIndexOf(std::string_view type) noexcept {
+    for (std::size_t index = 0; index < kPalettePieces.size(); ++index) {
+        if (kPalettePieces[index] == type) {
+            return index;
+        }
+    }
+    return std::nullopt;
+}
 
 /** @brief Rayon autour du pointeur dans lequel les ports libres sont signalés, en unités. */
 inline constexpr double kFreePortHintRadius{3.0};

@@ -364,7 +364,7 @@ void checkCurveVariants(const tinytracks::railway::RailCatalog &catalog) {
     const auto left = expectedSnap(catalog, "rail.curve_r40", "exit", exit);
     editor::EditorController editor;
     require(editor.load(catalog, std::move(list)), "straight load");
-    editor.selectPiece(2);
+    editor.selectPiece(*editor::paletteIndexOf("rail.curve_r40"));
 
     // Pointeur à droite du port : la courbe part vers la droite, et inversement.
     editor.updatePreview(core::Vec3{exit.point.x + 0.5, 0.0, exit.point.z - 0.6});

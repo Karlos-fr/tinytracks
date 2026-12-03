@@ -435,7 +435,8 @@ if(TINYTRACKS_BUILD_APP)
         endif()
         set(tinytracksRailOutput "${CMAKE_CURRENT_BINARY_DIR}/generated/rails")
         set(tinytracksRailFiles
-            straight.glb ramp.glb curve_r40.glb curve_r56.glb crossing_90.glb
+            straight.glb ramp.glb curve_r32.glb curve_r40.glb curve_r56.glb curve_r72.glb curve_r88.glb
+            curve_r104.glb curve_r120.glb crossing_90.glb
             turnout_r40_left.glb turnout_r40_left_diverging.glb turnout_r40_left_animated.glb
             turnout_r40_right.glb turnout_r40_right_diverging.glb turnout_r40_right_animated.glb)
         set(tinytracksRailOutputs "")
@@ -454,7 +455,7 @@ if(TINYTRACKS_BUILD_APP)
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/catalog_source.py"
                 "${TINYTRACKS_RAIL_VALIDATOR}"
-            COMMENT "Génération reproductible des onze GLB du kit ferroviaire"
+            COMMENT "Génération reproductible des seize GLB du kit ferroviaire"
             VERBATIM)
         add_custom_target(tinytracks_rail_assets ALL DEPENDS ${tinytracksRailOutputs})
     endif()

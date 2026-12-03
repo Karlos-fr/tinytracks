@@ -21,7 +21,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 7
+    assert validate(data) == 12
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -79,10 +79,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 7
+    assert validate(sample) == 12
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 7
+    assert validate(descending) == 12
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -103,7 +103,19 @@ def main():
     assert exit_port["heading"] == 2
     assert math.isclose(exit_port["point"][0], 7.0 * (1.0 - math.cos(angle)), abs_tol=1e-12)
     assert math.isclose(exit_port["point"][1], -7.0 * math.sin(angle), abs_tol=1e-12)
-    print(f"Catalogue : 7 définitions valides dont la rampe et la courbe R56, rampe de test acceptée, "
+    # Autres courbes TrixBrix (P6.J) : R32 à 16 pièces par cercle, R72 à R120 à 32 pièces par
+    # cercle (11,25°), toutes de rayon studs / 8 unités.
+    for studs, steps in ((32, 2), (72, 1), (88, 1), (104, 1), (120, 1)):
+        curve = next(piece for piece in data["pieces"] if piece["id"] == f"rail.curve_r{studs}")
+        radius = studs / 8
+        assert curve["family"] == "curve" and curve["geometry"] == {"radius": radius,
+                                                                   "angle_steps": steps}
+        out = next(port for port in curve["ports"] if port["id"] == "exit")
+        turn = math.radians(11.25 * steps)
+        assert out["heading"] == steps
+        assert math.isclose(out["point"][0], radius * (1.0 - math.cos(turn)), abs_tol=1e-12)
+        assert math.isclose(out["point"][1], -radius * math.sin(turn), abs_tol=1e-12)
+    print(f"Catalogue : 12 définitions valides dont la rampe et sept courbes R32 à R120, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

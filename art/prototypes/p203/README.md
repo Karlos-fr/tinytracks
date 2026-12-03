@@ -11,6 +11,10 @@ Modèles originaux dont la **géométrie** suit le système de rails de jouet LE
 | `rail.straight` | 2 unités (16 studs) | `straight.glb` |
 | `rail.curve_r40` | rayon 5, 22,5° (16 courbes par cercle) | `curve_r40.glb` |
 | `rail.curve_r56` (P6.H) | rayon 7, 22,5° (16 courbes par cercle), parallèle à la R40 à 2 unités (16 studs) d'entraxe ; 2 136 triangles | `curve_r56.glb` |
+| `rail.curve_r32` (P6.J) | rayon 4, 22,5° (16 par cercle), plus serrée que la R40 ; 1 776 triangles | `curve_r32.glb` |
+| `rail.curve_r72`, `_r88`, `_r104`, `_r120` (P6.J) | rayons 9, 11, 13 et 15, 11,25° (32 par cercle, d'après les fiches TrixBrix), parallèles à 2 unités d'entraxe ; 1 452, 1 452, 1 632 et 1 812 triangles | `curve_r72.glb` … `curve_r120.glb` |
+
+Les empreintes des courbes R32, R56 et R72 à R120 sont des bandes de 1 unité de large autour de l'arc, raccourcies de 0,01 unité d'arc à chaque raccord comme celle de la R40 : deux courbes raccordées ne se touchent pas, sinon la détection de chevauchement refuserait de refermer une boucle.
 | `rail.turnout_r40_left` / `_right` | voie directe 4 unités (32 studs) ; branche : approche 0,3, arc R40 de 22,5°, alignement final ; sortie déviée à ±1,1206 unité | `turnout_r40_<sens>.glb`, `_diverging.glb`, `_animated.glb` |
 | `rail.crossing_90` | deux voies de 2 unités se coupant en leur milieu | `crossing_90.glb` |
 

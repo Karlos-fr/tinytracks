@@ -58,7 +58,18 @@ static_assert(editor::kPalettePieces.size() == ui::kPaletteSize,
  *        dans l'ordre de editor::kPalettePieces ; vide pour une pièce seule sur sa tuile.
  */
 inline constexpr std::array<std::string_view, ui::kPaletteSize> kPaletteBadgeKeys{
-    "", "", "ui.toolbar.badge.r40", "ui.toolbar.badge.r56", "", "", ""};
+    "",
+    "",
+    "ui.toolbar.badge.r32",
+    "ui.toolbar.badge.r40",
+    "ui.toolbar.badge.r56",
+    "ui.toolbar.badge.r72",
+    "ui.toolbar.badge.r88",
+    "ui.toolbar.badge.r104",
+    "ui.toolbar.badge.r120",
+    "",
+    "",
+    ""};
 
 /** @brief Durée d'affichage d'un message de stockage des réglages, fondus compris, en s. */
 inline constexpr double kToastSeconds{4.5};
@@ -572,6 +583,8 @@ private:
                                 ? railway::makeInfinityLoopDemoCircuit(catalog)
                             : demoLayout_ == railway::DemoLayout::Concentric
                                 ? railway::makeConcentricDemoCircuit(catalog)
+                            : demoLayout_ == railway::DemoLayout::Curves
+                                ? railway::makeCurvesDemoCircuit(catalog)
                                 : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {

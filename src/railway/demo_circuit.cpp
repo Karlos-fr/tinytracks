@@ -1,7 +1,8 @@
 /**
  * @file demo_circuit.cpp
  * @brief Construit pièce par pièce la boucle de démonstration à trois croisements et les
- *        circuits de recette de développement (aiguillages, étage, rampe, pont, huit, R56).
+ *        circuits de recette de développement (aiguillages, étage, rampe, pont, huit, R56,
+ *        courbes TrixBrix).
  */
 #include "railway/demo_circuit.hpp"
 
@@ -544,6 +545,73 @@ makeConcentricDemoCircuit(const RailCatalog &catalog) {
     }
     if (!builder.rails.setBridged(bridged, true)) {
         return std::unexpected(DemoCircuitError::PlacementRejected);
+    }
+    return std::move(builder.rails);
+}
+
+/**
+ * @brief Construit le circuit de recette des courbes TrixBrix (P6.J) : six ovales concentriques
+ *        au sol de la R120 à la R40, et un cercle de seize R32.
+ * @param catalog Catalogue validé contenant rail.straight et les sept courbes.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeCurvesDemoCircuit(const RailCatalog &catalog) {
+    /** @brief Courbe d'un ovale : identifiant, rayon et pièces par demi-cercle. */
+    struct OvalCurve {
+        /** @brief Identifiant catalogue de la courbe. */
+        std::string_view type;
+        /** @brief Rayon à l'axe de la voie, en unités. */
+        double radius;
+        /** @brief Nombre de courbes d'un demi-cercle (8 à 22,5°, 16 à 11,25°). */
+        int halfCircle;
+    };
+    // De l'extérieur vers l'intérieur : la locomotive est posée sur le premier ovale.
+    constexpr std::array kOvals{
+        OvalCurve{"rail.curve_r120", 15.0, 16}, OvalCurve{"rail.curve_r104", 13.0, 16},
+        OvalCurve{"rail.curve_r88", 11.0, 16},  OvalCurve{"rail.curve_r72", 9.0, 16},
+        OvalCurve{"rail.curve_r56", 7.0, 8},    OvalCurve{"rail.curve_r40", 5.0, 8}};
+    // Droits de chaque ligne droite d'un ovale.
+    constexpr int kSidePieces{6};
+    Builder builder{catalog, {}, {}};
+    std::optional<DemoCircuitError> error;
+    const auto repeat = [&builder, &error](int count, std::string_view type) {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, "entry", "exit");
+        }
+    };
+    // Vérifie que la boucle commencée au rail first retrouve l'entrée de ce rail.
+    const auto closes = [&builder, &catalog](std::size_t first) {
+        const auto &rail = builder.rails.rails()[first];
+        const auto *piece = findPiece(catalog, rail.type.value);
+        const auto start = piece == nullptr
+                               ? std::nullopt
+                               : positionPort(piece->ports.front().geometry, rail.pose);
+        return start && portsMeet(*start, builder.open);
+    };
+    for (const auto &oval : kOvals) {
+        const std::size_t first = builder.rails.size();
+        // Extrémité ouest de la ligne nord, cap à l'est (8).
+        builder.open = {{-6.0, -oval.radius}, kMinAltitudePlates, 8, catalog.gauge};
+        repeat(kSidePieces, "rail.straight");
+        repeat(oval.halfCircle, oval.type);
+        repeat(kSidePieces, "rail.straight");
+        repeat(oval.halfCircle, oval.type);
+        if (error) {
+            return std::unexpected(*error);
+        }
+        if (!closes(first)) {
+            return std::unexpected(DemoCircuitError::NotClosed);
+        }
+    }
+    // Cercle de R32 centré en (30, 0) : départ au nord, cap à l'est, seize virages à droite.
+    const std::size_t circle = builder.rails.size();
+    builder.open = {{30.0, -4.0}, kMinAltitudePlates, 8, catalog.gauge};
+    repeat(16, "rail.curve_r32");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    if (!closes(circle)) {
+        return std::unexpected(DemoCircuitError::NotClosed);
     }
     return std::move(builder.rails);
 }

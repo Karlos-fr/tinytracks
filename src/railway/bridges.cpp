@@ -84,12 +84,10 @@ std::expected<BridgeDeckKind, BridgeError> bridgeEligibility(const CatalogPiece 
     std::optional<BridgeDeckKind> kind;
     // Seuls les gabarits modélisés par le générateur ont une travée : un autre rayon ou une
     // autre longueur demanderait un nouvel export.
-    if (piece.id == "rail.straight") {
-        kind = BridgeDeckKind::Straight;
-    } else if (piece.id == "rail.curve_r40") {
-        kind = BridgeDeckKind::CurveR40;
-    } else if (piece.id == "rail.curve_r56") {
-        kind = BridgeDeckKind::CurveR56;
+    for (std::size_t index = 0; index < kBridgeDeckModels.size(); ++index) {
+        if (piece.id == kBridgeDeckModels[index].piece) {
+            kind = static_cast<BridgeDeckKind>(index);
+        }
     }
     if (!kind || piece.ports.size() != 2) {
         return std::unexpected(BridgeError::UnsupportedPiece);

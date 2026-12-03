@@ -266,6 +266,98 @@ void checkConcentric(const tinytracks::railway::RailCatalog &catalog) {
     require(train.odometer() > 2.0 * lap, "train did not complete two R56 laps");
 }
 
+/**
+ * @brief Fait rouler un train à vitesse maximale et vérifie qu'il ne s'arrête jamais.
+ * @param catalog Catalogue réel.
+ * @param rails Circuit fermé.
+ * @param network Graphe du circuit.
+ * @param start Rail où la locomotive est posée.
+ * @param lap Longueur d'un tour de la boucle de ce rail, en unités.
+ * @return Aucun (void).
+ */
+void runLaps(const tinytracks::railway::RailCatalog &catalog,
+             const tinytracks::railway::PlacedRailList &rails,
+             const tinytracks::railway::RailNetwork &network, tinytracks::core::InstanceId start,
+             double lap) {
+    using namespace tinytracks;
+    auto train = requireValue(simulation::Train::placeOnRail(start, catalog, rails, network),
+                              "curve train placement");
+    for (int press = 0; press < 20; ++press) {
+        train.accelerate();
+    }
+    const double dt = 1.0 / 60.0;
+    const int steps = static_cast<int>(2.5 * lap / simulation::kTrainMaxSpeed / dt);
+    for (int step = 0; step < steps; ++step) {
+        require(train.step(dt, catalog, rails, network), "train left its curve loop");
+        if (step > 240) {
+            require(train.speed() == simulation::kTrainMaxSpeed, "train stopped on a curve loop");
+        }
+    }
+    require(train.odometer() > 2.0 * lap, "train did not complete two curve laps");
+}
+
+/**
+ * @brief Vérifie le circuit des courbes TrixBrix : composition, fermeture, ovales concentriques
+ *        à 2 unités d'entraxe, et tours de train sur l'ovale R120 et sur le cercle de R32.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkCurves(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeCurvesDemoCircuit(catalog), "curves circuit");
+    require(
+        rails.size() == 248 && countType(rails, "rail.straight") == 72 &&
+            countType(rails, "rail.curve_r32") == 16 && countType(rails, "rail.curve_r40") == 16 &&
+            countType(rails, "rail.curve_r56") == 16 && countType(rails, "rail.curve_r72") == 32 &&
+            countType(rails, "rail.curve_r88") == 32 && countType(rails, "rail.curve_r104") == 32 &&
+            countType(rails, "rail.curve_r120") == 32,
+        "unexpected curves circuit composition");
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    require(network.externalCount() == 248, "curves circuit has a free end");
+    // Chaque port de courbe est sur le cercle de son rayon (studs / 8), autour du centre de son
+    // demi-ovale (X = ±6) ou du cercle de R32 (X = 30).
+    for (const auto &rail : rails.rails()) {
+        const auto &type = rail.type.value;
+        if (!type.starts_with("rail.curve_r")) {
+            continue;
+        }
+        const double radius = std::stod(type.substr(std::string_view("rail.curve_r").size())) / 8.0;
+        const auto piece = std::ranges::find(catalog.pieces, type, &railway::CatalogPiece::id);
+        require(piece != catalog.pieces.end(), "curve piece missing");
+        for (const auto &port : piece->ports) {
+            const auto world =
+                requireValue(railway::positionPort(port.geometry, rail.pose), "curve port");
+            const double centerX = type == "rail.curve_r32" ? 30.0
+                                   : world.point.x > 0.0    ? 6.0
+                                                            : -6.0;
+            require(std::abs(std::hypot(world.point.x - centerX, world.point.z) - radius) < 1e-5,
+                    "curve not on its circle");
+        }
+    }
+    // Aucun conflit de pose : chaque pièce de l'ovale R120 (le premier) et du cercle de R32 (le
+    // dernier) se reposerait entre ses deux voisines déjà posées, comme pour refermer une boucle.
+    // Leurs empreintes s'arrêtent avant les raccords : deux courbes voisines ne se chevauchent
+    // pas, et l'ovale R104 voisin reste à 2 unités.
+    const auto all = rails.rails();
+    for (std::size_t index = 0; index < all.size(); ++index) {
+        if (index >= 44 && index < all.size() - 16) {
+            continue;
+        }
+        const auto &rail = all[index];
+        auto others = rails;
+        require(others.remove(rail.id).has_value(), "remove curve rail");
+        require(railway::preparePlacement(catalog, others, rail.type, rail.pose).has_value(),
+                "a curve rail refuses its own place between its neighbours");
+    }
+    runLaps(catalog, rails, network, rails.rails().front().id,
+            12 * 2.0 + 32 * 15.0 * std::numbers::pi / 16);
+    const auto r32 =
+        std::ranges::find(rails.rails(), std::string("rail.curve_r32"),
+                          [](const railway::PlacedRail &rail) { return rail.type.value; });
+    require(r32 != rails.rails().end(), "R32 circle missing");
+    runLaps(catalog, rails, network, r32->id, 16 * 4.0 * std::numbers::pi / 8);
+}
+
 } // namespace
 
 /**
@@ -314,6 +406,8 @@ int main(int argc, char **argv) {
         std::cout << "Infinity loop: 106 pieces, bridged span, train over and under: PASS\n";
         checkConcentric(catalog);
         std::cout << "Concentric R40/R56: 56 pieces, R56 bridge, train laps: PASS\n";
+        checkCurves(catalog);
+        std::cout << "TrixBrix curves R32 to R120: 248 pieces, concentric, train laps: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

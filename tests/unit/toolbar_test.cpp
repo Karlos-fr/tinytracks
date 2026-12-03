@@ -227,9 +227,9 @@ void checkCaptureAndActions() {
     const auto closedTile = bench.click(layout.tiles[2].center());
     require(!closedTile.consumed && !closedTile.piece, "folded bar ignores its tiles");
     static_cast<void>(bench.open());
-    // La tuile 3 porte l'aiguillage gauche, pièce 4 de la palette après les deux courbes.
+    // La tuile 3 porte l'aiguillage gauche, pièce 9 de la palette après les sept courbes.
     const auto picked = bench.click(layout.tiles[3].center());
-    require(picked.consumed && picked.piece == 4U, "tile picks its piece");
+    require(picked.consumed && picked.piece == 9U, "tile picks its piece");
     require(bench.click(layout.tiles[kRotateTile].center()).rotate, "rotate tile");
     const auto between = bench.click({layout.tiles[0].x - 4.0, layout.buttonCenter.y + 20.0});
     require(between.consumed && !between.piece && !between.rotate, "panel background is inert");
@@ -426,8 +426,8 @@ void checkAnimations() {
     bench.wait(1.0);
     require(near(tile.scale, 1.0, 1e-3) && near(tile.lift, 0.0, 1e-2) && !tile.hovered,
             "tile returns to rest");
-    // Pièce 5 de la palette : aiguillage droit, sur la tuile 4.
-    bench.context.activePiece = 5;
+    // Pièce 10 de la palette : aiguillage droit, sur la tuile 4.
+    bench.context.activePiece = 10;
     double smallest = 2.0;
     double largest = 0.0;
     for (int frame = 0; frame < 200; ++frame) {
@@ -451,12 +451,14 @@ void checkAnimations() {
 void checkFlyout() {
     using namespace tinytracks::ui;
     namespace theme = tinytracks::ui::theme;
-    // Palette : courbes R40 (2) et R56 (3), puis aiguillage gauche (4).
-    constexpr std::size_t kR40 = 2;
-    constexpr std::size_t kR56 = 3;
-    constexpr std::size_t kLeftTurnout = 4;
+    // Palette : courbes R32 (2) à R120 (8) par rayon croissant, puis aiguillage gauche (9).
+    constexpr std::size_t kR32 = 2;
+    constexpr std::size_t kR40 = 3;
+    constexpr std::size_t kR56 = 4;
+    constexpr std::size_t kR120 = 8;
+    constexpr std::size_t kLeftTurnout = 9;
     require(makeFlyoutLayout(makeToolbarLayout(kViewport), 0).count == 0 &&
-                pieceTileOf(kR40) == 2U && pieceTileOf(kR56) == 2U &&
+                pieceTileOf(kR32) == 2U && pieceTileOf(kR120) == 2U &&
                 pieceTileOf(kLeftTurnout) == 3U && !pieceTileOf(kPaletteSize),
             "only the curve tile is a group");
     Bench bench;
@@ -468,13 +470,13 @@ void checkFlyout() {
                 view.tiles[3].piece == kLeftTurnout && !bench.toolbar.openFlyout(),
             "curve tile shows the standard R40 first, closed");
 
-    // Un clic prend la courbe montrée en main et déroule la colonne des rayons.
+    // Un clic prend la courbe montrée en main et déroule la colonne des sept rayons.
     const auto opened = bench.click(layout.tiles[2].center());
     require(opened.consumed && opened.piece == kR40 && bench.toolbar.openFlyout() == 2U,
             "group tile picks its shown curve and opens the flyout");
     bench.context.activePiece = kR40;
     static_cast<void>(bench.step(0.1));
-    require(view.flyout.count == 2 && view.flyout.items[0].alpha > view.flyout.items[1].alpha,
+    require(view.flyout.count == 7 && view.flyout.items[0].alpha > view.flyout.items[6].alpha,
             "variants appear in cascade");
     bench.wait(0.5);
     const auto rest = makeFlyoutLayout(layout, 2);
@@ -484,23 +486,23 @@ void checkFlyout() {
                 near(rest.items[0].x, layout.tiles[2].x) &&
                 rest.panel.y + rest.panel.height <= kViewport.height,
             "flyout column hangs under its tile and fits the window");
-    require(near(view.flyout.items[1].scale, 1.0, 1e-3) &&
-                near(view.flyout.items[1].lift, 0.0, 1e-2) && view.flyout.items[0].active &&
-                view.flyout.items[0].piece == kR40 && view.flyout.items[1].piece == kR56 &&
-                view.tiles[2].chevron > 0.9,
+    require(near(view.flyout.items[6].scale, 1.0, 1e-3) &&
+                near(view.flyout.items[6].lift, 0.0, 1e-2) && view.flyout.items[1].active &&
+                view.flyout.items[0].piece == kR32 && view.flyout.items[2].piece == kR56 &&
+                view.flyout.items[6].piece == kR120 && view.tiles[2].chevron > 0.9,
             "variants settle by radius, R40 marked, chevron turned");
 
     // Info-bulle de la variante R56, à droite de la colonne.
-    static_cast<void>(bench.hover(rest.items[1].center()));
+    static_cast<void>(bench.hover(rest.items[2].center()));
     bench.wait(0.7);
     require(view.tooltipTarget == TooltipTarget::FlyoutItem && view.tooltipPiece == kR56 &&
                 view.tooltipBeside && view.tooltipAnchor.x > rest.panel.x + rest.panel.width &&
-                near(view.tooltipAnchor.y, rest.items[1].center().y) &&
-                view.flyout.items[1].hovered,
+                near(view.tooltipAnchor.y, rest.items[2].center().y) &&
+                view.flyout.items[2].hovered,
             "variant tooltip beside the column");
 
     // Choisir R56 referme le menu ; la tuile du groupe montre désormais R56.
-    const auto chosen = bench.click(rest.items[1].center());
+    const auto chosen = bench.click(rest.items[2].center());
     require(chosen.consumed && chosen.piece == kR56 && !bench.toolbar.openFlyout(),
             "variant picks its curve and closes the flyout");
     bench.context.activePiece = kR56;

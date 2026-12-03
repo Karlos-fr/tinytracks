@@ -161,3 +161,7 @@ Sans `--style`, le générateur produit le style bois, octet pour octet identiqu
 ## Courbe R56 (P6.H, 3 décembre 2026)
 
 Les courbes habillées sont listées dans `CURVE_PIECES` de `generate.py` (`rail.curve_r40`, puis `rail.curve_r56`) ; rayon et angle sont lus dans le catalogue, comme pour la R40. Chaque style produit ses travées R56 avec les mêmes contrôles : étanchéité, ports, raccords avec le droit, avec la courbe elle-même et avec l'autre rayon, gabarit. Le gabarit balayé, plus étroit sur la R56, laisse une marge de 0,121 (bois) et de 0,122 à 0,126 (treillis), contre 0,059 à 0,065 sur la R40. Après régénération des deux styles, tous les GLB existants sont identiques octet pour octet ; seuls les cinq fichiers R56 sont nouveaux.
+
+## Courbes R72 à R120 (P6.J, 3 décembre 2026)
+
+`CURVE_PIECES` liste désormais R40, R56, R72, R88, R104 et R120 : chaque style produit `bridge_span_curve_r72.glb` … `bridge_span_curve_r120.glb` (bois, 1 220 triangles) et les quatre panneaux treillis de chaque rayon (1 680 à 2 468 triangles), avec une marge de gabarit de 0,156 à 0,204. La R32 n'a pas de travée : le gabarit balayé des véhicules n'y laisse que 0,004 (bois) et 0,014 (treillis) entre les poutres, sous le minimum `VEHICLE_MARGIN` ; la commande pont la refuse comme un aiguillage. Tous les GLB existants restent identiques octet pour octet.

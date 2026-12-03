@@ -42,6 +42,11 @@ enum class DemoLayout : std::uint8_t {
      *        demi-cercle est est ponté, réservé au développement.
      */
     Concentric,
+    /**
+     * @brief Six ovales concentriques au sol, de la R40 à la R120, et un cercle de R32, réservé
+     *        au développement.
+     */
+    Curves,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -184,5 +189,22 @@ makeInfinityLoopDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeConcentricDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le circuit de recette des courbes TrixBrix (P6.J) : six ovales concentriques
+ *        au sol, R120 à R40 de l'extérieur vers l'intérieur, et un cercle de seize R32 à l'est.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=curves). Chaque ovale a deux lignes
+ * de 6 droits de X = -6 à 6, en Z = ±rayon, et deux demi-cercles centrés en X = ±6 : 8 courbes
+ * de 22,5° (R40, R56) ou 16 courbes de 11,25° (R72, R88, R104, R120). Les rayons de 5 à 15
+ * unités, espacés de 2, donnent des voies parallèles à 2 unités d'entraxe. Le cercle de R32
+ * (rayon 4) est centré en X = 30, Z = 0. Soit 248 pièces : 72 droits, 16 R32, 16 R40, 16 R56 et
+ * 32 de chacune des R72 à R120. Le premier rail est le droit nord-ouest de l'ovale R120, où la
+ * locomotive est posée.
+ * @param catalog Catalogue validé contenant rail.straight et les sept courbes.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeCurvesDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

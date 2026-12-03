@@ -37,7 +37,7 @@ struct BridgeModels {
      * @brief Travées ou panneaux, indexés par BridgeDeckKind puis par TrussPanel : le bois a la
      *        même travée pour les quatre panneaux, le treillis un panneau par cas.
      */
-    std::array<std::array<const Model *, 4>, 3> decks{};
+    std::array<std::array<const Model *, 4>, railway::kBridgeDeckModels.size()> decks{};
     /** @brief Extrémité posée hors du pont à chaque port d'about (bois seulement). */
     const Model *end{};
     /** @brief Éléments de pile, dans l'ordre de PierElement. */

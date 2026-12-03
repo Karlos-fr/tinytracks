@@ -129,8 +129,12 @@ PALETTE = {
 # --- Style tb : pont à treillis traversant gris (poutres plus hautes que le train) ---
 STYLES = ('wood', 'tb')
 """Styles disponibles : `wood` (bois et laiton, `bridge_*`) et `tb` (treillis traversant gris, `bridge_tb_*`)."""
-CURVE_PIECES = ('rail.curve_r40', 'rail.curve_r56')
-"""Courbes du catalogue habillées d'une travée, de la plus serrée à la plus large."""
+CURVE_PIECES = ('rail.curve_r40', 'rail.curve_r56', 'rail.curve_r72', 'rail.curve_r88', 'rail.curve_r104',
+                'rail.curve_r120')
+"""Courbes du catalogue habillées d'une travée, de la plus serrée à la plus large.
+
+La R32 n'en a pas : le gabarit balayé des véhicules y laisse moins de VEHICLE_MARGIN
+entre les poutres (0,004 unité en bois, 0,014 en treillis)."""
 TB_MEMBER = .125
 """Largeur d'un profilé tb façon poutre Technic (1 stud) : membrures, montants, diagonales."""
 TB_GIRDER_OUT = .785
