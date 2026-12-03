@@ -69,6 +69,9 @@ void testDefaults() {
 
     const Settings settings{};
     require(settings.language == LanguagePreference::System, "default language");
+    require(settings.bindings.chords(Action::Contemplate)[0] == chord(Key::V) &&
+                actionName(Action::Contemplate) == "contemplate",
+            "V enters the contemplation mode by default");
     require(settings.ambience == Ambience::DayCycle && settings.dayLength == DayLength::Medium,
             "default ambience: day and night, ten-minute days");
     require(settings.quality == GraphicsQuality::High, "default quality");

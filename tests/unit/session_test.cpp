@@ -777,6 +777,41 @@ void idleFrames(tinytracks::app::GameSession &session, tinytracks::platform::Raw
 }
 
 /**
+ * @brief Vérifie le mode contemplation dans la session (P8.B3) : la touche V y fait entrer sans
+ *        en sortir aussitôt, l'interface disparaît, un clic en fait sortir sans agir sur le
+ *        plateau ; l'inactivité y fait aussi entrer.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkContemplationInSession() {
+    using namespace tinytracks;
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    platform::RawInput raw{};
+    require(session.init("fr-FR") &&
+                pointerFrame(session, raw, {400.0, 300.0}, false, kOptionsFrame),
+            "contemplation session");
+    require(!renderer.last.contemplation, "normal view at start");
+    raw.contemplate = true;
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, kOptionsFrame));
+    raw.contemplate = false;
+    // Une seconde : le délai de grâce de la touche d'entrée est écoulé.
+    idleFrames(session, raw, 60);
+    require(renderer.last.contemplation && renderer.last.veil < 1.0F,
+            "V enters the contemplation mode, the shot fades in");
+    clickAt(session, raw, {400.0, 300.0});
+    require(!renderer.last.contemplation && !renderer.last.selectedGround,
+            "a click leaves the mode without touching the board");
+    // Deux minutes sans geste : le mode démarre seul.
+    for (int frame = 0; frame < 125; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0));
+    }
+    require(renderer.last.contemplation, "idle player enters the contemplation mode");
+    static_cast<void>(pointerFrame(session, raw, {460.0, 340.0}, false, kOptionsFrame));
+    require(!renderer.last.contemplation, "moving the mouse leaves it");
+}
+
+/**
  * @brief Cherche le libellé composé d'un élément du menu dans la dernière image.
  * @param frame Dernière image reçue, menu visible.
  * @param item Élément recherché.
@@ -1240,6 +1275,7 @@ int main(int argc, char **argv) {
         checkRenderPreferences();
         checkOptionsInSession();
         checkSettingsPersistence();
+        checkContemplationInSession();
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

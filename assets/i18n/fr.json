@@ -104,6 +104,7 @@
     "ui.options.action.paste": "Coller",
     "ui.options.action.undo": "Annuler",
     "ui.options.action.redo": "Rétablir",
+    "ui.options.action.contemplate": "Mode contemplation",
     "ui.options.keys.press": "Appuyez sur une touche…",
     "ui.options.keys.unbound": "—",
     "ui.options.keys.reset": "Réinitialiser les touches",

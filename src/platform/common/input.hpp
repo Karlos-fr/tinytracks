@@ -56,6 +56,8 @@ struct RawInput {
     bool undo{};
     /** @brief Rétablissement ponctuel de la dernière annulation (Ctrl+Y par défaut). */
     bool redo{};
+    /** @brief Entrée ponctuelle dans le mode contemplation (V par défaut, P8.B3). */
+    bool contemplate{};
     /**
      * @brief Première touche appuyée à cette image avec l'état de Ctrl, réservées comprises,
      *        pour la navigation et la capture du menu Options ; absence si aucune.
@@ -109,6 +111,8 @@ struct InputActions {
     bool undo{};
     /** @brief Rétablissement de la dernière modification annulée demandé. */
     bool redo{};
+    /** @brief Entrée dans le mode contemplation demandée. */
+    bool contemplate{};
     /** @brief Première touche appuyée à cette image avec l'état de Ctrl, ou absence. */
     std::optional<settings::KeyChord> key;
 };
@@ -147,6 +151,7 @@ public:
         result.paste = raw.paste;
         result.undo = raw.undo;
         result.redo = raw.redo;
+        result.contemplate = raw.contemplate;
         result.key = raw.pressedKey;
         result.touch = touch || wasTouch;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,

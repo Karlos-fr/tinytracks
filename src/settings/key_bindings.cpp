@@ -144,6 +144,7 @@ constexpr std::array<ActionInfo, tinytracks::settings::kActionCount> kActionInfo
     {Action::Paste, "paste", "ui.options.action.paste"},
     {Action::Undo, "undo", "ui.options.action.undo"},
     {Action::Redo, "redo", "ui.options.action.redo"},
+    {Action::Contemplate, "contemplate", "ui.options.action.contemplate"},
 }};
 
 /** @brief Actions dans l'ordre d'affichage, exposées par allActions. */
@@ -158,6 +159,7 @@ constexpr std::array<Action, tinytracks::settings::kActionCount> kAllActions{
     Action::Paste,
     Action::Undo,
     Action::Redo,
+    Action::Contemplate,
 };
 
 /** @brief Préfixe stable du modificateur Ctrl dans une combinaison écrite. */
@@ -187,6 +189,7 @@ defaultTable() noexcept {
     table[static_cast<std::size_t>(Action::Paste)] = {KeyChord{Key::V, true}, std::nullopt};
     table[static_cast<std::size_t>(Action::Undo)] = {KeyChord{Key::Z, true}, std::nullopt};
     table[static_cast<std::size_t>(Action::Redo)] = {KeyChord{Key::Y, true}, std::nullopt};
+    table[static_cast<std::size_t>(Action::Contemplate)] = {KeyChord{Key::V, false}, std::nullopt};
     return table;
 }
 

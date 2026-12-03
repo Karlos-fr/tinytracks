@@ -83,6 +83,7 @@ tinytracks_configure_target(tinytracks_core)
 # Logique pure du rendu « jouet » (P5.A) : ambiances, qualité, cadrage des ombres, facteurs de
 # matière et normales plates. Sans Raylib, elle est testée sans GPU.
 add_library(tinytracks_render_logic STATIC
+    "${PROJECT_SOURCE_DIR}/src/rendering/contemplation.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/day_cycle.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/flat_normals.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"

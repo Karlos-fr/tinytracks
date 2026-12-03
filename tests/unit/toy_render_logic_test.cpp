@@ -5,6 +5,7 @@
  *        mélange des deux poses des aiguillages.
  */
 #include "rendering/camera.hpp"
+#include "rendering/contemplation.hpp"
 #include "rendering/day_cycle.hpp"
 #include "rendering/flat_normals.hpp"
 #include "rendering/material_factors.hpp"
@@ -97,6 +98,66 @@ void checkAmbiences() {
                 requireValue(parseAmbiencePreset("evening"), "evening") == AmbiencePreset::LateDay,
             "ambience names");
     require(!parseAmbiencePreset("Afternoon") && !parseAmbiencePreset(""), "unknown ambience");
+}
+
+/**
+ * @brief Vérifie le réalisateur du mode contemplation (P8.B3) : orbite, suivi du train, vue à
+ *        hauteur de rail, plan sur un lieu remarquable, plans indisponibles sautés, fondus.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkContemplation() {
+    using namespace tinytracks::rendering;
+    ContemplationScene scene;
+    scene.center = {2.0, 0.0, -1.0};
+    scene.extent = 20.0;
+    scene.train = tinytracks::core::Vec3{5.0, 0.0, 3.0};
+    scene.trainYaw = 0.5;
+    scene.landmarks = {{-8.0, 0.0, 4.0}};
+    ContemplationDirector director;
+    director.start(scene, 1.0);
+    auto pose = director.update(0.0, scene);
+    require(director.shot() == ShotKind::Orbit && near(director.veil(), 1.0) &&
+                near(pose.target.x, 2.0) && near(pose.target.z, -1.0) && near(pose.yaw, 1.0) &&
+                pose.size >= 8.0 && pose.size <= 40.0,
+            "orbit around the circuit first, from the player's azimuth, behind the veil");
+    // Les pas sont bornés à 0,25 s : huit secondes en trente-deux pas.
+    for (int step = 0; step < 32; ++step) {
+        pose = director.update(0.25, scene);
+    }
+    require(near(director.veil(), 0.0) && pose.yaw > 1.0, "clear sky mid-shot, slow orbit");
+    for (int step = 0; step < 41; ++step) {
+        pose = director.update(0.2, scene);
+    }
+    require(director.shot() == ShotKind::FollowTrain && near(pose.target.x, 5.0) &&
+                near(pose.target.z, 3.0) && pose.pitch < 0.6 && pose.size < 8.0,
+            "then the camera follows the train");
+    for (int step = 0; step < 80; ++step) {
+        pose = director.update(0.2, scene);
+    }
+    require(director.shot() == ShotKind::RailLevel && pose.pitch < 0.2,
+            "then a view at rail level");
+    for (int step = 0; step < 80; ++step) {
+        pose = director.update(0.2, scene);
+    }
+    require(director.shot() == ShotKind::Landmark && near(pose.target.x, -8.0) &&
+                near(pose.target.z, 4.0),
+            "then a landmark");
+    for (int step = 0; step < 80; ++step) {
+        pose = director.update(0.2, scene);
+    }
+    require(director.shot() == ShotKind::Orbit, "and the orbit again");
+    // Sans train ni lieu : orbite et vue rasante au centre seulement.
+    ContemplationScene empty;
+    director.start(empty, 0.0);
+    for (int step = 0; step < 81; ++step) {
+        pose = director.update(0.2, empty);
+    }
+    require(director.shot() == ShotKind::RailLevel && near(pose.target.x, 0.0),
+            "unavailable shots are skipped");
+    require(director.shotTime() < 1.0 && director.veil() > 0.5, "fade at the start of a shot");
+    director.update(std::nan(""), empty);
+    require(director.shotTime() < 1.0, "no time without a finite duration");
 }
 
 /**
@@ -684,6 +745,7 @@ int main(int argc, char **argv) {
         checkAmbiences();
         checkDayCycle();
         checkNightLights();
+        checkContemplation();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

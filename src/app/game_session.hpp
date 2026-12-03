@@ -15,6 +15,7 @@
 #include "railway/demo_circuit.hpp"
 #include "railway/road.hpp"
 #include "railway/turnout_board.hpp"
+#include "rendering/contemplation.hpp"
 #include "rendering/day_cycle.hpp"
 #include "rendering/renderer.hpp"
 #include "settings/key_bindings.hpp"
@@ -284,6 +285,11 @@ public:
             effective.pointer = raw.pointer;
         }
         auto actions = input_.map(effective);
+        // Mode contemplation (P8.B3) : le premier geste en sort, sans agir sur le jeu.
+        if (updateContemplation(effective, actions, seconds)) {
+            actions = {};
+            actions.pointer = kNowhere;
+        }
         routeEscape(actions);
         // Menu visible = modal : il reçoit pointeur et clavier, le monde ne reçoit rien.
         const bool modal = updateOptions(actions, viewport, seconds);
@@ -310,6 +316,9 @@ public:
         updateToast(seconds);
         updateSpeedometer(viewport, seconds);
         camera_.update(seconds);
+        if (contemplating_) {
+            camera_.setPose(director_.update(seconds, contemplationScene()));
+        }
         updatePreviewAngle(seconds);
         updatePreviewMotion(seconds);
         updatePlacementPulses(seconds);
@@ -404,6 +413,105 @@ private:
         toastSeconds_ = 0.0;
         // Un refus immédiat (stockage occupé) laisse simplement les réglages par défaut.
         settingsLoaded_ = !settingsStore_.requestLoad(settings_).has_value();
+    }
+
+    /**
+     * @brief Entre dans le mode contemplation ou en sort (P8.B3) : la touche dédiée ou
+     *        kContemplationIdleSeconds d'inactivité y font entrer ; le premier geste (clic,
+     *        touche, molette, déplacement du pointeur, toucher) en fait sortir et ramène la
+     *        caméra du joueur.
+     * @param raw Entrées brutes de l'image.
+     * @param actions Actions de l'image.
+     * @param seconds Durée réelle de l'image, en secondes.
+     * @return Vrai si le mode est actif à cette image : les entrées ne doivent pas agir.
+     */
+    bool updateContemplation(const platform::RawInput &raw, const platform::InputActions &actions,
+                             double seconds) {
+        const double moved =
+            std::hypot(raw.pointer.x - lastPointer_.x, raw.pointer.y - lastPointer_.y);
+        lastPointer_ = raw.pointer;
+        const bool active = raw.primaryDown || raw.panDown || raw.orbitDown || raw.touchCount > 0 ||
+                            raw.wheel != 0.0 || raw.pressedKey.has_value() || moved > 2.0;
+        const double elapsed = std::isfinite(seconds) && seconds > 0.0 ? seconds : 0.0;
+        if (contemplating_) {
+            contemplationGrace_ = std::max(0.0, contemplationGrace_ - elapsed);
+            if (active && contemplationGrace_ <= 0.0) {
+                contemplating_ = false;
+                idleSeconds_ = 0.0;
+                camera_.returnTo(savedPose_);
+                // Le geste de sortie ne doit pas finir en clic sur le plateau au relâchement.
+                suppressInput_ = true;
+                input_ = platform::InputMapper{};
+            }
+            return true;
+        }
+        idleSeconds_ = active && !actions.contemplate ? 0.0 : idleSeconds_ + elapsed;
+        if ((actions.contemplate || idleSeconds_ >= rendering::kContemplationIdleSeconds) &&
+            !options_.isVisible()) {
+            contemplating_ = true;
+            // La touche qui fait entrer ne doit pas faire sortir aussitôt.
+            contemplationGrace_ = 0.6;
+            savedPose_ = camera_.pose();
+            editor_.releasePiece();
+            editor_.cancelPaste();
+            carMode_ = false;
+            director_.start(contemplationScene(), savedPose_.yaw);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Décrit la scène au réalisateur du mode contemplation : centre et étendue du
+     *        circuit, locomotive, carrefours, ronds-points et passages à niveau.
+     * @param none Aucun paramètre.
+     * @return Scène de l'image.
+     */
+    [[nodiscard]] rendering::ContemplationScene contemplationScene() const {
+        rendering::ContemplationScene scene;
+        double minX = 0.0;
+        double maxX = 0.0;
+        double minZ = 0.0;
+        double maxZ = 0.0;
+        bool first = true;
+        for (const auto &rail : editor_.rails()) {
+            const double x = static_cast<double>(rail.pose.x) / railway::kPoseScale;
+            const double z = static_cast<double>(rail.pose.z) / railway::kPoseScale;
+            minX = first ? x : std::min(minX, x);
+            maxX = first ? x : std::max(maxX, x);
+            minZ = first ? z : std::min(minZ, z);
+            maxZ = first ? z : std::max(maxZ, z);
+            first = false;
+            constexpr std::array<std::string_view, 4> kLandmarks{
+                "road.cross_lights", "road.roundabout", "rail.level_crossing", "rail.crossing_90"};
+            const auto piece = std::ranges::find(editor_.catalog().pieces, rail.type.value,
+                                                 &railway::CatalogPiece::id);
+            if (piece == editor_.catalog().pieces.end() ||
+                std::ranges::find(kLandmarks, rail.type.value) == kLandmarks.end() ||
+                piece->footprint.empty()) {
+                continue;
+            }
+            // Centre de l'empreinte, dans le monde.
+            railway::RailPoint middle{};
+            for (const auto &point : piece->footprint) {
+                middle.x += point.x / static_cast<double>(piece->footprint.size());
+                middle.z += point.z / static_cast<double>(piece->footprint.size());
+            }
+            const auto turned = railway::rotateRailPoint(middle, rail.pose.heading);
+            scene.landmarks.push_back({x + turned.x, 0.0, z + turned.z});
+        }
+        if (!first) {
+            scene.center = {(minX + maxX) / 2.0, 0.0, (minZ + maxZ) / 2.0};
+            scene.extent = std::max(maxX - minX, maxZ - minZ) / 2.0 + 3.0;
+        }
+        for (std::size_t index = 0; index < vehicleCount_; ++index) {
+            if (vehicles_[index].model == simulation::kLocomotiveModelId) {
+                scene.train = core::Vec3{vehicles_[index].x, 0.0, vehicles_[index].z};
+                scene.trainYaw = vehicles_[index].yaw;
+                break;
+            }
+        }
+        return scene;
     }
 
     /**
@@ -2332,7 +2440,9 @@ private:
                         carViews_,
                         frameAmbience(),
                         options_.isVisible() ? nullptr : &skyClock_,
-                        lampViews_});
+                        lampViews_,
+                        contemplating_,
+                        contemplating_ ? static_cast<float>(director_.veil()) : 0.0F});
     }
 
     /**
@@ -2637,6 +2747,18 @@ private:
     ui::SkyClockView skyClock_;
     /** @brief Lanternes des lampadaires de l'image (P8.B2). */
     std::vector<rendering::NightLight> lampViews_;
+    /** @brief Vrai pendant le mode contemplation (P8.B3). */
+    bool contemplating_{};
+    /** @brief Réalisateur des plans du mode contemplation. */
+    rendering::ContemplationDirector director_;
+    /** @brief Pose de la caméra du joueur, retrouvée à la sortie du mode contemplation. */
+    rendering::CameraPose savedPose_{};
+    /** @brief Temps sans aucune entrée, en secondes. */
+    double idleSeconds_{};
+    /** @brief Délai pendant lequel le geste d'entrée ne fait pas sortir du mode, en secondes. */
+    double contemplationGrace_{};
+    /** @brief Position du pointeur à l'image précédente, pour détecter un déplacement. */
+    core::Vec2 lastPointer_{};
     /** @brief Circulation des voitures sur les routes (P8.A3). */
     simulation::Traffic traffic_;
     /** @brief Vrai si le mode voitures est actif : un clic ajoute ou retire une voiture. */

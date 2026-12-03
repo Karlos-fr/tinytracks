@@ -24,6 +24,18 @@ struct CameraView {
     double verticalSize{};
 };
 
+/** @brief Pose complète d'une caméra : cible, azimut, inclinaison et hauteur de projection. */
+struct CameraPose {
+    /** @brief Point visé, au sol. */
+    core::Vec3 target{};
+    /** @brief Azimut en radians ; la caméra est en (sin, cos) de la cible. */
+    double yaw{};
+    /** @brief Inclinaison au-dessus de l'horizon, en radians. */
+    double pitch{};
+    /** @brief Hauteur de projection orthographique, en unités. */
+    double size{};
+};
+
 /**
  * @brief Caméra orbitale orthographique lissée et bornée en inclinaison et zoom.
  *
@@ -31,6 +43,54 @@ struct CameraView {
  */
 class CameraController {
 public:
+    /**
+     * @brief Donne la pose souhaitée de la caméra (celle vers laquelle elle converge).
+     * @param none Aucun paramètre.
+     * @return Pose souhaitée.
+     */
+    [[nodiscard]] CameraPose pose() const noexcept {
+        return {desiredTarget_, desiredYaw_, desiredPitch_, desiredSize_};
+    }
+
+    /**
+     * @brief Place la caméra immédiatement à une pose (mode contemplation, P8.B3), sans
+     *        lissage ; les valeurs non finies sont ignorées.
+     * @param pose Pose voulue.
+     * @return Aucun (void).
+     */
+    void setPose(const CameraPose &pose) noexcept {
+        if (!std::isfinite(pose.target.x) || !std::isfinite(pose.target.z) ||
+            !std::isfinite(pose.yaw) || !std::isfinite(pose.pitch) || !std::isfinite(pose.size) ||
+            pose.size <= 0.0) {
+            return;
+        }
+        desiredTarget_ = {pose.target.x, 0.0, pose.target.z};
+        target_ = desiredTarget_;
+        desiredYaw_ = std::remainder(pose.yaw, 2.0 * std::numbers::pi);
+        yaw_ = desiredYaw_;
+        desiredPitch_ = std::clamp(pose.pitch, 0.05, 1.5);
+        pitch_ = desiredPitch_;
+        desiredSize_ = pose.size;
+        size_ = desiredSize_;
+    }
+
+    /**
+     * @brief Fait revenir la caméra en douceur vers une pose (sortie du mode contemplation).
+     * @param pose Pose voulue ; les valeurs non finies sont ignorées.
+     * @return Aucun (void).
+     */
+    void returnTo(const CameraPose &pose) noexcept {
+        if (!std::isfinite(pose.target.x) || !std::isfinite(pose.target.z) ||
+            !std::isfinite(pose.yaw) || !std::isfinite(pose.pitch) || !std::isfinite(pose.size) ||
+            pose.size <= 0.0) {
+            return;
+        }
+        desiredTarget_ = {pose.target.x, 0.0, pose.target.z};
+        desiredYaw_ = pose.yaw;
+        desiredPitch_ = pose.pitch;
+        desiredSize_ = pose.size;
+        clampTarget();
+    }
     /**
      * @brief Borne la cible de la caméra dans un carré centré sur l'origine.
      * @param halfExtent Demi-côté strictement positif en unités du monde.

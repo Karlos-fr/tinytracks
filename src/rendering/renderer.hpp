@@ -356,6 +356,10 @@ struct RenderFrame {
     const ui::SkyClockView *skyClock{};
     /** @brief Lanternes des lampadaires posés (P8.B2), allumées selon la part de nuit. */
     std::span<const NightLight> lamps;
+    /** @brief Vrai en mode contemplation (P8.B3) : l'interface est masquée. */
+    bool contemplation{};
+    /** @brief Opacité du voile du fondu entre deux plans de contemplation, de 0 à 1. */
+    float veil{};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

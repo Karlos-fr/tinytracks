@@ -96,6 +96,7 @@ void applyKeyboard(const settings::KeyBindings &bindings, const KeyboardSample &
     raw.paste = fired(Action::Paste);
     raw.undo = fired(Action::Undo);
     raw.redo = fired(Action::Redo);
+    raw.contemplate = fired(Action::Contemplate);
 }
 
 } // namespace tinytracks::platform

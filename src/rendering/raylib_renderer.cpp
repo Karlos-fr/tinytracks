@@ -3335,6 +3335,15 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
                          supportElements(frame.structureStyle), bridgeModels(frame.structureStyle));
         EndMode3D();
     }
+    // Mode contemplation (P8.B3) : ni interface ni marqueur, seulement le voile des fondus.
+    if (frame.contemplation) {
+        const auto alpha = static_cast<unsigned char>(std::clamp(frame.veil, 0.0F, 1.0F) * 255.0F);
+        if (alpha > 0) {
+            DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{30, 26, 42, alpha});
+        }
+        EndDrawing();
+        return;
+    }
     // Interface 2D par-dessus le post-traitement : jamais floutée ni étalonnée.
     if (frame.selectedGround) {
         const Vector2 screen = GetWorldToScreen(toRaylib(*frame.selectedGround), camera);

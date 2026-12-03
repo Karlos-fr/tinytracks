@@ -230,10 +230,12 @@ enum class Action : std::uint8_t {
     Undo,
     /** @brief Rétablir la dernière modification annulée (Ctrl+Y par défaut). */
     Redo,
+    /** @brief Entrée dans le mode contemplation (P8.B3, V par défaut). */
+    Contemplate,
 };
 
 /** @brief Nombre d'actions réaffectables. */
-inline constexpr std::size_t kActionCount{static_cast<std::size_t>(Action::Redo) + 1};
+inline constexpr std::size_t kActionCount{static_cast<std::size_t>(Action::Contemplate) + 1};
 
 /** @brief Nombre d'emplacements par action : principal (0) et secondaire (1). */
 inline constexpr std::size_t kSlotsPerAction{2};

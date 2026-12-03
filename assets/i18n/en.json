@@ -104,6 +104,7 @@
     "ui.options.action.paste": "Paste",
     "ui.options.action.undo": "Undo",
     "ui.options.action.redo": "Redo",
+    "ui.options.action.contemplate": "Contemplation mode",
     "ui.options.keys.press": "Press a key…",
     "ui.options.keys.unbound": "—",
     "ui.options.keys.reset": "Reset keys",
