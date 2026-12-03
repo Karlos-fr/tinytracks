@@ -238,6 +238,26 @@ void checkParticles() {
                                            std::abs(splash.position.z - center.z) <= 10.0;
                                 }),
             "splashes on the ground, inside the window");
+    // Chaque goutte a sa vitesse, sa traînée et son opacité ; les flocons varient davantage.
+    const auto [slowest, fastest] = std::ranges::minmax_element(
+        drops, {}, [](const WeatherParticle &drop) { return drop.speed; });
+    const auto [faintest, boldest] = std::ranges::minmax_element(
+        drops, {}, [](const WeatherParticle &drop) { return drop.alpha; });
+    require(slowest->speed < 0.85 * kRainSpeed && fastest->speed > 1.15 * kRainSpeed &&
+                fastest->size > slowest->size && faintest->alpha < 0.45F && boldest->alpha > 0.9F,
+            "drops differ in speed, streak length and opacity");
+    const auto snowfall = snowFlakes(1.0, 2.0, still);
+    const auto [smallest, largest] = std::ranges::minmax_element(
+        snowfall, {}, [](const WeatherParticle &flake) { return flake.size; });
+    const auto small = std::ranges::count_if(
+        snowfall, [](const WeatherParticle &flake) { return flake.size < 0.12F; });
+    require(largest->size > 2.5F * smallest->size &&
+                small > static_cast<long long>(snowfall.size() / 2),
+            "flakes of varied sizes, mostly small");
+    require(std::ranges::all_of(
+                rainSplashes(1.0, 1.0, still),
+                [](const RainSplash &splash) { return splash.seed >= 0.0F && splash.seed < 1.0F; }),
+            "each splash has its own droplet direction");
     // La fenêtre se déplace d'une unité : les flocons gardent leur place dans le monde, seuls
     // ceux du bord changent.
     const auto flakes = snowFlakes(1.0, 5.0, still);

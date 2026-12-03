@@ -8,6 +8,7 @@
 #include "railway/bridges.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
+#include "rendering/loading_screen.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/toy_look.hpp"
@@ -296,6 +297,21 @@ private:
     void createGlowTexture();
 
     /**
+     * @brief Affiche une image de l'écran de chargement entre deux étapes du chargement.
+     * @param progress Part chargée, de 0 à 1.
+     * @return Aucun (void).
+     */
+    void presentLoadingStep(double progress);
+
+    /**
+     * @brief Fait avancer et dessine l'écran de chargement par-dessus le plateau, jusqu'à la fin
+     *        de son fondu.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void drawLoadingOverlay();
+
+    /**
      * @brief Tient à jour la texture des traces dans la neige (P8.B4) : créée à la première
      *        carte reçue, puis seules les lignes modifiées sont envoyées ; transmise au pipeline.
      * @param frame Image donnant la carte, les lignes modifiées et l'état des traces.
@@ -356,6 +372,8 @@ private:
     std::map<std::string, RenderTexture2D, std::less<>> thumbnails_;
     /** @brief Texture du halo doux des ampoules (dégradé radial), créée à l'ouverture. */
     Texture2D glowTexture_{};
+    /** @brief Animation de l'écran de chargement, dessinée jusqu'à la fin de son fondu. */
+    LoadingAnimation loading_;
     /** @brief Texture des traces dans la neige, en niveaux de gris, créée à la demande. */
     Texture2D snowTracksTexture_{};
     /** @brief Boîtes englobantes locales des caisses, pour leurs ombres de contact. */

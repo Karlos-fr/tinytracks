@@ -91,6 +91,7 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vehicle_lights.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/loading_screen.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/snow_tracks.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/weather_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vertex_blend.cpp")
@@ -302,6 +303,12 @@ if(TINYTRACKS_BUILD_TESTS)
     add_test(NAME tinytracks_traffic_tests COMMAND tinytracks_traffic_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
+    # Écran de chargement : avancement lissé, durée minimale, rond, train, vapeur, fondu.
+    add_executable(tinytracks_loading_screen_tests "${PROJECT_SOURCE_DIR}/tests/unit/loading_screen_test.cpp")
+    target_link_libraries(tinytracks_loading_screen_tests PRIVATE tinytracks_render_logic)
+    tinytracks_configure_target(tinytracks_loading_screen_tests)
+    add_test(NAME tinytracks_loading_screen_tests COMMAND tinytracks_loading_screen_tests)
+
     # Météo (P8.B4) : pluie et neige, épisodes à graine fixe, voile, particules, prudence.
     add_executable(tinytracks_weather_tests "${PROJECT_SOURCE_DIR}/tests/unit/weather_test.cpp")
     target_link_libraries(tinytracks_weather_tests PRIVATE tinytracks_core tinytracks_render_logic)
@@ -427,6 +434,15 @@ if(TINYTRACKS_BUILD_APP)
         target_link_options(tinytracks PRIVATE -u ANativeActivity_onCreate)
     else()
         add_executable(tinytracks "${PROJECT_SOURCE_DIR}/src/main.cpp")
+        # Windows : application fenêtrée sans console ; main() reste le point d'entrée. Les
+        # sorties standard restent redirigeables (fichier, tube) pour le diagnostic.
+        if(WIN32)
+            if(MSVC)
+                target_link_options(tinytracks PRIVATE "/SUBSYSTEM:WINDOWS" "/ENTRY:mainCRTStartup")
+            else()
+                target_link_options(tinytracks PRIVATE "-mwindows")
+            endif()
+        endif()
         if(EMSCRIPTEN)
             set_target_properties(tinytracks PROPERTIES SUFFIX ".html")
             set(webShell "${PROJECT_SOURCE_DIR}/platforms/web/game_shell.html")

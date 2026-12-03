@@ -16,14 +16,14 @@
 namespace tinytracks::rendering {
 
 /** @brief Nombre maximal de gouttes de pluie dessinées. */
-inline constexpr std::size_t kMaxRainDrops{900};
+inline constexpr std::size_t kMaxRainDrops{1300};
 /** @brief Nombre maximal de flocons dessinés. */
 inline constexpr std::size_t kMaxSnowFlakes{600};
 /** @brief Hauteur de la couche où tombent gouttes et flocons, en unités. */
 inline constexpr double kWeatherCeiling{12.0};
-/** @brief Vitesse de chute des gouttes, en unités par seconde. */
+/** @brief Vitesse de chute moyenne des gouttes, en unités par seconde (chacune varie autour). */
 inline constexpr double kRainSpeed{14.0};
-/** @brief Vitesse de chute des flocons, en unités par seconde. */
+/** @brief Vitesse de chute moyenne des flocons, en unités par seconde (chacun varie autour). */
 inline constexpr double kSnowSpeed{1.3};
 
 /** @brief Durée d'un clapotis de goutte au sol, en secondes. */
@@ -47,14 +47,20 @@ struct RainSplash {
     core::Vec3 position;
     /** @brief Avancement du clapotis, de 0 (impact) à 1 (effacé). */
     float age{};
+    /** @brief Tirage stable de la goutte, de 0 à 1 : oriente ses gouttelettes rejaillies. */
+    float seed{};
 };
 
 /** @brief Goutte ou flocon à dessiner. */
 struct WeatherParticle {
     /** @brief Position monde. */
     core::Vec3 position;
-    /** @brief Taille : longueur d'une goutte ou diamètre d'un flocon, en unités. */
+    /** @brief Taille : longueur de la traînée d'une goutte ou diamètre d'un flocon, en unités. */
     float size{};
+    /** @brief Opacité propre de la particule, de 0 à 1 : les plus fines sont plus discrètes. */
+    float alpha{1.0F};
+    /** @brief Vitesse de chute de la particule, en unités par seconde. */
+    float speed{};
 };
 
 /**

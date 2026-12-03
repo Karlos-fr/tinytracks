@@ -66,17 +66,45 @@ double wrapInto(double value, double start, double width) noexcept {
     return start + offset;
 }
 
+/** @brief Tirages stables d'une particule. */
+struct Draws {
+    /** @brief Abscisse de base sur la grille du monde (période 64 unités). */
+    double baseX{};
+    /** @brief Ordonnée de base sur la grille du monde (période 64 unités). */
+    double baseZ{};
+    /** @brief Phase de chute, de 0 à 1. */
+    double phase{};
+    /** @brief Phase du balancement, en radians. */
+    double sway{};
+    /** @brief Tirage de l'allure (vitesse de chute), de 0 à 1. */
+    double pace{};
+    /** @brief Tirage de la taille et de l'opacité, de 0 à 1. */
+    double tone{};
+};
+
 /**
- * @brief Donne les tirages stables d'une particule : place sur la grille du monde, phase de
- *        chute et phase du balancement.
+ * @brief Donne les tirages stables d'une particule.
  * @param index Rang de la particule.
  * @param snow Vrai pour un flocon (tirages distincts de ceux des gouttes).
- * @return Abscisse et ordonnée de base (période 64 unités), phase dans [0, 1), balancement.
+ * @return Tirages de la particule.
  */
-std::array<double, 4> draws(std::size_t index, bool snow) noexcept {
-    const auto key = static_cast<std::uint64_t>(index) * 4U + (snow ? 7919U : 0U);
-    return {hash01(key) * 64.0, hash01(key + 1U) * 64.0, hash01(key + 2U),
-            hash01(key + 3U) * 2.0 * std::numbers::pi};
+Draws draws(std::size_t index, bool snow) noexcept {
+    const auto key = static_cast<std::uint64_t>(index) * 8U + (snow ? 7919U : 0U);
+    return {hash01(key) * 64.0, hash01(key + 1U) * 64.0,
+            hash01(key + 2U),   hash01(key + 3U) * 2.0 * std::numbers::pi,
+            hash01(key + 4U),   hash01(key + 5U)};
+}
+
+/**
+ * @brief Donne la vitesse de chute propre d'une particule : les gouttes varient peu, les
+ *        flocons beaucoup (les gros tombent plus vite que la poussière de neige).
+ * @param draw Tirages de la particule.
+ * @param speed Vitesse moyenne, en unités par seconde.
+ * @param snow Vrai pour un flocon.
+ * @return Vitesse de chute, en unités par seconde.
+ */
+double fallSpeed(const Draws &draw, double speed, bool snow) noexcept {
+    return speed * (snow ? 0.55 + 0.9 * draw.pace : 0.8 + 0.4 * draw.pace);
 }
 
 /**
@@ -84,8 +112,8 @@ std::array<double, 4> draws(std::size_t index, bool snow) noexcept {
  * @param count Nombre de particules.
  * @param seconds Temps d'animation.
  * @param area Zone couverte et vent.
- * @param speed Vitesse de chute, en unités par seconde.
- * @param snow Vrai pour des flocons (balancement, vent amorti), faux pour des gouttes.
+ * @param speed Vitesse de chute moyenne, en unités par seconde.
+ * @param snow Vrai pour des flocons (flottement, vent amorti), faux pour des gouttes.
  * @return Particules.
  */
 std::vector<tinytracks::rendering::WeatherParticle>
@@ -101,21 +129,37 @@ fall(std::size_t count, double seconds, const tinytracks::rendering::FallArea &a
     // Les flocons, légers, suivent le vent moins franchement que la pluie ne s'incline.
     const double windShare = snow ? 0.5 : 1.0;
     for (std::size_t index = 0; index < count; ++index) {
-        const auto [baseX, baseZ, phase, sway] = draws(index, snow);
+        const Draws draw = draws(index, snow);
+        const double own = fallSpeed(draw, speed, snow);
         // Grille du monde de période 64 unités : la place d'une particule ne dépend pas de la
         // caméra ; la fenêtre autour du point regardé n'en montre qu'une partie.
-        const double drop = std::fmod(phase * kWeatherCeiling + speed * seconds, kWeatherCeiling);
-        const double airborne = drop / speed;
-        double x = baseX + windShare * area.windX * airborne;
-        double z = baseZ + windShare * area.windZ * airborne;
+        const double drop =
+            std::fmod(draw.phase * kWeatherCeiling + own * seconds, kWeatherCeiling);
+        const double airborne = drop / own;
+        double x = draw.baseX + windShare * area.windX * airborne;
+        double z = draw.baseZ + windShare * area.windZ * airborne;
+        float size = 0.0F;
+        float alpha = 1.0F;
         if (snow) {
-            x += 0.35 * std::sin(seconds * 1.1 + sway);
-            z += 0.25 * std::cos(seconds * 0.9 + sway);
+            // Flottement : un grand balancement lent et un petit frémissement plus vif, propres à
+            // chaque flocon ; peu de gros flocons, beaucoup de petits.
+            const double amplitude = 0.15 + 0.35 * draw.tone;
+            x += amplitude * std::sin(seconds * (0.6 + 0.7 * draw.pace) + draw.sway) +
+                 0.08 * std::sin(seconds * 2.7 + draw.sway * 1.9);
+            z += 0.7 * amplitude * std::cos(seconds * (0.5 + 0.6 * draw.tone) + draw.sway * 1.3);
+            size = static_cast<float>(0.07 + 0.17 * draw.tone * draw.tone);
+            alpha = static_cast<float>(0.6 + 0.4 * draw.pace);
+        } else {
+            // Traînée de la goutte pendant un vingtième de seconde, comme sur une photo.
+            size = static_cast<float>(own * 0.05 * (0.8 + 0.4 * draw.tone));
+            alpha = static_cast<float>(0.35 + 0.65 * draw.tone);
         }
         particles.push_back({{wrapInto(x, area.center.x - area.halfWidth, width),
                               area.center.y + kWeatherCeiling - drop,
                               wrapInto(z, area.center.z - area.halfWidth, width)},
-                             snow ? 0.12F + 0.08F * static_cast<float>(phase) : 0.55F});
+                             size,
+                             alpha,
+                             static_cast<float>(own)});
     }
     return particles;
 }
@@ -223,23 +267,24 @@ std::vector<RainSplash> rainSplashes(double intensity, double seconds, const Fal
     }
     const auto count = static_cast<std::size_t>(std::lround(share * kMaxRainDrops));
     const double width = 2.0 * area.halfWidth;
-    const double flight = kWeatherCeiling / kRainSpeed;
     for (std::size_t index = 0; index < count; ++index) {
-        const auto [baseX, baseZ, phase, sway] = draws(index, false);
-        static_cast<void>(sway);
+        const Draws draw = draws(index, false);
+        const double own = fallSpeed(draw, kRainSpeed, false);
+        const double flight = kWeatherCeiling / own;
         // Même chute que rainDrops : la goutte touche le sol quand sa course repart du haut ;
         // le clapotis naît là où le vent l'a portée.
         const double drop =
-            std::fmod(phase * kWeatherCeiling + kRainSpeed * seconds, kWeatherCeiling);
-        const double since = drop / kRainSpeed;
+            std::fmod(draw.phase * kWeatherCeiling + own * seconds, kWeatherCeiling);
+        const double since = drop / own;
         if (since >= kSplashSeconds) {
             continue;
         }
         splashes.push_back(
-            {{wrapInto(baseX + area.windX * flight, area.center.x - area.halfWidth, width),
+            {{wrapInto(draw.baseX + area.windX * flight, area.center.x - area.halfWidth, width),
               area.center.y,
-              wrapInto(baseZ + area.windZ * flight, area.center.z - area.halfWidth, width)},
-             static_cast<float>(since / kSplashSeconds)});
+              wrapInto(draw.baseZ + area.windZ * flight, area.center.z - area.halfWidth, width)},
+             static_cast<float>(since / kSplashSeconds),
+             static_cast<float>(draw.tone)});
     }
     return splashes;
 }

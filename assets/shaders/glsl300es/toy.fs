@@ -202,11 +202,16 @@ void main()
     // Neige (P8.B4) : elle tient sur les faces tournées vers le haut, d'abord par plaques puis
     // partout ; elle couvre la couleur, le métal et le vernis.
     float upFacing = smoothstep(0.45, 0.85, n.y);
+    // Plaques ancrées au monde pour le sol et les objets posés ; un véhicule qui roule les ferait
+    // défiler sur son toit : il reçoit une couche uniforme qui épaissit avec la neige tenue.
+    float ground = step(0.5, uContactReceive);
     float patches = valueNoise(vWorldPos.xz * 1.7) * 0.6 + valueNoise(vWorldPos.xz * 5.3) * 0.4;
-    float snowMask = upFacing * smoothstep(patches - 0.15, patches + 0.05, uSnowCover * 1.25 - 0.1);
-    // Traces des roues : seulement au ras du sol (chaussée, herbe), pas sur les toits.
+    float groundSnow = smoothstep(patches - 0.15, patches + 0.05, uSnowCover * 1.25 - 0.1);
+    float bodySnow = smoothstep(0.15, 0.85, uSnowCover);
+    float snowMask = upFacing * mix(bodySnow, groundSnow, ground);
+    // Traces des roues : seulement au ras du sol (chaussée, herbe), jamais sur un véhicule.
     float tracks = 0.0;
-    if (uTracksOn != 0 && vWorldPos.y < 0.25) {
+    if (uTracksOn != 0 && ground > 0.5 && vWorldPos.y < 0.25) {
         tracks = texture(uSnowTracks, (vWorldPos.xz + uTrackHalf) / (2.0 * uTrackHalf)).r;
     }
     snowMask *= 1.0 - 0.85 * tracks;

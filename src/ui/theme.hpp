@@ -51,6 +51,12 @@ inline constexpr Rgba kBrass{217, 169, 87, 255};
 inline constexpr Rgba kBrassDark{168, 122, 62, 255};
 /** @brief Rouge brique (#C2553F) de l'aiguille du compteur. */
 inline constexpr Rgba kBrick{194, 85, 63, 255};
+/** @brief Bleu ciel doux (icône de la météo). */
+inline constexpr Rgba kSky{126, 172, 210, 255};
+/** @brief Crème plus soutenue des cartes de réglage du menu Options. */
+inline constexpr Rgba kCreamDeep{250, 238, 218, 255};
+/** @brief Gris tendre de l'interrupteur éteint. */
+inline constexpr Rgba kSwitchOff{214, 200, 182, 255};
 
 /** @brief Hauteur de fenêtre, en pixels, pour laquelle l'échelle de l'interface vaut 1. */
 inline constexpr double kReferenceHeight{600.0};

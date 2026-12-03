@@ -1,8 +1,9 @@
 /**
  * @file options_menu.hpp
  * @brief Logique du menu Options sans dessin : onglets par catégorie (Général, Graphismes,
- *        Touches), disposition selon le viewport, navigation souris et clavier, capture d'une
- *        nouvelle touche, animations et vue en lecture seule.
+ *        Touches), lignes « libellé / contrôle » (listes déroulantes, interrupteur, sélecteur à
+ *        deux segments), disposition selon le viewport, navigation souris et clavier, capture
+ *        d'une nouvelle touche, animations et vue en lecture seule.
  */
 #pragma once
 
@@ -88,8 +89,26 @@ inline constexpr std::size_t kOptionsWeatherCount{4};
 inline constexpr std::size_t kOptionsQualityCount{3};
 /** @brief Nombre de styles d'ouvrage proposés. */
 inline constexpr std::size_t kOptionsStructureCount{2};
-/** @brief Nombre de pastilles du flou de profondeur (Activé, Désactivé). */
-inline constexpr std::size_t kOptionsDepthBlurCount{2};
+/** @brief Nombre d'éléments du flou de profondeur : un interrupteur. */
+inline constexpr std::size_t kOptionsDepthBlurCount{1};
+/** @brief Nombre de listes déroulantes : langue, ambiance, durée, météo, qualité. */
+inline constexpr std::size_t kOptionsDropdownCount{5};
+/** @brief Hauteur d'une ligne de réglage « libellé / contrôle » à l'échelle 1. */
+inline constexpr double kOptionsSettingRowHeight{48.0};
+/** @brief Largeur du contrôle à droite d'une ligne de réglage à l'échelle 1. */
+inline constexpr double kOptionsControlWidth{200.0};
+/** @brief Largeur de la zone d'icône à gauche d'une ligne de réglage à l'échelle 1. */
+inline constexpr double kOptionsIconWidth{50.0};
+/** @brief Largeur de l'interrupteur à l'échelle 1. */
+inline constexpr double kOptionsSwitchWidth{60.0};
+/** @brief Hauteur d'une entrée de liste déroulante à l'échelle 1. */
+inline constexpr double kOptionsListEntryHeight{34.0};
+/** @brief Marge intérieure d'une liste déroulante à l'échelle 1. */
+inline constexpr double kOptionsListPadding{6.0};
+/** @brief Écart entre un champ et sa liste déroulante à l'échelle 1. */
+inline constexpr double kOptionsListGap{6.0};
+/** @brief Durée du déroulé d'une liste, en secondes. */
+inline constexpr double kOptionsDropdownSeconds{0.22};
 /** @brief Nombre d'onglets du menu. */
 inline constexpr std::size_t kOptionsTabCount{3};
 /** @brief Nombre de boutons de la section Circuit (P7.A). */
@@ -105,8 +124,8 @@ inline constexpr std::size_t kOptionsRowCount{10 + settings::kActionCount + 2};
 /** @brief Nombre d'éléments interactifs du menu, tous onglets confondus. */
 inline constexpr std::size_t kOptionsItemCapacity{
     kOptionsTabCount + kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsDayLengthCount +
-    kOptionsWeatherCount + kOptionsQualityCount + kOptionsStructureCount + kOptionsDepthBlurCount + kOptionsCircuitCount +
-    settings::kActionCount * settings::kSlotsPerAction + 2};
+    kOptionsWeatherCount + kOptionsQualityCount + kOptionsStructureCount + kOptionsDepthBlurCount +
+    kOptionsCircuitCount + settings::kActionCount * settings::kSlotsPerAction + 2};
 /** @brief Clé de traduction du titre du menu. */
 inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
 
@@ -152,6 +171,27 @@ enum class OptionsSection : std::uint8_t {
 /** @brief Nombre de sections du menu. */
 inline constexpr std::size_t kOptionsSectionCount{9};
 
+/** @brief Listes déroulantes du menu, dans l'ordre d'affichage. */
+enum class OptionsDropdown : std::uint8_t {
+    /** @brief Langue de l'interface (onglet Général). */
+    Language,
+    /** @brief Ambiance lumineuse (onglet Graphismes). */
+    Ambience,
+    /** @brief Durée d'une journée (onglet Graphismes). */
+    DayLength,
+    /** @brief Météo (onglet Graphismes). */
+    Weather,
+    /** @brief Qualité graphique (onglet Graphismes). */
+    Quality,
+};
+
+/**
+ * @brief Donne la section dont une liste déroulante porte le libellé.
+ * @param dropdown Liste connue.
+ * @return Section de la ligne de la liste.
+ */
+[[nodiscard]] OptionsSection optionsDropdownSection(OptionsDropdown dropdown) noexcept;
+
 /**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
  * @param section Section connue.
@@ -196,23 +236,35 @@ struct OptionsMenuLayout {
     std::array<Rect, kOptionsTabCount> tabs{};
     /** @brief Zone commune du contenu des onglets. */
     Rect content{};
-    /** @brief Intitulés des sections, dans l'ordre de OptionsSection ; vide pour Keys. */
+    /**
+     * @brief Libellés des sections, dans l'ordre de OptionsSection ; vide pour Keys. Pour une
+     *        ligne de réglage, zone du texte entre l'icône et le contrôle.
+     */
     std::array<Rect, kOptionsSectionCount> sectionHeaders{};
-    /** @brief Nombre de pastilles de langue utilisées (3, ou 4 avec Pseudo). */
+    /**
+     * @brief Lignes complètes des sections (fond de carte, icône à gauche), dans l'ordre de
+     *        OptionsSection ; vides pour Keys.
+     */
+    std::array<Rect, kOptionsSectionCount> sectionRows{};
+    /** @brief Champs des listes déroulantes, dans l'ordre de OptionsDropdown. */
+    std::array<Rect, kOptionsDropdownCount> dropdownFields{};
+    /** @brief Fonds des listes déroulantes dépliées, dans l'ordre de OptionsDropdown. */
+    std::array<Rect, kOptionsDropdownCount> dropdownLists{};
+    /** @brief Nombre de langues proposées (3, ou 4 avec Pseudo). */
     std::size_t languageCount{};
-    /** @brief Pastilles de langue, dans l'ordre de settings::languageChoices. */
+    /** @brief Entrées de la liste des langues, dans l'ordre de settings::languageChoices. */
     std::array<Rect, kOptionsMaxLanguages> languageChips{};
-    /** @brief Pastilles d'ambiance, dans l'ordre de settings::ambienceChoices. */
+    /** @brief Entrées de la liste des ambiances, dans l'ordre de settings::ambienceChoices. */
     std::array<Rect, kOptionsAmbienceCount> ambienceChips{};
-    /** @brief Pastilles de durée de journée, dans l'ordre de settings::dayLengthChoices. */
+    /** @brief Entrées de la liste des durées, dans l'ordre de settings::dayLengthChoices. */
     std::array<Rect, kOptionsDayLengthCount> dayLengthChips{};
-    /** @brief Pastilles de météo, dans l'ordre de settings::weatherChoices. */
+    /** @brief Entrées de la liste des météos, dans l'ordre de settings::weatherChoices. */
     std::array<Rect, kOptionsWeatherCount> weatherChips{};
-    /** @brief Pastilles de qualité, dans l'ordre de settings::qualityChoices. */
+    /** @brief Entrées de la liste des qualités, dans l'ordre de settings::qualityChoices. */
     std::array<Rect, kOptionsQualityCount> qualityChips{};
-    /** @brief Pastilles de style d'ouvrage, dans l'ordre de settings::structureStyleChoices. */
+    /** @brief Segments du sélecteur d'ouvrage, dans l'ordre de settings::structureStyleChoices. */
     std::array<Rect, kOptionsStructureCount> structureChips{};
-    /** @brief Pastilles du flou de profondeur : Activé puis Désactivé. */
+    /** @brief Interrupteur du flou de profondeur. */
     std::array<Rect, kOptionsDepthBlurCount> depthBlurChips{};
     /** @brief Boutons de la section Circuit, dans l'ordre de CircuitCommand. */
     std::array<Rect, kOptionsCircuitCount> circuitButtons{};
@@ -222,8 +274,13 @@ struct OptionsMenuLayout {
     std::array<std::array<Rect, settings::kSlotsPerAction>, settings::kActionCount> bindingSlots{};
     /** @brief Bouton « Réinitialiser les touches », sous la liste des touches. */
     Rect resetKeys{};
-    /** @brief Zone des messages (échange, touche réservée), en bas du panneau. */
+    /** @brief Zone des messages (échange, touche réservée), en bas du panneau le plus haut. */
     Rect notice{};
+    /**
+     * @brief Hauteur du panneau ajustée au contenu de chaque onglet, dans l'ordre de
+     *        OptionsTab ; le haut du panneau ne bouge pas, seul son bas suit l'onglet.
+     */
+    std::array<double, kOptionsTabCount> tabPanelHeights{};
 };
 
 /**
@@ -245,15 +302,15 @@ struct OptionsMenuLayout {
 enum class OptionsItemKind : std::uint8_t {
     /** @brief Languette d'onglet, index dans l'ordre de OptionsTab. */
     Tab,
-    /** @brief Pastille de langue, index dans settings::languageChoices. */
+    /** @brief Entrée de la liste des langues, index dans settings::languageChoices. */
     Language,
-    /** @brief Pastille d'ambiance, index dans settings::ambienceChoices. */
+    /** @brief Entrée de la liste des ambiances, index dans settings::ambienceChoices. */
     Ambience,
-    /** @brief Pastille de qualité, index dans settings::qualityChoices. */
+    /** @brief Entrée de la liste des qualités, index dans settings::qualityChoices. */
     Quality,
-    /** @brief Pastille de style d'ouvrage, index dans settings::structureStyleChoices. */
+    /** @brief Segment de style d'ouvrage, index dans settings::structureStyleChoices. */
     Structure,
-    /** @brief Pastille du flou de profondeur : index 0 Activé, 1 Désactivé. */
+    /** @brief Interrupteur du flou de profondeur (index 0) : chaque activation l'inverse. */
     DepthBlur,
     /** @brief Case de touche : index d'action dans settings::allActions et emplacement. */
     Binding,
@@ -263,10 +320,12 @@ enum class OptionsItemKind : std::uint8_t {
     Circuit,
     /** @brief Bouton Fermer. */
     Close,
-    /** @brief Pastille de durée de journée, index dans settings::dayLengthChoices. */
+    /** @brief Entrée de la liste des durées, index dans settings::dayLengthChoices. */
     DayLength,
-    /** @brief Pastille de météo, index dans settings::weatherChoices. */
+    /** @brief Entrée de la liste des météos, index dans settings::weatherChoices. */
     Weather,
+    /** @brief Champ d'une liste déroulante, index dans l'ordre de OptionsDropdown. */
+    Dropdown,
 };
 
 /** @brief Commandes de la section Circuit (P7.A), dans l'ordre d'affichage. */
@@ -429,7 +488,10 @@ struct OptionsItemView {
     bool hovered{};
     /** @brief Vrai si l'élément a le focus clavier. */
     bool focused{};
-    /** @brief Vrai pour la pastille correspondant au réglage courant. */
+    /**
+     * @brief Vrai pour l'entrée, le segment ou l'onglet correspondant au réglage courant, pour
+     *        l'interrupteur allumé et pour le champ dont la liste est dépliée.
+     */
     bool selected{};
     /** @brief Vrai pour la case en attente d'une nouvelle touche. */
     bool capturing{};
@@ -489,6 +551,21 @@ struct OptionsMenuView {
     double capturePulse{};
     /** @brief Message courant. */
     OptionsNotice notice{};
+    /**
+     * @brief Liste déroulante dépliée, ou absence. Ses entrées sont les derniers éléments de
+     *        items, pour être dessinées par-dessus le reste.
+     */
+    std::optional<OptionsDropdown> dropdown;
+    /** @brief Déroulé de la liste, de 0 (repliée) à 1 (dépliée), avec un léger rebond. */
+    double dropdownProgress{};
+    /** @brief Position du bouton de l'interrupteur, de 0 (éteint) à 1 (allumé), avec ressort. */
+    double switchPosition{};
+    /** @brief Pastille miel du sélecteur d'ouvrage, glissée d'un segment à l'autre. */
+    Rect segmentIndicator{};
+    /** @brief Panneau dessiné : hauteur animée vers celle de l'onglet actif, avec ressort. */
+    Rect panel{};
+    /** @brief Zone des messages, en bas du panneau dessiné. */
+    Rect noticeArea{};
 };
 
 /** @brief Textes traduits d'une image du menu, composés hors du dessin. */
@@ -570,9 +647,12 @@ enum class EscapeRoute : std::uint8_t {
  *
  * Clavier, hors capture : flèches haut/bas, Tab et Maj+Tab pour changer de ligne dans l'onglet
  * (la première ligne est celle des onglets, la dernière Fermer) ; flèches gauche/droite pour
- * changer d'élément dans la ligne, ce qui change aussitôt d'onglet sur la ligne des onglets ;
+ * changer d'élément dans la ligne, ce qui change aussitôt d'onglet sur la ligne des onglets,
+ * change directement la valeur d'une liste déroulante et éteint ou allume l'interrupteur ;
  * Ctrl+Tab et Ctrl+Maj+Tab pour passer à l'onglet suivant ou précédent depuis n'importe quelle
- * ligne ; Entrée ou Espace pour activer ; Échap pour fermer. Pendant une capture : Échap
+ * ligne ; Entrée ou Espace pour activer (déplier une liste, basculer l'interrupteur) ; Échap
+ * pour fermer. Liste dépliée : haut/bas parcourent les entrées, Entrée ou Espace choisit, Échap
+ * ou Tab replie ; un clic hors de la liste la replie sans autre effet. Pendant une capture : Échap
  * annule, Ctrl seul est ignoré (début de combinaison), Maj et Alt sont refusées avec un
  * message, toute autre touche est affectée.
  */
@@ -769,6 +849,41 @@ private:
     void moveFocusRow(int step, const settings::Settings &settings) noexcept;
 
     /**
+     * @brief Donne le nombre de choix d'une liste déroulante.
+     * @param dropdown Liste connue.
+     * @return Nombre d'entrées (langues selon la présence de Pseudo).
+     */
+    [[nodiscard]] std::size_t choiceCount(OptionsDropdown dropdown) const noexcept;
+
+    /**
+     * @brief Donne le rang du choix courant d'une liste déroulante.
+     * @param dropdown Liste connue.
+     * @param settings Réglages courants.
+     * @return Rang de la valeur courante dans la liste.
+     */
+    [[nodiscard]] std::size_t currentChoice(OptionsDropdown dropdown,
+                                            const settings::Settings &settings) const noexcept;
+
+    /**
+     * @brief Déplie une liste, entrée courante mise en avant ; replie toute autre liste.
+     * @param dropdown Liste à déplier.
+     * @param settings Réglages courants.
+     * @return Aucun (void).
+     */
+    void openDropdown(OptionsDropdown dropdown, const settings::Settings &settings) noexcept;
+
+    /**
+     * @brief Traite une touche pendant qu'une liste est dépliée : haut/bas parcourent, Entrée ou
+     *        Espace choisit, Échap ou Tab replie.
+     * @param chord Touche appuyée avec l'état de Ctrl.
+     * @param settings Réglages modifiés en place.
+     * @param events Conséquences de l'image, complétées sur place.
+     * @return Aucun (void).
+     */
+    void handleDropdownKey(settings::KeyChord chord, settings::Settings &settings,
+                           OptionsMenuEvents &events);
+
+    /**
      * @brief Donne la position animée de la pastille de l'onglet actif.
      * @param none Aucun paramètre.
      * @return Position en rang d'onglet, avec le léger dépassement de easeOutBack.
@@ -816,6 +931,22 @@ private:
     std::size_t focusColumn_{};
     /** @brief Vrai si la dernière interaction est clavier. */
     bool keyboardFocus_{};
+    /** @brief Liste déroulante dépliée, ou absence. */
+    std::optional<OptionsDropdown> dropdown_;
+    /** @brief Entrée mise en avant dans la liste dépliée (clavier ou survol). */
+    std::size_t dropdownHighlight_{};
+    /** @brief Avancement linéaire du déroulé de la liste, de 0 à 1. */
+    double dropdownProgress_{};
+    /** @brief Vrai si le geste en cours a replié une liste : son relâchement n'agit pas. */
+    bool swallowRelease_{};
+    /** @brief Ressort du bouton de l'interrupteur, de 0 (éteint) à 1 (allumé). */
+    SpringState switchSpring_{};
+    /** @brief Ressort de la pastille du sélecteur d'ouvrage, en rang de segment. */
+    SpringState segmentSpring_{};
+    /** @brief Ressort de la hauteur du panneau, en pixels logiques (0 : à poser d'emblée). */
+    SpringState panelSpring_{};
+    /** @brief Durée de la dernière image, en secondes, pour les ressorts de buildView. */
+    double lastStep_{};
     /** @brief Case en attente d'une nouvelle touche. */
     std::optional<OptionsItem> capturing_;
     /** @brief Élément pressé dont le relâchement activera l'effet. */

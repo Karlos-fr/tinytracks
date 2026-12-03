@@ -5,6 +5,7 @@
  */
 #include "raylib_renderer.hpp"
 
+#include "core/project_info.hpp"
 #include "platform/common/keyboard_bindings.hpp"
 #include "railway/bridges.hpp"
 #include "railway/rail_catalog.hpp"
@@ -14,6 +15,7 @@
 #include "simulation/traffic.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
+#include "ui/tween.hpp"
 
 #include <raylib.h>
 #include <raymath.h>
@@ -1042,47 +1044,64 @@ void drawWeather(const tinytracks::rendering::RenderFrame &frame, const Camera3D
     }
     // Zone couverte proportionnelle au cadrage : la densité à l'écran reste semblable.
     const double halfWidth = std::clamp(frame.camera.verticalSize * 0.8, 6.0, 40.0);
-    const rendering::FallArea area{{frame.camera.target.x, 0.0, frame.camera.target.z},
-                                   halfWidth,
-                                   frame.windX,
-                                   frame.windZ};
+    const rendering::FallArea area{
+        {frame.camera.target.x, 0.0, frame.camera.target.z}, halfWidth, frame.windX, frame.windZ};
     rlDrawRenderBatchActive();
     rlDisableDepthMask();
     if (frame.rain > 0.01F) {
-        const auto alpha =
-            static_cast<unsigned char>(std::clamp(150.0F - 70.0F * night, 0.0F, 255.0F));
-        const Color streak{196, 208, 226, alpha};
-        // Le trait suit la vitesse de la goutte : chute verticale et vent.
-        const Vector3 motion = Vector3Normalize(
-            {frame.windX, -static_cast<float>(rendering::kRainSpeed), frame.windZ});
+        // Pluie : traînées fines et inclinées par le vent, plus pâles vers la queue ; chaque goutte
+        // a sa vitesse, sa longueur et sa transparence. La nuit, elles se voient moins.
+        const float base = std::clamp(170.0F - 80.0F * night, 0.0F, 255.0F);
         for (const auto &drop : rendering::rainDrops(frame.rain, frame.animationSeconds, area)) {
+            const Vector3 motion = Vector3Normalize({frame.windX, -drop.speed, frame.windZ});
             const Vector3 top{static_cast<float>(drop.position.x),
                               static_cast<float>(drop.position.y),
                               static_cast<float>(drop.position.z)};
-            DrawLine3D(top, Vector3Add(top, Vector3Scale(motion, drop.size)), streak);
+            const Vector3 middle = Vector3Add(top, Vector3Scale(motion, drop.size * 0.55F));
+            const Vector3 head = Vector3Add(top, Vector3Scale(motion, drop.size));
+            const auto alpha = static_cast<unsigned char>(base * drop.alpha);
+            DrawLine3D(top, middle, Color{190, 202, 220, static_cast<unsigned char>(alpha / 3)});
+            DrawLine3D(middle, head, Color{206, 216, 232, alpha});
         }
-        // Clapotis : un anneau qui s'élargit et s'efface, juste au-dessus de la chaussée des
-        // routes (0,06) et du marquage, pour rester visible sur l'herbe comme sur l'asphalte.
+        // Clapotis : un anneau qui s'élargit et s'efface, et trois gouttelettes qui rejaillissent
+        // en cloche, juste au-dessus de la chaussée des routes (0,06) et du marquage.
         for (const auto &splash :
              rendering::rainSplashes(frame.rain, frame.animationSeconds, area)) {
             const float age = std::clamp(splash.age, 0.0F, 1.0F);
-            const auto ring = static_cast<unsigned char>(static_cast<float>(alpha) * (1.0F - age));
-            DrawCircle3D({static_cast<float>(splash.position.x),
-                          static_cast<float>(splash.position.y) + 0.075F,
-                          static_cast<float>(splash.position.z)},
-                         0.04F + 0.16F * age, {1.0F, 0.0F, 0.0F}, 90.0F,
+            // Anneau discret qui s'estompe vite : on devine l'impact sans voir des bulles.
+            const float fade = (1.0F - age) * (1.0F - age);
+            const auto ring = static_cast<unsigned char>(base * 0.55F * fade);
+            const Vector3 at{static_cast<float>(splash.position.x),
+                             static_cast<float>(splash.position.y) + 0.075F,
+                             static_cast<float>(splash.position.z)};
+            DrawCircle3D(at, 0.02F + 0.11F * age, {1.0F, 0.0F, 0.0F}, 90.0F,
                          Color{214, 224, 238, ring});
+            if (flake.id == 0 || age > 0.7F) {
+                continue;
+            }
+            for (int droplet = 0; droplet < 3; ++droplet) {
+                const float angle = splash.seed * 6.2832F + static_cast<float>(droplet) * 2.094F;
+                const float reach = 0.16F * age;
+                const float hop = 0.5F * age * (1.0F - age / 0.7F);
+                DrawBillboard(
+                    camera, flake,
+                    {at.x + reach * std::cos(angle), at.y + hop, at.z + reach * std::sin(angle)},
+                    0.05F, Color{226, 234, 246, ring});
+            }
         }
     }
     if (frame.snow > 0.01F && flake.id != 0) {
-        const auto level = static_cast<unsigned char>(230.0F - 60.0F * night);
+        // Neige : flocons doux de tailles variées, les petits plus nombreux, chacun son opacité.
+        const float level = 235.0F - 60.0F * night;
         for (const auto &flakePosition :
              rendering::snowFlakes(frame.snow, frame.animationSeconds, area)) {
-            DrawBillboard(camera, flake,
-                          {static_cast<float>(flakePosition.position.x),
-                           static_cast<float>(flakePosition.position.y),
-                           static_cast<float>(flakePosition.position.z)},
-                          flakePosition.size * 2.4F, Color{255, 255, 255, level});
+            DrawBillboard(
+                camera, flake,
+                {static_cast<float>(flakePosition.position.x),
+                 static_cast<float>(flakePosition.position.y),
+                 static_cast<float>(flakePosition.position.z)},
+                flakePosition.size * 2.6F,
+                Color{255, 255, 255, static_cast<unsigned char>(level * flakePosition.alpha)});
         }
     }
     rlDrawRenderBatchActive();
@@ -1941,6 +1960,152 @@ void drawWrappedText(const Font &font, const std::string &text, Rectangle box, f
 }
 
 /**
+ * @brief Dessine une icône de section ou d'onglet du menu Options, trait épais aux bouts ronds.
+ * @param section Section illustrée (Keys : touche de clavier).
+ * @param center Centre de l'icône, en pixels.
+ * @param size Côté de l'icône, en pixels.
+ * @param ink Couleur du trait.
+ * @return Aucun (void).
+ */
+void drawOptionsIcon(tinytracks::ui::OptionsSection section, Vector2 center, float size,
+                     Color ink) {
+    using tinytracks::ui::OptionsSection;
+    const float r = size * 0.5F;
+    const float line = std::max(1.5F, size * 0.11F);
+    const auto stroke = [&](Vector2 from, Vector2 to) {
+        DrawLineEx(from, to, line, ink);
+        DrawCircleV(from, line * 0.5F, ink);
+        DrawCircleV(to, line * 0.5F, ink);
+    };
+    const auto ring = [&](Vector2 at, float radius) {
+        DrawRing(at, radius - line * 0.5F, radius + line * 0.5F, 0.0F, 360.0F, 36, ink);
+    };
+    switch (section) {
+    case OptionsSection::Language: {
+        // Globe : cercle, méridien en ellipse, équateur et deux parallèles.
+        ring(center, r * 0.82F);
+        DrawEllipseLines(static_cast<int>(center.x), static_cast<int>(center.y), r * 0.36F,
+                         r * 0.82F, ink);
+        DrawEllipseLines(static_cast<int>(center.x), static_cast<int>(center.y), r * 0.37F,
+                         r * 0.83F, ink);
+        stroke({center.x - r * 0.8F, center.y}, {center.x + r * 0.8F, center.y});
+        stroke({center.x - r * 0.62F, center.y - r * 0.42F},
+               {center.x + r * 0.62F, center.y - r * 0.42F});
+        stroke({center.x - r * 0.62F, center.y + r * 0.42F},
+               {center.x + r * 0.62F, center.y + r * 0.42F});
+        break;
+    }
+    case OptionsSection::Circuit:
+        // Bout de voie : deux rails et trois traverses.
+        for (const float dy : {-0.5F, 0.0F, 0.5F}) {
+            stroke({center.x - r * 0.75F, center.y + dy * r * 1.2F},
+                   {center.x + r * 0.75F, center.y + dy * r * 1.2F});
+        }
+        stroke({center.x - r * 0.4F, center.y - r * 0.85F},
+               {center.x - r * 0.4F, center.y + r * 0.85F});
+        stroke({center.x + r * 0.4F, center.y - r * 0.85F},
+               {center.x + r * 0.4F, center.y + r * 0.85F});
+        break;
+    case OptionsSection::Ambience:
+        // Soleil : disque et huit rayons.
+        DrawCircleV(center, r * 0.4F, ink);
+        for (int ray = 0; ray < 8; ++ray) {
+            const float angle = static_cast<float>(ray) * std::numbers::pi_v<float> / 4.0F;
+            const Vector2 dir{std::cos(angle), std::sin(angle)};
+            stroke({center.x + dir.x * r * 0.62F, center.y + dir.y * r * 0.62F},
+                   {center.x + dir.x * r * 0.88F, center.y + dir.y * r * 0.88F});
+        }
+        break;
+    case OptionsSection::DayLength:
+        // Horloge : cadran et deux aiguilles.
+        ring(center, r * 0.82F);
+        stroke(center, {center.x, center.y - r * 0.52F});
+        stroke(center, {center.x + r * 0.38F, center.y + r * 0.12F});
+        break;
+    case OptionsSection::Weather:
+        // Nuage : trois bosses sur une base arrondie.
+        DrawCircleV({center.x - r * 0.38F, center.y + r * 0.12F}, r * 0.36F, ink);
+        DrawCircleV({center.x + r * 0.05F, center.y - r * 0.18F}, r * 0.48F, ink);
+        DrawCircleV({center.x + r * 0.45F, center.y + r * 0.14F}, r * 0.34F, ink);
+        DrawRectangleRounded({center.x - r * 0.72F, center.y + r * 0.05F, r * 1.48F, r * 0.44F},
+                             1.0F, 12, ink);
+        break;
+    case OptionsSection::Quality: {
+        // Étincelles : une grande étoile à quatre branches et une petite.
+        const auto sparkle = [&](Vector2 at, float radius) {
+            DrawTriangle({at.x, at.y - radius}, {at.x - radius * 0.28F, at.y},
+                         {at.x + radius * 0.28F, at.y}, ink);
+            DrawTriangle({at.x - radius * 0.28F, at.y}, {at.x, at.y + radius},
+                         {at.x + radius * 0.28F, at.y}, ink);
+            DrawTriangle({at.x - radius, at.y}, {at.x, at.y + radius * 0.28F},
+                         {at.x, at.y - radius * 0.28F}, ink);
+            DrawTriangle({at.x, at.y - radius * 0.28F}, {at.x, at.y + radius * 0.28F},
+                         {at.x + radius, at.y}, ink);
+        };
+        sparkle({center.x - r * 0.15F, center.y + r * 0.1F}, r * 0.75F);
+        sparkle({center.x + r * 0.55F, center.y - r * 0.55F}, r * 0.32F);
+        break;
+    }
+    case OptionsSection::Structures:
+        // Pont : tablier et arche.
+        stroke({center.x - r * 0.85F, center.y - r * 0.3F},
+               {center.x + r * 0.85F, center.y - r * 0.3F});
+        DrawRing({center.x, center.y + r * 0.55F}, r * 0.55F - line * 0.5F, r * 0.55F + line * 0.5F,
+                 180.0F, 360.0F, 24, ink);
+        stroke({center.x - r * 0.85F, center.y - r * 0.3F},
+               {center.x - r * 0.85F, center.y + r * 0.6F});
+        stroke({center.x + r * 0.85F, center.y - r * 0.3F},
+               {center.x + r * 0.85F, center.y + r * 0.6F});
+        break;
+    case OptionsSection::DepthBlur:
+        // Objectif : bague, lentille et reflet.
+        ring(center, r * 0.82F);
+        DrawCircleV(center, r * 0.42F, ink);
+        DrawCircleV({center.x - r * 0.14F, center.y - r * 0.14F}, r * 0.12F,
+                    Color{255, 251, 244, ink.a});
+        break;
+    case OptionsSection::Keys:
+        // Touche de clavier : cabochon arrondi et sa lettre.
+        DrawRectangleRoundedLinesEx({center.x - r * 0.8F, center.y - r * 0.7F, r * 1.6F, r * 1.4F},
+                                    0.4F, 12, line, ink);
+        stroke({center.x - r * 0.3F, center.y + r * 0.2F},
+               {center.x + r * 0.3F, center.y + r * 0.2F});
+        break;
+    }
+}
+
+/**
+ * @brief Donne la couleur du médaillon de l'icône d'une section.
+ * @param section Section illustrée.
+ * @return Couleur du thème, chaude ou fraîche selon le sujet.
+ */
+tinytracks::ui::theme::Rgba optionsIconTint(tinytracks::ui::OptionsSection section) noexcept {
+    namespace theme = tinytracks::ui::theme;
+    using tinytracks::ui::OptionsSection;
+    switch (section) {
+    case OptionsSection::Language:
+        return theme::kSage;
+    case OptionsSection::Circuit:
+        return theme::kWood;
+    case OptionsSection::Ambience:
+        return theme::kHoney;
+    case OptionsSection::DayLength:
+        return theme::kRose;
+    case OptionsSection::Weather:
+        return theme::kSky;
+    case OptionsSection::Quality:
+        return theme::kBrass;
+    case OptionsSection::Structures:
+        return theme::kBrick;
+    case OptionsSection::DepthBlur:
+        return theme::kSageDark;
+    case OptionsSection::Keys:
+        break;
+    }
+    return theme::kSage;
+}
+
+/**
  * @brief Dessine l'anneau de focus clavier autour d'un élément du menu.
  * @param rect Élément mis à l'échelle.
  * @param radius Rayon des coins de l'élément, en pixels.
@@ -2153,10 +2318,273 @@ void drawOptionsTab(const tinytracks::ui::OptionsItemView &item, const std::stri
     }
     const float pad = 8.0F * scale;
     const auto ink = item.selected ? theme::kTextBrown : theme::kSageDark;
-    drawFittedText(font, label, {rect.x + pad, rect.y, rect.width - 2.0F * pad, rect.height},
-                   uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
-                   uiTextSize(theme::kOptionsMinTextSize, scale), toColor(ink, alpha),
-                   TextAlign::Center);
+    // Petite icône devant le nom : rail (Général), soleil (Graphismes), touche (Touches).
+    constexpr std::array<tinytracks::ui::OptionsSection, tinytracks::ui::kOptionsTabCount> kIcons{
+        tinytracks::ui::OptionsSection::Circuit, tinytracks::ui::OptionsSection::Ambience,
+        tinytracks::ui::OptionsSection::Keys};
+    const float icon = 15.0F * scale * static_cast<float>(item.scale);
+    const Vector2 measured = MeasureTextEx(
+        font, label.c_str(),
+        uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)), 0.0F);
+    const float block = std::min(rect.width - 2.0F * pad, icon + 6.0F * scale + measured.x);
+    const float start = rect.x + (rect.width - block) * 0.5F;
+    if (item.item.index < kIcons.size()) {
+        drawOptionsIcon(kIcons[item.item.index], {start + icon * 0.5F, rect.y + rect.height * 0.5F},
+                        icon, toColor(ink, alpha));
+    }
+    const float textLeft = start + icon + 6.0F * scale;
+    drawFittedText(
+        font, label, {textLeft, rect.y, rect.x + rect.width - pad - textLeft, rect.height},
+        uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
+        uiTextSize(theme::kOptionsMinTextSize, scale), toColor(ink, alpha), TextAlign::Left);
+}
+
+/**
+ * @brief Dessine une ligne de réglage : carte crème, médaillon d'icône qui respire doucement
+ *        et libellé ; le contrôle est dessiné ensuite par son élément.
+ * @param row Ligne complète.
+ * @param label Zone du libellé.
+ * @param section Section de la ligne.
+ * @param text Libellé traduit.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du contenu, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes (respiration du médaillon).
+ * @return Aucun (void).
+ */
+void drawSettingRow(Rectangle row, Rectangle label, tinytracks::ui::OptionsSection section,
+                    const std::string &text, const Font &font, float scale, double alpha,
+                    double seconds) {
+    namespace theme = tinytracks::ui::theme;
+    fillRounded(row, 14.0F * scale, toColor(theme::kCreamDeep, alpha));
+    const float badge = 17.0F * scale;
+    // Chaque médaillon respire avec sa propre phase : le panneau vit sans s'agiter.
+    const double phase = static_cast<double>(static_cast<int>(section)) * 0.9;
+    const float breath =
+        1.0F + 0.04F * static_cast<float>(std::sin(seconds * 2.0 * std::numbers::pi / 3.2 + phase));
+    const Vector2 center{row.x + 8.0F * scale + badge, row.y + row.height * 0.5F};
+    drawSoftCircleShadow(center, badge * breath, scale * 0.5F, alpha * 0.6);
+    DrawCircleV(center, badge * breath, toColor(optionsIconTint(section), alpha));
+    drawOptionsIcon(section, center, badge * 1.3F * breath, toColor(theme::kCreamLight, alpha));
+    drawFittedText(font, text, label, uiTextSize(theme::kOptionsTextSize, scale),
+                   uiTextSize(theme::kOptionsMinTextSize, scale), toColor(theme::kTextBrown, alpha),
+                   TextAlign::Left);
+}
+
+/**
+ * @brief Dessine le champ d'une liste déroulante : pilule crème, valeur courante et chevron
+ *        qui pivote quand la liste se déplie.
+ * @param item Apparence animée du champ.
+ * @param label Valeur courante traduite.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du contenu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @param turn Déroulé de la liste de ce champ, de 0 à 1 (0 si une autre est dépliée).
+ * @return Aucun (void).
+ */
+void drawDropdownField(const tinytracks::ui::OptionsItemView &item, const std::string &label,
+                       const Font &font, float scale, double alpha, bool keyboardFocus,
+                       double turn) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    const float radius = rect.height * 0.5F;
+    drawSoftShadow(rect, radius, scale * 0.5F, alpha * (item.hovered || item.selected ? 0.9 : 0.5));
+    fillRounded(
+        rect, radius,
+        toColor(item.hovered || item.selected ? theme::kHoneyLight : theme::kCreamLight, alpha));
+    const float border = (item.selected ? 2.5F : 1.5F) * scale;
+    DrawRectangleRoundedLinesEx(
+        {rect.x + border * 0.5F, rect.y + border * 0.5F, rect.width - border, rect.height - border},
+        1.0F, 24, border,
+        toColor(item.selected ? theme::kHoney : theme::kWood, alpha * (item.selected ? 1.0 : 0.6)));
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, radius, scale, alpha);
+    }
+    const float pad = 14.0F * scale;
+    const float chevronZone = 26.0F * scale;
+    drawFittedText(
+        font, label,
+        {rect.x + pad, rect.y, rect.width - pad - chevronZone - 4.0F * scale, rect.height},
+        uiTextSize(theme::kOptionsTextSize, scale * static_cast<float>(item.scale)),
+        uiTextSize(theme::kOptionsMinTextSize, scale), toColor(theme::kTextBrown, alpha),
+        TextAlign::Left);
+    // Chevron : pointe en bas, retourné (pointe en haut) quand la liste est dépliée.
+    const Vector2 tip{rect.x + rect.width - pad - 4.0F * scale, rect.y + rect.height * 0.5F};
+    const float arm = 5.0F * scale;
+    const float flip = static_cast<float>(1.0 - 2.0 * std::clamp(turn, 0.0, 1.2));
+    const Color ink = toColor(theme::kSageDark, alpha);
+    const float thick = 2.5F * scale;
+    const Vector2 left{tip.x - arm, tip.y - arm * 0.5F * flip};
+    const Vector2 right{tip.x + arm, tip.y - arm * 0.5F * flip};
+    const Vector2 point{tip.x, tip.y + arm * 0.5F * flip};
+    for (const auto &[from, to] : {std::pair{left, point}, std::pair{point, right}}) {
+        DrawLineEx(from, to, thick, ink);
+        DrawCircleV(from, thick * 0.5F, ink);
+        DrawCircleV(to, thick * 0.5F, ink);
+    }
+}
+
+/**
+ * @brief Dessine l'interrupteur du flou de profondeur : piste sauge quand il est allumé, bouton
+ *        crème qui glisse avec un ressort et s'étire un peu en chemin.
+ * @param item Apparence de l'interrupteur.
+ * @param position Position du bouton, de 0 (éteint) à 1 (allumé).
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du contenu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @return Aucun (void).
+ */
+void drawSwitch(const tinytracks::ui::OptionsItemView &item, double position, float scale,
+                double alpha, bool keyboardFocus) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    const float radius = rect.height * 0.5F;
+    const double on = std::clamp(position, 0.0, 1.0);
+    Color track = mixColor(theme::kSwitchOff, theme::kSage, on);
+    track.a = static_cast<unsigned char>(std::lround(255.0 * std::clamp(alpha, 0.0, 1.0)));
+    fillRounded(rect, radius, track);
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, radius, scale, alpha);
+    }
+    const float knob = radius - 3.5F * scale;
+    const float travel = rect.width - 2.0F * radius;
+    // Le bouton s'étire pendant la course (dépassement du ressort compris).
+    const float stretch =
+        1.0F +
+        0.35F * static_cast<float>(std::sin(std::clamp(position, -0.2, 1.2) * std::numbers::pi));
+    const float x = rect.x + radius + travel * static_cast<float>(position);
+    const Rectangle body{x - knob * stretch, rect.y + radius - knob, 2.0F * knob * stretch,
+                         2.0F * knob};
+    drawSoftShadow(body, knob, scale * 0.5F, alpha * 0.8);
+    fillRounded(body, knob, toColor(theme::kCreamLight, alpha));
+}
+
+/**
+ * @brief Dessine la piste du sélecteur d'ouvrage et sa pastille miel glissante.
+ * @param view Vue du menu (segments et pastille animée).
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du contenu, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawSegmentTrack(const tinytracks::ui::OptionsMenuView &view, float scale, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    const auto &first = view.layout.structureChips.front();
+    const auto &last = view.layout.structureChips.back();
+    const Rectangle track{static_cast<float>(first.x), static_cast<float>(first.y),
+                          static_cast<float>(last.x + last.width - first.x),
+                          static_cast<float>(first.height)};
+    fillRounded(track, track.height * 0.5F, toColor(theme::kCream, alpha));
+    DrawRectangleRoundedLinesEx(track, 1.0F, 24, 1.5F * scale, toColor(theme::kWood, alpha * 0.5));
+    const float inset = 3.0F * scale;
+    const Rectangle pill = toRaylib(view.segmentIndicator);
+    const Rectangle inner{pill.x + inset, pill.y + inset, pill.width - 2.0F * inset,
+                          pill.height - 2.0F * inset};
+    drawSoftShadow(inner, inner.height * 0.5F, scale * 0.5F, alpha * 0.8);
+    fillRounded(inner, inner.height * 0.5F, toColor(theme::kHoneyLight, alpha));
+    DrawRectangleRoundedLinesEx(inner, 1.0F, 24, 2.0F * scale, toColor(theme::kHoney, alpha));
+}
+
+/**
+ * @brief Dessine un segment du sélecteur d'ouvrage : libellé seul, la pastille est commune.
+ * @param item Apparence animée du segment.
+ * @param label Libellé traduit.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du contenu, de 0 à 1.
+ * @param keyboardFocus Vrai si le focus clavier doit être souligné.
+ * @return Aucun (void).
+ */
+void drawSegment(const tinytracks::ui::OptionsItemView &item, const std::string &label,
+                 const Font &font, float scale, double alpha, bool keyboardFocus) {
+    namespace theme = tinytracks::ui::theme;
+    const Rectangle rect = scaledAround(item.bounds, item.scale);
+    if (item.focused && keyboardFocus) {
+        drawFocusRing(rect, rect.height * 0.5F, scale, alpha);
+    }
+    const float pad = 8.0F * scale;
+    drawFittedText(
+        font, label, {rect.x + pad, rect.y, rect.width - 2.0F * pad, rect.height},
+        uiTextSize(theme::kOptionsSectionTextSize, scale * static_cast<float>(item.scale)),
+        uiTextSize(theme::kOptionsMinTextSize, scale),
+        toColor(item.selected ? theme::kTextBrown : theme::kSageDark, alpha), TextAlign::Center);
+}
+
+/**
+ * @brief Dessine la liste déroulante dépliée : carte crème qui se déroule depuis son champ avec
+ *        un rebond, entrées qui apparaissent en cascade, valeur courante cochée.
+ * @param view Vue du menu (liste dépliée, déroulé, entrées en fin de items).
+ * @param text Textes traduits, au même rang que les éléments.
+ * @param font Police de l'interface.
+ * @param scale Échelle de l'interface.
+ * @param alpha Opacité du menu, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawDropdownList(const tinytracks::ui::OptionsMenuView &view,
+                      const tinytracks::ui::OptionsMenuText &text, const Font &font, float scale,
+                      double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    if (!view.dropdown) {
+        return;
+    }
+    const auto slot = static_cast<std::size_t>(*view.dropdown);
+    const Rectangle list = toRaylib(view.layout.dropdownLists[slot]);
+    const Rectangle field = toRaylib(view.layout.dropdownFields[slot]);
+    const double progress = std::max(0.0, view.dropdownProgress);
+    const auto unfold = static_cast<float>(progress);
+    // La liste se déroule depuis le bord collé au champ (dessous ou dessus).
+    const bool below = list.y >= field.y;
+    const float anchor = below ? list.y : list.y + list.height;
+    rlPushMatrix();
+    rlTranslatef(0.0F, anchor, 0.0F);
+    rlScalef(1.0F, 0.6F + 0.4F * unfold, 1.0F);
+    rlTranslatef(0.0F, -anchor, 0.0F);
+    const double listAlpha = alpha * std::clamp(progress * 1.6, 0.0, 1.0);
+    const float radius = 14.0F * scale;
+    drawSoftShadow(list, radius, scale * 1.2F, listAlpha);
+    fillRounded(list, radius, toColor(theme::kCreamLight, listAlpha));
+    DrawRectangleRoundedLinesEx(list,
+                                std::min(1.0F, 2.0F * radius / std::min(list.width, list.height)),
+                                24, 1.5F * scale, toColor(theme::kHoney, listAlpha * 0.7));
+    std::size_t rank = 0;
+    for (std::size_t index = 0; index < view.itemCount; ++index) {
+        const auto &entry = view.items[index];
+        if (tinytracks::ui::optionsItemBounds(view.layout, entry.item).width <= 0.0 ||
+            entry.item.kind == tinytracks::ui::OptionsItemKind::Dropdown) {
+            continue;
+        }
+        const bool isEntry = entry.item.kind == tinytracks::ui::OptionsItemKind::Language ||
+                             entry.item.kind == tinytracks::ui::OptionsItemKind::Ambience ||
+                             entry.item.kind == tinytracks::ui::OptionsItemKind::DayLength ||
+                             entry.item.kind == tinytracks::ui::OptionsItemKind::Weather ||
+                             entry.item.kind == tinytracks::ui::OptionsItemKind::Quality;
+        if (!isEntry) {
+            continue;
+        }
+        // Cascade : chaque entrée suit la précédente de quelques centièmes de seconde.
+        const double cascade =
+            std::clamp(progress * 1.8 - static_cast<double>(rank) * 0.12, 0.0, 1.0);
+        ++rank;
+        const double entryAlpha = listAlpha * cascade;
+        Rectangle rect = toRaylib(entry.bounds);
+        rect.x += (1.0F - static_cast<float>(cascade)) * 10.0F * scale;
+        if (entry.focused || entry.hovered) {
+            fillRounded(rect, rect.height * 0.5F, toColor(theme::kHoneyLight, entryAlpha));
+        }
+        const float pad = 14.0F * scale;
+        drawFittedText(font, text.items[index],
+                       {rect.x + pad, rect.y, rect.width - 2.0F * pad - 16.0F * scale, rect.height},
+                       uiTextSize(theme::kOptionsTextSize, scale),
+                       uiTextSize(theme::kOptionsMinTextSize, scale),
+                       toColor(entry.selected ? theme::kTextBrown : theme::kSageDark, entryAlpha),
+                       TextAlign::Left);
+        if (entry.selected) {
+            // Coche douce : petit disque miel au bout de la ligne.
+            DrawCircleV({rect.x + rect.width - pad, rect.y + rect.height * 0.5F}, 5.0F * scale,
+                        toColor(theme::kHoney, entryAlpha));
+        }
+    }
+    rlPopMatrix();
 }
 
 /**
@@ -2188,7 +2616,7 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
     rlTranslatef(static_cast<float>(center.x), static_cast<float>(center.y), 0.0F);
     rlScalef(static_cast<float>(view.panelScale), static_cast<float>(view.panelScale), 1.0F);
     rlTranslatef(-static_cast<float>(center.x), -static_cast<float>(center.y), 0.0F);
-    const Rectangle panel = toRaylib(layout.panel);
+    const Rectangle panel = toRaylib(view.panel);
     const float panelRadius = static_cast<float>(theme::kOptionsPanelRadius) * scale;
     drawSoftShadow(panel, panelRadius, scale * 1.6F, alpha);
     fillRounded(panel, panelRadius, toColor(theme::kCreamLight, alpha));
@@ -2200,14 +2628,24 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
         inner, std::min(1.0F, 2.0F * (panelRadius - inset) / std::min(inner.width, inner.height)),
         24, 2.0F * scale, toColor(theme::kHoneyLight, alpha));
 
-    // Titre précédé d'une pastille sauge, comme le bouton de la barre d'outils.
+    // Titre précédé d'un médaillon sauge à étincelles, qui se balance doucement.
     const Rectangle title = toRaylib(layout.title);
-    const float dot = 7.0F * scale;
-    DrawCircleV({title.x + dot, title.y + title.height * 0.5F}, dot, toColor(theme::kSage, alpha));
-    drawFittedText(
-        font, text.title, {title.x + 3.0F * dot, title.y, title.width - 3.0F * dot, title.height},
-        uiTextSize(theme::kOptionsTitleTextSize, scale), uiTextSize(theme::kOptionsTextSize, scale),
-        toColor(theme::kTextBrown, alpha), TextAlign::Left);
+    const float dot = 14.0F * scale;
+    const Vector2 badge{title.x + dot, title.y + title.height * 0.5F};
+    drawSoftCircleShadow(badge, dot, scale * 0.6F, alpha * 0.7);
+    DrawCircleV(badge, dot, toColor(theme::kSage, alpha));
+    rlPushMatrix();
+    rlTranslatef(badge.x, badge.y, 0.0F);
+    rlRotatef(8.0F * static_cast<float>(std::sin(frame.animationSeconds * 1.3)), 0.0F, 0.0F, 1.0F);
+    drawOptionsIcon(tinytracks::ui::OptionsSection::Quality, {0.0F, 0.0F}, dot * 1.2F,
+                    toColor(theme::kCreamLight, alpha));
+    rlPopMatrix();
+    drawFittedText(font, text.title,
+                   {title.x + 2.0F * dot + 10.0F * scale, title.y,
+                    title.width - 2.0F * dot - 10.0F * scale, title.height},
+                   uiTextSize(theme::kOptionsTitleTextSize, scale),
+                   uiTextSize(theme::kOptionsTextSize, scale), toColor(theme::kTextBrown, alpha),
+                   TextAlign::Left);
     drawOptionsTabBar(view, scale, alpha);
 
     // Contenu de l'onglet actif : fondu et léger glissement après un changement d'onglet.
@@ -2217,13 +2655,15 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
     for (std::size_t index = 0; index < layout.sectionHeaders.size(); ++index) {
         const auto section = static_cast<tinytracks::ui::OptionsSection>(index);
         if (tinytracks::ui::optionsSectionTab(section) != view.tab ||
-            layout.sectionHeaders[index].width <= 0.0) {
+            layout.sectionRows[index].width <= 0.0) {
             continue;
         }
-        drawFittedText(font, text.sections[index], toRaylib(layout.sectionHeaders[index]),
-                       uiTextSize(theme::kOptionsSectionTextSize, scale),
-                       uiTextSize(theme::kOptionsMinTextSize, scale),
-                       toColor(theme::kSageDark, contentAlpha), TextAlign::Left);
+        drawSettingRow(toRaylib(layout.sectionRows[index]), toRaylib(layout.sectionHeaders[index]),
+                       section, text.sections[index], font, scale, contentAlpha,
+                       frame.animationSeconds);
+    }
+    if (view.tab == tinytracks::ui::OptionsTab::Graphics) {
+        drawSegmentTrack(view, scale, contentAlpha);
     }
     if (view.tab == tinytracks::ui::OptionsTab::Keys) {
         for (std::size_t index = 0; index < layout.bindingLabels.size(); ++index) {
@@ -2257,8 +2697,21 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
                 case OptionsItemKind::DayLength:
                 case OptionsItemKind::Weather:
                 case OptionsItemKind::Quality:
+                    // Entrées de la liste dépliée : dessinées par drawDropdownList.
+                    break;
+                case OptionsItemKind::Dropdown:
+                    drawDropdownField(item, label, font, scale, groupAlpha, view.keyboardFocus,
+                                      view.dropdown && static_cast<std::size_t>(*view.dropdown) ==
+                                                           item.item.index
+                                          ? view.dropdownProgress
+                                          : 0.0);
+                    break;
                 case OptionsItemKind::Structure:
+                    drawSegment(item, label, font, scale, groupAlpha, view.keyboardFocus);
+                    break;
                 case OptionsItemKind::DepthBlur:
+                    drawSwitch(item, view.switchPosition, scale, groupAlpha, view.keyboardFocus);
+                    break;
                 case OptionsItemKind::Circuit:
                     drawOptionsChip(item, label, font, scale, groupAlpha, view.keyboardFocus);
                     break;
@@ -2278,7 +2731,7 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
     }
     if (!text.notice.empty() && view.notice.alpha > 0.0) {
         const double noticeAlpha = alpha * view.notice.alpha;
-        const Rectangle notice = toRaylib(layout.notice);
+        const Rectangle notice = toRaylib(view.noticeArea);
         fillRounded(notice, notice.height * 0.5F, toColor(theme::kHoneyLight, noticeAlpha));
         const float pad = 14.0F * scale;
         drawWrappedText(font, text.notice,
@@ -2287,7 +2740,203 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
                         uiTextSize(theme::kOptionsSectionTextSize, scale),
                         toColor(theme::kTextBrown, noticeAlpha));
     }
+    drawDropdownList(view, text, font, scale, alpha);
     rlPopMatrix();
+}
+
+/**
+ * @brief Donne un point du rond de rails de l'écran de chargement, vu en perspective douce.
+ * @param center Centre du rond, en pixels.
+ * @param radiusX Demi-largeur du rond, en pixels.
+ * @param radiusY Demi-hauteur du rond, en pixels.
+ * @param angle Position sur le rond, en radians (0 à droite, croissant vers l'avant).
+ * @return Point à l'écran.
+ */
+Vector2 loadingRingPoint(Vector2 center, float radiusX, float radiusY, double angle) noexcept {
+    return {center.x + radiusX * static_cast<float>(std::cos(angle)),
+            center.y + radiusY * static_cast<float>(std::sin(angle))};
+}
+
+/**
+ * @brief Dessine la petite locomotive jouet de l'écran de chargement, vue de profil, roues sur
+ *        l'origine, tournée vers les x positifs.
+ * @param seconds Temps d'animation, en secondes (roues et cahots).
+ * @param alpha Opacité, de 0 à 1.
+ * @return Aucun (void).
+ */
+void drawLoadingLocomotive(double seconds, double alpha) {
+    namespace theme = tinytracks::ui::theme;
+    const float bob = 1.2F * static_cast<float>(std::sin(seconds * 14.0));
+    // Caisse : chaudière brique, cabine miel, toit et cheminée chocolat, cerclages laiton.
+    DrawRectangleRounded({-12.0F, -27.0F + bob, 38.0F, 17.0F}, 0.6F, 12,
+                         toColor(theme::kBrick, alpha));
+    DrawRectangle(-2, static_cast<int>(-27.0F + bob), 3, 17, toColor(theme::kBrass, alpha));
+    DrawRectangle(11, static_cast<int>(-27.0F + bob), 3, 17, toColor(theme::kBrass, alpha));
+    DrawCircleV({4.0F, -27.0F + bob}, 5.0F, toColor(theme::kBrass, alpha));
+    DrawRectangleRounded({-29.0F, -39.0F + bob, 21.0F, 29.0F}, 0.25F, 8,
+                         toColor(theme::kHoney, alpha));
+    DrawRectangleRounded({-24.0F, -35.0F + bob, 11.0F, 10.0F}, 0.4F, 8,
+                         toColor(theme::kCreamLight, alpha));
+    DrawRectangleRounded({-32.0F, -44.0F + bob, 27.0F, 6.0F}, 0.8F, 8,
+                         toColor(theme::kTextBrown, alpha));
+    DrawRectangle(15, static_cast<int>(-37.0F + bob), 7, 11, toColor(theme::kTextBrown, alpha));
+    DrawRectangleRounded({12.5F, -41.0F + bob, 12.0F, 5.0F}, 0.8F, 8,
+                         toColor(theme::kTextBrown, alpha));
+    DrawTriangle({26.0F, -12.0F + bob}, {26.0F, -3.0F}, {34.0F, -3.0F},
+                 toColor(theme::kTextBrown, alpha));
+    // Roues qui tournent : bandage chocolat, moyeu crème, rayon.
+    const auto spin = static_cast<float>(seconds * 9.0);
+    for (const float x : {-18.0F, 0.0F, 17.0F}) {
+        const float radius = x < -10.0F ? 8.5F : 7.0F;
+        const Vector2 hub{x, -radius};
+        DrawCircleV(hub, radius, toColor(theme::kTextBrown, alpha));
+        DrawCircleV(hub, radius * 0.45F, toColor(theme::kCream, alpha));
+        DrawLineEx(
+            hub, {hub.x + radius * 0.85F * std::cos(spin), hub.y + radius * 0.85F * std::sin(spin)},
+            2.0F, toColor(theme::kCream, alpha));
+    }
+}
+
+/**
+ * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,
+ *        train qui tourne en crachant de la vapeur, nom du jeu qui ondule et trois points qui
+ *        sautillent ; légère prise de recul pendant le fondu.
+ * @param animation État de l'animation.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée (sinon police par défaut de Raylib).
+ * @return Aucun (void).
+ */
+void drawLoadingScreen(const tinytracks::rendering::LoadingAnimation &animation, const Font &font,
+                       bool fontReady) {
+    namespace theme = tinytracks::ui::theme;
+    using tinytracks::rendering::kLoadingSegments;
+    const double alpha = animation.overlayAlpha();
+    if (alpha <= 0.0) {
+        return;
+    }
+    const auto width = static_cast<float>(GetScreenWidth());
+    const auto height = static_cast<float>(GetScreenHeight());
+    const double t = animation.elapsed();
+    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), toColor(theme::kBackground, alpha));
+    const float scale =
+        std::clamp(height / 600.0F, 0.6F, 2.0F) * (1.0F + 0.08F * static_cast<float>(1.0 - alpha));
+    const Vector2 center{width * 0.5F, height * 0.44F};
+    // Halo miel qui respire derrière le rond.
+    const float glow = 230.0F * scale * (1.0F + 0.04F * static_cast<float>(std::sin(t * 2.0)));
+    DrawCircleGradient(center, glow, toColor(theme::kHoneyLight, alpha * 0.9),
+                       toColor(theme::kBackground, 0.0));
+    const float radiusX = 150.0F * scale;
+    const float radiusY = 64.0F * scale;
+    DrawEllipse(static_cast<int>(center.x), static_cast<int>(center.y + 6.0F * scale),
+                radiusX + 26.0F * scale, radiusY + 14.0F * scale,
+                toColor(theme::kShadow, alpha * 0.35));
+    // Rond de rails : chaque pièce tombe à sa place avec un rebond quand le chargement avance.
+    const double piece = 2.0 * std::numbers::pi / static_cast<double>(kLoadingSegments);
+    for (std::size_t segment = 0; segment < kLoadingSegments; ++segment) {
+        const double pop = animation.segmentPop(segment);
+        if (pop <= 0.0) {
+            continue;
+        }
+        const auto drop =
+            static_cast<float>((1.0 - tinytracks::ui::easeOutBack(pop)) * -26.0) * scale;
+        const double segmentAlpha = alpha * std::clamp(pop * 3.0, 0.0, 1.0);
+        const double start = static_cast<double>(segment) * piece;
+        constexpr int kSleepers = 3;
+        for (int sleeper = 0; sleeper < kSleepers; ++sleeper) {
+            const double angle = start + (static_cast<double>(sleeper) + 0.5) * piece / kSleepers;
+            Vector2 inner =
+                loadingRingPoint(center, radiusX - 15.0F * scale, radiusY - 7.0F * scale, angle);
+            Vector2 outer =
+                loadingRingPoint(center, radiusX + 15.0F * scale, radiusY + 7.0F * scale, angle);
+            inner.y += drop;
+            outer.y += drop;
+            DrawLineEx(inner, outer, 6.0F * scale, toColor(theme::kWood, segmentAlpha));
+        }
+        constexpr int kSteps = 8;
+        for (const float offset : {-8.0F, 8.0F}) {
+            for (int step = 0; step < kSteps; ++step) {
+                const double a0 = start + piece * step / kSteps;
+                const double a1 = start + piece * (step + 1) / kSteps;
+                Vector2 from = loadingRingPoint(center, radiusX + offset * scale,
+                                                radiusY + offset * 0.43F * scale, a0);
+                Vector2 to = loadingRingPoint(center, radiusX + offset * scale,
+                                              radiusY + offset * 0.43F * scale, a1);
+                from.y += drop;
+                to.y += drop;
+                DrawLineEx(from, to, 3.2F * scale, toColor(theme::kBrassDark, segmentAlpha));
+                DrawCircleV(to, 1.6F * scale, toColor(theme::kBrassDark, segmentAlpha));
+            }
+        }
+    }
+    // Bouffées de vapeur : elles montent, gonflent et s'effacent.
+    for (const auto &puff : animation.puffs()) {
+        const double life = puff.age / tinytracks::rendering::kLoadingPuffLifetime;
+        const Vector2 base = loadingRingPoint(center, radiusX, radiusY, puff.angle);
+        const float facing = std::sin(puff.angle) > 0.0 ? -1.0F : 1.0F;
+        const auto grow =
+            static_cast<float>(tinytracks::ui::easeOutBack(std::min(1.0, life * 4.0)));
+        const float radius = (5.0F + 11.0F * static_cast<float>(life)) * scale * grow;
+        const Vector2 at{base.x + facing * 18.0F * scale -
+                             static_cast<float>(life) * 22.0F * scale * facing,
+                         base.y - (44.0F + 70.0F * static_cast<float>(life)) * scale};
+        const double puffAlpha = alpha * 0.9 * std::pow(1.0 - life, 1.5);
+        DrawCircleV({at.x + 1.5F * scale, at.y + 2.0F * scale}, radius,
+                    toColor(theme::kShadow, puffAlpha * 0.5));
+        DrawCircleV(at, radius, toColor(theme::kCreamLight, puffAlpha));
+    }
+    // Le petit train, un peu plus grand à l'avant du rond, tourné dans son sens de marche.
+    {
+        const double angle = animation.trainAngle();
+        const Vector2 at = loadingRingPoint(center, radiusX, radiusY, angle);
+        const float depth = static_cast<float>(std::sin(angle));
+        const float facing = depth > 0.0F ? -1.0F : 1.0F;
+        const float size = scale * (0.92F + 0.12F * depth);
+        DrawEllipse(static_cast<int>(at.x), static_cast<int>(at.y + 2.0F * scale), 46.0F * size,
+                    8.0F * size, toColor(theme::kShadow, alpha * 0.8));
+        // Le miroir inverse le sens des triangles : sans culling, le train reste visible.
+        rlDrawRenderBatchActive();
+        rlDisableBackfaceCulling();
+        rlPushMatrix();
+        rlTranslatef(at.x, at.y, 0.0F);
+        rlScalef(facing * size * 1.35F, size * 1.35F, 1.0F);
+        drawLoadingLocomotive(t, alpha);
+        rlPopMatrix();
+        rlDrawRenderBatchActive();
+        rlEnableBackfaceCulling();
+    }
+    // Nom du jeu : chaque lettre ondule à son tour ; trois points sautillent dessous.
+    const std::string_view name = tinytracks::core::projectName();
+    const Font &face = fontReady ? font : GetFontDefault();
+    const float size = std::round(50.0F * scale);
+    float total = 0.0F;
+    std::vector<float> advances;
+    for (const char letter : name) {
+        const char glyph[2] = {letter, '\0'};
+        advances.push_back(MeasureTextEx(face, glyph, size, 0.0F).x + 1.0F * scale);
+        total += advances.back();
+    }
+    float x = center.x - total * 0.5F;
+    const float baseline = center.y + radiusY + 58.0F * scale;
+    for (std::size_t index = 0; index < name.size(); ++index) {
+        const char glyph[2] = {name[index], '\0'};
+        const float wave =
+            5.0F * scale *
+            static_cast<float>(std::sin(t * 3.2 - static_cast<double>(index) * 0.55));
+        DrawTextEx(face, glyph,
+                   {std::round(x + 2.0F * scale), std::round(baseline + wave + 3.0F * scale)}, size,
+                   0.0F, toColor(theme::kShadow, alpha));
+        DrawTextEx(face, glyph, {std::round(x), std::round(baseline + wave)}, size, 0.0F,
+                   toColor(index < 4 ? theme::kSageDark : theme::kBrick, alpha));
+        x += advances[index];
+    }
+    for (int dot = 0; dot < 3; ++dot) {
+        const double phase = std::fmod(t * 2.2 - dot * 0.22, 1.0);
+        const float hop =
+            phase < 0.5 ? static_cast<float>(std::sin(phase * 2.0 * std::numbers::pi)) : 0.0F;
+        DrawCircleV({center.x + (static_cast<float>(dot) - 1.0F) * 16.0F * scale,
+                     baseline + size + 18.0F * scale - hop * 9.0F * scale},
+                    4.5F * scale, toColor(theme::kHoney, alpha));
+    }
 }
 
 /**
@@ -2639,6 +3288,8 @@ bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
             }
             railModelIds_.push_back(piece.id);
             pieceIds_.push_back(piece.id);
+            presentLoadingStep(0.05 + 0.55 * static_cast<double>(pieceIds_.size()) /
+                                          static_cast<double>(catalog.pieces.size()));
             if (std::ranges::any_of(piece.routes, [](const railway::CatalogRoute &route) {
                     return route.risePlates != 0;
                 })) {
@@ -3070,6 +3721,13 @@ bool RaylibRenderer::open() {
     open_ = IsWindowReady();
     if (open_) {
         SetExitKey(KEY_NULL);
+        // La police d'abord : l'écran de chargement s'affiche pendant tout le reste.
+        if (!loadFont(GetApplicationDirectory())) {
+            TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
+            close();
+            return false;
+        }
+        presentLoadingStep(0.02);
         // Le prototype original est facultatif pendant la recette du socle.
         const std::filesystem::path asset =
             std::filesystem::path(GetApplicationDirectory()) / "assets/models/pastel.glb";
@@ -3090,15 +3748,13 @@ bool RaylibRenderer::open() {
             close();
             return false;
         }
+        presentLoadingStep(0.7);
         // Les supports ne sont pas indispensables : sans eux, les voies restent jouables.
         loadSupportModels(GetApplicationDirectory());
+        presentLoadingStep(0.76);
         // Le pont non plus : sans ses modèles, les rails pontés restent dessinés nus.
         loadBridgeModels(GetApplicationDirectory());
-        if (!loadFont(GetApplicationDirectory())) {
-            TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
-            close();
-            return false;
-        }
+        presentLoadingStep(0.82);
         if (!renderThumbnails()) {
             TraceLog(LOG_ERROR, "TinyTracks: vignettes des pieces impossibles a creer");
             close();
@@ -3109,11 +3765,15 @@ bool RaylibRenderer::open() {
         }
         readDevelopmentOverrides();
         createGlowTexture();
+        presentLoadingStep(0.9);
         // Sans shaders, le jeu reste jouable avec le rendu plat de Raylib.
         if (!pipeline_.load(std::filesystem::path(GetApplicationDirectory()) / "assets/shaders",
                             renderSettings_)) {
             TraceLog(LOG_WARNING, "TinyTracks: rendu jouet indisponible, rendu plat de repli");
         }
+        presentLoadingStep(1.0);
+        // L'écran reste par-dessus les premières images du plateau, puis s'efface en fondu.
+        loading_.finish();
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
@@ -3178,8 +3838,7 @@ void RaylibRenderer::updateSnowTracks(const RenderFrame &frame) {
         }
     } else if (frame.snowTrackRows.count > 0) {
         const std::size_t first = std::min(frame.snowTrackRows.first, kSnowTrackResolution - 1);
-        const std::size_t count =
-            std::min(frame.snowTrackRows.count, kSnowTrackResolution - first);
+        const std::size_t count = std::min(frame.snowTrackRows.count, kSnowTrackResolution - first);
         UpdateTextureRec(snowTracksTexture_,
                          Rectangle{0.0F, static_cast<float>(first), static_cast<float>(kSide),
                                    static_cast<float>(count)},
@@ -3498,6 +4157,7 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         if (alpha > 0) {
             DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{30, 26, 42, alpha});
         }
+        drawLoadingOverlay();
         EndDrawing();
         return;
     }
@@ -3517,7 +4177,36 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         drawOptionsMenu(frame, font_);
         drawToast(frame, font_);
     }
+    drawLoadingOverlay();
     EndDrawing();
+}
+
+/**
+ * @brief Affiche une image de l'écran de chargement entre deux étapes du chargement.
+ * @param progress Part chargée, de 0 à 1.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::presentLoadingStep(double progress) {
+    loading_.setProgress(progress);
+    loading_.update(GetFrameTime());
+    BeginDrawing();
+    ClearBackground(toColor(ui::theme::kBackground));
+    drawLoadingScreen(loading_, font_, fontReady_);
+    EndDrawing();
+}
+
+/**
+ * @brief Fait avancer et dessine l'écran de chargement par-dessus le plateau, jusqu'à la fin de
+ *        son fondu.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::drawLoadingOverlay() {
+    if (!loading_.active()) {
+        return;
+    }
+    loading_.update(GetFrameTime());
+    drawLoadingScreen(loading_, font_, fontReady_);
 }
 
 } // namespace tinytracks::rendering

@@ -922,20 +922,23 @@ void checkOptionsInSession() {
     // Onglet Graphismes : ambiance, qualité et flou appliqués aussitôt au rendu.
     clickAt(session, raw, layout.tabs[1].center());
     require(renderer.last.options->tab == ui::OptionsTab::Graphics, "graphics tab clicked");
+    clickAt(session, raw, layout.dropdownFields[1].center());
     clickAt(session, raw, layout.ambienceChips[3].center());
     require(session.settings().ambience == settings::Ambience::Evening && renderer.active &&
                 renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
                 renderer.applied == 1,
             "evening ambience applied as late day");
+    clickAt(session, raw, layout.dropdownFields[4].center());
     clickAt(session, raw, layout.qualityChips[2].center());
     require(renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 2,
             "low quality applied");
     require(renderer.active->depthBlur, "depth blur on by default");
-    clickAt(session, raw, layout.depthBlurChips[1].center());
+    clickAt(session, raw, layout.depthBlurChips[0].center());
     require(!session.settings().depthBlur && !renderer.active->depthBlur &&
                 renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 3,
             "depth blur disabled immediately, quality kept");
     clickAt(session, raw, layout.tabs[0].center());
+    clickAt(session, raw, layout.dropdownFields[0].center());
     clickAt(session, raw, layout.languageChips[1].center());
     require(session.settings().language == settings::LanguagePreference::French &&
                 renderer.last.optionsText->sections[3] == "Touches" && renderer.applied == 3,
@@ -1095,6 +1098,7 @@ void checkSettingsPersistence() {
         idleFrames(session, raw, 30);
         const auto layout = renderer.last.options->layout;
         clickAt(session, raw, layout.tabs[1].center());
+        clickAt(session, raw, layout.dropdownFields[1].center());
         clickAt(session, raw, layout.ambienceChips[3].center());
         require(!documents.contains("settings"), "nothing written while the menu is open");
         escapeFrame(session, raw);
@@ -1104,8 +1108,9 @@ void checkSettingsPersistence() {
         idleFrames(session, raw, 30);
         escapeFrame(session, raw);
         idleFrames(session, raw, 30);
+        clickAt(session, raw, layout.dropdownFields[4].center());
         clickAt(session, raw, layout.qualityChips[2].center());
-        clickAt(session, raw, layout.depthBlurChips[1].center());
+        clickAt(session, raw, layout.depthBlurChips[0].center());
         session.shutdown();
         require(documents.at("settings").find("\"low\"") != std::string::npos &&
                     documents.at("settings").find("\"depth_blur\": false") != std::string::npos,

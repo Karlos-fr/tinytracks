@@ -1,7 +1,8 @@
 /**
  * @file options_menu.cpp
- * @brief Implémente les onglets, la disposition, la navigation, la capture de touche et les
- *        animations du menu Options, sans aucun appel graphique.
+ * @brief Implémente les onglets, la disposition en lignes « libellé / contrôle », les listes
+ *        déroulantes, la navigation, la capture de touche et les animations du menu Options,
+ *        sans aucun appel graphique.
  */
 #include "ui/options_menu.hpp"
 
@@ -11,11 +12,13 @@
 #include <cmath>
 #include <numbers>
 #include <span>
+#include <utility>
 
 namespace {
 
 using tinytracks::settings::kActionCount;
 using tinytracks::settings::kSlotsPerAction;
+using tinytracks::ui::OptionsDropdown;
 using tinytracks::ui::OptionsItem;
 using tinytracks::ui::OptionsItemKind;
 using tinytracks::ui::OptionsTab;
@@ -80,6 +83,43 @@ constexpr std::array<std::size_t, kActionCount + 3> makeKeysRows() noexcept {
 /** @brief Lignes de l'onglet Touches, dans l'ordre de navigation. */
 constexpr auto kKeysRows = makeKeysRows();
 
+/** @brief Ligne de navigation de chaque liste déroulante, dans l'ordre de OptionsDropdown. */
+constexpr std::array<std::size_t, tinytracks::ui::kOptionsDropdownCount> kDropdownRows{
+    kLanguageRow, kAmbienceRow, kDayLengthRow, kWeatherRow, kQualityRow};
+
+/** @brief Nature des entrées de chaque liste déroulante, dans l'ordre de OptionsDropdown. */
+constexpr std::array<OptionsItemKind, tinytracks::ui::kOptionsDropdownCount> kDropdownKinds{
+    OptionsItemKind::Language, OptionsItemKind::Ambience, OptionsItemKind::DayLength,
+    OptionsItemKind::Weather, OptionsItemKind::Quality};
+
+/**
+ * @brief Donne la liste déroulante qui porte une nature d'entrée.
+ * @param kind Nature d'élément.
+ * @return Liste des entrées de cette nature, ou absence pour les autres éléments.
+ */
+std::optional<OptionsDropdown> dropdownOfKind(OptionsItemKind kind) noexcept {
+    for (std::size_t index = 0; index < kDropdownKinds.size(); ++index) {
+        if (kDropdownKinds[index] == kind) {
+            return static_cast<OptionsDropdown>(index);
+        }
+    }
+    return std::nullopt;
+}
+
+/**
+ * @brief Donne la liste déroulante d'une ligne de navigation.
+ * @param row Ligne globale.
+ * @return Liste de la ligne, ou absence.
+ */
+std::optional<OptionsDropdown> dropdownOfRow(std::size_t row) noexcept {
+    for (std::size_t index = 0; index < kDropdownRows.size(); ++index) {
+        if (kDropdownRows[index] == row) {
+            return static_cast<OptionsDropdown>(index);
+        }
+    }
+    return std::nullopt;
+}
+
 /** @brief Onglets dans l'ordre d'affichage. */
 constexpr std::array<OptionsTab, tinytracks::ui::kOptionsTabCount> kTabs{
     OptionsTab::General, OptionsTab::Graphics, OptionsTab::Keys};
@@ -116,20 +156,23 @@ RowColumn locateItem(OptionsItem item) noexcept {
     switch (item.kind) {
     case OptionsItemKind::Tab:
         return {kTabsRow, item.index};
+    // Une entrée de liste est rattachée à la ligne de son champ.
     case OptionsItemKind::Language:
-        return {kLanguageRow, item.index};
+        return {kLanguageRow, 0};
     case OptionsItemKind::Ambience:
-        return {kAmbienceRow, item.index};
+        return {kAmbienceRow, 0};
     case OptionsItemKind::DayLength:
-        return {kDayLengthRow, item.index};
+        return {kDayLengthRow, 0};
     case OptionsItemKind::Weather:
-        return {kWeatherRow, item.index};
+        return {kWeatherRow, 0};
     case OptionsItemKind::Quality:
-        return {kQualityRow, item.index};
+        return {kQualityRow, 0};
+    case OptionsItemKind::Dropdown:
+        return {kDropdownRows[std::min(item.index, kDropdownRows.size() - 1)], 0};
     case OptionsItemKind::Structure:
         return {kStructureRow, item.index};
     case OptionsItemKind::DepthBlur:
-        return {kDepthBlurRow, item.index};
+        return {kDepthBlurRow, 0};
     case OptionsItemKind::Binding:
         return {kFirstBindingRow + item.index, item.slot};
     case OptionsItemKind::ResetKeys:
@@ -184,6 +227,73 @@ void layoutChips(double x, double y, double width, double height, double gap, st
     for (std::size_t index = 0; index < count && index < chips.size(); ++index) {
         chips[index] = {x + static_cast<double>(index) * (chip + gap), y, chip, height};
     }
+}
+
+/**
+ * @brief Décrit une entrée de liste déroulante : son libellé et si elle est la valeur courante.
+ * @param item Entrée (Language, Ambience, DayLength, Weather ou Quality).
+ * @param current Réglages courants.
+ * @param includePseudo Vrai si la pseudo-locale est proposée.
+ * @return Clé de traduction du libellé et vrai pour la valeur courante.
+ */
+std::pair<std::string_view, bool> describeChoice(OptionsItem item,
+                                                 const tinytracks::settings::Settings &current,
+                                                 bool includePseudo) noexcept {
+    namespace settings = tinytracks::settings;
+    switch (item.kind) {
+    case OptionsItemKind::Language: {
+        const auto value = settings::languageChoices(includePseudo)[item.index];
+        return {settings::languageLabelKey(value), value == current.language};
+    }
+    case OptionsItemKind::Ambience: {
+        const auto value = settings::ambienceChoices()[item.index];
+        return {settings::ambienceLabelKey(value), value == current.ambience};
+    }
+    case OptionsItemKind::DayLength: {
+        const auto value = settings::dayLengthChoices()[item.index];
+        return {settings::dayLengthLabelKey(value), value == current.dayLength};
+    }
+    case OptionsItemKind::Weather: {
+        const auto value = settings::weatherChoices()[item.index];
+        return {settings::weatherLabelKey(value), value == current.weather};
+    }
+    case OptionsItemKind::Quality: {
+        const auto value = settings::qualityChoices()[item.index];
+        return {settings::qualityLabelKey(value), value == current.quality};
+    }
+    default:
+        break;
+    }
+    return {std::string_view{}, false};
+}
+
+/**
+ * @brief Place une liste déroulante sous son champ, ou au-dessus si elle déborderait du bas du
+ *        panneau, et ses entrées dedans.
+ * @param field Champ de la liste.
+ * @param count Nombre d'entrées.
+ * @param bottom Limite basse à ne pas dépasser (bas du panneau moins sa marge).
+ * @param scale Échelle du menu.
+ * @param entries Rectangles écrits pour les count premières entrées.
+ * @return Fond de la liste dépliée.
+ */
+tinytracks::ui::Rect layoutDropdownList(const tinytracks::ui::Rect &field, std::size_t count,
+                                        double bottom, double scale,
+                                        std::span<tinytracks::ui::Rect> entries) noexcept {
+    using namespace tinytracks::ui;
+    const double pad = kOptionsListPadding * scale;
+    const double entry = kOptionsListEntryHeight * scale;
+    const double height = static_cast<double>(count) * entry + 2.0 * pad;
+    const double gap = kOptionsListGap * scale;
+    double top = field.y + field.height + gap;
+    if (top + height > bottom) {
+        top = field.y - gap - height;
+    }
+    for (std::size_t index = 0; index < count && index < entries.size(); ++index) {
+        entries[index] = {field.x + pad, top + pad + static_cast<double>(index) * entry,
+                          field.width - 2.0 * pad, entry};
+    }
+    return {field.x, top, field.width, height};
 }
 
 /**
@@ -271,6 +381,27 @@ OptionsTab optionsSectionTab(OptionsSection section) noexcept {
 }
 
 /**
+ * @brief Donne la section dont une liste déroulante porte le libellé.
+ * @param dropdown Liste connue.
+ * @return Section de la ligne de la liste.
+ */
+OptionsSection optionsDropdownSection(OptionsDropdown dropdown) noexcept {
+    switch (dropdown) {
+    case OptionsDropdown::Ambience:
+        return OptionsSection::Ambience;
+    case OptionsDropdown::DayLength:
+        return OptionsSection::DayLength;
+    case OptionsDropdown::Weather:
+        return OptionsSection::Weather;
+    case OptionsDropdown::Quality:
+        return OptionsSection::Quality;
+    case OptionsDropdown::Language:
+        break;
+    }
+    return OptionsSection::Language;
+}
+
+/**
  * @brief Donne la clé de traduction d'une pastille du flou de profondeur.
  * @param enabled Vrai pour la pastille « Activé », faux pour « Désactivé ».
  * @return Clé de traduction de la pastille.
@@ -290,9 +421,8 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
         viewport.width <= 0.0 || viewport.height <= 0.0) {
         return {};
     }
-    // Onglet Graphismes : six blocs « intitulé + pastilles » séparés par un espace.
-    constexpr double kChoiceBlock = kOptionsSectionHeight + kOptionsRowGap + kOptionsRowHeight;
-    constexpr double kGraphicsHeight = 6.0 * kChoiceBlock + 5.0 * kOptionsSectionGap;
+    // Onglet Graphismes : six lignes de réglage.
+    constexpr double kGraphicsHeight = 6.0 * kOptionsSettingRowHeight + 5.0 * kOptionsRowGap;
     // Onglet Touches (le plus haut) : une ligne par action, puis le bouton.
     constexpr double kKeysHeight =
         static_cast<double>(kActionCount) * (kOptionsRowHeight + kOptionsRowGap) +
@@ -320,7 +450,6 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
     const double column = kOptionsContentWidth * scale;
     const double row = kOptionsRowHeight * scale;
     const double rowGap = kOptionsRowGap * scale;
-    const double section = kOptionsSectionHeight * scale;
     const double chipGap = kOptionsChipGap * scale;
     const double button = kOptionsButtonHeight * scale;
     const double left = layout.panel.x + padding;
@@ -340,42 +469,61 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
     const double contentTop = tabsTop + (kOptionsTabBarHeight + kOptionsTabGap) * scale;
     layout.content = {left, contentTop, column, kContentHeight * scale};
 
-    // Onglet Général : la langue.
+    // Lignes de réglage : icône et libellé à gauche, contrôle à droite, centré verticalement.
+    const double settingRow = kOptionsSettingRowHeight * scale;
+    const double control = kOptionsControlWidth * scale;
+    const double icon = kOptionsIconWidth * scale;
+    const double rowInset = 6.0 * scale;
+    const double panelBottom = layout.panel.y + height - padding;
+    const auto settingLine = [&](OptionsSection which, double y) {
+        const auto slot = static_cast<std::size_t>(which);
+        layout.sectionRows[slot] = {left, y, column, settingRow};
+        layout.sectionHeaders[slot] = {left + icon, y, column - icon - control - 2.0 * rowInset,
+                                       settingRow};
+        return Rect{left + column - control - rowInset, y + (settingRow - row) * 0.5, control, row};
+    };
+    const auto dropdownLine = [&](OptionsDropdown which, double y, std::size_t count,
+                                  std::span<Rect> entries) {
+        const auto slot = static_cast<std::size_t>(which);
+        const Rect field = settingLine(optionsDropdownSection(which), y);
+        layout.dropdownFields[slot] = field;
+        layout.dropdownLists[slot] = layoutDropdownList(field, count, panelBottom, scale, entries);
+    };
+
+    // Onglet Général : la langue, puis le circuit (P7.A) en deux rangées de boutons.
     layout.languageCount = settings::languageChoices(includePseudo).size();
-    layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Language)] = {left, contentTop,
-                                                                                 column, section};
-    layoutChips(left, contentTop + section + rowGap, column, row, chipGap, layout.languageCount,
-                layout.languageChips);
-    // Puis le circuit (P7.A) : Enregistrer et Charger, puis Circuit vide et Démonstration.
-    double circuitTop = contentTop + section + rowGap + row + kOptionsSectionGap * scale;
-    layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Circuit)] = {left, circuitTop,
-                                                                                column, section};
-    circuitTop += section + rowGap;
+    dropdownLine(OptionsDropdown::Language, contentTop, layout.languageCount, layout.languageChips);
+    double circuitTop = contentTop + settingRow + kOptionsSectionGap * scale;
+    const auto circuitSlot = static_cast<std::size_t>(OptionsSection::Circuit);
+    layout.sectionRows[circuitSlot] = {left, circuitTop, column, settingRow};
+    layout.sectionHeaders[circuitSlot] = {left + icon, circuitTop, column - icon, settingRow};
+    circuitTop += settingRow + rowGap;
     for (std::size_t line = 0; line < kOptionsCircuitCount / kCircuitPerRow; ++line) {
-        layoutChips(left, circuitTop, column, row, chipGap, kCircuitPerRow,
+        layoutChips(left + rowInset, circuitTop, column - 2.0 * rowInset, row, chipGap,
+                    kCircuitPerRow,
                     std::span<Rect>(layout.circuitButtons).subspan(line * kCircuitPerRow));
         circuitTop += row + rowGap;
     }
 
-    // Onglet Graphismes : ambiance, qualité, ouvrages et flou, chacun sur une ligne de pastilles.
+    // Onglet Graphismes : quatre listes, le sélecteur d'ouvrage puis l'interrupteur du flou.
     double y = contentTop;
-    const std::array<std::size_t, 6> counts{kOptionsAmbienceCount,  kOptionsDayLengthCount,
-                                            kOptionsWeatherCount,   kOptionsQualityCount,
-                                            kOptionsStructureCount, kOptionsDepthBlurCount};
-    const std::array<std::span<Rect>, 6> chips{
-        std::span<Rect>(layout.ambienceChips),  std::span<Rect>(layout.dayLengthChips),
-        std::span<Rect>(layout.weatherChips),   std::span<Rect>(layout.qualityChips),
-        std::span<Rect>(layout.structureChips), std::span<Rect>(layout.depthBlurChips)};
-    const std::array<OptionsSection, 6> sections{
-        OptionsSection::Ambience, OptionsSection::DayLength,  OptionsSection::Weather,
-        OptionsSection::Quality,  OptionsSection::Structures, OptionsSection::DepthBlur};
-    for (std::size_t index = 0; index < counts.size(); ++index) {
-        layout.sectionHeaders[static_cast<std::size_t>(sections[index])] = {left, y, column,
-                                                                            section};
-        y += section + rowGap;
-        layoutChips(left, y, column, row, chipGap, counts[index], chips[index]);
-        y += row + kOptionsSectionGap * scale;
-    }
+    const double pitch = settingRow + rowGap;
+    dropdownLine(OptionsDropdown::Ambience, y, kOptionsAmbienceCount, layout.ambienceChips);
+    y += pitch;
+    dropdownLine(OptionsDropdown::DayLength, y, kOptionsDayLengthCount, layout.dayLengthChips);
+    y += pitch;
+    dropdownLine(OptionsDropdown::Weather, y, kOptionsWeatherCount, layout.weatherChips);
+    y += pitch;
+    dropdownLine(OptionsDropdown::Quality, y, kOptionsQualityCount, layout.qualityChips);
+    y += pitch;
+    const Rect segments = settingLine(OptionsSection::Structures, y);
+    layoutChips(segments.x, segments.y, segments.width, segments.height, 0.0,
+                kOptionsStructureCount, layout.structureChips);
+    y += pitch;
+    const Rect toggle = settingLine(OptionsSection::DepthBlur, y);
+    const double switchWidth = kOptionsSwitchWidth * scale;
+    layout.depthBlurChips[0] = {toggle.x + toggle.width - switchWidth, toggle.y, switchWidth,
+                                toggle.height};
 
     // Onglet Touches : libellé de l'action puis ses deux cases, puis le bouton ; le nom de
     // l'onglet tient lieu d'intitulé.
@@ -389,6 +537,12 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
     }
     layout.resetKeys = {left, y, column, button};
     layout.notice = {left, layout.panel.y + height - padding - button, column, button};
+    // Hauteur de chaque onglet : en-tête, contenu réel, message et marge.
+    const double header = (contentTop - layout.panel.y);
+    const double footer = (kOptionsNoticeGap + kOptionsButtonHeight) * scale + padding;
+    const double general = circuitTop - rowGap - contentTop;
+    const double graphics = 6.0 * settingRow + 5.0 * rowGap;
+    layout.tabPanelHeights = {header + general + footer, header + graphics + footer, height};
     return layout;
 }
 
@@ -416,6 +570,8 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
         return item.index < kOptionsStructureCount ? layout.structureChips[item.index] : Rect{};
     case OptionsItemKind::DepthBlur:
         return item.index < kOptionsDepthBlurCount ? layout.depthBlurChips[item.index] : Rect{};
+    case OptionsItemKind::Dropdown:
+        return item.index < kOptionsDropdownCount ? layout.dropdownFields[item.index] : Rect{};
     case OptionsItemKind::Binding:
         return item.index < kActionCount && item.slot < kSlotsPerAction
                    ? layout.bindingSlots[item.index][item.slot]
@@ -440,6 +596,10 @@ std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept {
     case OptionsItemKind::Language:
     case OptionsItemKind::Circuit:
         return OptionsTab::General;
+    case OptionsItemKind::Dropdown:
+        return item.index == static_cast<std::size_t>(OptionsDropdown::Language)
+                   ? OptionsTab::General
+                   : OptionsTab::Graphics;
     case OptionsItemKind::Ambience:
     case OptionsItemKind::DayLength:
     case OptionsItemKind::Weather:
@@ -587,6 +747,7 @@ EscapeRoute routeEscape(bool menuOpen, bool capturing, bool toolActive) noexcept
 OptionsMenuController::OptionsMenuController(bool includePseudo) noexcept
     : includePseudo_(includePseudo) {
     springs_.fill(SpringState{1.0, 0.0});
+    switchSpring_ = SpringState{1.0, 0.0};
 }
 
 /**
@@ -600,6 +761,15 @@ void OptionsMenuController::open(const settings::Settings &settings) noexcept {
     pressedItem_.reset();
     pressedOutside_ = false;
     keyboardFocus_ = false;
+    dropdown_.reset();
+    dropdownProgress_ = 0.0;
+    swallowRelease_ = false;
+    // Interrupteur, sélecteur et hauteur du panneau s'ouvrent déjà à leur place.
+    panelSpring_ = SpringState{0.0, 0.0};
+    switchSpring_ = SpringState{settings.depthBlur ? 1.0 : 0.0, 0.0};
+    segmentSpring_ = SpringState{static_cast<double>(choiceIndex(settings::structureStyleChoices(),
+                                                                 settings.structureStyle)),
+                                 0.0};
     notice_ = {};
     noticeSeconds_ = 0.0;
     // Pas de transition d'onglet à l'ouverture : seul le panneau rebondit.
@@ -619,6 +789,8 @@ void OptionsMenuController::close() noexcept {
     pressedItem_.reset();
     pressedOutside_ = false;
     hovered_.reset();
+    dropdown_.reset();
+    swallowRelease_ = false;
 }
 
 /**
@@ -686,6 +858,8 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
     if (open_ && input.key) {
         if (capturing_) {
             handleCapture(*input.key, settings, events);
+        } else if (dropdown_) {
+            handleDropdownKey(*input.key, settings, events);
         } else {
             handleNavigation(*input.key, input.shift, settings, events);
         }
@@ -695,14 +869,25 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
         const bool inside = layout.panel.contains(input.pointer);
         if (input.pressed) {
             keyboardFocus_ = false;
-            // Un clic pendant une capture l'annule ; sur un élément, il agit ensuite normalement,
-            // mais hors des éléments il ne ferme pas le menu.
-            const bool wasCapturing = capturing_.has_value();
-            capturing_.reset();
-            pressedItem_ = hit;
-            pressedOutside_ = !wasCapturing && !inside && !hit;
+            const bool onEntry = hit && dropdown_ && dropdownOfKind(hit->kind) == dropdown_;
+            if (dropdown_ && !onEntry) {
+                // Liste dépliée : un clic ailleurs la replie seulement, sans autre effet.
+                dropdown_.reset();
+                swallowRelease_ = true;
+                pressedItem_.reset();
+                pressedOutside_ = false;
+            } else {
+                // Un clic pendant une capture l'annule ; sur un élément, il agit ensuite
+                // normalement, mais hors des éléments il ne ferme pas le menu.
+                const bool wasCapturing = capturing_.has_value();
+                capturing_.reset();
+                pressedItem_ = hit;
+                pressedOutside_ = !wasCapturing && !inside && !hit;
+            }
         }
-        if (input.released) {
+        if (input.released && swallowRelease_) {
+            swallowRelease_ = false;
+        } else if (input.released) {
             if (input.tap && pressedItem_ && hit == pressedItem_) {
                 activate(*pressedItem_, settings, events);
             } else if (input.tap && pressedOutside_ && !inside) {
@@ -714,10 +899,23 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
         }
         hovered_ =
             open_ && (!pressedItem_ || hit == pressedItem_) ? hit : std::optional<OptionsItem>{};
+        // Le survol d'une entrée la met en avant, comme le clavier.
+        if (hovered_ && dropdown_ && dropdownOfKind(hovered_->kind) == dropdown_ &&
+            !keyboardFocus_) {
+            dropdownHighlight_ = hovered_->index;
+        }
     }
     events.consumed = wasVisible || open_;
     progress_ = approachLinear(progress_, open_ ? 1.0 : 0.0, kOptionsOpenSeconds, dt);
     tabProgress_ = approachLinear(tabProgress_, 1.0, kOptionsTabSwitchSeconds, dt);
+    dropdownProgress_ =
+        approachLinear(dropdownProgress_, dropdown_ ? 1.0 : 0.0, kOptionsDropdownSeconds, dt);
+    advanceSpring(switchSpring_, settings.depthBlur ? 1.0 : 0.0, theme::kSpringStiffness,
+                  theme::kSpringDamping, dt);
+    advanceSpring(segmentSpring_,
+                  static_cast<double>(
+                      choiceIndex(settings::structureStyleChoices(), settings.structureStyle)),
+                  theme::kSpringStiffness, theme::kSpringDamping, dt);
     for (std::size_t index = 0; index < itemCount(); ++index) {
         const OptionsItem item = itemFromFlat(index);
         double target = 1.0;
@@ -743,6 +941,7 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
     if (!open_ || confirmSeconds_ <= 0.0) {
         confirming_.reset();
     }
+    lastStep_ = dt;
     buildView(layout, settings);
     return events;
 }
@@ -779,6 +978,10 @@ std::span<const std::size_t> OptionsMenuController::activeRows() const noexcept 
  * @return Vrai pour les languettes, Fermer et le contenu de l'onglet actif.
  */
 bool OptionsMenuController::isItemVisible(OptionsItem item) const noexcept {
+    // Les entrées d'une liste n'existent que pendant qu'elle est dépliée.
+    if (const auto owner = dropdownOfKind(item.kind)) {
+        return owner == dropdown_;
+    }
     const auto tab = optionsItemTab(item);
     return !tab || *tab == tab_;
 }
@@ -800,6 +1003,7 @@ void OptionsMenuController::selectTab(OptionsTab tab) noexcept {
     tabProgress_ = 0.0;
     capturing_.reset();
     confirming_.reset();
+    dropdown_.reset();
 }
 
 /**
@@ -811,26 +1015,8 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
     if (row == kTabsRow) {
         return kOptionsTabCount;
     }
-    if (row == kLanguageRow) {
-        return settings::languageChoices(includePseudo_).size();
-    }
-    if (row == kAmbienceRow) {
-        return kOptionsAmbienceCount;
-    }
-    if (row == kDayLengthRow) {
-        return kOptionsDayLengthCount;
-    }
-    if (row == kWeatherRow) {
-        return kOptionsWeatherCount;
-    }
-    if (row == kQualityRow) {
-        return kOptionsQualityCount;
-    }
     if (row == kStructureRow) {
         return kOptionsStructureCount;
-    }
-    if (row == kDepthBlurRow) {
-        return kOptionsDepthBlurCount;
     }
     if (row == kCircuitRow || row == kCircuitResetRow) {
         return kCircuitPerRow;
@@ -852,26 +1038,14 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
     if (row == kTabsRow) {
         return {OptionsItemKind::Tab, clamped, 0};
     }
-    if (row == kLanguageRow) {
-        return {OptionsItemKind::Language, clamped, 0};
-    }
-    if (row == kAmbienceRow) {
-        return {OptionsItemKind::Ambience, clamped, 0};
-    }
-    if (row == kDayLengthRow) {
-        return {OptionsItemKind::DayLength, clamped, 0};
-    }
-    if (row == kWeatherRow) {
-        return {OptionsItemKind::Weather, clamped, 0};
-    }
-    if (row == kQualityRow) {
-        return {OptionsItemKind::Quality, clamped, 0};
+    if (const auto dropdown = dropdownOfRow(row)) {
+        return {OptionsItemKind::Dropdown, static_cast<std::size_t>(*dropdown), 0};
     }
     if (row == kStructureRow) {
         return {OptionsItemKind::Structure, clamped, 0};
     }
     if (row == kDepthBlurRow) {
-        return {OptionsItemKind::DepthBlur, clamped, 0};
+        return {OptionsItemKind::DepthBlur, 0, 0};
     }
     if (row == kCircuitRow || row == kCircuitResetRow) {
         return {OptionsItemKind::Circuit, (row - kCircuitRow) * kCircuitPerRow + clamped, 0};
@@ -935,20 +1109,10 @@ void OptionsMenuController::focusRow(std::size_t row, const settings::Settings &
     focusRow_ = std::min(row, kOptionsRowCount - 1);
     if (focusRow_ == kTabsRow) {
         focusColumn_ = tabIndex(tab_);
-    } else if (focusRow_ == kLanguageRow) {
-        focusColumn_ = choiceIndex(settings::languageChoices(includePseudo_), settings.language);
-    } else if (focusRow_ == kAmbienceRow) {
-        focusColumn_ = choiceIndex(settings::ambienceChoices(), settings.ambience);
-    } else if (focusRow_ == kDayLengthRow) {
-        focusColumn_ = choiceIndex(settings::dayLengthChoices(), settings.dayLength);
-    } else if (focusRow_ == kWeatherRow) {
-        focusColumn_ = choiceIndex(settings::weatherChoices(), settings.weather);
-    } else if (focusRow_ == kQualityRow) {
-        focusColumn_ = choiceIndex(settings::qualityChoices(), settings.quality);
     } else if (focusRow_ == kStructureRow) {
         focusColumn_ = choiceIndex(settings::structureStyleChoices(), settings.structureStyle);
-    } else if (focusRow_ == kDepthBlurRow) {
-        focusColumn_ = settings.depthBlur ? 0 : 1;
+    } else if (dropdownOfRow(focusRow_) || focusRow_ == kDepthBlurRow) {
+        focusColumn_ = 0;
     } else {
         focusColumn_ = fromTabs ? 0 : std::min(focusColumn_, rowSize(focusRow_) - 1);
     }
@@ -992,6 +1156,19 @@ std::optional<OptionsItem> OptionsMenuController::hitTest(const OptionsMenuLayou
     if (!open_ || progress_ < 0.5 || !std::isfinite(pointer.x) || !std::isfinite(pointer.y)) {
         return std::nullopt;
     }
+    // Une liste dépliée passe par-dessus les lignes qu'elle recouvre.
+    if (dropdown_) {
+        const auto kind = kDropdownKinds[static_cast<std::size_t>(*dropdown_)];
+        for (std::size_t index = 0; index < choiceCount(*dropdown_); ++index) {
+            const OptionsItem entry{kind, index, 0};
+            if (optionsItemBounds(layout, entry).contains(pointer)) {
+                return entry;
+            }
+        }
+        if (layout.dropdownLists[static_cast<std::size_t>(*dropdown_)].contains(pointer)) {
+            return std::nullopt;
+        }
+    }
     for (std::size_t index = 0; index < itemCount(); ++index) {
         const OptionsItem item = itemFromFlat(index);
         if (isItemVisible(item) && optionsItemBounds(layout, item).contains(pointer)) {
@@ -1014,7 +1191,20 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
     const RowColumn position = locateItem(item);
     focusRow_ = position.row;
     focusColumn_ = position.column;
+    // Choisir une entrée replie sa liste.
+    if (dropdownOfKind(item.kind)) {
+        dropdown_.reset();
+    }
     switch (item.kind) {
+    case OptionsItemKind::Dropdown: {
+        const auto which = static_cast<OptionsDropdown>(item.index);
+        if (dropdown_ == which) {
+            dropdown_.reset();
+        } else {
+            openDropdown(which, settings);
+        }
+        break;
+    }
     case OptionsItemKind::Tab:
         if (item.index < kTabs.size()) {
             selectTab(kTabs[item.index]);
@@ -1069,14 +1259,10 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
         }
         break;
     }
-    case OptionsItemKind::DepthBlur: {
-        const bool enabled = item.index == 0;
-        if (settings.depthBlur != enabled) {
-            settings.depthBlur = enabled;
-            events.changed = true;
-        }
+    case OptionsItemKind::DepthBlur:
+        settings.depthBlur = !settings.depthBlur;
+        events.changed = true;
         break;
-    }
     case OptionsItemKind::Binding:
         capturing_ = item;
         break;
@@ -1187,20 +1373,135 @@ void OptionsMenuController::handleNavigation(settings::KeyChord chord, bool shif
         moveFocusRow(shift ? -1 : 1, settings);
         break;
     case Key::Left:
-        focusColumn_ = focusColumn_ > 0 ? focusColumn_ - 1 : 0;
+    case Key::Right: {
+        const bool right = chord.key == Key::Right;
+        if (const auto dropdown = dropdownOfRow(focusRow_)) {
+            // Gauche et droite changent directement la valeur d'une liste, sans la déplier.
+            const std::size_t chosen = currentChoice(*dropdown, settings);
+            const std::size_t next = right ? std::min(chosen + 1, choiceCount(*dropdown) - 1)
+                                           : (chosen > 0 ? chosen - 1 : 0);
+            if (next != chosen) {
+                activate({kDropdownKinds[static_cast<std::size_t>(*dropdown)], next, 0}, settings,
+                         events);
+            }
+            break;
+        }
+        if (focusRow_ == kDepthBlurRow) {
+            // Droite allume l'interrupteur, gauche l'éteint.
+            if (settings.depthBlur != right) {
+                activate({OptionsItemKind::DepthBlur, 0, 0}, settings, events);
+            }
+            break;
+        }
+        focusColumn_ = right ? std::min(focusColumn_ + 1, rowSize(focusRow_) - 1)
+                             : (focusColumn_ > 0 ? focusColumn_ - 1 : 0);
         if (focusRow_ == kTabsRow) {
             selectTab(kTabs[focusColumn_]);
         }
         break;
-    case Key::Right:
-        focusColumn_ = std::min(focusColumn_ + 1, rowSize(focusRow_) - 1);
-        if (focusRow_ == kTabsRow) {
-            selectTab(kTabs[focusColumn_]);
-        }
-        break;
+    }
     case Key::Enter:
     case Key::Space:
         activate(itemAt(focusRow_, focusColumn_), settings, events);
+        break;
+    default:
+        return;
+    }
+    keyboardFocus_ = true;
+}
+
+/**
+ * @brief Donne le nombre de choix d'une liste déroulante.
+ * @param dropdown Liste connue.
+ * @return Nombre d'entrées.
+ */
+std::size_t OptionsMenuController::choiceCount(OptionsDropdown dropdown) const noexcept {
+    switch (dropdown) {
+    case OptionsDropdown::Ambience:
+        return kOptionsAmbienceCount;
+    case OptionsDropdown::DayLength:
+        return kOptionsDayLengthCount;
+    case OptionsDropdown::Weather:
+        return kOptionsWeatherCount;
+    case OptionsDropdown::Quality:
+        return kOptionsQualityCount;
+    case OptionsDropdown::Language:
+        break;
+    }
+    return settings::languageChoices(includePseudo_).size();
+}
+
+/**
+ * @brief Donne le rang du choix courant d'une liste déroulante.
+ * @param dropdown Liste connue.
+ * @param settings Réglages courants.
+ * @return Rang de la valeur courante.
+ */
+std::size_t
+OptionsMenuController::currentChoice(OptionsDropdown dropdown,
+                                     const settings::Settings &settings) const noexcept {
+    switch (dropdown) {
+    case OptionsDropdown::Ambience:
+        return choiceIndex(settings::ambienceChoices(), settings.ambience);
+    case OptionsDropdown::DayLength:
+        return choiceIndex(settings::dayLengthChoices(), settings.dayLength);
+    case OptionsDropdown::Weather:
+        return choiceIndex(settings::weatherChoices(), settings.weather);
+    case OptionsDropdown::Quality:
+        return choiceIndex(settings::qualityChoices(), settings.quality);
+    case OptionsDropdown::Language:
+        break;
+    }
+    return choiceIndex(settings::languageChoices(includePseudo_), settings.language);
+}
+
+/**
+ * @brief Déplie une liste, entrée courante mise en avant.
+ * @param dropdown Liste à déplier.
+ * @param settings Réglages courants.
+ * @return Aucun (void).
+ */
+void OptionsMenuController::openDropdown(OptionsDropdown dropdown,
+                                         const settings::Settings &settings) noexcept {
+    dropdown_ = dropdown;
+    dropdownHighlight_ = currentChoice(dropdown, settings);
+    dropdownProgress_ = 0.0;
+    focusRow_ = kDropdownRows[static_cast<std::size_t>(dropdown)];
+    focusColumn_ = 0;
+}
+
+/**
+ * @brief Traite une touche pendant qu'une liste est dépliée.
+ * @param chord Touche appuyée avec l'état de Ctrl.
+ * @param settings Réglages modifiés en place.
+ * @param events Conséquences de l'image, complétées sur place.
+ * @return Aucun (void).
+ */
+void OptionsMenuController::handleDropdownKey(settings::KeyChord chord,
+                                              settings::Settings &settings,
+                                              OptionsMenuEvents &events) {
+    using settings::Key;
+    if (!dropdown_) {
+        return;
+    }
+    const std::size_t count = choiceCount(*dropdown_);
+    switch (chord.key) {
+    case Key::Up:
+        dropdownHighlight_ = dropdownHighlight_ > 0 ? dropdownHighlight_ - 1 : 0;
+        break;
+    case Key::Down:
+        dropdownHighlight_ = std::min(dropdownHighlight_ + 1, count - 1);
+        break;
+    case Key::Enter:
+    case Key::Space:
+        activate({kDropdownKinds[static_cast<std::size_t>(*dropdown_)],
+                  std::min(dropdownHighlight_, count - 1), 0},
+                 settings, events);
+        break;
+    case Key::Escape:
+    case Key::Tab:
+        // Échap replie la liste sans fermer le menu.
+        dropdown_.reset();
         break;
     default:
         return;
@@ -1260,8 +1561,31 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
     view_.capturePulse =
         0.5 - 0.5 * std::cos(2.0 * std::numbers::pi * pulseSeconds_ / kOptionsCapturePulsePeriod);
     view_.notice = notice_;
+    // Hauteur du panneau : un ressort la fait suivre l'onglet actif avec un petit rebond.
+    {
+        const double target = layout.tabPanelHeights[tabIndex(tab_)];
+        if (panelSpring_.value <= 0.0) {
+            panelSpring_ = SpringState{target, 0.0};
+        }
+        advanceSpring(panelSpring_, target, theme::kSpringStiffness * 0.6, theme::kSpringDamping,
+                      lastStep_);
+        const double drawn = std::clamp(panelSpring_.value, 0.5 * target, layout.panel.height);
+        view_.panel = {layout.panel.x, layout.panel.y, layout.panel.width, drawn};
+        const double gap =
+            layout.panel.y + layout.panel.height - layout.notice.y - layout.notice.height;
+        view_.noticeArea = {layout.notice.x, view_.panel.y + drawn - gap - layout.notice.height,
+                            layout.notice.width, layout.notice.height};
+    }
+    view_.dropdown = dropdown_;
+    // Le déroulé rebondit à l'ouverture et se replie sans dépassement.
+    view_.dropdownProgress = dropdown_ ? easeOutBack(dropdownProgress_) : dropdownProgress_;
+    view_.switchPosition = switchSpring_.value;
+    {
+        const Rect &segment = layout.structureChips[0];
+        view_.segmentIndicator = {segment.x + segmentSpring_.value * segment.width, segment.y,
+                                  segment.width, segment.height};
+    }
     const OptionsItem focused = itemAt(focusRow_, focusColumn_);
-    const auto languages = settings::languageChoices(includePseudo_);
     std::size_t count = 0;
     for (std::size_t index = 0; index < itemCount() && count < view_.items.size(); ++index) {
         const OptionsItem item = itemFromFlat(index);
@@ -1283,31 +1607,18 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             entry.labelKey = optionsTabLabelKey(kTabs[item.index]);
             break;
         case OptionsItemKind::Language:
-            entry.selected = languages[item.index] == settings.language;
-            entry.labelKey = settings::languageLabelKey(languages[item.index]);
+        case OptionsItemKind::Ambience:
+        case OptionsItemKind::DayLength:
+        case OptionsItemKind::Weather:
+        case OptionsItemKind::Quality:
+            // Les entrées de liste sont ajoutées après la boucle, par-dessus le reste.
             break;
-        case OptionsItemKind::Ambience: {
-            const auto value = settings::ambienceChoices()[item.index];
-            entry.selected = value == settings.ambience;
-            entry.labelKey = settings::ambienceLabelKey(value);
-            break;
-        }
-        case OptionsItemKind::DayLength: {
-            const auto value = settings::dayLengthChoices()[item.index];
-            entry.selected = value == settings.dayLength;
-            entry.labelKey = settings::dayLengthLabelKey(value);
-            break;
-        }
-        case OptionsItemKind::Weather: {
-            const auto value = settings::weatherChoices()[item.index];
-            entry.selected = value == settings.weather;
-            entry.labelKey = settings::weatherLabelKey(value);
-            break;
-        }
-        case OptionsItemKind::Quality: {
-            const auto value = settings::qualityChoices()[item.index];
-            entry.selected = value == settings.quality;
-            entry.labelKey = settings::qualityLabelKey(value);
+        case OptionsItemKind::Dropdown: {
+            const auto which = static_cast<OptionsDropdown>(item.index);
+            const OptionsItem current{kDropdownKinds[item.index], currentChoice(which, settings),
+                                      0};
+            entry.labelKey = describeChoice(current, settings, includePseudo_).first;
+            entry.selected = dropdown_ == which;
             break;
         }
         case OptionsItemKind::Structure: {
@@ -1316,12 +1627,10 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             entry.labelKey = settings::structureStyleLabelKey(value);
             break;
         }
-        case OptionsItemKind::DepthBlur: {
-            const bool enabled = item.index == 0;
-            entry.selected = enabled == settings.depthBlur;
-            entry.labelKey = depthBlurLabelKey(enabled);
+        case OptionsItemKind::DepthBlur:
+            entry.selected = settings.depthBlur;
+            entry.labelKey = depthBlurLabelKey(settings.depthBlur);
             break;
-        }
         case OptionsItemKind::Binding: {
             const auto chord =
                 settings.bindings.chords(settings::allActions()[item.index])[item.slot];
@@ -1346,6 +1655,24 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
         case OptionsItemKind::Close:
             entry.labelKey = kCloseKey;
             break;
+        }
+    }
+    // Entrées de la liste dépliée, en dernier : dessinées au-dessus des lignes.
+    if (dropdown_) {
+        const auto kind = kDropdownKinds[static_cast<std::size_t>(*dropdown_)];
+        for (std::size_t index = 0; index < choiceCount(*dropdown_) && count < view_.items.size();
+             ++index) {
+            const OptionsItem item{kind, index, 0};
+            auto &entry = view_.items[count];
+            ++count;
+            entry = {};
+            entry.item = item;
+            entry.bounds = optionsItemBounds(layout, item);
+            entry.hovered = hovered_ == item;
+            entry.focused = index == dropdownHighlight_;
+            const auto [labelKey, selected] = describeChoice(item, settings, includePseudo_);
+            entry.labelKey = labelKey;
+            entry.selected = selected;
         }
     }
     view_.itemCount = count;
