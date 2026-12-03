@@ -151,6 +151,14 @@ public:
     void setAmbience(const Ambience &ambience) noexcept;
 
     /**
+     * @brief Remplace les lumières locales de la prochaine passe de scène (P8.B2) ; au-delà de
+     *        kMaxLocalLights, les suivantes sont ignorées.
+     * @param lights Lumières de l'image, les plus importantes d'abord.
+     * @return Aucun (void).
+     */
+    void setLocalLights(std::span<const LocalLight> lights) noexcept;
+
+    /**
      * @brief Nombre d'échantillons MSAA réellement utilisés.
      * @param none Aucun paramètre.
      * @return 0 si le rendu hors écran est fait sans MSAA (repli ou qualité basse).
@@ -355,6 +363,10 @@ private:
     RenderSettings settings_{};
     /** @brief Ambiance active, déduite de settings_. */
     Ambience ambience_{ambienceFor(AmbiencePreset::GoldenAfternoon)};
+    /** @brief Lumières locales de l'image, valides sur les localLightCount_ premières. */
+    std::array<LocalLight, kMaxLocalLights> localLights_{};
+    /** @brief Nombre de lumières locales valides. */
+    std::size_t localLightCount_{};
     /** @brief Coût GPU actif, déduit de settings_. */
     QualitySettings quality_{qualitySettingsFor(RenderQuality::High)};
     /** @brief Vrai entre un load() réussi et release(). */

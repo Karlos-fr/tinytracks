@@ -595,6 +595,16 @@ void ToyPipeline::setAmbience(const Ambience &ambience) noexcept {
 }
 
 /**
+ * @brief Remplace les lumières locales de la prochaine passe de scène.
+ * @param lights Lumières de l'image, les plus importantes d'abord.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setLocalLights(std::span<const LocalLight> lights) noexcept {
+    localLightCount_ = std::min(lights.size(), kMaxLocalLights);
+    std::copy_n(lights.begin(), localLightCount_, localLights_.begin());
+}
+
+/**
  * @brief Envoie au shader toy.fs les uniformes d'ambiance, d'ombre et de contact.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -614,6 +624,32 @@ void ToyPipeline::uploadSceneUniforms() {
     setVector(shader, "uViewDir",
               Vector3Normalize(Vector3Subtract(camera_.position, camera_.target)));
     setColor(shader, "uShadowFill", a.shadowFill);
+    // Lumières locales (P8.B2) : position et portée, couleur, axe et cône des projecteurs.
+    std::array<float, kMaxLocalLights * 4> lightPos{};
+    std::array<float, kMaxLocalLights * 4> lightColor{};
+    std::array<float, kMaxLocalLights * 4> lightSpot{};
+    for (std::size_t index = 0; index < localLightCount_; ++index) {
+        const auto &light = localLights_[index];
+        const std::size_t base = index * 4;
+        lightPos[base + 0] = static_cast<float>(light.position.x);
+        lightPos[base + 1] = static_cast<float>(light.position.y);
+        lightPos[base + 2] = static_cast<float>(light.position.z);
+        lightPos[base + 3] = light.range;
+        lightColor[base + 0] = light.color.r;
+        lightColor[base + 1] = light.color.g;
+        lightColor[base + 2] = light.color.b;
+        lightSpot[base + 0] = static_cast<float>(light.axis.x);
+        lightSpot[base + 1] = static_cast<float>(light.axis.y);
+        lightSpot[base + 2] = static_cast<float>(light.axis.z);
+        lightSpot[base + 3] = light.coneCos;
+    }
+    setInt(shader, "uLightCount", static_cast<int>(localLightCount_));
+    SetShaderValueV(shader, GetShaderLocation(shader, "uLightPos"), lightPos.data(),
+                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
+    SetShaderValueV(shader, GetShaderLocation(shader, "uLightColor"), lightColor.data(),
+                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
+    SetShaderValueV(shader, GetShaderLocation(shader, "uLightSpot"), lightSpot.data(),
+                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
     setFloat(shader, "uEmissiveBoost", a.emissiveBoost);
     setFloat(shader, "uShadowStrength", std::clamp(a.shadowStrength, 0.0F, 1.0F));
     const bool shadows = frustum_.has_value();

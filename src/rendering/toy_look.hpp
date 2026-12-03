@@ -11,6 +11,7 @@
 
 #include "core/geometry.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -100,6 +101,29 @@ struct Ambience {
     float nightGlow{};
     /** @brief Teinte multipliée à la couleur du fond hors du plateau (bleu nuit la nuit). */
     ColorRgb backgroundTint{1.0F, 1.0F, 1.0F};
+};
+
+/** @brief Nombre maximal de lumières locales envoyées au shader toy.fs (P8.B2). */
+inline constexpr std::size_t kMaxLocalLights{16};
+
+/**
+ * @brief Lumière locale qui éclaire réellement la scène (P8.B2) : lanterne ponctuelle ou phare
+ *        en projecteur, avec décroissance jusqu'à sa portée.
+ */
+struct LocalLight {
+    /** @brief Position monde de la source, en unités. */
+    core::Vec3 position;
+    /** @brief Portée au-delà de laquelle la lumière n'éclaire plus, en unités. */
+    float range{};
+    /** @brief Couleur multipliée par l'intensité. */
+    ColorRgb color{};
+    /** @brief Axe normalisé du faisceau d'un projecteur ; ignoré pour une lumière ponctuelle. */
+    core::Vec3 axis;
+    /**
+     * @brief Cosinus du demi-angle extérieur du faisceau ; une valeur inférieure à -1 désigne
+     *        une lumière ponctuelle.
+     */
+    float coneCos{-2.0F};
 };
 
 /** @brief Niveaux de qualité du rendu ; Haute par défaut sur bureau. */

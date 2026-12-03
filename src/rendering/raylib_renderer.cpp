@@ -965,8 +965,9 @@ void drawCrossingBarriers(const tinytracks::rendering::RenderFrame &frame) {
 }
 
 /**
- * @brief Dessine les lumières de nuit (P8.B2) : ampoules colorées, puis halos et flaques de
- *        lumière au sol en mélange additif, sans écrire la profondeur.
+ * @brief Dessine les ampoules des lumières de nuit (P8.B2) : sphères colorées, puis halos en
+ *        mélange additif, sans écrire la profondeur ; l'éclairage de la scène par les phares et
+ *        les lanternes est calculé par le shader (localLightsFor).
  * @param lights Lumières de l'image.
  * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
  * @return Aucun (void).
@@ -999,18 +1000,6 @@ void drawNightLights(std::span<const tinytracks::rendering::NightLight> lights, 
     BeginBlendMode(BLEND_ADDITIVE);
     for (const auto &[light, level] : lit) {
         const auto &rgb = light->color;
-        if (light->pool) {
-            // Flaque : sphère aplatie posée au sol, étirée dans l'axe du faisceau.
-            rlPushMatrix();
-            rlTranslatef(static_cast<float>(light->poolCenter.x),
-                         static_cast<float>(light->poolCenter.y),
-                         static_cast<float>(light->poolCenter.z));
-            rlRotatef(-light->poolYaw * 180.0F / std::numbers::pi_v<float>, 0.0F, 1.0F, 0.0F);
-            rlScalef(light->poolHalfWidth, 0.03F, light->poolHalfLength);
-            DrawSphereEx({0.0F, 0.0F, 0.0F}, 1.0F, 8, 16,
-                         Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(48.0F * level)});
-            rlPopMatrix();
-        }
         DrawSphereEx({static_cast<float>(light->position.x), static_cast<float>(light->position.y),
                       static_cast<float>(light->position.z)},
                      light->radius * 3.2F, 6, 10,
@@ -3300,12 +3289,17 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
         return static_cast<unsigned char>(
             std::clamp(static_cast<float>(channel) * factor, 0.0F, 255.0F));
     };
+    // Lumières de nuit (P8.B2) : phares et lanternes éclairent la scène dans le shader ; les
+    // plus proches du point regardé sont retenues.
+    const auto lights = collectNightLights(frame, bodyBounds_);
+    const float night = pipeline_.ambience().nightGlow;
+    pipeline_.setLocalLights(localLightsFor(lights, night, frame.camera.target, kMaxLocalLights));
     pipeline_.beginScenePass(
         Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports,
                      bridges);
-    // Lumières de nuit (P8.B2), après tous les objets opaques de la scène.
-    drawNightLights(collectNightLights(frame, bodyBounds_), pipeline_.ambience().nightGlow);
+    // Ampoules et halos, après tous les objets opaques de la scène.
+    drawNightLights(lights, night);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }

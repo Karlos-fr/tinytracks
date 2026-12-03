@@ -101,8 +101,8 @@ void checkAmbiences() {
 
 /**
  * @brief Vérifie les lumières de nuit (P8.B2) : phares devant la locomotive et feux rouges à
- *        l'arrière du convoi, feux des voitures et feux stop visibles de jour, flaques au sol,
- *        allumage progressif au crépuscule.
+ *        l'arrière du convoi, feux des voitures et feux stop visibles de jour, phares et
+ *        lanternes qui éclairent la scène, allumage progressif au crépuscule, choix des lumières.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -119,16 +119,17 @@ void checkNightLights() {
             "two headlights and two tail lights");
     require(near(train[0].position.x, 2.02, 1e-6) && near(train[2].position.x, -6.02, 1e-6) &&
                 near(train[0].position.z, -train[1].position.z, 1e-6) &&
-                std::abs(train[0].position.z) > 0.1 && train[0].pool &&
-                train[0].poolCenter.x > 2.02 && !train[2].pool,
+                std::abs(train[0].position.z) > 0.1 && train[0].casts &&
+                near(train[0].castFrom.z, 0.0, 1e-9) && train[0].aim.x > train[0].castFrom.x &&
+                train[0].aim.y < train[0].castFrom.y && !train[1].casts && !train[2].casts,
             "headlights ahead of the locomotive, tail at the end of the train");
     require(trainLights({}).empty(), "no train, no light");
     const std::array<CarLamps, 2> cars{
         {{{0.0, 0.06, 0.0}, 0.0, 1.4, false, false}, {{5.0, 0.06, 0.0}, 0.0, 2.5, true, true}}};
     const auto lamps = carLights(cars);
     require(lamps.size() == 8 && near(lamps[0].position.z, -0.72, 1e-6) &&
-                near(lamps[2].position.z, 0.72, 1e-6) && lamps[0].pool &&
-                lamps[0].poolCenter.z < -0.7 && lamps[6].position.y > lamps[2].position.y,
+                near(lamps[2].position.z, 0.72, 1e-6) && lamps[0].casts && lamps[0].aim.z < -0.7 &&
+                lamps[6].position.y > lamps[2].position.y,
             "car headlights in front, tail lights behind, higher on the bus");
     require(lamps[2].nightOnly && !lamps[6].nightOnly && nightLightLevel(lamps[6], 0.0F) == 1.0F &&
                 nightLightLevel(lamps[2], 0.0F) == 0.0F &&
@@ -136,10 +137,22 @@ void checkNightLights() {
                 nightLightLevel(lamps[0], 1.0F) == 1.0F && nightLightLevel(lamps[0], 0.4F) > 0.0F &&
                 nightLightLevel(lamps[0], 0.4F) < 1.0F,
             "lights fade in at dusk, brake lights by day");
-    const auto lamp = lampLight({3.0, 2.6, -1.0}, 0.0);
-    require(lamp.pool && near(lamp.poolCenter.x, 3.0) && near(lamp.poolCenter.y, 0.03, 1e-9) &&
-                lamp.poolHalfWidth > 1.5F && lamp.color == kLampColor,
-            "street lamp lights a round pool below it");
+    const auto lamp = lampLight({3.0, 2.6, -1.0});
+    require(lamp.casts && lamp.coneCos < -1.0F && lamp.range > 4.0F && lamp.color == kLampColor,
+            "street lamp is a point light");
+    // Choix des lumières : seules celles qui éclairent et sont allumées, les plus proches d'abord.
+    std::vector<NightLight> all(train.begin(), train.end());
+    all.insert(all.end(), lamps.begin(), lamps.end());
+    all.push_back(lamp);
+    require(localLightsFor(all, 0.0F, {0.0, 0.0, 0.0}, 16).empty(), "no light by day");
+    const auto chosen = localLightsFor(all, 1.0F, {0.0, 0.0, 0.0}, 16);
+    require(chosen.size() == 4 && chosen[0].coneCos > 0.8F && chosen[2].coneCos < -1.0F &&
+                near(chosen[0].axis.x * chosen[0].axis.x + chosen[0].axis.y * chosen[0].axis.y +
+                         chosen[0].axis.z * chosen[0].axis.z,
+                     1.0, 1e-9) &&
+                chosen[0].axis.y < 0.0 && chosen[0].color.r > 0.0F,
+            "headlight spots aimed at the ground, nearest first (car, locomotive, lamp, bus)");
+    require(localLightsFor(all, 1.0F, {0.0, 0.0, 0.0}, 2).size() == 2, "capped to the maximum");
 }
 
 /**

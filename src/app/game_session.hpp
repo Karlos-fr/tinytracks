@@ -785,8 +785,7 @@ private:
             appendTrafficLamps(*piece, rail.pose);
             // Lanternes des lampadaires (P8.B2) : allumées par le renderer selon l'heure.
             for (const auto &lantern : railway::decorNightLightPositions(*piece, rail.pose)) {
-                lampViews_.push_back(rendering::lampLight(
-                    lantern, railway::plateHeight(static_cast<double>(rail.pose.altitude))));
+                lampViews_.push_back(rendering::lampLight(lantern));
             }
             appendLevelCrossing(*piece, rail, crossingSeconds, vehicles);
             if (piece->bulbs.empty()) {

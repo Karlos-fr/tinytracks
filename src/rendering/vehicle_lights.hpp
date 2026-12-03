@@ -1,12 +1,13 @@
 /**
  * @file vehicle_lights.hpp
  * @brief Déclare les lumières de nuit (P8.B2) : phares et feux arrière du train et des voitures,
- *        feux stop au freinage, lanternes des lampadaires, et leurs flaques de lumière au sol,
- *        positionnés dans le monde sans Raylib.
+ *        feux stop au freinage, lanternes des lampadaires ; les phares et les lanternes éclairent
+ *        réellement la scène (projecteurs et lumières ponctuelles). Sans Raylib.
  */
 #pragma once
 
 #include "core/geometry.hpp"
+#include "rendering/toy_look.hpp"
 
 #include <array>
 #include <cstdint>
@@ -23,7 +24,7 @@ inline constexpr std::array<std::uint8_t, 3> kTaillightColor{255, 40, 30};
 /** @brief Couleur des lanternes des lampadaires, orangé doux. */
 inline constexpr std::array<std::uint8_t, 3> kLampColor{255, 206, 130};
 
-/** @brief Lumière ponctuelle à dessiner, avec sa flaque au sol éventuelle. */
+/** @brief Ampoule à dessiner, et la lumière qu'elle projette éventuellement sur la scène. */
 struct NightLight {
     /** @brief Centre de l'ampoule, en unités du monde. */
     core::Vec3 position;
@@ -35,16 +36,18 @@ struct NightLight {
     float level{1.0F};
     /** @brief Vrai pour une lumière allumée seulement au crépuscule et la nuit. */
     bool nightOnly{true};
-    /** @brief Vrai si la lumière pose une flaque au sol. */
-    bool pool{};
-    /** @brief Centre de la flaque, juste au-dessus du sol éclairé. */
-    core::Vec3 poolCenter;
-    /** @brief Demi-largeur de la flaque, perpendiculaire à poolYaw. */
-    float poolHalfWidth{};
-    /** @brief Demi-longueur de la flaque, selon poolYaw. */
-    float poolHalfLength{};
-    /** @brief Cap de la flaque en radians, horaire vu de dessus depuis -Z. */
-    float poolYaw{};
+    /** @brief Vrai si l'ampoule éclaire la scène (phares, lanternes). */
+    bool casts{};
+    /** @brief Source de la lumière projetée (milieu d'une paire de phares). */
+    core::Vec3 castFrom;
+    /** @brief Point visé par un projecteur ; égal à castFrom pour une lumière ponctuelle. */
+    core::Vec3 aim;
+    /** @brief Portée de la lumière projetée, en unités. */
+    float range{};
+    /** @brief Cosinus du demi-angle du faisceau ; inférieur à -1 pour une lumière ponctuelle. */
+    float coneCos{-2.0F};
+    /** @brief Intensité de la lumière projetée, multipliée à sa couleur. */
+    float intensity{};
 };
 
 /** @brief Boîte englobante locale d'une caisse (avant vers -Z), en unités. */
@@ -90,28 +93,28 @@ struct CarLamps {
 };
 
 /**
- * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive avec leur
- *        flaque sur la voie, deux feux rouges à l'arrière de la dernière caisse.
+ * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive, qui
+ *        éclairent la voie devant elle, deux feux rouges à l'arrière de la dernière caisse.
  * @param bodies Caisses du train, dans l'ordre du convoi (locomotive en tête).
  * @return Lumières du train ; vide sans caisse.
  */
 [[nodiscard]] std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies);
 
 /**
- * @brief Place les feux des voitures : deux phares avec leur flaque sur la route, deux feux
- *        arrière, plus vifs et visibles de jour au freinage.
+ * @brief Place les feux des voitures : deux phares qui éclairent la route devant elles, deux
+ *        feux arrière, plus vifs et visibles de jour au freinage.
  * @param cars Voitures positionnées.
  * @return Lumières des voitures.
  */
 [[nodiscard]] std::vector<NightLight> carLights(std::span<const CarLamps> cars);
 
 /**
- * @brief Construit la lumière d'une lanterne de lampadaire et sa flaque ronde au sol.
+ * @brief Construit la lumière d'une lanterne de lampadaire, ponctuelle, qui éclaire le sol et
+ *        les objets autour d'elle.
  * @param lantern Centre de la lanterne, en unités du monde.
- * @param groundY Hauteur du sol sous le lampadaire.
  * @return Lumière de nuit.
  */
-[[nodiscard]] NightLight lampLight(core::Vec3 lantern, double groundY);
+[[nodiscard]] NightLight lampLight(core::Vec3 lantern);
 
 /**
  * @brief Donne l'intensité affichée d'une lumière selon l'heure : une lumière de nuit s'allume
@@ -121,5 +124,18 @@ struct CarLamps {
  * @return Intensité de 0 (éteinte) à 1.
  */
 [[nodiscard]] float nightLightLevel(const NightLight &light, float nightGlow) noexcept;
+
+/**
+ * @brief Choisit les lumières qui éclairent la scène pour l'image : celles qui projettent une
+ *        lumière et sont allumées, les plus proches du point regardé d'abord, au plus max.
+ * @param lights Ampoules de l'image.
+ * @param nightGlow Part de nuit de l'ambiance.
+ * @param focus Point regardé par la caméra.
+ * @param max Nombre maximal de lumières retenues.
+ * @return Lumières locales, couleur déjà multipliée par l'intensité et l'allumage.
+ */
+[[nodiscard]] std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights,
+                                                     float nightGlow, core::Vec3 focus,
+                                                     std::size_t max);
 
 } // namespace tinytracks::rendering

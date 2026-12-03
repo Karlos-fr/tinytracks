@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 
@@ -51,23 +52,27 @@ void addPair(std::vector<tinytracks::rendering::NightLight> &lights, Vec3 origin
 }
 
 /**
- * @brief Construit une flaque de phares devant un véhicule.
+ * @brief Fait d'un phare la source du faisceau d'une paire : projecteur placé entre les deux
+ *        phares, visant le sol devant le véhicule.
  * @param light Lumière à compléter (le premier phare de la paire).
  * @param origin Origine monde du véhicule.
  * @param yaw Cap du véhicule.
+ * @param height Hauteur locale des phares.
  * @param front Ordonnée locale de l'avant.
- * @param ahead Distance du centre de la flaque à l'avant.
- * @param halfWidth Demi-largeur de la flaque.
- * @param halfLength Demi-longueur de la flaque.
+ * @param ahead Distance au sol visée devant l'avant.
+ * @param range Portée du faisceau.
+ * @param halfAngle Demi-angle du faisceau, en degrés.
+ * @param intensity Intensité du faisceau.
  * @return Aucun (void).
  */
-void addBeam(tinytracks::rendering::NightLight &light, Vec3 origin, double yaw, double front,
-             double ahead, float halfWidth, float halfLength) {
-    light.pool = true;
-    light.poolCenter = place(origin, yaw, 0.0, 0.03, front - ahead);
-    light.poolHalfWidth = halfWidth;
-    light.poolHalfLength = halfLength;
-    light.poolYaw = static_cast<float>(yaw);
+void addBeam(tinytracks::rendering::NightLight &light, Vec3 origin, double yaw, double height,
+             double front, double ahead, float range, double halfAngle, float intensity) {
+    light.casts = true;
+    light.castFrom = place(origin, yaw, 0.0, height, front);
+    light.aim = place(origin, yaw, 0.0, 0.0, front - ahead);
+    light.range = range;
+    light.coneCos = static_cast<float>(std::cos(halfAngle * std::acos(-1.0) / 180.0));
+    light.intensity = intensity;
 }
 
 } // namespace
@@ -95,7 +100,8 @@ std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies) {
         NightLight headlight{{}, kHeadlightColor, 0.07F, 1.0F, true};
         const auto first = lights.size();
         addPair(lights, body.position, body.yaw, side, height, box.minZ - 0.02, headlight);
-        addBeam(lights[first], body.position, body.yaw, box.minZ, 2.4, 0.8F, 2.0F);
+        addBeam(lights[first], body.position, body.yaw, height, box.minZ - 0.05, 4.0, 10.0F, 30.0,
+                2.2F);
     }
     const auto &last = bodies.back();
     const auto &box = last.box;
@@ -119,7 +125,7 @@ std::vector<NightLight> carLights(std::span<const CarLamps> cars) {
         NightLight headlight{{}, kHeadlightColor, 0.05F, 1.0F, true};
         const auto first = lights.size();
         addPair(lights, car.position, car.yaw, 0.26, height, -half - 0.02, headlight);
-        addBeam(lights[first], car.position, car.yaw, -half, 1.4, 0.55F, 1.2F);
+        addBeam(lights[first], car.position, car.yaw, height, -half - 0.05, 2.6, 6.5F, 34.0, 1.7F);
         // Feux arrière : veilleuses la nuit, feux stop vifs au freinage, même de jour.
         NightLight tail{{}, kTaillightColor, 0.045F, car.braking ? 1.0F : 0.5F, !car.braking};
         addPair(lights, car.position, car.yaw, 0.28, height, half + 0.02, tail);
@@ -128,18 +134,66 @@ std::vector<NightLight> carLights(std::span<const CarLamps> cars) {
 }
 
 /**
- * @brief Construit la lumière d'une lanterne de lampadaire et sa flaque ronde au sol.
+ * @brief Construit la lumière d'une lanterne de lampadaire, ponctuelle.
  * @param lantern Centre de la lanterne, en unités du monde.
- * @param groundY Hauteur du sol sous le lampadaire.
  * @return Lumière de nuit.
  */
-NightLight lampLight(core::Vec3 lantern, double groundY) {
+NightLight lampLight(core::Vec3 lantern) {
     NightLight light{lantern, kLampColor, 0.12F, 1.0F, true};
-    light.pool = true;
-    light.poolCenter = {lantern.x, groundY + 0.03, lantern.z};
-    light.poolHalfWidth = 2.2F;
-    light.poolHalfLength = 2.2F;
+    light.casts = true;
+    light.castFrom = lantern;
+    light.aim = lantern;
+    light.range = 6.0F;
+    light.coneCos = -2.0F;
+    light.intensity = 1.15F;
     return light;
+}
+
+/**
+ * @brief Choisit les lumières qui éclairent la scène pour l'image.
+ * @param lights Ampoules de l'image.
+ * @param nightGlow Part de nuit de l'ambiance.
+ * @param focus Point regardé par la caméra.
+ * @param max Nombre maximal de lumières retenues.
+ * @return Lumières locales.
+ */
+std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights, float nightGlow,
+                                       core::Vec3 focus, std::size_t max) {
+    std::vector<std::pair<double, LocalLight>> found;
+    for (const auto &light : lights) {
+        const float level = nightLightLevel(light, nightGlow);
+        if (!light.casts || level <= 0.02F || light.range <= 0.0F) {
+            continue;
+        }
+        LocalLight local;
+        local.position = light.castFrom;
+        local.range = light.range;
+        const float gain = light.intensity * level / 255.0F;
+        local.color = {light.color[0] * gain, light.color[1] * gain, light.color[2] * gain};
+        local.coneCos = light.coneCos;
+        if (light.coneCos >= -1.0F) {
+            const double dx = light.aim.x - light.castFrom.x;
+            const double dy = light.aim.y - light.castFrom.y;
+            const double dz = light.aim.z - light.castFrom.z;
+            const double norm = std::sqrt(dx * dx + dy * dy + dz * dz);
+            if (norm <= 1e-9) {
+                continue;
+            }
+            local.axis = {dx / norm, dy / norm, dz / norm};
+        }
+        const double fx = light.castFrom.x - focus.x;
+        const double fz = light.castFrom.z - focus.z;
+        found.emplace_back(fx * fx + fz * fz, local);
+    }
+    std::ranges::stable_sort(found, {}, &std::pair<double, LocalLight>::first);
+    std::vector<LocalLight> result;
+    for (const auto &entry : found) {
+        if (result.size() == max) {
+            break;
+        }
+        result.push_back(entry.second);
+    }
+    return result;
 }
 
 /**

@@ -2,7 +2,8 @@
 /**
  * @file toy.fs
  * @brief Éclairage stylisé « jouet en plastique » : hémisphère deux tons, soleil enveloppant,
- *        liseré, spéculaire Blinn-Phong piloté par la rugosité, ombre PCF et ombres de contact.
+ *        liseré, spéculaire Blinn-Phong piloté par la rugosité, ombre PCF et ombres de contact ;
+ *        lumières locales de nuit (lanternes et phares, P8.B2).
  *
  * Les couleurs des GLB (baseColorFactor) sont utilisées telles quelles, comme le rendu validé
  * lors de la recherche d'ambiance P5.A : le calcul se fait directement sur ces valeurs, sans
@@ -56,6 +57,12 @@ uniform float uContactBase[4]; // hauteur monde de la voie sous la caisse
 uniform int uContactCount;
 uniform float uContactStrength;
 uniform float uContactReceive; // 1 pour le sol et les rails, 0 pour les véhicules
+
+// --- Lumières locales (P8.B2) : lanternes ponctuelles et phares en projecteurs ---
+uniform int uLightCount;        // nombre de lumières actives, 0..16
+uniform vec4 uLightPos[16];     // xyz = position monde, w = portée en unités
+uniform vec4 uLightColor[16];   // rgb = couleur * intensité
+uniform vec4 uLightSpot[16];    // xyz = axe du faisceau, w = cos du demi-angle (< -1 : ponctuelle)
 
 out vec4 finalColor;
 
@@ -128,6 +135,34 @@ float contactOcclusion(vec3 worldPos)
     return occlusion * uContactReceive;
 }
 
+// Somme des lumières locales : décroissance douce jusqu'à la portée, léger enveloppement, cône
+// adouci pour les phares.
+vec3 localLights(vec3 p, vec3 n)
+{
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 16; ++i) {
+        if (i >= uLightCount) {
+            break;
+        }
+        vec3 toLight = uLightPos[i].xyz - p;
+        float range = uLightPos[i].w;
+        float d = length(toLight);
+        if (d >= range) {
+            continue;
+        }
+        vec3 dir = toLight / max(d, 1e-4);
+        float falloff = 1.0 - (d * d) / (range * range);
+        falloff *= falloff;
+        float facing = clamp((dot(n, dir) + 0.3) / 1.3, 0.0, 1.0);
+        float cone = 1.0;
+        if (uLightSpot[i].w > -1.5) {
+            cone = smoothstep(uLightSpot[i].w, uLightSpot[i].w + 0.12, dot(-dir, uLightSpot[i].xyz));
+        }
+        sum += uLightColor[i].rgb * falloff * facing * cone;
+    }
+    return sum;
+}
+
 // Épaule douce au-dessus de 0,8 : les reflets ne saturent pas brutalement.
 vec3 softClip(vec3 c)
 {
@@ -168,6 +203,7 @@ void main()
 
     vec3 sun = uSunColor * wrapped;
     vec3 light = hemi * ambientOcclusion + sun * visibility + uShadowFill * wrapped * (1.0 - visibility);
+    light += localLights(vWorldPos, n) * ambientOcclusion;
     vec3 diffuse = albedo * (1.0 - 0.45 * metal) * light;
 
     // Spéculaire Blinn-Phong : net pour le plastique, large et teinté pour le métal mat.
