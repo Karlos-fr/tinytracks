@@ -55,8 +55,9 @@ std::string preferredLocale() {
  * est pontée (P6.F), infinity le huit dont une diagonale franchit l'autre sur un pont (P6.G),
  * r56 les deux ovales concentriques R40 au sol et R56 à un étage (P6.H), curves les ovales
  * concentriques de la R40 à la R120 et le cercle de R32 (P6.J), roads la boucle routière à
- * rond-point, feux et stop autour d'un ovale R40 (P8.A2) ;
- * toute autre valeur, ou son absence, garde la boucle de présentation par défaut.
+ * rond-point, feux et stop autour d'un ovale R40 (P8.A2), crossings l'ancienne boucle de
+ * présentation à trois croisements ; toute autre valeur, ou son absence, charge la petite ville
+ * complète (voie fermée avec pont et passage à niveau, routes sans impasse), circuit par défaut.
  * @param none Aucun paramètre.
  * @return Circuit à charger au démarrage.
  */
@@ -86,7 +87,10 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
     if (value != nullptr && std::string_view(value) == "roads") {
         return tinytracks::railway::DemoLayout::Roads;
     }
-    return tinytracks::railway::DemoLayout::Crossings;
+    if (value != nullptr && std::string_view(value) == "crossings") {
+        return tinytracks::railway::DemoLayout::Crossings;
+    }
+    return tinytracks::railway::DemoLayout::Town;
 }
 
 #ifdef __EMSCRIPTEN__

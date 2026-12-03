@@ -318,6 +318,101 @@ void checkEditing(const tinytracks::railway::RailCatalog &catalog) {
             "cars of the remaining roads are kept");
 }
 
+/**
+ * @brief Vérifie la circulation dans la petite ville par défaut : aucune impasse ni demi-tour,
+ *        chaque trajet continue, et trois minutes sans blocage, passage à niveau compris.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkTown(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeTownDemoCircuit(catalog), "town circuit");
+    simulation::Traffic town;
+    require(town.sync(catalog, rails.rails()), "town lane graph");
+    require(uTurnCount(town) == 0, "no dead end in the town");
+    require(
+        std::ranges::all_of(town.lanes(),
+                            [](const simulation::TrafficLane &lane) { return !lane.next.empty(); }),
+        "every town lane continues");
+    require(town.populate() >= 10, "the town fills with cars");
+    std::vector<core::InstanceId> crossing;
+    for (const auto &rail : rails.rails()) {
+        if (rail.type.value == "rail.level_crossing") {
+            crossing.push_back(rail.id);
+        }
+    }
+    double travelled = 0.0;
+    for (int step = 0; step < 30 * 180; ++step) {
+        const double seconds = step * kStep;
+        // Le passage à niveau se ferme 10 s par minute, comme au passage du train.
+        const bool closed = std::fmod(seconds, 60.0) < 10.0;
+        town.step(kStep, seconds,
+                  closed ? std::span<const core::InstanceId>(crossing)
+                         : std::span<const core::InstanceId>{});
+        for (const auto &car : town.cars()) {
+            travelled += car.speed * kStep;
+        }
+    }
+    require(travelled > 0.4 * static_cast<double>(town.cars().size()) * 180.0 *
+                            simulation::kCarCruiseSpeed * 0.5,
+            "town traffic keeps flowing");
+}
+
+/**
+ * @brief Vérifie les vitesses naturelles : rapides en ligne droite, plus lentes selon le rayon,
+ *        tempérament propre à chaque conducteur, bus plus posé, voitures lancées sur les droites.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkSpeeds(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    // Arc de rayon 3 : racine(1,8 × 3) ≈ 2,32 unités par seconde.
+    std::vector<railway::RailPoint> arc;
+    for (int step = 0; step <= 40; ++step) {
+        const double angle = step * 0.04;
+        arc.push_back({3.0 * std::cos(angle), 3.0 * std::sin(angle)});
+    }
+    require(std::abs(simulation::laneSpeedLimit(arc) - std::sqrt(1.8 * 3.0)) < 0.05,
+            "curve speed follows its radius");
+    const std::vector<railway::RailPoint> line{{0.0, 0.0}, {2.0, 0.0}, {4.0, 0.0}, {6.0, 0.0}};
+    require(simulation::laneSpeedLimit(line) == simulation::kCarCruiseSpeed,
+            "full speed on a straight");
+    double low = 2.0;
+    double high = 0.0;
+    for (std::uint64_t id = 1; id <= 200; ++id) {
+        const double factor = simulation::driverTemperament(id, 0);
+        low = std::min(low, factor);
+        high = std::max(high, factor);
+        require(factor == simulation::driverTemperament(id, 0), "stable temperament");
+    }
+    require(low < 0.92 && high > 1.08 && low >= 0.88 - 1e-9 && high <= 1.12 + 1e-9,
+            "drivers differ by up to twelve percent");
+    require(std::abs(simulation::driverTemperament(7, simulation::kCarModels.size() - 1) -
+                     simulation::driverTemperament(7, 0) * simulation::kBusSpeedFactor) < 1e-12,
+            "the bus is calmer");
+    // Sur le circuit des routes : droites rapides, rond-point et virages serrés plus lents.
+    const auto rails = requireValue(railway::makeRoadsDemoCircuit(catalog), "roads circuit");
+    simulation::Traffic traffic;
+    static_cast<void>(traffic.sync(catalog, rails.rails()));
+    double slowest = simulation::kCarCruiseSpeed;
+    std::size_t straights = 0;
+    for (const auto &lane : traffic.lanes()) {
+        slowest = std::min(slowest, lane.speedLimit);
+        straights += lane.speedLimit == simulation::kCarCruiseSpeed ? 1U : 0U;
+    }
+    require(straights > 0 && slowest < 0.5 * simulation::kCarCruiseSpeed,
+            "the road network mixes fast straights and slow bends");
+    static_cast<void>(traffic.populate());
+    double fastest = 0.0;
+    for (int step = 0; step < 30 * 20; ++step) {
+        traffic.step(kStep, 0.0, {});
+        for (const auto &car : traffic.cars()) {
+            fastest = std::max(fastest, car.speed);
+        }
+    }
+    require(fastest > 0.85 * simulation::kCarCruiseSpeed, "cars get up to speed on straights");
+}
+
 } // namespace
 
 /**
@@ -338,6 +433,8 @@ int main(int argc, char **argv) {
         checkStop(catalog);
         checkCrossing(catalog);
         checkEditing(catalog);
+        checkSpeeds(catalog);
+        checkTown(catalog);
         std::cout << "Traffic: lane graph, U-turns, automatic traffic, three minutes without "
                      "collision or jam, red light, stop sign, level crossing, add, remove, "
                      "rebuild: PASS\n";

@@ -97,6 +97,7 @@ void measure(tinytracks::simulation::TrafficLane &lane) {
                                  std::hypot(lane.points[index].x - lane.points[index - 1].x,
                                             lane.points[index].z - lane.points[index - 1].z);
     }
+    lane.speedLimit = tinytracks::simulation::laneSpeedLimit(lane.points);
 }
 
 /**
@@ -410,7 +411,16 @@ double Traffic::targetSpeed(std::size_t index, double lightSeconds,
                             std::span<const railway::RailPoint> directions, double dt) {
     auto &car = cars_[index];
     const double half = kCarModels[car.model].length / 2.0;
-    double target = kCarCruiseSpeed * caution_;
+    // Vitesse naturelle du trajet, selon le conducteur et la météo ; avant un trajet plus lent,
+    // la voiture ralentit en douceur pour y entrer à la bonne allure.
+    const double own = driverTemperament(car.id, car.model) * caution_;
+    const auto &current = lanes_[car.lane];
+    double target = current.speedLimit * own;
+    if (car.next != kNoLane) {
+        const double ahead = lanes_[car.next].speedLimit * own;
+        const double room = std::max(0.0, lengthOf(current) - car.distance - half);
+        target = std::min(target, std::sqrt(ahead * ahead + 2.0 * kCarComfortBraking * room));
+    }
     // Voiture devant : dans l'axe de marche, à moins de kCarLateralClearance de côté, pas en sens
     // inverse. La vitesse visée garde kCarStandstillGap entre les pare-chocs.
     const auto &p = positions[index];
@@ -769,6 +779,67 @@ std::size_t Traffic::randomModel() {
         pick -= kCarModels[index].weight;
     }
     return 0;
+}
+
+/**
+ * @brief Donne la vitesse naturelle d'une polyligne.
+ * @param points Points (X, Z) du trajet.
+ * @return Vitesse en unités par seconde.
+ */
+double laneSpeedLimit(std::span<const railway::RailPoint> points) noexcept {
+    if (points.size() < 3) {
+        return kCarCruiseSpeed;
+    }
+    // Courbure la plus forte : écart de cap entre deux segments séparés d'au moins
+    // kCurvatureWindow, rapporté à la distance qui les sépare.
+    std::vector<double> headings;
+    std::vector<double> along;
+    headings.reserve(points.size());
+    along.reserve(points.size());
+    double travelled = 0.0;
+    for (std::size_t index = 1; index < points.size(); ++index) {
+        const double dx = points[index].x - points[index - 1].x;
+        const double dz = points[index].z - points[index - 1].z;
+        const double length = std::hypot(dx, dz);
+        if (!std::isfinite(length) || length < 1e-6) {
+            continue;
+        }
+        headings.push_back(std::atan2(dz, dx));
+        along.push_back(travelled + length * 0.5);
+        travelled += length;
+    }
+    double curvature = 0.0;
+    std::size_t later = 0;
+    for (std::size_t first = 0; first < headings.size(); ++first) {
+        later = std::max(later, first + 1);
+        while (later < headings.size() && along[later] - along[first] < kCurvatureWindow) {
+            ++later;
+        }
+        if (later >= headings.size()) {
+            break;
+        }
+        double turn = std::remainder(headings[later] - headings[first], 2.0 * std::numbers::pi);
+        curvature = std::max(curvature, std::abs(turn) / (along[later] - along[first]));
+    }
+    if (curvature < 1e-6) {
+        return kCarCruiseSpeed;
+    }
+    return std::clamp(std::sqrt(kCarLateralAcceleration / curvature), 0.8, kCarCruiseSpeed);
+}
+
+/**
+ * @brief Donne le tempérament d'un conducteur.
+ * @param id Identifiant stable de la voiture.
+ * @param model Rang du modèle dans kCarModels.
+ * @return Facteur de vitesse.
+ */
+double driverTemperament(std::uint64_t id, std::size_t model) noexcept {
+    std::uint64_t value = id * 0x9E3779B97F4A7C15ULL + 0xD1B54A32D192ED03ULL;
+    value = (value ^ (value >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    value ^= value >> 31U;
+    const double unit = static_cast<double>(value >> 11U) / 9007199254740992.0;
+    const double factor = 1.0 + kCarTemperamentSpread * (2.0 * unit - 1.0);
+    return model + 1 == kCarModels.size() ? factor * kBusSpeedFactor : factor;
 }
 
 /**

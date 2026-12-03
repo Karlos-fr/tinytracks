@@ -387,6 +387,48 @@ void requireCoupled(const std::vector<tinytracks::core::VehicleInstance> &parts)
 }
 
 /**
+ * @brief Vérifie la petite ville par défaut : composition, voie fermée, pont au-dessus de la rue
+ *        principale sans pile sur la chaussée, puis deux tours de train, pont et passage à
+ *        niveau compris.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkTown(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeTownDemoCircuit(catalog), "town circuit");
+    require(countType(rails, "rail.straight") == 33 && countType(rails, "rail.ramp") == 20 &&
+                countType(rails, "rail.curve_r40") == 16 &&
+                countType(rails, "rail.level_crossing") == 1 &&
+                countType(rails, "road.roundabout") == 1 &&
+                countType(rails, "road.cross_lights") == 1 &&
+                countType(rails, "decor.street_lamp") == 6,
+            "unexpected town composition");
+    // Trois droits pontés en hauteur au-dessus de la rue principale (Z = 0), une pile à chaque
+    // about, à 3 unités de l'axe de la rue : la chaussée de 4 unités reste libre.
+    std::size_t bridged = 0;
+    for (const auto &rail : rails.rails()) {
+        if (rail.bridged) {
+            ++bridged;
+            require(rail.pose.altitude == railway::kStoreyPlates, "bridge at one storey");
+        }
+    }
+    const auto layout = railway::computeBridgeLayout(catalog, rails.rails());
+    require(bridged == 3 && layout.spanCount == 1 && layout.abutments.size() == 2,
+            "one three-straight span over the main street");
+    for (const auto &abutment : layout.abutments) {
+        require(std::abs(std::abs(abutment.point.z) - 3.0) < 1e-5 &&
+                    std::abs(abutment.point.x + 8.0) < 1e-5,
+                "piers beside the main street, not on it");
+    }
+    require(!railway::findSupportConflict(catalog, {}, rails.rails()),
+            "a support or a pier cuts a road");
+    // Deux tours de train : 33 droits, 20 rampes, 16 courbes R40 et le passage à niveau.
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "town network");
+    const double lap = 53 * 2.0 + 16 * 5.0 * std::numbers::pi / 8 + 6.0;
+    runLaps(catalog, rails, network, rails.rails().front().id, lap);
+}
+
+/**
  * @brief Recette P6.B sur le circuit par défaut : cinq minutes de circulation continue avec le
  *        premier wagon, entrée dans la voie de garage par la branche déviée, arrêt au bout,
  *        marche arrière jusqu'à la boucle, retour de l'aiguillage et nouveau tour.
@@ -558,6 +600,7 @@ int main(int argc, char **argv) {
         checkConcentric(catalog);
         std::cout << "Concentric R40/R56: 56 pieces, R56 bridge, train laps: PASS\n";
         checkCurves(catalog);
+        checkTown(catalog);
         std::cout << "TrixBrix curves R32 to R120: 248 pieces, concentric, train laps: PASS\n";
         return 0;
     } catch (const std::exception &error) {

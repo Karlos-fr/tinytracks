@@ -51,8 +51,21 @@ inline constexpr std::array<std::array<std::uint8_t, 3>, 7> kCarColors{{{214, 48
                                                                         {236, 236, 230},
                                                                         {132, 76, 170}}};
 
-/** @brief Vitesse de croisière des voitures, en unités par seconde. */
-inline constexpr double kCarCruiseSpeed{2.4};
+/** @brief Vitesse de croisière des voitures en ligne droite, en unités par seconde. */
+inline constexpr double kCarCruiseSpeed{4.8};
+/**
+ * @brief Accélération latérale admise dans un virage, en unités par seconde carrée : la vitesse
+ *        d'un trajet de rayon R est bornée à racine(kCarLateralAcceleration × R).
+ */
+inline constexpr double kCarLateralAcceleration{1.8};
+/** @brief Décélération confortable avant un virage plus lent, en unités par seconde carrée. */
+inline constexpr double kCarComfortBraking{2.2};
+/** @brief Longueur sur laquelle la courbure d'un trajet est mesurée, en unités. */
+inline constexpr double kCurvatureWindow{0.8};
+/** @brief Écart du tempérament des conducteurs autour de 1 (±12 %). */
+inline constexpr double kCarTemperamentSpread{0.12};
+/** @brief Facteur de vitesse du bus, plus lourd et plus posé. */
+inline constexpr double kBusSpeedFactor{0.85};
 /**
  * @brief Donne la prudence des voitures par mauvais temps (P8.B4) : elles roulent moins vite
  *        sous la pluie et encore moins sous la neige.
@@ -63,7 +76,7 @@ inline constexpr double kCarCruiseSpeed{2.4};
 [[nodiscard]] double weatherCaution(double rain, double snow) noexcept;
 
 /** @brief Accélération des voitures, en unités par seconde carrée. */
-inline constexpr double kCarAcceleration{1.6};
+inline constexpr double kCarAcceleration{2.2};
 /** @brief Décélération maximale des voitures, en unités par seconde carrée. */
 inline constexpr double kCarBraking{7.0};
 /** @brief Écart pare-chocs contre pare-chocs gardé à l'arrêt, en unités. */
@@ -173,7 +186,29 @@ struct TrafficLane {
      *        0 tout droit (écart de cap de moins de 30 degrés).
      */
     int turn{};
+    /**
+     * @brief Vitesse naturelle du trajet, en unités par seconde : kCarCruiseSpeed en ligne
+     *        droite, moins dans les virages selon leur rayon le plus serré.
+     */
+    double speedLimit{kCarCruiseSpeed};
 };
+
+/**
+ * @brief Donne la vitesse naturelle d'une polyligne : bornée par son rayon le plus serré, mesuré
+ *        sur kCurvatureWindow.
+ * @param points Points (X, Z) du trajet.
+ * @return Vitesse en unités par seconde, de 0,8 à kCarCruiseSpeed.
+ */
+[[nodiscard]] double laneSpeedLimit(std::span<const railway::RailPoint> points) noexcept;
+
+/**
+ * @brief Donne le tempérament d'un conducteur : facteur stable de sa vitesse, tiré de son
+ *        identifiant, réduit pour le bus.
+ * @param id Identifiant stable de la voiture.
+ * @param model Rang du modèle dans kCarModels.
+ * @return Facteur de 0,88 à 1,12, multiplié par kBusSpeedFactor pour le bus.
+ */
+[[nodiscard]] double driverTemperament(std::uint64_t id, std::size_t model) noexcept;
 
 /** @brief Distance avant la ligne d'un croisement où le clignotant s'allume, en unités. */
 inline constexpr double kIndicatorLeadDistance{5.0};

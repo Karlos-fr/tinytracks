@@ -773,4 +773,137 @@ std::expected<PlacedRailList, DemoCircuitError> makeRoadsDemoCircuit(const RailC
     return std::move(builder.rails);
 }
 
+/**
+ * @brief Construit la petite ville de démonstration : voie fermée avec pont et passage à
+ *        niveau, routes sans impasse.
+ * @param catalog Catalogue validé.
+ * @return Liste des pièces raccordées, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeTownDemoCircuit(const RailCatalog &catalog) {
+    Builder builder{catalog, {}, {}};
+    std::optional<DemoCircuitError> error;
+    // Pose count pièces, raccordées par join, le port out devenant le port ouvert.
+    const auto repeat = [&builder, &error](int count, std::string_view type,
+                                           std::string_view join = "entry",
+                                           std::string_view out = "exit") {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, join, out);
+        }
+    };
+    // Vérifie que le port ouvert rencontre un port attendu.
+    const auto meets = [&builder](const std::optional<RailPort> &port) {
+        return port && portsMeet(*port, builder.open);
+    };
+
+    // Voie : ligne ouest vers le nord, montée, pont, descente, demi-tour nord, ligne est vers le
+    // sud avec son passage à niveau, demi-tour sud.
+    builder.open = {{-8.0, 25.0}, kMinAltitudePlates, 0, catalog.gauge};
+    repeat(1, "rail.straight");
+    repeat(10, "rail.ramp");
+    const std::size_t firstHigh = builder.rails.size();
+    repeat(3, "rail.straight");
+    repeat(10, "rail.ramp", "exit", "entry");
+    repeat(1, "rail.straight");
+    repeat(4, "rail.curve_r40");
+    repeat(3, "rail.straight");
+    repeat(4, "rail.curve_r40");
+    repeat(11, "rail.straight");
+    repeat(1, "rail.level_crossing");
+    const auto crossingWest = builder.lastPort("rail.level_crossing", "west");
+    const auto crossingEast = builder.lastPort("rail.level_crossing", "east");
+    repeat(11, "rail.straight");
+    repeat(4, "rail.curve_r40");
+    repeat(3, "rail.straight");
+    repeat(4, "rail.curve_r40");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    const auto *straight = findPiece(catalog, "rail.straight");
+    if (straight == nullptr || !meets(positionPort(straight->ports.front().geometry,
+                                                   builder.rails.rails().front().pose))) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    std::vector<core::InstanceId> bridged;
+    for (std::size_t index = 0; index < 3; ++index) {
+        bridged.push_back(builder.rails.rails()[firstHigh + index].id);
+    }
+    if (!builder.rails.setBridged(bridged, true)) {
+        return std::unexpected(DemoCircuitError::PlacementRejected);
+    }
+
+    // Rue principale vers l'est : rond-point, 6 droites sous le pont, passage à niveau,
+    // 2 droites, carrefour à feux.
+    builder.open = {{-31.0, 0.0}, kMinAltitudePlates, 8, kRoadGauge};
+    repeat(1, "road.roundabout");
+    const auto roundaboutNorth = builder.lastPort("road.roundabout", "west");
+    const auto roundaboutSouth = builder.lastPort("road.roundabout", "east");
+    const auto roundaboutWest = builder.lastPort("road.roundabout", "entry");
+    repeat(6, "road.straight");
+    if (error || !crossingWest || !crossingEast) {
+        return std::unexpected(error.value_or(DemoCircuitError::MissingPiece));
+    }
+    // Traversée du passage à niveau : du port routier rencontré vers le port opposé.
+    if (portsMeet(*crossingEast, builder.open)) {
+        builder.open = *crossingWest;
+    } else if (portsMeet(*crossingWest, builder.open)) {
+        builder.open = *crossingEast;
+    } else {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    repeat(2, "road.straight");
+    repeat(1, "road.cross_lights");
+    const auto crossNorth = builder.lastPort("road.cross_lights", "west");
+    const auto crossSouth = builder.lastPort("road.cross_lights", "east");
+    const auto crossEast = builder.lastPort("road.cross_lights", "exit");
+    if (error || !roundaboutNorth || !roundaboutSouth || !roundaboutWest || !crossEast) {
+        return std::unexpected(error.value_or(DemoCircuitError::MissingPiece));
+    }
+
+    // Arcs nord et sud : du bras du rond-point au bras du carrefour ; le quart de tour R56 côté
+    // rond-point et R40 côté carrefour rattrape leur différence de taille.
+    const auto arch = [&](const RailPort &from, std::string_view join, std::string_view out) {
+        builder.open = from;
+        repeat(6, "road.straight");
+        repeat(4, "road.curve_r56", join, out);
+        repeat(9, "road.straight");
+        repeat(4, "road.curve_r40", join, out);
+        repeat(7, "road.straight");
+    };
+    arch(*roundaboutNorth, "entry", "exit");
+    if (error || !meets(crossNorth)) {
+        return std::unexpected(error.value_or(DemoCircuitError::NotClosed));
+    }
+    arch(*roundaboutSouth, "exit", "entry");
+    if (error || !meets(crossSouth)) {
+        return std::unexpected(error.value_or(DemoCircuitError::NotClosed));
+    }
+
+    // Rocade par le nord, en tournant à gauche : du bras est du carrefour au bras ouest du
+    // rond-point.
+    builder.open = *crossEast;
+    repeat(1, "road.curve", "exit", "entry");
+    repeat(8, "road.straight");
+    repeat(4, "road.curve_r56", "exit", "entry");
+    repeat(14, "road.straight");
+    repeat(4, "road.curve_r56", "exit", "entry");
+    repeat(8, "road.straight");
+    repeat(1, "road.curve", "exit", "entry");
+    if (error || !meets(roundaboutWest)) {
+        return std::unexpected(error.value_or(DemoCircuitError::NotClosed));
+    }
+
+    // Lampadaires le long de la rue principale et des arcs, hors des chaussées.
+    constexpr std::array<std::array<double, 2>, 6> kLamps{
+        {{-15.0, -3.5}, {-1.0, 3.5}, {15.0, -3.5}, {-28.5, -20.0}, {26.5, 20.0}, {0.0, -40.5}}};
+    for (const auto &[x, z] : kLamps) {
+        const RailPose pose{static_cast<std::int64_t>(std::llround(x * kPoseScale)),
+                            static_cast<std::int64_t>(std::llround(z * kPoseScale)),
+                            kMinAltitudePlates, 0};
+        if (!builder.rails.add(core::TypeId{"decor.street_lamp"}, pose)) {
+            return std::unexpected(DemoCircuitError::PlacementRejected);
+        }
+    }
+    return std::move(builder.rails);
+}
+
 } // namespace tinytracks::railway

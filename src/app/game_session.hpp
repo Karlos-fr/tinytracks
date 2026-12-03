@@ -1214,6 +1214,7 @@ private:
                 ? railway::makeConcentricDemoCircuit(catalog)
             : demoLayout_ == railway::DemoLayout::Curves ? railway::makeCurvesDemoCircuit(catalog)
             : demoLayout_ == railway::DemoLayout::Roads  ? railway::makeRoadsDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Town   ? railway::makeTownDemoCircuit(catalog)
                                                          : railway::makeDemoCircuit(catalog);
         if (!showcase) {
             return std::nullopt;

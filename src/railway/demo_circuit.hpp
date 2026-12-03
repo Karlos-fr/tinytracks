@@ -52,6 +52,12 @@ enum class DemoLayout : std::uint8_t {
      *        ovale R40, réservée au développement (P8.A2).
      */
     Roads,
+    /**
+     * @brief Petite ville complète (circuit par défaut) : boucle ferrée fermée qui franchit la
+     *        rue principale sur un pont et la recroise à un passage à niveau, réseau routier sans
+     *        impasse avec rond-point, carrefour à feux, deux arcs et une rocade.
+     */
+    Town,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -239,5 +245,33 @@ makeCurvesDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeRoadsDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit la petite ville de démonstration : un circuit complet et cohérent, voie
+ *        fermée, routes sans impasse, pont ferroviaire au-dessus de la rue principale.
+ *
+ * Voie (70 pièces) : ovale dont les longues lignes vont du nord au sud, en X = -8 et X = 8, de
+ * Z = -25 à 25, et dont chaque extrémité fait un demi-tour de 4 courbes R40, 3 droits et
+ * 4 courbes R40. La ligne ouest, parcourue vers le nord, monte d'un étage par 10 rampes (Z de 23
+ * à 3), passe 3 droits en hauteur pontés au-dessus de la rue principale (Z de 3 à -3, une pile à
+ * chaque about) et redescend par 10 rampes. La ligne est porte en Z = 0 un passage à niveau
+ * entre deux fois 11 droits. Le premier rail, au sud de la ligne ouest, porte la locomotive.
+ *
+ * Routes (aucune extrémité libre) : la rue principale, en Z = 0, va du rond-point (centre
+ * X = -25) au carrefour à feux (centre X = 23) : 6 droites passant sous le pont, le passage à
+ * niveau, 2 droites. Un arc nord relie les bras nord du rond-point et du carrefour (6 droites,
+ * quart de tour de 4 courbes R56, 9 droites en Z = -37, quart de tour de 4 courbes R40,
+ * 7 droites), un arc sud symétrique leurs bras sud. Une rocade relie le bras est du carrefour
+ * au bras ouest du rond-point par le nord : virage, 8 droites en X = 33, quart de tour R56,
+ * 14 droites en Z = -45, quart de tour R56, 8 droites en X = -37, virage. Les deux
+ * quarts de tour R56 compensent la différence de taille entre le rond-point (12 unités) et le
+ * carrefour (8 unités), pour que tout reste sur des droites entières. Six lampadaires bordent la
+ * rue principale et les arcs.
+ * @param catalog Catalogue validé contenant les rails droits, rampes, courbes R40, le passage à
+ *        niveau, les routes, le rond-point, le carrefour à feux et le lampadaire.
+ * @return Liste des pièces raccordées, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeTownDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway
