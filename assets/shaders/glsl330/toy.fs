@@ -150,6 +150,10 @@ vec3 localLights(vec3 p, vec3 n)
         }
         vec3 toLight = uLightPos[i].xyz - p;
         float range = uLightPos[i].w;
+        // Hors de portée : écartée avant la racine carrée (N1.7) ; la contribution serait nulle.
+        if (dot(toLight, toLight) >= range * range) {
+            continue;
+        }
         float d = length(toLight);
         if (d >= range) {
             continue;

@@ -12,8 +12,11 @@
 #pragma once
 
 #include "rendering/instance_data.hpp"
+#include "rendering/toy_look.hpp"
 
 #include <array>
+#include <cstddef>
+#include <span>
 
 /** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
@@ -81,5 +84,16 @@ private:
  */
 [[nodiscard]] BoundingSphere transformSphere(const BoundingSphere &local,
                                              const ColumnMatrix &model) noexcept;
+
+/**
+ * @brief Garde en tête de liste, dans leur ordre, les lumières locales dont la portée atteint le
+ *        volume vu (N1.7) : une lumière dont la sphère de portée est hors du volume n'éclaire
+ *        aucun fragment dessiné, sa contribution dans toy.fs serait nulle.
+ * @param lights Lumières de l'image, réordonnées sur place (les retenues d'abord).
+ * @param volume Volume vu par la passe de scène.
+ * @return Nombre de lumières retenues, en tête de lights.
+ */
+[[nodiscard]] std::size_t keepLightsInView(std::span<LocalLight> lights,
+                                           const ViewVolume &volume) noexcept;
 
 } // namespace tinytracks::rendering

@@ -648,9 +648,10 @@ void ToyPipeline::beginScenePass(Color background) {
     }
     ClearBackground(background);
     BeginMode3D(camera_);
+    // Le volume sert aussi à écarter les lumières locales sans effet visible (N1.7).
+    capturePassVolume();
     uploadSceneUniforms();
     paletteMode_ = -1;
-    capturePassVolume();
     pass_ = Pass::Scene;
 }
 
@@ -697,6 +698,15 @@ void ToyPipeline::capturePassVolume() {
  */
 const ViewVolume &ToyPipeline::passVolume() const noexcept {
     return passVolume_;
+}
+
+/**
+ * @brief Compte les lumières locales écartées hors du cadre depuis le chargement (recettes).
+ * @param none Aucun paramètre.
+ * @return Nombre de lumières retenues par setLocalLights mais non envoyées au shader.
+ */
+std::size_t ToyPipeline::lightsSkipped() const noexcept {
+    return lightsSkipped_;
 }
 
 /**
@@ -758,10 +768,16 @@ void ToyPipeline::uploadSceneUniforms() {
     setVector(shader, toyLocations_.viewDir,
               Vector3Normalize(Vector3Subtract(camera_.position, camera_.target)));
     setColor(shader, toyLocations_.shadowFill, a.shadowFill);
-    // Lumières locales (P8.B2) : position et portée, couleur, axe et cône des projecteurs.
+    // Lumières locales (P8.B2) : position et portée, couleur, axe et cône des projecteurs. Celles
+    // dont la portée n'atteint pas le cadre ne sont pas envoyées (N1.7) : aucun fragment dessiné
+    // ne les reçoit, et les autres gardent leur ordre, donc leur somme exacte.
     std::array<float, kMaxLocalLights * 4> lightPos{};
     std::array<float, kMaxLocalLights * 4> lightColor{};
     std::array<float, kMaxLocalLights * 4> lightSpot{};
+    const std::size_t lightCount =
+        keepLightsInView(std::span<LocalLight>(localLights_.data(), localLightCount_), passVolume_);
+    lightsSkipped_ += localLightCount_ - lightCount;
+    localLightCount_ = lightCount;
     for (std::size_t index = 0; index < localLightCount_; ++index) {
         const auto &light = localLights_[index];
         const std::size_t base = index * 4;

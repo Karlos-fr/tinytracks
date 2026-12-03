@@ -115,4 +115,29 @@ BoundingSphere transformSphere(const BoundingSphere &local, const ColumnMatrix &
     return world;
 }
 
+/**
+ * @brief Garde en tête de liste, dans leur ordre, les lumières dont la portée atteint le volume.
+ * @param lights Lumières de l'image, réordonnées sur place.
+ * @param volume Volume vu par la passe de scène.
+ * @return Nombre de lumières retenues.
+ */
+std::size_t keepLightsInView(std::span<LocalLight> lights, const ViewVolume &volume) noexcept {
+    std::size_t kept = 0;
+    for (std::size_t index = 0; index < lights.size(); ++index) {
+        const auto &light = lights[index];
+        const BoundingSphere reach{static_cast<float>(light.position.x),
+                                   static_cast<float>(light.position.y),
+                                   static_cast<float>(light.position.z), light.range};
+        if (volume.mayContain(reach)) {
+            // Copie stable : l'ordre des lumières retenues, donc celui des sommes du shader, est
+            // conservé.
+            if (kept != index) {
+                lights[kept] = light;
+            }
+            ++kept;
+        }
+    }
+    return kept;
+}
+
 } // namespace tinytracks::rendering

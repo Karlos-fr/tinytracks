@@ -678,6 +678,21 @@ void checkViewVolume() {
     shear[15] = 1.0F;
     require(transformSphere({0.0F, 0.0F, 0.0F, 1.0F}, shear).radius >= 1.618F,
             "sheared sphere stays conservative");
+    // N1.7 : lumières dont la portée n'atteint pas le volume écartées, ordre des autres gardé.
+    std::array<LocalLight, 4> lights{};
+    lights[0].position = {30.0, 0.0, -50.0};
+    lights[0].range = 5.0F;
+    lights[1].position = {0.0, 0.0, -50.0};
+    lights[1].range = 2.0F;
+    lights[2].position = {12.0, 0.0, -50.0};
+    lights[2].range = 3.0F;
+    lights[3].position = {-3.0, 1.0, -40.0};
+    lights[3].range = 1.0F;
+    const auto kept = keepLightsInView(lights, volume);
+    require(kept == 3 && near(lights[0].position.x, 0.0) && near(lights[1].position.x, 12.0) &&
+                near(lights[2].position.x, -3.0),
+            "lights reaching the view kept in order, the others dropped");
+    require(keepLightsInView(lights, ViewVolume{}) == lights.size(), "unbounded volume keeps all");
 }
 
 /**

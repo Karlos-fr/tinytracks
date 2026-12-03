@@ -315,6 +315,13 @@ public:
     [[nodiscard]] std::size_t modelsCulled() const noexcept;
 
     /**
+     * @brief Compte les lumières locales écartées hors du cadre depuis le chargement (N1.7).
+     * @param none Aucun paramètre.
+     * @return Nombre de lumières retenues par setLocalLights mais non envoyées au shader.
+     */
+    [[nodiscard]] std::size_t lightsSkipped() const noexcept;
+
+    /**
      * @brief Active ou non le cache de la carte d'ombre (N1.6, recettes de comparaison) ; actif
      *        par défaut. La carte de l'image précédente est réutilisée telle quelle si les mêmes
      *        objets sont aux mêmes places, vus du même soleil et avec le même cadrage ; sinon
@@ -770,6 +777,8 @@ private:
     ViewVolume passVolume_;
     /** @brief Dessins de modèles écartés hors du volume depuis le chargement. */
     std::size_t modelsCulled_{};
+    /** @brief Lumières locales écartées hors du cadre depuis le chargement (N1.7). */
+    std::size_t lightsSkipped_{};
     /** @brief Vrai si le cache de la carte d'ombre est autorisé. */
     bool shadowCaching_{true};
     /** @brief Vrai si la carte d'ombre correspond à cachedShadow_. */

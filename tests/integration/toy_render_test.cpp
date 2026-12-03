@@ -245,6 +245,7 @@ int main(int argc, char **argv) {
     tinytracks::rendering::ResourceCache cache(loader);
     tinytracks::rendering::ToyPipeline pipeline;
     using tinytracks::rendering::AmbiencePreset;
+    using tinytracks::rendering::LocalLight;
     using tinytracks::rendering::RenderQuality;
     try {
         InitWindow(800, 450, "TinyTracks P5.A");
@@ -352,6 +353,26 @@ int main(int argc, char **argv) {
         pipeline.setShadowCaching(true);
         require(cached.hash == uncached.hash && cached.hash != palette.hash,
                 "redrawn shadow map equals an uncached one");
+
+        // N1.7 : une lumière locale dont la portée n'atteint pas le cadre n'est pas envoyée au
+        // shader, et l'image est la même qu'avec la seule lumière visible.
+        LocalLight lamp;
+        lamp.position = {1.0, 1.2, 0.5};
+        lamp.range = 3.0F;
+        lamp.color = {1.2F, 0.9F, 0.5F};
+        LocalLight distant = lamp;
+        distant.position = {200.0, 1.2, -200.0};
+        const std::array<LocalLight, 1> visibleOnly{lamp};
+        pipeline.setLocalLights(visibleOnly);
+        const auto lit1 = renderScene(pipeline, models, 800, 450, true, output / "lamp.png");
+        const auto skippedBefore = pipeline.lightsSkipped();
+        const std::array<LocalLight, 2> withDistant{distant, lamp};
+        pipeline.setLocalLights(withDistant);
+        const auto lit2 = renderScene(pipeline, models, 800, 450, true, output / "lamp-far.png");
+        pipeline.setLocalLights({});
+        require(pipeline.lightsSkipped() == skippedBefore + 1 && lit1.hash == lit2.hash &&
+                    lit1.hash != palette.hash,
+                "light out of view skipped, same pixels");
 
         reportEmbeddedVariants(assets / "shaders");
         pipeline.release();

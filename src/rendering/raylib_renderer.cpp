@@ -979,14 +979,15 @@ void RaylibRenderer::updateFrameStatistics() {
         TraceLog(LOG_INFO,
                  "TinyTracks: %d images en %.2f s, moyenne %.3f ms (min %.3f, max %.3f), %dx%d, "
                  "qualite %d, MSAA %d, ombres %d, instances %llu, modeles ecartes %llu, "
-                 "ombre reprise %llu",
+                 "ombre reprise %llu, lumieres ecartees %llu",
                  statsFrames_, statsSeconds_, 1000.0 * statsSeconds_ / statsFrames_,
                  1000.0 * statsShortest_, 1000.0 * statsLongest_, GetRenderWidth(),
                  GetRenderHeight(), static_cast<int>(renderSettings_.quality),
                  pipeline_.activeMsaaSamples(), pipeline_.shadowMapSize(),
                  static_cast<unsigned long long>(pipeline_.instancesDrawn()),
                  static_cast<unsigned long long>(pipeline_.modelsCulled()),
-                 static_cast<unsigned long long>(pipeline_.shadowReuses()));
+                 static_cast<unsigned long long>(pipeline_.shadowReuses()),
+                 static_cast<unsigned long long>(pipeline_.lightsSkipped()));
         statsSeconds_ = 0.0;
         statsFrames_ = 0;
     }
