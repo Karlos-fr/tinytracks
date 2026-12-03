@@ -7,6 +7,7 @@
     "ui.toolbar.undo": "Annuler ({key})",
     "ui.toolbar.redo": "Rétablir ({key})",
     "ui.toolbar.bridge": "Pont / viaduc (rails en hauteur sélectionnés)",
+    "ui.toolbar.car": "Voitures : clic sur une route pour en ajouter une, sur une voiture pour la retirer",
     "ui.garland.auto": "Guirlande : tous les effets",
     "ui.garland.rainbow": "Guirlande : arc-en-ciel",
     "ui.garland.chase": "Guirlande : chenillard",

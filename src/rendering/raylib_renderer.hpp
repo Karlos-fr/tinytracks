@@ -187,7 +187,8 @@ private:
                          const railway::CatalogPiece &piece);
 
     /**
-     * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté.
+     * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté ; puis
+     *        les voitures des routes (P8.A3), facultatives.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
      * @return Vrai si les trois modèles sont chargés ; sinon le cache ferroviaire est libéré.
      */

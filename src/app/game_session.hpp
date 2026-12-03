@@ -20,6 +20,7 @@
 #include "settings/settings.hpp"
 #include "settings/settings_store.hpp"
 #include "simulation/simulation.hpp"
+#include "simulation/traffic.hpp"
 #include "ui/options_menu.hpp"
 #include "ui/speedometer.hpp"
 #include "ui/theme.hpp"
@@ -182,6 +183,8 @@ public:
         startSettings();
         circuitStore_ = world::CircuitStore{services_.storage.get()};
         pendingCircuit_.reset();
+        traffic_ = {};
+        carMode_ = false;
         garlands_.clear();
         camera_ = {};
         editor_.clear();
@@ -286,11 +289,11 @@ public:
             actions.pointer = kNowhere;
         }
         const bool hasSelection = !editor_.selection().empty();
-        const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
-                                               !editor_.clipboard().empty(), editor_.pasting(),
-                                               hasSelection && editor_.bridgeAvailable(),
-                                               hasSelection, editor_.canUndo(), editor_.canRedo()},
-                                              actions, viewport, seconds);
+        const auto controls = toolbar_.update(
+            {editor_.activePiece(), hasSelection, hasSelection, !editor_.clipboard().empty(),
+             editor_.pasting(), hasSelection && editor_.bridgeAvailable(), hasSelection,
+             editor_.canUndo(), editor_.canRedo(), carMode_},
+            actions, viewport, seconds);
         if (!modal) {
             if (actions.recenter) {
                 camera_.recenter();
@@ -755,6 +758,7 @@ private:
         // Durée écoulée depuis l'image précédente, pour le mouvement des lisses.
         const double crossingSeconds = std::max(0.0, animationSeconds_ - barrierClock_);
         barrierClock_ = animationSeconds_;
+        frameSeconds_ = crossingSeconds;
         std::vector<core::Vec3> vehicles;
         for (std::size_t index = 0; index < vehicleCount_; ++index) {
             vehicles.push_back({vehicles_[index].x, vehicles_[index].y, vehicles_[index].z});
@@ -823,6 +827,34 @@ private:
                 {static_cast<float>(lamp.position.x), static_cast<float>(lamp.position.y),
                  static_cast<float>(lamp.position.z), channel(rgb[0]), channel(rgb[1]),
                  channel(rgb[2]), on ? 1.0F : 0.0F, rendering::kTrafficLampRadius});
+        }
+    }
+
+    /**
+     * @brief Fait circuler les voitures (P8.A3) : graphe reconstruit si les routes ont changé,
+     *        trafic automatique complété, pas de conduite avec les feux et les barrières de
+     *        l'image, puis vues à dessiner.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateTraffic() {
+        if (traffic_.sync(editor_.catalog(), editor_.rails())) {
+            static_cast<void>(traffic_.populate());
+        }
+        std::vector<core::InstanceId> closed;
+        for (const auto &[id, closure] : barrierClosure_) {
+            if (closure > 0.0) {
+                closed.push_back(core::InstanceId{id});
+            }
+        }
+        traffic_.step(frameSeconds_, animationSeconds_, closed);
+        carViews_.clear();
+        for (const auto &car : traffic_.views()) {
+            const auto &model = simulation::kCarModels[car.model];
+            carViews_.push_back({model.body, model.trim, static_cast<float>(car.x),
+                                 static_cast<float>(car.y), static_cast<float>(car.z),
+                                 static_cast<float>(car.yaw), car.color[0], car.color[1],
+                                 car.color[2]});
         }
     }
 
@@ -1082,6 +1114,8 @@ private:
             return "ui.toolbar.delete";
         case ui::ToolKind::Bridge:
             return "ui.toolbar.bridge";
+        case ui::ToolKind::Car:
+            return "ui.toolbar.car";
         case ui::ToolKind::Copy:
             return "ui.toolbar.copy";
         case ui::ToolKind::Paste:
@@ -1103,6 +1137,17 @@ private:
      */
     bool applyEditorControls(const ui::ToolbarActions &controls,
                              const platform::InputActions &actions, core::Viewport viewport) {
+        // Mode voitures (P8.A3) : exclusif de la pose de pièces et du collage.
+        if (controls.car) {
+            carMode_ = !carMode_;
+            if (carMode_) {
+                editor_.releasePiece();
+                editor_.cancelPaste();
+            }
+        }
+        if (controls.piece || (controls.toggled && !toolbar_.isOpen())) {
+            carMode_ = false;
+        }
         // Recliquer sur la pièce tenue, ou replier la barre d'outils, repose la pièce en main.
         if (controls.piece) {
             if (editor_.activePiece() == *controls.piece) {
@@ -1182,6 +1227,14 @@ private:
                     editor_.updateMoveAlong(*target);
                 }
                 finishPaste();
+            } else if (actions.tap && carMode_) {
+                // Clic sur une voiture : elle est retirée ; sur une route : une voiture s'ajoute.
+                const auto target = camera_.pickRay(actions.pointer, viewport);
+                const auto ground =
+                    target ? core::pointAtHeight(*target, simulation::kRoadSurface) : std::nullopt;
+                if (ground && !traffic_.removeCarAt(ground->x, ground->z)) {
+                    static_cast<void>(traffic_.addCarAt(ground->x, ground->z));
+                }
             } else if (actions.tap && !actions.fine && leverCommandAvailable() &&
                        toggleLeverAt(actions.pointer, viewport)) {
                 // Clic bref sur un levier : l'aiguillage bascule au lieu d'être sélectionné. Le
@@ -2149,6 +2202,7 @@ private:
     void draw(double interpolation) {
         updateTrainView();
         updateBulbViews();
+        updateTraffic();
         updateSupportViews();
         const auto &view = toolbar_.view();
         updateTooltipText(view);
@@ -2213,7 +2267,8 @@ private:
                         liftDecks_,
                         bridgeHints_,
                         bulbViews_,
-                        barrierViews_});
+                        barrierViews_,
+                        carViews_});
     }
 
     /**
@@ -2357,6 +2412,7 @@ private:
                 action = settings::Action::Redo;
                 break;
             case ui::ToolKind::Bridge:
+            case ui::ToolKind::Car:
             case ui::ToolKind::Piece:
                 break;
             }
@@ -2509,6 +2565,14 @@ private:
     double barrierClock_{};
     /** @brief Lisses des passages à niveau de l'image, transmises au renderer. */
     std::vector<rendering::BarrierView> barrierViews_;
+    /** @brief Durée d'animation écoulée depuis l'image précédente, en secondes. */
+    double frameSeconds_{};
+    /** @brief Circulation des voitures sur les routes (P8.A3). */
+    simulation::Traffic traffic_;
+    /** @brief Vrai si le mode voitures est actif : un clic ajoute ou retire une voiture. */
+    bool carMode_{};
+    /** @brief Voitures de l'image, transmises au renderer. */
+    std::vector<rendering::CarDraw> carViews_;
     /** @brief Vrai si des réglages modifiés attendent d'être écrits. */
     bool settingsDirty_{};
     /** @brief Réglages de rendu transmis en dernier au renderer, ou absence. */

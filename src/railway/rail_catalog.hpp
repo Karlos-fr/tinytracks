@@ -124,6 +124,42 @@ struct TrafficHead {
     std::array<std::array<double, 3>, 3> lamps{};
 };
 
+/** @brief Règle de la ligne d'arrêt d'un trajet de voiture (P8.A3). */
+enum class LaneControl : std::uint8_t {
+    /** @brief Pas de règle : la ligne ne sert qu'à réserver le croisement. */
+    None,
+    /** @brief Feu tricolore de l'axe du trajet. */
+    Light,
+    /** @brief Stop : arrêt complet, puis passage si le croisement est libre. */
+    Stop,
+    /** @brief Cédez-le-passage : passage si le croisement est libre. */
+    Yield,
+    /** @brief Passage à niveau : arrêt tant que les barrières ne sont pas levées. */
+    Crossing,
+};
+
+/**
+ * @brief Trajet d'une voiture sur une route (P8.A3) : milieu de la voie de droite, d'un port à
+ *        un autre, avec sa ligne d'arrêt éventuelle.
+ */
+struct RoadLane {
+    /** @brief Port d'entrée du trajet. */
+    std::string from;
+    /** @brief Port de sortie du trajet. */
+    std::string to;
+    /** @brief Points locaux (X, Z) du trajet, espacés d'au plus kMaxLaneStep. */
+    std::vector<RailPoint> points;
+    /**
+     * @brief Distance de la ligne d'arrêt depuis le départ, en unités, ou valeur négative sans
+     *        ligne ; au-delà, la voiture est dans le croisement.
+     */
+    double gate{-1.0};
+    /** @brief Règle de la ligne d'arrêt. */
+    LaneControl control{LaneControl::None};
+    /** @brief Axe du feu tricolore pour la règle Light, 0 ou 1. */
+    unsigned axis{};
+};
+
 /** @brief Lisse de demi-barrière d'un passage à niveau (P8.A2), dessinée et animée par le jeu. */
 struct CrossingBarrier {
     /** @brief Axe de rotation local (X, Y, Z) au poteau, en unités, Y vers le haut. */
@@ -182,6 +218,8 @@ struct CatalogPiece {
      *        qui s'allument en alternance ; vide sinon.
      */
     std::vector<std::array<double, 3>> warningLights;
+    /** @brief Trajets des voitures d'une route ou d'un passage à niveau (P8.A3) ; vide sinon. */
+    std::vector<RoadLane> lanes;
 };
 
 /** @brief Nombre maximal d'ampoules d'un décor lumineux. */
@@ -217,6 +255,112 @@ inline constexpr double kMaxLampHeight{8.0};
  */
 [[nodiscard]] inline bool isRoad(const CatalogPiece &piece) noexcept {
     return piece.family == "road";
+}
+
+/** @brief Distance de l'axe de la chaussée au milieu de la voie de droite, en unités. */
+inline constexpr double kLaneOffset{1.0};
+/** @brief Écart maximal entre deux points d'un trajet de voiture, en unités. */
+inline constexpr double kMaxLaneStep{0.3};
+/** @brief Nombre maximal de points d'un trajet de voiture. */
+inline constexpr std::size_t kMaxLanePoints{1024};
+
+/**
+ * @brief Situe le milieu de la voie de droite à un port : à droite de la marche, qui entre dans
+ *        la pièce ou en sort.
+ * @param port Port local de la pièce.
+ * @param inward Vrai pour la voie qui entre dans la pièce, faux pour celle qui en sort.
+ * @return Point local (X, Z).
+ */
+[[nodiscard]] inline RailPoint laneEndpoint(const RailPort &port, bool inward) noexcept {
+    const double angle = port.heading * std::numbers::pi / 16.0;
+    const double sign = inward ? -1.0 : 1.0;
+    const double dx = sign * std::sin(angle);
+    const double dz = -sign * std::cos(angle);
+    // À droite de la direction (dx, dz) : (-dz, dx).
+    return {port.point.x - dz * kLaneOffset, port.point.z + dx * kLaneOffset};
+}
+
+/**
+ * @brief Lit et contrôle les trajets des voitures d'une route ou d'un passage à niveau (P8.A3).
+ * @param piece Pièce dont les ports sont lus ; complétée sur place.
+ * @param source Objet JSON de la pièce.
+ * @param lights Vrai si la pièce porte des feux tricolores (règle Light permise).
+ * @param simple Vrai pour une droite ou un virage, dont les trajets n'ont pas de ligne d'arrêt.
+ * @return Aucun (void).
+ * @throws std::invalid_argument Si un trajet est incohérent.
+ */
+inline void readLanes(CatalogPiece &piece, const nlohmann::json &source, bool lights, bool simple) {
+    const auto fail = [](const char *reason) -> void { throw std::invalid_argument(reason); };
+    const auto &rawLanes = source.at("lanes");
+    if (!rawLanes.is_array() || rawLanes.empty() || rawLanes.size() > 64) {
+        fail("Invalid lanes");
+    }
+    const auto findPort = [&piece](const std::string &id) -> const CatalogPort * {
+        const auto found = std::ranges::find(piece.ports, id, &CatalogPort::id);
+        return found == piece.ports.end() ? nullptr : &*found;
+    };
+    for (const auto &raw : rawLanes) {
+        RoadLane lane;
+        lane.from = raw.at("from").get<std::string>();
+        lane.to = raw.at("to").get<std::string>();
+        const auto *from = findPort(lane.from);
+        const auto *to = findPort(lane.to);
+        const auto &rawPoints = raw.at("points");
+        if (from == nullptr || to == nullptr || from == to || !rawPoints.is_array() ||
+            rawPoints.size() < 2 || rawPoints.size() > kMaxLanePoints) {
+            fail("Invalid lane ports or points");
+        }
+        double length = 0.0;
+        for (const auto &coords : rawPoints) {
+            if (!coords.is_array() || coords.size() != 2) {
+                fail("Invalid lane point");
+            }
+            const RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
+            if (!bounded(point, kLocalLimit)) {
+                fail("Invalid lane point");
+            }
+            if (!lane.points.empty()) {
+                const double step =
+                    std::hypot(point.x - lane.points.back().x, point.z - lane.points.back().z);
+                if (step <= 0.0 || step > kMaxLaneStep) {
+                    fail("Discontinuous lane");
+                }
+                length += step;
+            }
+            lane.points.push_back(point);
+        }
+        const auto start = laneEndpoint(from->geometry, true);
+        const auto end = laneEndpoint(to->geometry, false);
+        if (std::hypot(lane.points.front().x - start.x, lane.points.front().z - start.z) > 1e-5 ||
+            std::hypot(lane.points.back().x - end.x, lane.points.back().z - end.z) > 1e-5) {
+            fail("Lane off the right-hand lane");
+        }
+        const auto control = raw.at("control").get<std::string>();
+        constexpr std::array<std::string_view, 5> kControls{"none", "light", "stop", "yield",
+                                                            "crossing"};
+        const auto found = std::ranges::find(kControls, control);
+        if (found == kControls.end()) {
+            fail("Unknown lane control");
+        }
+        lane.control = static_cast<LaneControl>(found - kControls.begin());
+        if (raw.contains("gate")) {
+            lane.gate = raw.at("gate").get<double>();
+            if (simple || !std::isfinite(lane.gate) || lane.gate <= 0.0 || lane.gate >= length) {
+                fail("Invalid lane gate");
+            }
+        } else if (!simple) {
+            fail("Junction lane without gate");
+        }
+        if (lane.control == LaneControl::Light) {
+            lane.axis = raw.at("axis").get<unsigned>();
+            if (!lights || lane.axis > 1) {
+                fail("Invalid lane light axis");
+            }
+        } else if (raw.contains("axis")) {
+            fail("Lane axis without light");
+        }
+        piece.lanes.push_back(std::move(lane));
+    }
 }
 
 /** @brief Nombre maximal de feux clignotants d'un passage à niveau. */
@@ -355,6 +499,8 @@ inline void readRoadPiece(CatalogPiece &piece, const nlohmann::json &source) {
         }
         piece.ports.push_back({id, {point, 0, heading, kRoadGauge}});
     }
+    const auto shape = geometry.at("shape").get<std::string>();
+    readLanes(piece, source, shape == "cross", shape == "straight" || shape == "curve");
     const bool lights = geometry.at("shape").get<std::string>() == "cross";
     if (!lights) {
         if (source.contains("traffic_lights")) {
@@ -689,6 +835,7 @@ inline void readLevelCrossing(CatalogPiece &piece, const nlohmann::json &source,
     }
     piece.routes.push_back({rawRoute.at("id").get<std::string>(), "entry", "exit", "always"});
     completeRoutes(piece, geometry);
+    readLanes(piece, source, false, false);
     const auto &rawBarriers = source.at("barriers");
     if (!rawBarriers.is_array() || rawBarriers.size() != 2) {
         fail("A level crossing has two barriers");
@@ -795,6 +942,9 @@ inline void readLevelCrossing(CatalogPiece &piece, const nlohmann::json &source,
             readRoadPiece(piece, source);
             catalog.pieces.push_back(std::move(piece));
             continue;
+        }
+        if (!levelCrossing && source.contains("lanes")) {
+            fail("Lanes are reserved to roads");
         }
         if (!levelCrossing && (source.contains("barriers") || source.contains("warning_lights"))) {
             fail("Barriers are reserved to level crossings");

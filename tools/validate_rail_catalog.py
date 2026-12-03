@@ -21,6 +21,14 @@ MAX_LAMP_HEIGHT = 8
 """Hauteur maximale d'une lampe de feu tricolore ou d'un feu clignotant, en unités."""
 MAX_WARNING_LIGHTS = 8
 """Nombre maximal de feux clignotants d'un passage à niveau."""
+LANE_OFFSET = 1
+"""Distance de l'axe de la chaussée au milieu de la voie de droite (P8.A3)."""
+MAX_LANE_STEP = 0.3
+"""Écart maximal entre deux points d'un trajet de voiture."""
+MAX_LANE_POINTS = 1024
+"""Nombre maximal de points d'un trajet de voiture."""
+LANE_CONTROLS = ("none", "light", "stop", "yield", "crossing")
+"""Règles d'une ligne d'arrêt de trajet."""
 PATH = re.compile(r"^assets/(models|thumbnails)/[a-z0-9_\-]+\.(glb|png)$")
 MOBILE = {"blade_direct", "blade_diverging", "throwbar", "lever"}
 # Relief (P6.C) : altitudes en plaques de 0,05 unité, un étage de 40 plaques au plus par pièce,
@@ -143,6 +151,10 @@ def validate(data):
             validate_decor(piece, name)
             continue
         require("lights" not in piece, f"{name} : lumières réservées aux décors")
+        if family in ("road", "level_crossing"):
+            validate_lanes(piece, name)
+        else:
+            require("lanes" not in piece, f"{name} : trajets réservés aux routes")
         if family == "road":
             validate_road(piece, name)
             continue
@@ -337,6 +349,53 @@ def validate_road(piece, name):
                     f"{name} : lampe invalide")
         # Rouge en haut, orange au milieu, vert en bas.
         require(lamps[0][1] > lamps[1][1] > lamps[2][1], f"{name} : ordre des lampes")
+
+
+def validate_lanes(piece, name):
+    """Contrôle les trajets des voitures (P8.A3) : de port à port, au milieu de la voie de
+    droite à chaque bout, continus, ligne d'arrêt sur le trajet, feu d'un axe au carrefour."""
+    ports = {p.get("id"): p for p in piece.get("ports", [])}
+    lanes = piece.get("lanes")
+    require(type(lanes) is list and lanes, f"{name} : trajets absents")
+    shape = piece.get("geometry", {}).get("shape")
+    for lane in lanes:
+        require(type(lane) is dict and set(lane) <= {"from", "to", "points", "control", "gate", "axis"},
+                f"{name} : trajet invalide")
+        source, target = ports.get(lane.get("from")), ports.get(lane.get("to"))
+        require(source is not None and target is not None and source is not target,
+                f"{name} : ports du trajet")
+        points = lane.get("points")
+        require(type(points) is list and 2 <= len(points) <= MAX_LANE_POINTS,
+                f"{name} : points du trajet")
+        for vertex in points:
+            point(vertex, name)
+        length = 0.0
+        for a, b in zip(points, points[1:]):
+            step = math.dist(a, b)
+            require(0 < step <= MAX_LANE_STEP, f"{name} : trajet discontinu")
+            length += step
+
+        def lane_point(port, inward):
+            angle = port["heading"] * math.pi / 16
+            d = (math.sin(angle), -math.cos(angle))
+            if inward:
+                d = (-d[0], -d[1])
+            return [port["point"][0] - d[1] * LANE_OFFSET, port["point"][1] + d[0] * LANE_OFFSET]
+
+        require(math.dist(points[0], lane_point(source, True)) < 1e-5 and
+                math.dist(points[-1], lane_point(target, False)) < 1e-5,
+                f"{name} : trajet hors de la voie de droite")
+        control = lane.get("control")
+        require(control in LANE_CONTROLS, f"{name} : règle de trajet inconnue")
+        gate = lane.get("gate")
+        # Seuls les trajets des droites et des virages n'ont pas de ligne d'arrêt.
+        require((gate is None) == (shape in ("straight", "curve")),
+                f"{name} : ligne d'arrêt incohérente")
+        require(gate is None or (type(gate) in (int, float) and 0 < gate < length),
+                f"{name} : ligne d'arrêt hors du trajet")
+        require(("axis" in lane) == (control == "light") and
+                (control != "light" or (lane["axis"] in (0, 1) and shape == "cross")),
+                f"{name} : axe de feu invalide")
 
 
 def lamp_point(value, name):

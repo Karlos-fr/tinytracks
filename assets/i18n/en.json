@@ -7,6 +7,7 @@
     "ui.toolbar.undo": "Undo ({key})",
     "ui.toolbar.redo": "Redo ({key})",
     "ui.toolbar.bridge": "Bridge / viaduct (selected raised track)",
+    "ui.toolbar.car": "Cars: click a road to add one, click a car to remove it",
     "ui.garland.auto": "Lights: all effects",
     "ui.garland.rainbow": "Lights: rainbow",
     "ui.garland.chase": "Lights: chase",

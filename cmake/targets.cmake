@@ -70,6 +70,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_file.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/traffic.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp")
@@ -284,6 +285,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_road_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_road_tests)
     add_test(NAME tinytracks_road_tests COMMAND tinytracks_road_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Voitures (P8.A3) : graphe des trajets, conduite, feux, stop, cédez, barrières, trafic.
+    add_executable(tinytracks_traffic_tests "${PROJECT_SOURCE_DIR}/tests/unit/traffic_test.cpp")
+    target_link_libraries(tinytracks_traffic_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_traffic_tests)
+    add_test(NAME tinytracks_traffic_tests COMMAND tinytracks_traffic_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Fichier de circuit (P7.A) : écriture, lecture stricte, refus typés et restauration.

@@ -125,6 +125,17 @@ def main():
                                                          name_key="road.level_crossing"),
         lambda d: d["pieces"][0].update(
             barriers=copy.deepcopy(road(d, "rail.level_crossing")["barriers"])),
+        # Trajets des voitures (P8.A3) : absents, port inconnu, départ hors de la voie de droite,
+        # trou, règle inconnue, feu sans axe ou hors carrefour, ligne hors du trajet, sur un rail.
+        lambda d: road(d, "road.straight").pop("lanes"),
+        lambda d: road(d, "road.straight")["lanes"][0].update(to="west"),
+        lambda d: road(d, "road.straight")["lanes"][0]["points"][0].__setitem__(0, -1.0),
+        lambda d: road(d, "road.straight")["lanes"][0]["points"].pop(5),
+        lambda d: road(d, "road.tee_stop")["lanes"][0].update(control="honk"),
+        lambda d: road(d, "road.cross_lights")["lanes"][0].pop("axis"),
+        lambda d: road(d, "road.tee_stop")["lanes"][0].update(control="light", axis=0),
+        lambda d: road(d, "road.tee_stop")["lanes"][4].update(gate=99.0),
+        lambda d: d["pieces"][0].update(lanes=copy.deepcopy(road(d, "road.straight")["lanes"])),
     ]
     for index, mutate in enumerate(cases):
         sample = copy.deepcopy(data)

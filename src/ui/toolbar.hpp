@@ -128,16 +128,18 @@ inline constexpr std::size_t kRotateTile{kPieceTileCount};
 inline constexpr std::size_t kDeleteTile{kPieceTileCount + 1};
 /** @brief Index de la tuile « Pont / viaduc » (P6.F), après Supprimer. */
 inline constexpr std::size_t kBridgeTile{kPieceTileCount + 2};
+/** @brief Index de la tuile « Voitures » (P8.A3), après Pont / viaduc. */
+inline constexpr std::size_t kCarTile{kPieceTileCount + 3};
 /** @brief Index de la tuile « Copier », après le second séparateur. */
-inline constexpr std::size_t kCopyTile{kPieceTileCount + 3};
+inline constexpr std::size_t kCopyTile{kPieceTileCount + 4};
 /** @brief Index de la tuile « Coller ». */
-inline constexpr std::size_t kPasteTile{kPieceTileCount + 4};
+inline constexpr std::size_t kPasteTile{kPieceTileCount + 5};
 /** @brief Index de la tuile « Annuler » (P7.B), après Coller. */
-inline constexpr std::size_t kUndoTile{kPieceTileCount + 5};
+inline constexpr std::size_t kUndoTile{kPieceTileCount + 6};
 /** @brief Index de la tuile « Rétablir » (P7.B), dernière tuile. */
-inline constexpr std::size_t kRedoTile{kPieceTileCount + 6};
+inline constexpr std::size_t kRedoTile{kPieceTileCount + 7};
 /** @brief Nombre total de tuiles de la barre. */
-inline constexpr std::size_t kToolTileCount{kPieceTileCount + 7};
+inline constexpr std::size_t kToolTileCount{kPieceTileCount + 8};
 
 /** @brief Nature d'une tuile de la barre d'outils. */
 enum class ToolKind : std::uint8_t {
@@ -149,6 +151,11 @@ enum class ToolKind : std::uint8_t {
     Delete,
     /** @brief Commande pont ou viaduc sur les rails en hauteur sélectionnés. */
     Bridge,
+    /**
+     * @brief Mode voitures (P8.A3) : un clic sur une route ajoute une voiture, sur une voiture la
+     *        retire.
+     */
+    Car,
     /** @brief Copie de la sélection dans le presse-papiers. */
     Copy,
     /** @brief Collage du presse-papiers en fantôme sous le pointeur. */
@@ -163,7 +170,7 @@ enum class ToolKind : std::uint8_t {
  * @brief Donne la nature d'une tuile d'après sa position dans la barre.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
  * @return Pièce pour les kPieceTileCount premières, puis Tourner, Supprimer, Pont / viaduc,
- *         Copier, Coller, Annuler et Rétablir.
+ *         Voitures, Copier, Coller, Annuler et Rétablir.
  */
 [[nodiscard]] constexpr ToolKind toolKind(std::size_t tile) noexcept {
     if (tile < kPieceTileCount) {
@@ -176,6 +183,8 @@ enum class ToolKind : std::uint8_t {
         return ToolKind::Delete;
     case kBridgeTile:
         return ToolKind::Bridge;
+    case kCarTile:
+        return ToolKind::Car;
     case kCopyTile:
         return ToolKind::Copy;
     case kUndoTile:
@@ -258,6 +267,8 @@ struct ToolbarLayout {
     x += tile + gap;
     layout.tiles[kBridgeTile] = {x, tileY, tile, tile};
     x += tile + gap;
+    layout.tiles[kCarTile] = {x, tileY, tile, tile};
+    x += tile + gap;
     layout.clipboardSeparator = {x, margin + height * 0.25, theme::kSeparatorWidth * scale,
                                  height * 0.5};
     x += layout.clipboardSeparator.width + gap;
@@ -335,6 +346,8 @@ struct ToolbarContext {
     bool undoEnabled{};
     /** @brief Vrai si une modification annulée peut être rétablie. */
     bool redoEnabled{};
+    /** @brief Vrai si le mode voitures est actif (tuile Voitures entourée de miel). */
+    bool carActive{};
 };
 
 /**
@@ -361,6 +374,7 @@ struct ToolbarContext {
         return context.redoEnabled;
     case ToolKind::Piece:
     case ToolKind::Rotate:
+    case ToolKind::Car:
         break;
     }
     return true;
@@ -391,6 +405,8 @@ struct ToolbarActions {
      *        d'une sélection inéligible (le refus est alors expliqué) ; jamais sans sélection.
      */
     bool bridge{};
+    /** @brief Bascule du mode voitures demandée. */
+    bool car{};
 };
 
 /** @brief Élément dont l'info-bulle est affichée. */
@@ -886,6 +902,9 @@ private:
         case ToolKind::Bridge:
             result.bridge = context.bridgeEnabled || context.bridgeExplains;
             break;
+        case ToolKind::Car:
+            result.car = true;
+            break;
         case ToolKind::Paste:
             result.paste = toolEnabled(hit.tile, context);
             break;
@@ -994,7 +1013,8 @@ private:
             const bool piece = toolKind(index) == ToolKind::Piece;
             const bool active = (piece && context.activePiece &&
                                  kPieceGroups[index].contains(*context.activePiece)) ||
-                                (index == kPasteTile && context.pasteActive);
+                                (index == kPasteTile && context.pasteActive) ||
+                                (index == kCarTile && context.carActive);
             tile.bounds = layout.tiles[index];
             tile.kind = toolKind(index);
             tile.hovered = hovered_ == Hit{HitKind::Tile, index};

@@ -169,6 +169,28 @@ struct BulbView {
     float radius{kBulbRadius};
 };
 
+/** @brief Voiture jouet à dessiner (P8.A3) : carrosserie teintée et détails. */
+struct CarDraw {
+    /** @brief Identifiant de la carrosserie dans le cache. */
+    std::string_view body;
+    /** @brief Identifiant des détails non teintés dans le cache. */
+    std::string_view trim;
+    /** @brief Abscisse monde du centre. */
+    float x{};
+    /** @brief Hauteur monde des roues. */
+    float y{};
+    /** @brief Ordonnée monde (Z) du centre. */
+    float z{};
+    /** @brief Cap en radians, horaire vu de dessus depuis -Z. */
+    float yaw{};
+    /** @brief Teinte rouge de la carrosserie. */
+    std::uint8_t red{255};
+    /** @brief Teinte verte de la carrosserie. */
+    std::uint8_t green{255};
+    /** @brief Teinte bleue de la carrosserie. */
+    std::uint8_t blue{255};
+};
+
 /** @brief Données en lecture seule nécessaires à une image du socle. */
 struct RenderFrame {
     /** @brief Scène à présenter pour cette session. */
@@ -315,6 +337,8 @@ struct RenderFrame {
     std::span<const BulbView> bulbs;
     /** @brief Lisses des barrières des passages à niveau posés. */
     std::span<const BarrierView> barriers;
+    /** @brief Voitures en circulation sur les routes. */
+    std::span<const CarDraw> cars;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

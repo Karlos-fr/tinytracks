@@ -10,6 +10,7 @@
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
 #include "rendering/shadow_fit.hpp"
+#include "simulation/traffic.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
 
@@ -871,6 +872,33 @@ void drawRollingStock(const tinytracks::rendering::RenderFrame &frame,
 }
 
 /**
+ * @brief Dessine les voitures : carrosserie teintée de la couleur de chaque voiture, puis ses
+ *        détails sans teinte ; un modèle absent est ignoré.
+ * @param frame Image contenant les voitures.
+ * @param models Cache contenant les modèles des voitures.
+ * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
+ * @return Aucun (void).
+ */
+void drawCars(const tinytracks::rendering::RenderFrame &frame,
+              const tinytracks::rendering::ResourceCache &models,
+              tinytracks::rendering::ToyPipeline &painter) {
+    for (const auto &car : frame.cars) {
+        const float yawDegrees = -static_cast<float>(car.yaw * 180.0 / std::numbers::pi);
+        const Matrix transform = placement({car.x, car.y, car.z}, yawDegrees, {1.0F, 1.0F, 1.0F});
+        for (const auto &[id, tint] :
+             {std::pair{car.body, Color{car.red, car.green, car.blue, 255}},
+              std::pair{car.trim, WHITE}}) {
+            const auto *resource = dynamic_cast<const tinytracks::rendering::RaylibModel *>(
+                models.get(std::string(id)));
+            if (resource != nullptr) {
+                painter.drawModel(resource->model(), transform, tint,
+                                  tinytracks::rendering::DrawStyle::VehicleLit);
+            }
+        }
+    }
+}
+
+/**
  * @brief Dessine les ampoules des guirlandes : une petite sphère colorée non éclairée, puis un
  *        halo additif dont l'éclat suit l'intensité de l'ampoule.
  *
@@ -1046,6 +1074,7 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
             drawPlacementCues(frame);
         }
         drawRollingStock(frame, models, painter);
+        drawCars(frame, models, painter);
         if (!shadowPass) {
             drawCrossingBarriers(frame);
             drawGarlandBulbs(frame);
@@ -1241,6 +1270,27 @@ void drawBridgeIcon(Vector2 center, float size, Color color) {
 }
 
 /**
+ * @brief Dessine l'icône Voitures : une petite voiture de profil, habitacle et deux roues.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param background Couleur du fond de la tuile, pour les vitres et les moyeux.
+ * @return Aucun (void).
+ */
+void drawCarIcon(Vector2 center, float size, Color color, Color background) {
+    const auto at = [center, size](float x, float y) {
+        return Vector2{center.x + x * size, center.y + y * size};
+    };
+    fillRounded(centeredRect(at(0.0F, 2.5F), 30.0F * size, 9.0F * size), 3.5F * size, color);
+    fillRounded(centeredRect(at(-1.0F, -4.0F), 17.0F * size, 8.0F * size), 3.0F * size, color);
+    fillRounded(centeredRect(at(-1.0F, -3.5F), 12.5F * size, 4.6F * size), 1.6F * size, background);
+    for (const float side : {-8.5F, 8.5F}) {
+        DrawCircleV(at(side, 7.5F), 4.4F * size, color);
+        DrawCircleV(at(side, 7.5F), 1.8F * size, background);
+    }
+}
+
+/**
  * @brief Dessine l'icône Annuler ou Rétablir : un arc en demi-cercle terminé par une pointe,
  *        à gauche pour revenir en arrière, à droite pour aller de l'avant.
  * @param center Centre de l'icône.
@@ -1338,6 +1388,11 @@ void drawTile(const tinytracks::ui::ToolbarTileView &tile, const Texture2D *thum
     if (tile.kind == ToolKind::Bridge) {
         drawBridgeIcon(middle, iconScale,
                        toColor(tile.enabled ? theme::kTextBrown : theme::kDisabled, alpha));
+        return;
+    }
+    if (tile.kind == ToolKind::Car) {
+        drawCarIcon(middle, iconScale, toColor(theme::kTextBrown, alpha),
+                    toColor(background, alpha));
         return;
     }
     if (tile.kind == ToolKind::Undo || tile.kind == ToolKind::Redo) {
@@ -2426,6 +2481,20 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
         }
         railModelIds_.push_back(std::string(id));
         cacheBodyBounds(std::string(id));
+    }
+    // Voitures des routes (P8.A3) : facultatives, une voiture sans modèle n'est pas dessinée.
+    for (const auto &car : simulation::kCarModels) {
+        for (const auto id : {car.body, car.trim}) {
+            const auto path = root / "assets/models" / (std::string(id) + ".glb");
+            std::error_code fileError;
+            if (std::filesystem::is_regular_file(path, fileError) &&
+                models_.acquire(std::string(id), path.string())) {
+                railModelIds_.push_back(std::string(id));
+            } else {
+                TraceLog(LOG_WARNING, "TinyTracks: voiture %s indisponible",
+                         std::string(id).c_str());
+            }
+        }
     }
     return true;
 }

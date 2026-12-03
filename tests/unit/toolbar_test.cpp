@@ -38,10 +38,10 @@ bool near(double actual, double expected, double tolerance = 1e-9) {
 }
 
 /**
- * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les seize
- *        tuiles (1 166 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 18 %.
+ * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les dix-sept
+ *        tuiles (1 232 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 22 %.
  */
-constexpr tinytracks::core::Viewport kViewport{1200.0, 600.0};
+constexpr tinytracks::core::Viewport kViewport{1300.0, 600.0};
 
 /** @brief Banc d'essai pilotant la barre avec des entrées brutes, comme la session. */
 class Bench {
@@ -168,10 +168,11 @@ void checkLayout() {
                 tinytracks::ui::toolKind(kCopyTile) == tinytracks::ui::ToolKind::Copy &&
                 tinytracks::ui::toolKind(kPasteTile) == tinytracks::ui::ToolKind::Paste,
             "tile kinds in bar order");
-    const auto tall = makeToolbarLayout({1920.0, 1200.0});
+    // Assez large pour la barre à l'échelle maximale (1 232 × 1,6 = 1 971).
+    const auto tall = makeToolbarLayout({2100.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
-    // Fenêtre basse, assez large pour les seize tuiles à l'échelle minimale (1 166 × 0,75 = 875).
-    const auto small = makeToolbarLayout({900.0, 400.0});
+    // Fenêtre basse, assez large pour les dix-sept tuiles à l'échelle minimale (1 166 × 0,75 = 875).
+    const auto small = makeToolbarLayout({1000.0, 400.0});
     require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
     const auto narrow = makeToolbarLayout({400.0, 600.0});
     require(narrow.visible && narrow.scale < 1.0 &&

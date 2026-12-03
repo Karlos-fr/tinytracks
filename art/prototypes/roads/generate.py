@@ -12,6 +12,11 @@ l'empreinte et la géométrie de chaque pièce, sont écrites dans `assets/rail_
 (option `--catalog`), seule source lue par le jeu. Le passage à niveau reprend la voie du droit
 ferroviaire `assets/models/straight.glb`, même définition géométrique que les rails.
 
+Voies de circulation (P8.A3) : pour chaque pièce, le générateur écrit aussi les trajets des
+voitures (`lanes`), polylignes au milieu de la voie de droite, de port à port, avec leur ligne
+d'arrêt éventuelle (`gate`, distance depuis le départ) et sa règle (`control` : feu d'un axe,
+stop, cédez-le-passage, passage à niveau).
+
 Repère : 1 unité = 64 mm, Y vers le haut, sol du plateau à Y = 0. Comme pour les rails, le port
 d'entrée est à l'origine, tourné vers +Z, et la route part vers -Z. Route à deux voies de
 ROAD_WIDTH unités, circulation à droite.
@@ -549,6 +554,227 @@ def level_crossing():
     return parts, ports, footprint, geometry, extra
 
 
+LANE_OFFSET = 1.
+"""Distance de l'axe de la chaussée au milieu de la voie de droite."""
+LANE_STEP = .25
+"""Pas d'échantillonnage des trajets des voitures, en unités."""
+RING_LANE = 3.5
+"""Rayon du trajet des voitures sur l'anneau du rond-point."""
+RING_JOIN = math.radians(25)
+"""Écart angulaire entre l'axe d'un bras du rond-point et le point où le trajet rejoint ou
+quitte l'anneau."""
+
+
+def direction(heading):
+    """Vecteur unitaire (X, Z) d'un cap en pas de 11,25 degrés (0 vers -Z, 8 vers +X)."""
+    angle = heading * math.pi / 16
+    return np.array([math.sin(angle), -math.cos(angle)])
+
+
+def cross2(a, b):
+    """Produit vectoriel plan (composante Y) de deux vecteurs (X, Z)."""
+    return float(a[0] * b[1] - a[1] * b[0])
+
+
+def check_lane(name, points):
+    """Vérifie qu'un trajet est continu (pas au plus LANE_STEP) et sans cassure de plus de
+    30 degrés entre deux segments."""
+    points = [np.array(p) for p in points]
+    steps = [b - a for a, b in zip(points, points[1:])]
+    assert all(1e-6 < np.linalg.norm(s) <= LANE_STEP + 1e-6 for s in steps), f'{name} : pas'
+    for a, b in zip(steps, steps[1:]):
+        cosine = np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+        assert cosine > math.cos(math.radians(30)), f'{name} : cassure'
+
+
+def right_of(d):
+    """Vecteur à droite d'une direction de marche (X, Z)."""
+    return np.array([-d[1], d[0]])
+
+
+def lane_start(port):
+    """Début de la voie de droite qui entre dans la pièce par un port (id, x, z, cap)."""
+    _, x, z, heading = port
+    inward = -direction(heading)
+    return np.array([x, z]) + LANE_OFFSET * right_of(inward), inward
+
+
+def lane_end(port):
+    """Fin de la voie de droite qui sort de la pièce par un port."""
+    _, x, z, heading = port
+    outward = direction(heading)
+    return np.array([x, z]) + LANE_OFFSET * right_of(outward), outward
+
+
+def sample_line(a, b):
+    """Points d'un segment, a compris, b exclu."""
+    count = max(1, math.ceil(np.linalg.norm(b - a) / LANE_STEP))
+    return [a + (b - a) * k / count for k in range(count)]
+
+
+def sample_arc(center, start, end, sign):
+    """Points d'un arc autour de center, de start (compris) à end (exclu), dans le sens sign
+    (+1 sens trigonométrique X vers Z, -1 inverse), d'angle inférieur à un tour."""
+    a0 = math.atan2(start[1] - center[1], start[0] - center[0])
+    a1 = math.atan2(end[1] - center[1], end[0] - center[0])
+    sweep = (a1 - a0) * sign % (2 * math.pi)
+    radius = np.linalg.norm(start - center)
+    count = max(1, math.ceil(radius * sweep / LANE_STEP))
+    return [center + radius * np.array([math.cos(a0 + sign * sweep * k / count),
+                                        math.sin(a0 + sign * sweep * k / count)])
+            for k in range(count)]
+
+
+def sample_bezier(p0, p1, p2, p3):
+    """Points d'une cubique de Bézier, p0 compris, p3 exclu."""
+    length = sum(np.linalg.norm(b - a) for a, b in ((p0, p1), (p1, p2), (p2, p3)))
+    count = max(2, math.ceil(length / LANE_STEP))
+    result = []
+    for k in range(count):
+        s = k / count
+        result.append((1 - s) ** 3 * p0 + 3 * (1 - s) ** 2 * s * p1 + 3 * (1 - s) * s ** 2 * p2
+                      + s ** 3 * p3)
+    return result
+
+
+def turn_lane(start, d_start, end, d_end, radius):
+    """Trajet d'un départ à une arrivée : droite si les directions sont égales, sinon droite,
+    quart de cercle de rayon radius tangent aux deux, puis droite."""
+    if abs(cross2(d_start, d_end)) < 1e-9:
+        return sample_line(start, end) + [end]
+    # Coin : intersection de la demi-droite de départ et de celle qui arrive.
+    k = cross2(end - start, d_end) / cross2(d_start, d_end)
+    corner = start + k * d_start
+    t1, t2 = corner - d_start * radius, corner + d_end * radius
+    center = t1 + d_end * radius
+    sign = 1. if cross2(d_start, d_end) > 0 else -1.
+    return sample_line(start, t1) + sample_arc(center, t1, t2, sign) + sample_line(t2, end) + [end]
+
+
+def lane(ports, source, target, points, gate=None, control='none', axis=None):
+    """Entrée catalogue d'un trajet de voiture."""
+    data = {'from': source, 'to': target, 'points': [[float(x), float(z)] for x, z in points],
+            'control': control}
+    if gate is not None:
+        data['gate'] = gate
+    if axis is not None:
+        data['axis'] = axis
+    return data
+
+
+def straight_lanes(ports, geometry):
+    """Voies d'une droite ou d'un virage : une par sens."""
+    if geometry['shape'] == 'curve':
+        r, steps = geometry['radius'], geometry['angle_steps']
+        center = np.array([r, 0.])
+        result = []
+        for source, target in (('entry', 'exit'), ('exit', 'entry')):
+            start, _ = lane_start(next(p for p in ports if p[0] == source))
+            end, _ = lane_end(next(p for p in ports if p[0] == target))
+            # Entrée vers sortie : virage à droite autour du centre (sens X vers -Z, horaire).
+            sign = 1. if source == 'entry' else -1.
+            result.append(lane(ports, source, target, sample_arc(center, start, end, sign) + [end]))
+        return result
+    result = []
+    for source, target in (('entry', 'exit'), ('exit', 'entry')):
+        start, d = lane_start(next(p for p in ports if p[0] == source))
+        end, _ = lane_end(next(p for p in ports if p[0] == target))
+        result.append(lane(ports, source, target, sample_line(start, end) + [end]))
+    return result
+
+
+def junction_lanes(ports, rules):
+    """Voies d'un carrefour ou d'une intersection en T : rules donne pour chaque couple de ports
+    le rayon du virage, la ligne d'arrêt (distance depuis le départ), la règle et l'axe."""
+    by_id = {p[0]: p for p in ports}
+    result = []
+    for (source, target), (radius, gate, control, axis) in rules.items():
+        start, d_start = lane_start(by_id[source])
+        end, d_end = lane_end(by_id[target])
+        result.append(lane(ports, source, target, turn_lane(start, d_start, end, d_end, radius),
+                           gate, control, axis))
+    return result
+
+
+def cross_lanes(ports, geometry):
+    """Carrefour à feux : de chaque arrivée, tout droit, à droite (rayon 1) et à gauche (rayon
+    3), arrêt à la ligne d'effet du feu de son axe."""
+    order = ['entry', 'east', 'exit', 'west']
+    axis_of = {'entry': 0, 'exit': 0, 'east': 1, 'west': 1}
+    rules = {}
+    for index, source in enumerate(order):
+        for turn, radius in ((1, 1.), (2, 0.), (3, 3.)):
+            # Le port suivant dans l'ordre entry, east, exit, west est à droite de l'arrivée.
+            target = order[(index + turn) % 4]
+            rules[(source, target)] = (radius, .8, 'light', axis_of[source])
+    return junction_lanes(ports, rules)
+
+
+def tee_lanes(ports, geometry):
+    """Intersection en T : la route principale (entry, exit) a la priorité, la branche est
+    marque un stop à sa ligne STOP."""
+    gate_main = (geometry['length'] - ROAD_WIDTH) / 2
+    gate_stop = geometry['length'] / 2 - (HALF + .45)
+    rules = {('entry', 'exit'): (0., gate_main, 'none', None),
+             ('exit', 'entry'): (0., gate_main, 'none', None),
+             ('entry', 'east'): (1., gate_main, 'none', None),
+             ('exit', 'east'): (3., gate_main, 'none', None),
+             ('east', 'entry'): (3., gate_stop, 'stop', None),
+             ('east', 'exit'): (1., gate_stop, 'stop', None)}
+    return junction_lanes(ports, rules)
+
+
+def roundabout_lanes(ports, geometry):
+    """Rond-point : de chaque entrée vers chacune des trois autres sorties, approche, raccord
+    en Bézier, anneau parcouru dans le sens trigonométrique vu de dessus (îlot à gauche),
+    raccord et sortie ; cédez-le-passage à la ligne d'entrée."""
+    half = geometry['length'] / 2
+    center = np.array([0., -half])
+    by_id = {p[0]: p for p in ports}
+    result = []
+    for source in by_id:
+        start, inward = lane_start(by_id[source])
+        u_in = -inward
+        theta_in = math.atan2(u_in[1], u_in[0]) - RING_JOIN
+        approach = start + inward * (half - 5.)
+        ring_in = center + RING_LANE * np.array([math.cos(theta_in), math.sin(theta_in)])
+        tangent_in = np.array([math.sin(theta_in), -math.cos(theta_in)])
+        for target in by_id:
+            if target == source:
+                continue
+            end, outward = lane_end(by_id[target])
+            theta_out = math.atan2(outward[1], outward[0]) + RING_JOIN
+            ring_out = center + RING_LANE * np.array([math.cos(theta_out), math.sin(theta_out)])
+            tangent_out = np.array([math.sin(theta_out), -math.cos(theta_out)])
+            leave = end - outward * (half - 5.)
+            points = (sample_line(start, approach)
+                      + sample_bezier(approach, approach + inward * .8,
+                                      ring_in - tangent_in * .8, ring_in)
+                      + sample_arc(center, ring_in, ring_out, -1.)
+                      + sample_bezier(ring_out, ring_out + tangent_out * .8,
+                                      leave - outward * .8, leave)
+                      + sample_line(leave, end) + [end])
+            result.append(lane(ports, source, target, points, half - 5.15, 'yield'))
+    return result
+
+
+def crossing_lanes(ports, geometry):
+    """Passage à niveau : la route dans les deux sens, arrêt à la ligne devant la barrière."""
+    by_id = {p[0]: p for p in ports}
+    result = []
+    for source, target in (('west', 'east'), ('east', 'west')):
+        start, _ = lane_start(by_id[source])
+        end, _ = lane_end(by_id[target])
+        result.append(lane(ports, source, target, sample_line(start, end) + [end], .9,
+                           'crossing'))
+    return result
+
+
+LANES = {'straight': straight_lanes, 'curve': straight_lanes, 'cross': cross_lanes,
+         'tee': tee_lanes, 'roundabout': roundabout_lanes, None: crossing_lanes}
+"""Constructeur des voies de chaque forme ; None pour le passage à niveau."""
+
+
 PIECES = ((('road.straight', 'road_straight', straight), ('road.curve', 'road_curve', curve))
           + tuple((f'road.curve_r{studs}', f'road_curve_r{studs}',
                    lambda r=radius, s=steps: curve(r, s)) for studs, radius, steps in RAIL_CURVES)
@@ -613,7 +839,7 @@ def entry(piece_id, name, ports, footprint, geometry, extra):
                       for pid, x, z, h in ports],
             'routes': extra.get('routes', []), 'mobile_nodes': [],
             'footprint': [[round(x, 6) + 0., round(z, 6) + 0.] for x, z in footprint]}
-    for field in ('traffic_lights', 'barriers', 'warning_lights'):
+    for field in ('traffic_lights', 'barriers', 'warning_lights', 'lanes'):
         if extra.get(field):
             data[field] = rounded(extra[field])
     return data
@@ -654,6 +880,12 @@ def main():
         assert low[2] >= min(zs) - margin and high[2] <= max(zs) + margin, f'{name} hors empreinte'
         for x, _, z in lamps:
             assert inside(footprint, x, z), f'{name} : lampe ou lisse hors empreinte'
+        extra = dict(extra, lanes=LANES[geometry.get('shape')](ports, geometry))
+        for item in extra['lanes']:
+            check_lane(f"{name} {item['from']} -> {item['to']}", item['points'])
+            # Les extrémités sont sur les ports, au bord exact de la pièce.
+            for x, z in item['points'][1:-1]:
+                assert inside(footprint, x, z), f'{name} : voie hors empreinte'
         scene.export(args.output / f'{name}.glb', include_normals=True)
         print(f'{name} {triangles} triangles ; hauteur {high[1]:.3f} ; '
               f'{len(ports)} ports ; {len(lamps)} lampes et axes de lisse', flush=True)
