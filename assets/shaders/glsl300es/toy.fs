@@ -21,12 +21,16 @@ precision highp sampler2DShadow;
 
 in vec3 vWorldPos;
 in vec3 vNormal;
+flat in vec4 vBaseColor;      // palette : baseColorFactor de la primitive
+flat in vec2 vMaterial;       // palette : metallicFactor, roughnessFactor
+flat in vec3 vEmissive;       // palette : emissiveFactor
 
-// --- Matériau (un appel par primitive du GLB) ---
-uniform vec4 colDiffuse;      // baseColorFactor × teinte (Raylib : maps[ALBEDO].color)
-uniform float uMetallic;      // metallicFactor, 0..1
-uniform float uRoughness;     // roughnessFactor, 0..1
-uniform vec3 uEmissive;       // emissiveFactor (phares), 0..1
+// --- Matériau : un appel par primitive du GLB, ou un appel par maillage palette (N1.2) ---
+uniform vec4 colDiffuse;      // primitive : baseColorFactor × teinte ; palette : teinte seule
+uniform float uMetallic;      // metallicFactor, 0..1 (primitive)
+uniform float uRoughness;     // roughnessFactor, 0..1 (primitive)
+uniform vec3 uEmissive;       // emissiveFactor (phares), 0..1 (primitive)
+uniform float uPaletteOn;     // 1 : matière lue sur les sommets (palette), 0 : uniformes
 
 // --- Ambiance ---
 uniform vec3 uSunDir;         // direction normalisée VERS le soleil
@@ -182,6 +186,15 @@ float valueNoise(vec2 p)
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// Teinte d'une couleur de palette, identique au produit entier tronqué de DrawModelEx
+// (base × teinte / 255 sur 8 bits) que reçoit colDiffuse dans le dessin par primitive.
+vec4 paletteTint(vec4 base, vec4 tint)
+{
+    vec4 b = floor(base * 255.0 + 0.5);
+    vec4 t = floor(tint * 255.0 + 0.5);
+    return floor((b * t + 0.5) / 255.0) / 255.0;
+}
+
 // Épaule douce au-dessus de 0,8 : les reflets ne saturent pas brutalement.
 vec3 softClip(vec3 c)
 {
@@ -194,10 +207,15 @@ void main()
     vec3 n = normalize(vNormal);
     vec3 l = normalize(uSunDir);
     vec3 v = normalize(uViewDir);
-    vec3 albedo = colDiffuse.rgb;
-    float metal = clamp(uMetallic, 0.0, 1.0);
+    bool palette = uPaletteOn > 0.5;
+    vec4 surface = palette ? paletteTint(vBaseColor, colDiffuse) : colDiffuse;
+    float metallic = palette ? vMaterial.x : uMetallic;
+    float roughness = palette ? vMaterial.y : uRoughness;
+    vec3 emissive = palette ? vEmissive : uEmissive;
+    vec3 albedo = surface.rgb;
+    float metal = clamp(metallic, 0.0, 1.0);
     // Métal mat : la rugosité effective des métaux est relevée (rails, roues).
-    float rough = mix(clamp(uRoughness, 0.05, 1.0), max(uRoughness, 0.62), metal);
+    float rough = mix(clamp(roughness, 0.05, 1.0), max(roughness, 0.62), metal);
 
     // Neige (P8.B4) : elle tient sur les faces tournées vers le haut, d'abord par plaques puis
     // partout ; elle couvre la couleur, le métal et le vernis.
@@ -269,6 +287,6 @@ void main()
     vec3 rim = uRimColor * rimMask * mix(0.6, 1.0, visibility);
 
     vec3 color = diffuse + spec + sheen * ambientOcclusion + rim * ambientOcclusion;
-    color += uEmissive * uEmissiveBoost;
-    finalColor = vec4(softClip(color), colDiffuse.a);
+    color += emissive * uEmissiveBoost;
+    finalColor = vec4(softClip(color), surface.a);
 }

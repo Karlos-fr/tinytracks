@@ -449,6 +449,30 @@ void RaylibRenderer::cacheStructureModels() {
 }
 
 /**
+ * @brief Prépare la version palette (N1.2) de chaque modèle chargé dans le cache : une primitive
+ *        par envoi devient un envoi par modèle. Un modèle impossible à fusionner reste dessiné
+ *        primitive par primitive.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::preparePalettes() {
+    int prepared = 0;
+    const auto prepare = [this, &prepared](std::string_view id) {
+        if (const Model *model = drawing::findModel(models_, id)) {
+            prepared += pipeline_.preparePalette(*model) ? 1 : 0;
+        }
+    };
+    for (const auto &id : railModelIds_) {
+        prepare(id);
+    }
+    if (prototypeReady_) {
+        prepare("prototype.pastel");
+    }
+    TraceLog(LOG_INFO, "TinyTracks: %d modeles en palette sur %d", prepared,
+             static_cast<int>(railModelIds_.size()) + (prototypeReady_ ? 1 : 0));
+}
+
+/**
  * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -676,6 +700,8 @@ bool RaylibRenderer::open() {
         if (!pipeline_.load(std::filesystem::path(GetApplicationDirectory()) / "assets/shaders",
                             renderSettings_)) {
             TraceLog(LOG_WARNING, "TinyTracks: rendu jouet indisponible, rendu plat de repli");
+        } else {
+            preparePalettes();
         }
         presentLoadingStep(1.0);
         // L'écran reste par-dessus les premières images du plateau, puis s'efface en fondu.

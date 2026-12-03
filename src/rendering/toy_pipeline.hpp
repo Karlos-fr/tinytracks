@@ -23,6 +23,8 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <unordered_map>
+#include <vector>
 
 /** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
@@ -265,6 +267,17 @@ public:
     void drawModel(const Model &model, const Matrix &transform, Color tint, DrawStyle style);
 
     /**
+     * @brief Prépare la version palette d'un modèle chargé (N1.2) : ses primitives fusionnées en
+     *        un maillage par tranche de 65 535 sommets, matière portée par chaque sommet. drawModel
+     *        dessine ensuite ce modèle en un envoi par tranche dans les passes d'ombre et de
+     *        scène ; les passes plates gardent le dessin par primitive.
+     * @param model Modèle chargé dont l'adresse reste stable jusqu'à release() ; un modèle déjà
+     *        préparé, ou impossible à fusionner, est ignoré.
+     * @return Vrai si le modèle dispose d'une version palette après l'appel.
+     */
+    bool preparePalette(const Model &model);
+
+    /**
      * @brief Dessine un plan horizontal unitaire mis à l'échelle (plateau), éclairé.
      * @param center Centre du plan, en unités du monde.
      * @param width Côté selon X, en unités du monde.
@@ -373,6 +386,8 @@ private:
         int tracksOn{-1};
         /** @brief Demi-côté couvert par la carte des traces (uTrackHalf). */
         int trackHalf{-1};
+        /** @brief Matière lue sur les sommets d'un maillage palette (uPaletteOn, N1.2). */
+        int paletteOn{-1};
     };
 
     /** @brief Emplacements des uniformes de tiltshift.fs, lus une fois au chargement (N1.1). */
@@ -490,6 +505,21 @@ private:
     void drawMeshStyled(const Mesh &mesh, const Material &material, const Matrix &transform,
                         DrawStyle style);
 
+    /**
+     * @brief Bascule toy.fs entre la matière des sommets (palette) et celle des uniformes, sans
+     *        renvoyer une valeur inchangée.
+     * @param on Vrai pour un maillage palette.
+     * @return Aucun (void).
+     */
+    void setPaletteMode(bool on);
+
+    /**
+     * @brief Libère les maillages palette, avec le contexte (GPU) ou sans (mémoire seule).
+     * @param withContext Vrai si le contexte OpenGL est encore valide.
+     * @return Aucun (void).
+     */
+    void releasePalettes(bool withContext) noexcept;
+
     /** @brief Couche des fonctions OpenGL hors rlgl. */
     GlExtensions gl_;
     /** @brief Réglages actifs. */
@@ -546,6 +576,13 @@ private:
     Mesh unitCube_{};
     /** @brief Matériau par défaut réutilisé pour les primitives générées. */
     Material primitiveMaterial_{};
+    /**
+     * @brief Maillages palette de chaque modèle préparé, indexés par l'adresse du modèle (non
+     *        possédé) ; possédés ici et libérés par release().
+     */
+    std::unordered_map<const Model *, std::vector<Mesh>> palettes_;
+    /** @brief Dernière valeur envoyée à uPaletteOn : -1 inconnue, 0 uniformes, 1 palette. */
+    int paletteMode_{-1};
     /** @brief Passe ouverte (ombre, scène ou aucune), qui choisit le shader de drawModel. */
     Pass pass_{Pass::None};
     /** @brief Caméra de l'image en cours. */

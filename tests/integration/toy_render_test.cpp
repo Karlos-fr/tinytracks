@@ -302,6 +302,16 @@ int main(int argc, char **argv) {
         const auto again = renderScene(pipeline, models, 800, 450, true, output / "reloaded.png");
         require(std::abs(again.luminance - lit.luminance) < 0.05, "same image after reload");
 
+        // N1.2 : la version palette (un envoi par modèle) donne exactement la même image que le
+        // dessin primitive par primitive, aperçu translucide teinté compris.
+        const auto perPrimitive =
+            renderScene(pipeline, models, 800, 450, true, output / "per-primitive.png");
+        require(pipeline.preparePalette(*models.straight) &&
+                    pipeline.preparePalette(*models.curve) && pipeline.preparePalette(*models.loco),
+                "palette meshes prepared");
+        const auto palette = renderScene(pipeline, models, 800, 450, true, output / "palette.png");
+        require(palette.hash == perPrimitive.hash, "palette draws the same pixels");
+
         reportEmbeddedVariants(assets / "shaders");
         pipeline.release();
         cache.release("straight");

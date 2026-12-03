@@ -9,6 +9,7 @@
 #include "rendering/day_cycle.hpp"
 #include "rendering/flat_normals.hpp"
 #include "rendering/material_factors.hpp"
+#include "rendering/palette_mesh.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "rendering/toy_look.hpp"
 #include "rendering/vehicle_lights.hpp"
@@ -507,6 +508,68 @@ void checkShadowFit() {
 }
 
 /**
+ * @brief Vérifie la palette de matières (N1.2) : primitives concaténées dans l'ordre, matière
+ *        recopiée sur chaque sommet, indices décalés, découpage à la limite des indices 16 bits,
+ *        refus des entrées invalides, et teinte exacte du shader comparée au produit entier.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkPalette() {
+    using namespace tinytracks::rendering;
+    const std::vector<float> triangle{0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const std::vector<float> up{0, 1, 0, 0, 1, 0, 0, 1, 0};
+    const std::vector<float> quad{0, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1};
+    const std::vector<float> quadUp{0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0};
+    const std::vector<std::uint16_t> quadIndices{0, 1, 2, 0, 2, 3};
+    PaletteMaterial red;
+    red.color = {200, 30, 20, 255};
+    red.metallic = 0.25F;
+    red.roughness = 0.5F;
+    PaletteMaterial lamp;
+    lamp.color = {250, 240, 200, 255};
+    lamp.emissive = {1.0F, 0.9F, 0.5F};
+    const std::array<PalettePrimitive, 2> primitives{
+        {{triangle, up, {}, red}, {quad, quadUp, quadIndices, lamp}}};
+    const auto chunks = buildPaletteChunks(primitives);
+    require(chunks && chunks->size() == 1, "two small primitives fit in one mesh");
+    const auto &chunk = chunks->front();
+    require(chunk.positions.size() == 21 && chunk.normals.size() == 21 &&
+                chunk.colors.size() == 28 && chunk.materials.size() == 14 &&
+                chunk.emissive.size() == 28,
+            "one material per vertex");
+    require(chunk.indices == std::vector<std::uint16_t>{0, 1, 2, 3, 4, 5, 3, 5, 6},
+            "triangle order kept, quad indices shifted");
+    require(chunk.colors[0] == 200 && chunk.colors[11] == 255 && chunk.colors[12] == 250 &&
+                chunk.materials[0] == 0.25F && chunk.materials[1] == 0.5F &&
+                chunk.materials[6] == 0.0F && chunk.emissive[12] == 1.0F &&
+                chunk.emissive[14] == 0.5F && chunk.emissive[15] == 0.0F &&
+                chunk.positions[9] == 0.0F && chunk.positions[10] == 1.0F,
+            "material copied to the vertices of its primitive");
+    const auto split = buildPaletteChunks(primitives, 5);
+    require(split && split->size() == 2 && split->at(1).indices.front() == 0 &&
+                split->at(1).positions.size() == 12,
+            "a primitive never straddles two meshes");
+    const std::array<PalettePrimitive, 1> tooBig{{{quad, quadUp, quadIndices, lamp}}};
+    const std::vector<std::uint16_t> outside{0, 1, 4};
+    const std::array<PalettePrimitive, 1> badIndex{{{triangle, up, outside, red}}};
+    const std::array<PalettePrimitive, 1> badNormals{{{triangle, quadUp, {}, red}}};
+    require(!buildPaletteChunks(tooBig, 3) && !buildPaletteChunks(badIndex) &&
+                !buildPaletteChunks(badNormals) && !buildPaletteChunks({}),
+            "invalid primitives are refused");
+    // Teinte du shader : identique au produit tronqué de DrawModelEx pour toutes les paires.
+    int mismatches = 0;
+    for (int base = 0; base < 256; ++base) {
+        for (int tint = 0; tint < 256; ++tint) {
+            const float shader = paletteTintChannel(static_cast<float>(base) / 255.0F,
+                                                    static_cast<float>(tint) / 255.0F);
+            const auto expected = static_cast<float>((base * tint) / 255) / 255.0F;
+            mismatches += shader == expected ? 0 : 1;
+        }
+    }
+    require(mismatches == 0, "shader tint equals the 8-bit product of DrawModelEx");
+}
+
+/**
  * @brief Vérifie les normales plates d'un triangle, d'un cube indexé et les refus.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -783,6 +846,7 @@ int main(int argc, char **argv) {
         checkQuality();
         checkShadowFit();
         checkFlatNormals();
+        checkPalette();
         checkMaterialFactors(argv[1]);
         checkExportedNormals(argv[1]);
         checkVertexBlend();

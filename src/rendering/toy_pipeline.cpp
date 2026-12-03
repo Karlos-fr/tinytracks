@@ -4,12 +4,14 @@
  */
 #include "rendering/toy_pipeline.hpp"
 
+#include "rendering/palette_mesh.hpp"
 #include "rendering/raylib_model.hpp"
 
 #include <raymath.h>
 #include <rlgl.h>
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <system_error>
 
@@ -216,6 +218,7 @@ ToyPipeline::~ToyPipeline() {
         return;
     }
     // Contexte déjà détruit : seuls les tableaux CPU peuvent encore être libérés.
+    releasePalettes(false);
     freeMeshCpu(unitPlane_);
     freeMeshCpu(unitCube_);
     MemFree(primitiveMaterial_.maps);
@@ -312,6 +315,7 @@ void ToyPipeline::cacheLocations() {
     toyLocations_.snowTracks = toy("uSnowTracks");
     toyLocations_.tracksOn = toy("uTracksOn");
     toyLocations_.trackHalf = toy("uTrackHalf");
+    toyLocations_.paletteOn = toy("uPaletteOn");
     const auto tilt = [this](const char *name) { return GetShaderLocation(tiltShader_, name); };
     tiltLocations_.direction = tilt("uDirection");
     tiltLocations_.outSize = tilt("uOutSize");
@@ -343,6 +347,7 @@ void ToyPipeline::cacheLocations() {
  * @return Aucun (void).
  */
 void ToyPipeline::release() noexcept {
+    releasePalettes(true);
     releaseTargets();
     releaseShadowMap();
     unloadShader(toyShader_);
@@ -607,6 +612,7 @@ void ToyPipeline::beginScenePass(Color background) {
     ClearBackground(background);
     BeginMode3D(camera_);
     uploadSceneUniforms();
+    paletteMode_ = -1;
     pass_ = Pass::Scene;
 }
 
@@ -855,6 +861,7 @@ void ToyPipeline::drawMeshStyled(const Mesh &mesh, const Material &material,
         styled.shader = depthShader_;
     } else if (pass_ == Pass::Scene && style != DrawStyle::Flat) {
         styled.shader = toyShader_;
+        setPaletteMode(false);
         const MaterialMap *maps = material.maps;
         const float metallic = maps[MATERIAL_MAP_METALNESS].value;
         const float roughness = maps[MATERIAL_MAP_ROUGHNESS].value;
@@ -890,6 +897,23 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
         SetShaderValue(toyShader_, toyLocations_.contactReceive, &receive, SHADER_UNIFORM_FLOAT);
     }
     const Matrix full = MatrixMultiply(model.transform, transform);
+    if (pass_ != Pass::None && style != DrawStyle::Flat) {
+        // Version palette (N1.2) : un envoi par tranche, même ordre de triangles que la boucle
+        // ci-dessous ; la teinte seule passe par colDiffuse.
+        const auto palette = palettes_.find(&model);
+        if (palette != palettes_.end()) {
+            Material styled = primitiveMaterial_;
+            styled.shader = pass_ == Pass::Shadow ? depthShader_ : toyShader_;
+            styled.maps[MATERIAL_MAP_DIFFUSE].color = tint;
+            if (pass_ == Pass::Scene) {
+                setPaletteMode(true);
+            }
+            for (const Mesh &chunk : palette->second) {
+                DrawMesh(chunk, styled, full);
+            }
+            return;
+        }
+    }
     for (int index = 0; index < model.meshCount; ++index) {
         const Material &material = model.materials[model.meshMaterial[index]];
         // Même technique que DrawModelEx : teinte appliquée le temps de l'appel puis restaurée.
@@ -899,6 +923,127 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
         drawMeshStyled(model.meshes[index], material, full, style);
         base = saved;
     }
+}
+
+/**
+ * @brief Bascule toy.fs entre la matière des sommets (palette) et celle des uniformes.
+ * @param on Vrai pour un maillage palette.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setPaletteMode(bool on) {
+    const int mode = on ? 1 : 0;
+    if (mode == paletteMode_) {
+        return;
+    }
+    paletteMode_ = mode;
+    setFloat(toyShader_, toyLocations_.paletteOn, on ? 1.0F : 0.0F);
+}
+
+/**
+ * @brief Prépare la version palette d'un modèle chargé (N1.2).
+ * @param model Modèle chargé dont l'adresse reste stable jusqu'à release().
+ * @return Vrai si le modèle dispose d'une version palette après l'appel.
+ */
+bool ToyPipeline::preparePalette(const Model &model) {
+    if (!ready_ || model.meshes == nullptr || model.materials == nullptr ||
+        model.meshMaterial == nullptr || model.meshCount <= 0) {
+        return false;
+    }
+    if (palettes_.contains(&model)) {
+        return true;
+    }
+    std::vector<PalettePrimitive> primitives;
+    for (int index = 0; index < model.meshCount; ++index) {
+        const Mesh &mesh = model.meshes[index];
+        if (mesh.vertices == nullptr || mesh.normals == nullptr || mesh.vertexCount <= 0) {
+            return false;
+        }
+        const auto count = static_cast<std::size_t>(mesh.vertexCount) * 3;
+        // Raylib recopie les sommets d'un GLB dans animVertices/animNormals (animation sur le
+        // processeur) : un modèle statique a des copies identiques ; un modèle réellement animé
+        // reste dessiné primitive par primitive.
+        const auto bytes = count * sizeof(float);
+        if ((mesh.animVertices != nullptr &&
+             std::memcmp(mesh.animVertices, mesh.vertices, bytes) != 0) ||
+            (mesh.animNormals != nullptr &&
+             std::memcmp(mesh.animNormals, mesh.normals, bytes) != 0)) {
+            return false;
+        }
+        PalettePrimitive primitive;
+        primitive.positions = {mesh.vertices, count};
+        primitive.normals = {mesh.normals, count};
+        if (mesh.indices != nullptr) {
+            primitive.indices = {mesh.indices, static_cast<std::size_t>(mesh.triangleCount) * 3};
+        }
+        // Mêmes valeurs que drawMeshStyled : couleur de base 8 bits, facteurs relus du GLB.
+        const MaterialMap *maps = model.materials[model.meshMaterial[index]].maps;
+        const Color base = maps[MATERIAL_MAP_DIFFUSE].color;
+        const Color glow = maps[MATERIAL_MAP_EMISSION].color;
+        primitive.material.color = {base.r, base.g, base.b, base.a};
+        primitive.material.metallic = maps[MATERIAL_MAP_METALNESS].value;
+        primitive.material.roughness = maps[MATERIAL_MAP_ROUGHNESS].value;
+        primitive.material.emissive = {static_cast<float>(glow.r) / 255.0F,
+                                       static_cast<float>(glow.g) / 255.0F,
+                                       static_cast<float>(glow.b) / 255.0F};
+        primitives.push_back(primitive);
+    }
+    const auto chunks = buildPaletteChunks(primitives);
+    if (!chunks) {
+        return false;
+    }
+    // Copie dans des tableaux alloués par Raylib, libérables par UnloadMesh ou freeMeshCpu.
+    const auto copy = [](const auto &source) {
+        using Value = typename std::decay_t<decltype(source)>::value_type;
+        const auto bytes = static_cast<unsigned int>(source.size() * sizeof(Value));
+        auto *target = static_cast<Value *>(MemAlloc(bytes));
+        if (target != nullptr) {
+            std::memcpy(target, source.data(), bytes);
+        }
+        return target;
+    };
+    std::vector<Mesh> meshes;
+    for (const auto &chunk : *chunks) {
+        Mesh mesh{};
+        mesh.vertexCount = static_cast<int>(chunk.positions.size() / 3);
+        mesh.triangleCount = static_cast<int>(chunk.indices.size() / 3);
+        mesh.vertices = copy(chunk.positions);
+        mesh.normals = copy(chunk.normals);
+        mesh.colors = copy(chunk.colors);
+        mesh.texcoords2 = copy(chunk.materials);
+        mesh.tangents = copy(chunk.emissive);
+        mesh.indices = copy(chunk.indices);
+        if (mesh.vertices == nullptr || mesh.normals == nullptr || mesh.colors == nullptr ||
+            mesh.texcoords2 == nullptr || mesh.tangents == nullptr || mesh.indices == nullptr) {
+            freeMeshCpu(mesh);
+            for (auto &done : meshes) {
+                UnloadMesh(done);
+            }
+            return false;
+        }
+        UploadMesh(&mesh, false);
+        meshes.push_back(mesh);
+    }
+    palettes_.emplace(&model, std::move(meshes));
+    return true;
+}
+
+/**
+ * @brief Libère les maillages palette, avec le contexte (GPU) ou sans (mémoire seule).
+ * @param withContext Vrai si le contexte OpenGL est encore valide.
+ * @return Aucun (void).
+ */
+void ToyPipeline::releasePalettes(bool withContext) noexcept {
+    for (auto &[model, meshes] : palettes_) {
+        for (auto &mesh : meshes) {
+            if (withContext) {
+                UnloadMesh(mesh);
+            } else {
+                freeMeshCpu(mesh);
+            }
+        }
+    }
+    palettes_.clear();
+    paletteMode_ = -1;
 }
 
 /**

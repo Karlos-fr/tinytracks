@@ -236,6 +236,13 @@ private:
     void cacheStructureModels();
 
     /**
+     * @brief Prépare la version palette (N1.2) de chaque modèle chargé dans le cache.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void preparePalettes();
+
+    /**
      * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
      * @return Vrai si la police est chargée et possède son atlas de glyphes.
