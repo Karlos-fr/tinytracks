@@ -4,9 +4,11 @@
  */
 #include "require_value.hpp"
 #include "simulation/simulation.hpp"
+#include "simulation/steam_motion.hpp"
 #include "simulation/train.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <fstream>
@@ -683,12 +685,14 @@ void checkWagon(const railway::RailCatalog &catalog) {
  */
 void requireSteamWheelsOnTrack(const std::vector<core::VehicleInstance> &parts,
                                const simulation::TrainPlacement &loco, double tolerance) {
-    require(parts.size() >= simulation::kSteamRunningParts + simulation::kTenderPartCount &&
+    constexpr std::size_t kTender = simulation::kSteamLocomotiveParts;
+    require(parts.size() >= kTender + simulation::kTenderPartCount &&
                 parts[0].model == simulation::kSteamLocomotiveModelId &&
                 parts[1].model == simulation::kSteamDriverModelId &&
                 parts[4].model == simulation::kSteamPonyModelId &&
-                parts[5].model == simulation::kTenderModelId &&
-                parts[6].model == simulation::kTenderWheelsetModelId,
+                parts[5].model == simulation::kCouplingRodModelId &&
+                parts[kTender].model == simulation::kTenderModelId &&
+                parts[kTender + 1].model == simulation::kTenderWheelsetModelId,
             "steam parts in order");
     const auto near = [tolerance](const core::VehicleInstance &part,
                                   const simulation::WorldPose &track) {
@@ -753,16 +757,17 @@ void checkSteam(const railway::RailCatalog &catalog) {
             "tender and wagon coupled behind the steam locomotive");
     const auto parts =
         requireValue(train.vehicleInstances(catalog, track.rails, track.network), "steam parts");
-    require(parts.size() == simulation::kSteamRunningParts + simulation::kTenderPartCount +
+    require(parts.size() == simulation::kSteamLocomotiveParts + simulation::kTenderPartCount +
                                 simulation::kTrainPartCount &&
-                parts[simulation::kSteamRunningParts + simulation::kTenderPartCount].model ==
+                parts[simulation::kSteamLocomotiveParts + simulation::kTenderPartCount].model ==
                     simulation::kWagonModelId,
             "steam parts, then the wagon");
     requireSteamWheelsOnTrack(parts, loco, kTolerance);
     // Hauteurs : axe des roues motrices, du bissel et du tender au-dessus du dessous des traverses.
     require(std::abs(parts[1].y - center.y - simulation::kSteamDriverAxleHeight) < 1e-9 &&
                 std::abs(parts[4].y - center.y - simulation::kSteamPonyAxleHeight) < 1e-9 &&
-                std::abs(parts[6].y - center.y - simulation::kWheelsetHeight) < 1e-9,
+                std::abs(parts[simulation::kSteamLocomotiveParts + 1].y - center.y -
+                         simulation::kWheelsetHeight) < 1e-9,
             "steam axles at their heights");
     // Essieu porteur à sa cote devant le centre.
     require(std::abs(std::hypot(parts[4].x - center.x, parts[4].z - center.z) +
@@ -819,6 +824,201 @@ void checkSteam(const railway::RailCatalog &catalog) {
     }
 }
 
+/**
+ * @brief Tourne un vecteur (y, z) du repère d'une pièce comme le renderer : rotation de -roulis
+ *        autour de X, le haut partant vers l'avant (-Z) quand le roulis croît.
+ * @param y Hauteur du vecteur dans le modèle.
+ * @param z Ordonnée du vecteur dans le modèle.
+ * @param roll Roulis de la pièce, en radians.
+ * @return Vecteur tourné.
+ */
+simulation::SidePoint turnLikeRenderer(double y, double z, double roll) {
+    return {y * std::cos(roll) + z * std::sin(roll), -y * std::sin(roll) + z * std::cos(roll)};
+}
+
+/**
+ * @brief Donne la distance entre deux points du plan d'un côté.
+ * @param a Premier point.
+ * @param b Second point.
+ * @return Distance euclidienne, en unités.
+ */
+double gap(const simulation::SidePoint &a, const simulation::SidePoint &b) {
+    return std::hypot(a.y - b.y, a.z - b.z);
+}
+
+/**
+ * @brief Vérifie, pour un angle de roues, que chaque pièce mobile tient à ses articulations,
+ *        recalculées ici indépendamment depuis les cotes des modèles : bielle d'accouplement
+ *        horizontale sur les trois manetons, bielle motrice du maneton du milieu à la crosse,
+ *        crosse sur l'axe du cylindre et tige de piston dedans, contre-manivelle tournant avec
+ *        la roue, barre d'excentrique jusqu'à la tige de tiroir, tige dans sa boîte.
+ * @param angle Angle de roulis des roues motrices, en radians.
+ * @return Aucun (void).
+ */
+void requireRodsAttached(double angle) {
+    using namespace simulation;
+    const auto rods = steamRods(angle);
+    constexpr double kJoint = 1e-9;
+    for (std::size_t sideIndex = 0; sideIndex < 2; ++sideIndex) {
+        const bool right = sideIndex == 0;
+        const double side = right ? 1.0 : -1.0;
+        const double crank = angle + (right ? kSteamRightPhase : kSteamLeftPhase);
+        const auto pinOf = [crank](double axleZ, double radius, double lead) {
+            return SidePoint{kSteamDriverAxleHeight + radius * std::cos(crank + lead),
+                             axleZ - radius * std::sin(crank + lead)};
+        };
+        const auto *rod = &rods[sideIndex * 6];
+        const auto at = [](const SteamRod &piece) { return SidePoint{piece.y, piece.z}; };
+        const auto &coupling = rod[0];
+        const auto &connecting = rod[1];
+        const auto &crosshead = rod[2];
+        const auto &returnCrank = rod[3];
+        const auto &eccentric = rod[4];
+        const auto &valve = rod[5];
+        require(
+            coupling.model == kCouplingRodModelId && connecting.model == kConnectingRodModelId &&
+                crosshead.model == kCrossheadModelId && returnCrank.model == kReturnCrankModelId &&
+                eccentric.model == kEccentricRodModelId && valve.model == kValveRodModelId,
+            "rod order");
+        require(std::abs(coupling.x - side * kCouplingRodX) < 1e-12 &&
+                    std::abs(connecting.x - side * kConnectingRodX) < 1e-12 &&
+                    std::abs(eccentric.x - side * kEccentricRodX) < 1e-12,
+                "rods on their side planes");
+        // Bielle d'accouplement : horizontale, ses trois œils sur les trois manetons.
+        const double spacing = kSteamDriverZ[1] - kSteamDriverZ[0];
+        require(coupling.roll == 0.0 &&
+                    gap(at(coupling), pinOf(kSteamDriverZ[1], kSteamCrankRadius, 0.0)) < kJoint &&
+                    gap({coupling.y, coupling.z - spacing},
+                        pinOf(kSteamDriverZ[0], kSteamCrankRadius, 0.0)) < kJoint &&
+                    gap({coupling.y, coupling.z + spacing},
+                        pinOf(kSteamDriverZ[2], kSteamCrankRadius, 0.0)) < kJoint,
+                "coupling rod left a crank pin");
+        // Bielle motrice : tête au maneton du milieu, pied à l'axe de la crosse.
+        const auto end = turnLikeRenderer(0.0, -kSteamConnectingRod, connecting.roll);
+        require(gap(at(connecting), at(coupling)) < kJoint &&
+                    gap({connecting.y + end.y, connecting.z + end.z}, at(crosshead)) < 1e-9,
+                "connecting rod left the crank pin or the crosshead");
+        // Crosse sur l'axe du cylindre, entre les glissières ; tige de piston dans le cylindre.
+        require(crosshead.roll == 0.0 && std::abs(crosshead.y - kSteamDriverAxleHeight) < kJoint &&
+                    crosshead.z - kSteamPistonRod > kSteamCylinderZ[0] &&
+                    crosshead.z - kSteamPistonRod < kSteamCylinderZ[1] &&
+                    crosshead.z > kSteamSlideBarsZ[0] && crosshead.z < kSteamSlideBarsZ[1],
+                "piston rod out of its cylinder");
+        // Contre-manivelle solidaire de la roue : son bout suit le cercle de rayon 0,05.
+        const auto arm =
+            turnLikeRenderer(kSteamReturnRadius * std::cos(kSteamReturnLead) - kSteamCrankRadius,
+                             -kSteamReturnRadius * std::sin(kSteamReturnLead), returnCrank.roll);
+        const auto returnPin = pinOf(kSteamDriverZ[1], kSteamReturnRadius, kSteamReturnLead);
+        require(gap(at(returnCrank), at(coupling)) < kJoint &&
+                    gap({returnCrank.y + arm.y, returnCrank.z + arm.z}, returnPin) < 1e-9 &&
+                    gap(at(eccentric), returnPin) < 1e-9,
+                "return crank left its pin");
+        // Barre d'excentrique jusqu'à la tige de tiroir, horizontale dans sa boîte.
+        const auto reach = turnLikeRenderer(0.0, -kSteamEccentricRod, eccentric.roll);
+        require(gap({eccentric.y + reach.y, eccentric.z + reach.z}, at(valve)) < 1e-9 &&
+                    valve.roll == 0.0 && std::abs(valve.y - kSteamValveHeight) < kJoint &&
+                    valve.z - kSteamValveRod > kSteamValveChestZ[0] &&
+                    valve.z - kSteamValveRod < kSteamValveChestZ[1],
+                "eccentric rod left the valve rod, or valve rod out of its chest");
+    }
+}
+
+/**
+ * @brief Ramène un point monde dans le repère local d'une caisse (X droite, Y haut, Z arrière).
+ * @param body Pièce de la caisse (origine, cap, tangage).
+ * @param part Pièce dont l'origine est convertie.
+ * @return Coordonnées locales (x, y, z).
+ */
+std::array<double, 3> toLocal(const core::VehicleInstance &body,
+                              const core::VehicleInstance &part) {
+    const double dx = part.x - body.x;
+    const double dy = part.y - body.y;
+    const double dz = part.z - body.z;
+    const double cosA = std::cos(body.yaw);
+    const double sinA = std::sin(body.yaw);
+    const double cosP = std::cos(body.pitch);
+    const double sinP = std::sin(body.pitch);
+    // Base de placeOnBody : droite (cos a, 0, sin a), haut (-sin a sin p, cos p, cos a sin p),
+    // arrière (-sin a cos p, -sin p, cos a cos p).
+    return {dx * cosA + dz * sinA, -dx * sinA * sinP + dy * cosP + dz * cosA * sinP,
+            -dx * sinA * cosP - dy * sinP + dz * cosA * cosP};
+}
+
+/**
+ * @brief Vérifie les bielles de la vapeur (N2.3) : à tout angle des roues, aucune pièce ne quitte
+ *        son articulation ; en marche avant puis arrière, en ligne droite et en courbe, la bielle
+ *        d'accouplement dessinée reste sur le maneton dessiné de chaque roue motrice, et le
+ *        mécanisme ne saute jamais d'une image à l'autre.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkSteamRods(const railway::RailCatalog &catalog) {
+    using namespace simulation;
+    constexpr int kSamples = 7200;
+    for (int sample = 0; sample <= kSamples; ++sample) {
+        const double angle = kFullTurn * static_cast<double>(sample) / kSamples;
+        requireRodsAttached(angle);
+        requireRodsAttached(-angle);
+        requireRodsAttached(angle + 40.0 * kFullTurn);
+    }
+    railway::RailPoint center;
+    const auto circle = makeCircle(catalog, center);
+    auto train =
+        requireValue(Train::placeOnRail(circle.rails.rails().front().id, catalog, circle.rails,
+                                        circle.network, nullptr, 0, LocomotiveKind::Steam),
+                     "steam train for the rods");
+    std::array<double, 3> previous{};
+    bool first = true;
+    const auto check = [&](const char *phase) {
+        const auto parts =
+            requireValue(train.vehicleInstances(catalog, circle.rails, circle.network), phase);
+        const auto &body = parts[0];
+        for (std::size_t sideIndex = 0; sideIndex < 2; ++sideIndex) {
+            const auto &coupling = parts[kSteamRunningParts + sideIndex * 6];
+            const auto rod = toLocal(body, coupling);
+            const double phaseAngle = sideIndex == 0 ? kSteamRightPhase : kSteamLeftPhase;
+            for (std::size_t axle = 0; axle < 3; ++axle) {
+                // Maneton dessiné : axe de l'essieu dessiné, plus le maneton tourné de son roulis.
+                const auto wheel = toLocal(body, parts[1 + axle]);
+                const auto pin = turnLikeRenderer(kSteamCrankRadius * std::cos(phaseAngle),
+                                                  -kSteamCrankRadius * std::sin(phaseAngle),
+                                                  parts[1 + axle].roll);
+                const double eye = rod[2] + (static_cast<double>(axle) - 1.0) *
+                                                (kSteamDriverZ[1] - kSteamDriverZ[0]);
+                require(std::abs(rod[1] - (wheel[1] + pin.y)) < 1e-6 &&
+                            std::abs(eye - (wheel[2] + pin.z)) < 1e-6,
+                        "drawn coupling rod left a drawn crank pin");
+            }
+            if (sideIndex == 0) {
+                // Continuité : à 8 u/s et 60 pas par seconde, la manivelle tourne d'au plus
+                // 0,84 rad par pas, soit une corde de 0,057 sur le rayon de 0,07.
+                if (!first) {
+                    require(std::hypot(rod[1] - previous[1], rod[2] - previous[2]) < 0.06,
+                            "rods jumped between two steps");
+                }
+                previous = rod;
+                first = false;
+            }
+        }
+    };
+    check("rods at rest");
+    for (int press = 0; press < 8; ++press) {
+        train.accelerate();
+    }
+    for (int step = 0; step < 900; ++step) {
+        stepTrain(train, circle);
+        check("rods forward");
+    }
+    for (int press = 0; press < 16; ++press) {
+        train.decelerate();
+    }
+    for (int step = 0; step < 1500; ++step) {
+        stepTrain(train, circle);
+        check("rods in reverse");
+    }
+    require(train.speed() < 0.0, "steam train reversing");
+}
+
 } // namespace
 
 /**
@@ -839,6 +1039,7 @@ int main(int argc, char **argv) {
         checkCrossing(catalog);
         checkWagon(catalog);
         checkSteam(catalog);
+        checkSteamRods(catalog);
         std::cout << "Train: circle, line stops, turnout, crossing, commands, wheels, wagon, "
                      "steam: PASS\n";
         return 0;

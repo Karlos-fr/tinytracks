@@ -75,7 +75,7 @@ void requireSteamIntact(const tinytracks::simulation::Train &train,
         requireValue(train.tenderPlacement(catalog, rails, network), "tender placement");
     const auto parts = requireValue(train.vehicleInstances(catalog, rails, network), "steam parts");
     require(parts[0].model == simulation::kSteamLocomotiveModelId &&
-                parts[5].model == simulation::kTenderModelId,
+                parts[simulation::kSteamLocomotiveParts].model == simulation::kTenderModelId,
             "steam locomotive and tender drawn");
     // Jeu de roue toléré : 3 cm à l'échelle du jeu (0,03 unité) sur la courbe la plus serrée.
     for (const auto &[wheel, track] :

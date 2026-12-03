@@ -66,6 +66,7 @@ add_library(tinytracks_domain STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/route_geometry.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/supports.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/turnout_board.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/steam_motion.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/traffic.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"

@@ -4,6 +4,8 @@
  */
 #include "simulation/train.hpp"
 
+#include "simulation/steam_motion.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -754,6 +756,10 @@ bool Train::appendSteamParts(std::vector<core::VehicleInstance> &parts,
     }
     parts.push_back(
         placeOnBody(*ponyPose, 0.0, kSteamPonyAxleHeight, 0.0, kSteamPonyModelId, ponyAngle_));
+    // Bielles et distribution (N2.3), dans le repère du châssis rigide.
+    for (const auto &rod : steamRods(driverAngle_)) {
+        parts.push_back(placeOnBody(body, rod.x, rod.y, rod.z, rod.model, rod.roll));
+    }
     const auto &box = tender->body;
     parts.push_back({kTenderModelId, box.x, box.y, box.z, box.angle, 0.0, box.pitch});
     for (const double z : {-kTenderAxleOffset, kTenderAxleOffset}) {

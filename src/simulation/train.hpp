@@ -65,7 +65,7 @@ inline constexpr std::size_t kMaxWagons = 4;
  *        (vapeur et son tender, ou diesel) et les wagons.
  */
 inline constexpr std::size_t kMaxTrainParts =
-    kSteamRunningParts + kTenderPartCount + kTrainPartCount * kMaxWagons;
+    kSteamLocomotiveParts + kTenderPartCount + kTrainPartCount * kMaxWagons;
 /**
  * @brief Demi-longueur du wagon porte-conteneur hors tampons, en unités (28 studs au total,
  *        comme la locomotive).
@@ -376,8 +376,8 @@ public:
     /**
      * @brief Produit les pièces à dessiner : pour la locomotive diesel puis pour chaque wagon, la
      *        caisse, deux bogies et quatre essieux montés ; pour la vapeur, d'abord sa caisse,
-     *        ses trois essieux moteurs et son essieu porteur, puis la caisse du tender et ses
-     *        deux essieux, avant les wagons.
+     *        ses trois essieux moteurs, son essieu porteur et ses douze pièces mobiles
+     *        (steamRods), puis la caisse du tender et ses deux essieux, avant les wagons.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.

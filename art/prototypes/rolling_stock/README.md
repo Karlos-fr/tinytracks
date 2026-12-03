@@ -42,7 +42,7 @@ Silhouette classique et jouet d'une petite locomotive à tender, dessinée pour 
 | `steam_crosshead.glb` | Crosse et tige de piston | origine à l'axe de la crosse, tige de 0,33 vers l'avant, plan |x| = 0,385 | 140 (600) |
 | `steam_return_crank.glb` | Contre-manivelle | origine au maneton du milieu, bras jusqu'au point à 0,05 de l'axe, calé 90° en avance ; plan |x| = 0,405 | 100 (600) |
 | `steam_eccentric_rod.glb` | Barre d'excentrique (distribution simplifiée) | origine à la contre-manivelle, longueur 0,45 vers l'avant ; plan |x| = 0,42 | 92 (600) |
-| `steam_valve_rod.glb` | Tige de tiroir | origine à son articulation (y = 0,40), 0,45 vers l'avant ; plan |x| = 0,385 | 100 (600) |
+| `steam_valve_rod.glb` | Tige de tiroir | origine à son articulation (y = 0,40), 0,47 vers l'avant ; plan |x| = 0,385 | 100 (600) |
 
 - **Mécanisme** : manivelle de 0,07 ; manetons calés à 0° à droite et à 90° à gauche (angle a : point (y, z) = (r cos a, −r sin a), a croissant quand la locomotive avance) ; cylindres de rayon 0,07 entre z = −1,10 et −0,77, axe à la hauteur des essieux. Les pièces mobiles sont symétriques en X : le même modèle sert aux deux côtés, placé à ±|x|.
 - **Châssis rigide** : le jeu oriente la caisse selon la corde entre les essieux moteurs avant et arrière ; l'essieu porteur suit la voie. Le générateur vérifie le gabarit balayé en courbe R40 (rayon 5) : 0,574 pour la locomotive et 0,441 pour le tender, sous la limite de 0,613 (face intérieure des poutres du pont à treillis, 0,663, moins la marge de 0,05).

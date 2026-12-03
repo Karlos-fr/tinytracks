@@ -838,10 +838,10 @@ void checkSteamInSession(const char *catalogPath) {
     require(pointerFrame(session, raw, {400.0, 300.0}, false), "first steam frame");
     const auto &parts = renderer.last.rollingStock;
     constexpr std::size_t kSteamParts =
-        simulation::kSteamRunningParts + simulation::kTenderPartCount;
+        simulation::kSteamLocomotiveParts + simulation::kTenderPartCount;
     require(parts.size() == kSteamParts + simulation::kTrainPartCount &&
                 parts[0].model == simulation::kSteamLocomotiveModelId &&
-                parts[simulation::kSteamRunningParts].model == simulation::kTenderModelId &&
+                parts[simulation::kSteamLocomotiveParts].model == simulation::kTenderModelId &&
                 parts[kSteamParts].model == simulation::kWagonModelId,
             "steam locomotive, tender and first wagon drawn");
 }

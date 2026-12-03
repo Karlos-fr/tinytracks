@@ -446,7 +446,7 @@ PISTON_ROD = .33
 """Longueur de la tige de piston, depuis l'axe de la crosse vers l'avant."""
 ECCENTRIC_ROD = .45
 """Longueur de la barre d'excentrique, de la contre-manivelle au tiroir."""
-VALVE_ROD = .45
+VALVE_ROD = .47
 """Longueur de la tige de tiroir, vers l'avant depuis son articulation."""
 VALVE_Y = .40
 """Hauteur de la tige de tiroir, au-dessus des cylindres."""
