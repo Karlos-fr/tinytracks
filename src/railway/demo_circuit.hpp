@@ -62,13 +62,19 @@ enum class DemoCircuitError : std::uint8_t {
 };
 
 /**
- * @brief Construit la boucle de démonstration : 32 droits, 40 courbes R40 et 3 croisements.
+ * @brief Construit la boucle de démonstration et sa voie de garage : 35 droits, 41 courbes R40,
+ *        3 croisements et un aiguillage gauche.
  *
  * Une ligne médiane est-ouest porte trois croisements espacés de 10 unités ; la boucle la
  * parcourt une fois d'ouest en est, puis repasse par chaque croisement du sud au nord ou du
  * nord au sud, et se referme sur sa première pièce. Le tracé est centré sur l'origine du
- * plateau : il occupe X de -18 à 18 et Z de -10 à 10 environ.
- * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40 et rail.crossing_90.
+ * plateau : il occupe X de -18 à 18 et Z de -10 à 10 environ. Sur la ligne sud, parcourue
+ * vers l'ouest, un aiguillage gauche pris en pointe (état initial : voie directe) ouvre une
+ * voie de garage hors de la boucle : une courbe R40 qui la redresse puis 5 droits jusqu'à une
+ * extrémité libre, la seule du circuit. Le train y entre en marche avant, s'arrête au bout et en
+ * ressort en marche arrière (P6.B).
+ * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40, rail.crossing_90 et
+ *        rail.turnout_r40_left.
  * @return Liste des rails raccordés, ou motif d'échec.
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>

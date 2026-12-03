@@ -398,8 +398,13 @@ void checkSelectionGestures(const char *catalogPath) {
     require(pointerFrame(session, raw, {400.0, 300.0}, false), "first frame");
     const std::vector<railway::PlacedRail> initial(renderer.last.rails.begin(),
                                                    renderer.last.rails.end());
-    require(!initial.empty() && renderer.last.rollingStock.size() == simulation::kTrainPartCount,
-            "demo circuit and locomotive loaded");
+    // Le train de démonstration : la locomotive et son premier wagon, sept pièces chacun.
+    require(!initial.empty() &&
+                renderer.last.rollingStock.size() == 2 * simulation::kTrainPartCount &&
+                renderer.last.rollingStock[0].model == simulation::kLocomotiveModelId &&
+                renderer.last.rollingStock[simulation::kTrainPartCount].model ==
+                    simulation::kWagonModelId,
+            "demo circuit, locomotive and first wagon loaded");
     railway::PlacedRailList list;
     for (const auto &rail : initial) {
         (void)testing::requireValue(list.add(rail.type, rail.pose), "mirror rail");

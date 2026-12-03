@@ -73,6 +73,8 @@ inline constexpr std::array<std::string_view, ui::kPaletteSize> kPaletteBadgeKey
 
 /** @brief Durée d'affichage d'un message de stockage des réglages, fondus compris, en s. */
 inline constexpr double kToastSeconds{4.5};
+/** @brief Nombre de wagons attelés au train posé au démarrage (P6.B : le premier wagon). */
+inline constexpr std::size_t kDemoWagons{1};
 
 /** @brief Durée des fondus d'entrée et de sortie d'un message de stockage, en secondes. */
 inline constexpr double kToastFadeSeconds{0.3};
@@ -593,7 +595,11 @@ private:
     }
 
     /**
-     * @brief Pose la locomotive sur le premier rail qui peut la contenir, si elle est absente.
+     * @brief Pose le train, locomotive et premier wagon, s'il est absent.
+     *
+     * Le premier rail qui peut le contenir sans couvrir d'aiguillage (marge kTurnoutClearance
+     * comprise) est préféré, pour que le joueur puisse manœuvrer aussitôt ; à défaut, le premier
+     * rail qui le contient ; à défaut de place pour le wagon, la locomotive seule.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -601,10 +607,31 @@ private:
         if (simulation_.train()) {
             return;
         }
-        for (const auto &rail : editor_.rails()) {
-            if (simulation_.placeTrain(rail.id, editor_.catalog(), editor_.railList(),
-                                       editor_.network())) {
-                return;
+        const auto &catalog = editor_.catalog();
+        const auto &rails = editor_.railList();
+        const auto &network = editor_.network();
+        const auto coversTurnout = [&]() {
+            const auto covered = simulation_.train()->occupiedRails(
+                catalog, rails, network, &simulation_.turnouts(), simulation::kTurnoutClearance,
+                simulation::kTurnoutClearance);
+            return std::ranges::any_of(covered, [&](core::InstanceId id) {
+                const auto *rail = rails.find(id);
+                if (rail == nullptr) {
+                    return false;
+                }
+                const auto piece =
+                    std::ranges::find(catalog.pieces, rail->type.value, &railway::CatalogPiece::id);
+                return piece != catalog.pieces.end() && piece->family == "turnout";
+            });
+        };
+        for (const std::size_t wagons : {kDemoWagons, std::size_t{0}}) {
+            for (const bool clearOfTurnouts : {true, false}) {
+                for (const auto &rail : editor_.rails()) {
+                    if (simulation_.placeTrain(rail.id, catalog, rails, network, wagons) &&
+                        (!clearOfTurnouts || !coversTurnout())) {
+                        return;
+                    }
+                }
             }
         }
     }
@@ -663,8 +690,8 @@ private:
         const auto parts = train->vehicleInstances(editor_.catalog(), editor_.railList(),
                                                    editor_.network(), &simulation_.turnouts());
         if (parts) {
-            vehicles_ = *parts;
-            vehicleCount_ = vehicles_.size();
+            vehicleCount_ = std::min(parts->size(), vehicles_.size());
+            std::copy_n(parts->begin(), vehicleCount_, vehicles_.begin());
         }
     }
 
@@ -1986,7 +2013,7 @@ private:
      *         marqueur de picking. */
     std::optional<core::Vec3> selected_;
     /** @brief Pièces de la locomotive à dessiner, valides sur les vehicleCount_ premières. */
-    std::array<core::VehicleInstance, simulation::kTrainPartCount> vehicles_{};
+    std::array<core::VehicleInstance, simulation::kMaxTrainParts> vehicles_{};
     /** @brief Nombre de pièces valides dans vehicles_, zéro sans locomotive. */
     std::size_t vehicleCount_{};
     /** @brief Attend la fin des gestes maintenus pendant la suspension. */

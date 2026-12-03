@@ -97,18 +97,20 @@ public:
     }
 
     /**
-     * @brief Pose la locomotive à l'arrêt sur un rail.
+     * @brief Pose le train à l'arrêt sur un rail.
      *
-     * La locomotive précédente n'est remplacée qu'en cas de succès.
-     * @param rail Instance qui porte l'arrière de la locomotive.
+     * Le train précédent n'est remplacé qu'en cas de succès.
+     * @param rail Instance qui porte l'arrière du train (dernier wagon).
      * @param catalog Catalogue des pièces du circuit.
      * @param rails Rails posés du circuit.
      * @param network Graphe des raccords du circuit.
-     * @return Vrai si la locomotive a été posée.
+     * @param wagons Nombre de wagons attelés derrière la locomotive, borné à kMaxWagons.
+     * @return Vrai si le train a été posé tout entier.
      */
     bool placeTrain(core::InstanceId rail, const railway::RailCatalog &catalog,
-                    const railway::PlacedRailList &rails, const railway::RailNetwork &network) {
-        auto placed = Train::placeOnRail(rail, catalog, rails, network, &turnouts_);
+                    const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+                    std::size_t wagons = 0) {
+        auto placed = Train::placeOnRail(rail, catalog, rails, network, &turnouts_, wagons);
         if (!placed) {
             return false;
         }

@@ -32,4 +32,4 @@ Créations originales du projet, sous le même régime que le reste des ressourc
 
 ## Limites connues
 
-Version de travail à améliorer : pas de texture, détails volontairement simplifiés ; les wagons ne sont pas encore utilisés par le jeu.
+Version de travail à améliorer : pas de texture, détails volontairement simplifiés. Depuis P6.B, le jeu attelle `wagon_container.glb` derrière la locomotive (bogies à ±1,1, 0,25 unité entre les tampons) ; `wagon_open.glb` n'est pas encore utilisé.

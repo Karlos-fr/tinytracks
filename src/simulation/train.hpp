@@ -54,10 +54,25 @@ inline constexpr double kWheelsetOffset = 0.21;
 inline constexpr double kWheelsetHeight = 0.21;
 /** @brief Nombre maximal de pièces traversées par un appel d'avance, contre les boucles. */
 inline constexpr std::size_t kMaxPiecesPerAdvance = 64;
-/** @brief Nombre de pièces dessinées pour une locomotive : caisse, 2 bogies, 4 essieux. */
+/** @brief Nombre de pièces dessinées par véhicule : caisse, 2 bogies, 4 essieux. */
 inline constexpr std::size_t kTrainPartCount = 7;
+/** @brief Nombre maximal de wagons attelés derrière la locomotive. */
+inline constexpr std::size_t kMaxWagons = 4;
+/** @brief Nombre maximal de pièces dessinées pour un train : locomotive et wagons. */
+inline constexpr std::size_t kMaxTrainParts = kTrainPartCount * (1 + kMaxWagons);
+/**
+ * @brief Demi-longueur du wagon porte-conteneur hors tampons, en unités (28 studs au total,
+ *        comme la locomotive).
+ */
+inline constexpr double kWagonHalfLength = 1.75;
+/** @brief Distance entre le centre du wagon et le pivot de chacun de ses bogies, en unités. */
+inline constexpr double kWagonBogieOffset = 1.1;
+/** @brief Écart entre les tampons de deux véhicules attelés, en unités (2 studs). */
+inline constexpr double kCouplingGap = 0.25;
 /** @brief Identifiant du modèle de la caisse de la locomotive diesel. */
 inline constexpr std::string_view kLocomotiveModelId = "loco_diesel";
+/** @brief Identifiant du modèle du wagon plat porte-conteneur. */
+inline constexpr std::string_view kWagonModelId = "wagon_container";
 /** @brief Identifiant du modèle de bogie commun. */
 inline constexpr std::string_view kBogieModelId = "bogie";
 /** @brief Identifiant du modèle d'essieu monté, origine au centre de l'axe. */
@@ -199,28 +214,33 @@ advanceCursor(TrackCursor &cursor, double delta, const railway::RailCatalog &cat
                                                     const railway::PlacedRailList &rails);
 
 /**
- * @brief Locomotive qui suit la voie à partir du curseur de son centre.
+ * @brief Locomotive, et ses wagons attelés derrière elle, qui suit la voie à partir du curseur de
+ *        son centre.
  *
- * L'avant de la locomotive est du côté du sens du curseur ; une vitesse négative la fait reculer.
- * Elle mémorise les routes qu'elle couvre, d'un tampon à l'autre : sur un aiguillage pris en
- * talon par la branche non commandée, ou sur lequel elle a été posée, chaque partie du train
- * reste sur la même branche jusqu'à ce qu'il ait quitté la pièce, sans modifier l'aiguillage.
+ * L'avant de la locomotive est du côté du sens du curseur ; une vitesse négative fait reculer le
+ * train, wagons en tête. Les wagons ne sont pas simulés à part : chacun est placé à une distance
+ * fixe derrière la locomotive, le long des routes qu'elle a empruntées. Le train mémorise les
+ * routes qu'il couvre, du tampon avant de la locomotive au tampon arrière du dernier wagon : sur
+ * un aiguillage pris en talon par la branche non commandée, ou sur lequel il a été posé, chaque
+ * partie du train reste sur la même branche jusqu'à ce qu'il ait quitté la pièce, sans modifier
+ * l'aiguillage.
  */
 class Train {
 public:
     /**
-     * @brief Pose une locomotive à l'arrêt sur la première route d'un rail.
-     * @param rail Instance qui porte l'arrière de la locomotive, sens Forward.
+     * @brief Pose un train à l'arrêt sur la première route d'un rail.
+     * @param rail Instance qui porte l'arrière du train (dernier wagon), sens Forward.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
      * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
-     * @return Locomotive posée, ou motif du refus.
+     * @param wagons Nombre de wagons attelés derrière la locomotive, borné à kMaxWagons.
+     * @return Train posé, ou motif du refus si la voie ne peut pas le contenir tout entier.
      */
     [[nodiscard]] static std::expected<Train, TrainPlacementError>
     placeOnRail(core::InstanceId rail, const railway::RailCatalog &catalog,
                 const railway::PlacedRailList &rails, const railway::RailNetwork &network,
-                const railway::TurnoutBoard *turnouts = nullptr);
+                const railway::TurnoutBoard *turnouts = nullptr, std::size_t wagons = 0);
 
     /**
      * @brief Augmente la vitesse de consigne d'un pas, dans la limite de la vitesse maximale.
@@ -271,22 +291,39 @@ public:
               const railway::TurnoutBoard *turnouts = nullptr) const;
 
     /**
-     * @brief Produit les sept pièces à dessiner : caisse, deux bogies, quatre essieux montés.
+     * @brief Calcule les poses monde de la caisse et des bogies d'un wagon.
+     * @param index Rang du wagon derrière la locomotive, à partir de 0.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
      * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
-     * @return Pièces dans cet ordre, ou absence si un bogie n'est plus sur la voie.
+     * @return Poses, ou absence si le wagon n'existe pas ou qu'un bogie n'est plus sur la voie.
      */
-    [[nodiscard]] std::optional<std::array<core::VehicleInstance, kTrainPartCount>>
+    [[nodiscard]] std::optional<TrainPlacement>
+    wagonPlacement(std::size_t index, const railway::RailCatalog &catalog,
+                   const railway::PlacedRailList &rails, const railway::RailNetwork &network,
+                   const railway::TurnoutBoard *turnouts = nullptr) const;
+
+    /**
+     * @brief Produit les pièces à dessiner : pour la locomotive puis pour chaque wagon, la
+     *        caisse, deux bogies et quatre essieux montés.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @return kTrainPartCount pièces par véhicule dans cet ordre, ou absence si un bogie n'est
+     *         plus sur la voie.
+     */
+    [[nodiscard]] std::optional<std::vector<core::VehicleInstance>>
     vehicleInstances(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
                      const railway::RailNetwork &network,
                      const railway::TurnoutBoard *turnouts = nullptr) const;
 
     /**
-     * @brief Énumère les rails qui portent la locomotive, de l'arrière vers l'avant.
+     * @brief Énumère les rails qui portent le train, de l'arrière vers l'avant.
      *
-     * La voie est parcourue par petits pas d'un tampon à l'autre ; chaque rail traversé est
+     * La voie est parcourue par petits pas du tampon arrière du dernier wagon au tampon avant de
+     * la locomotive ; chaque rail traversé est
      * retenu une seule fois. L'éditeur s'en sert pour refuser de soulever ces pièces, la
      * simulation pour refuser de basculer un aiguillage sous le train.
      * @param catalog Catalogue des pièces.
@@ -304,7 +341,7 @@ public:
                   double ahead = 0.0) const;
 
     /**
-     * @brief Énumère les routes parcourues par la locomotive, de l'arrière vers l'avant.
+     * @brief Énumère les routes parcourues par le train, de l'arrière vers l'avant.
      *
      * Même parcours qu'occupiedRails, mais chaque paire (rail, route) est retenue : la
      * simulation compare la route empruntée sur un aiguillage à sa position commandée.
@@ -364,14 +401,65 @@ public:
      */
     [[nodiscard]] double rollAngle() const noexcept;
 
+    /**
+     * @brief Retourne le nombre de wagons attelés.
+     * @param none Aucun paramètre.
+     * @return Nombre de wagons, de 0 à kMaxWagons.
+     */
+    [[nodiscard]] std::size_t wagonCount() const noexcept;
+
+    /**
+     * @brief Distance entre le centre de la locomotive et le tampon arrière du dernier wagon.
+     * @param none Aucun paramètre.
+     * @return Longueur en unités ; kTrainHalfLength sans wagon.
+     */
+    [[nodiscard]] double rearReach() const noexcept;
+
+    /**
+     * @brief Distance entre le centre de la locomotive et celui d'un wagon, le long de la voie.
+     * @param index Rang du wagon derrière la locomotive, à partir de 0.
+     * @return Longueur en unités : tampons, écarts d'attelage et demi-longueurs.
+     */
+    [[nodiscard]] static double wagonDistance(std::size_t index) noexcept;
+
 private:
     /**
-     * @brief Construit une locomotive immobile à la position donnée.
-     * @param cursor Curseur du centre.
-     * @param held Routes couvertes par la locomotive à cette position.
+     * @brief Construit un train immobile à la position donnée.
+     * @param cursor Curseur du centre de la locomotive.
+     * @param held Routes couvertes par le train à cette position.
+     * @param wagons Nombre de wagons attelés, déjà borné à kMaxWagons.
      * @return Aucun (constructeur).
      */
-    Train(TrackCursor cursor, std::vector<OccupiedRoute> held) noexcept;
+    Train(TrackCursor cursor, std::vector<OccupiedRoute> held, std::size_t wagons) noexcept;
+
+    /**
+     * @brief Place un véhicule d'après le curseur de son centre et l'écart de ses bogies.
+     * @param center Curseur du centre du véhicule, orienté vers l'avant du train.
+     * @param bogieOffset Distance entre le centre et chaque pivot de bogie, en unités.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @return Poses de la caisse et des bogies, ou absence si un bogie n'est plus sur la voie.
+     */
+    [[nodiscard]] std::optional<TrainPlacement>
+    vehiclePlacement(const TrackCursor &center, double bogieOffset,
+                     const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                     const railway::RailNetwork &network,
+                     const railway::TurnoutBoard *turnouts) const;
+
+    /**
+     * @brief Vérifie que la locomotive et tous les wagons sont sur la voie.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @return Vrai si chaque véhicule peut être placé.
+     */
+    [[nodiscard]] bool allPlaced(const railway::RailCatalog &catalog,
+                                 const railway::PlacedRailList &rails,
+                                 const railway::RailNetwork &network,
+                                 const railway::TurnoutBoard *turnouts) const;
 
     /** @brief Curseur du centre de la locomotive. */
     TrackCursor cursor_;
@@ -385,6 +473,8 @@ private:
     double odometer_{};
     /** @brief Angle de roulis réduit modulo 2 pi pour éviter la perte de précision. */
     double rollAngle_{};
+    /** @brief Nombre de wagons attelés derrière la locomotive, de 0 à kMaxWagons. */
+    std::size_t wagons_{};
 };
 
 } // namespace tinytracks::simulation

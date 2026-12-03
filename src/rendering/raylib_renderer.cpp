@@ -2313,14 +2313,14 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
 }
 
 /**
- * @brief Charge les modèles du matériel roulant : locomotive, bogie et essieu monté.
+ * @brief Charge les modèles du matériel roulant : locomotive, wagon, bogie et essieu monté.
  * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
- * @return Vrai si les trois modèles sont chargés ; sinon tout le cache ferroviaire est libéré.
+ * @return Vrai si les quatre modèles sont chargés ; sinon tout le cache ferroviaire est libéré.
  */
 bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirectory) {
     const std::filesystem::path root(applicationDirectory);
-    for (const auto id : {simulation::kLocomotiveModelId, simulation::kBogieModelId,
-                          simulation::kWheelsetModelId}) {
+    for (const auto id : {simulation::kLocomotiveModelId, simulation::kWagonModelId,
+                          simulation::kBogieModelId, simulation::kWheelsetModelId}) {
         const auto path = root / "assets/models" / (std::string(id) + ".glb");
         std::error_code fileError;
         if (!std::filesystem::is_regular_file(path, fileError) ||

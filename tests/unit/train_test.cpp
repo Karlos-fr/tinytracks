@@ -170,19 +170,20 @@ Track makeCircle(const railway::RailCatalog &catalog, railway::RailPoint &center
 }
 
 /**
- * @brief Construit une ligne de trois droits bout à bout, extrémités libres.
+ * @brief Construit une ligne droite de droits raccordés, ouverte aux deux bouts.
  * @param catalog Catalogue réel.
  * @param origin Reçoit le point d'entrée de la ligne.
+ * @param count Nombre de droits, au moins 1.
  * @return Circuit complet.
  */
-Track makeLine(const railway::RailCatalog &catalog, railway::RailPoint &origin) {
+Track makeStraights(const railway::RailCatalog &catalog, railway::RailPoint &origin, int count) {
     Track track{catalog, {}, {}};
     const auto &straight = piece(catalog, "rail.straight");
     auto pose = requireValue(railway::makeRailPose({5.0, 10.0}, 0, 0), "line start");
     origin = absolutePort(straight, 0, pose).point;
-    for (int index = 0; index < 3; ++index) {
+    for (int index = 0; index < count; ++index) {
         static_cast<void>(addPiece(track, straight.id, pose));
-        if (index < 2) {
+        if (index < count - 1) {
             pose = requireValue(
                 railway::snapRailPose(straight.ports[0].geometry, absolutePort(straight, 1, pose)),
                 "line next");
@@ -190,6 +191,16 @@ Track makeLine(const railway::RailCatalog &catalog, railway::RailPoint &origin) 
     }
     rebuild(track);
     return track;
+}
+
+/**
+ * @brief Construit une ligne de trois droits bout à bout, extrémités libres.
+ * @param catalog Catalogue réel.
+ * @param origin Reçoit le point d'entrée de la ligne.
+ * @return Circuit complet.
+ */
+Track makeLine(const railway::RailCatalog &catalog, railway::RailPoint &origin) {
+    return makeStraights(catalog, origin, 3);
 }
 
 /**
@@ -595,6 +606,71 @@ void checkCrossing(const railway::RailCatalog &catalog) {
             "train must stop at the end of the arm beyond the crossing");
 }
 
+/**
+ * @brief Vérifie le premier wagon : pose refusée sur une voie trop courte pour le train entier,
+ *        wagon derrière la locomotive, arrêt en marche avant au tampon de la locomotive et en
+ *        marche arrière au tampon du wagon, rails couverts d'un bout à l'autre du train.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkWagon(const railway::RailCatalog &catalog) {
+    railway::RailPoint origin;
+    const auto shortLine = makeLine(catalog, origin);
+    // 6 unités de voie : la locomotive seule tient, pas avec son wagon (7,25 unités).
+    require(!simulation::Train::placeOnRail(shortLine.rails.rails().front().id, catalog,
+                                            shortLine.rails, shortLine.network, nullptr, 1),
+            "train with a wagon refused on a short line");
+    const auto track = makeStraights(catalog, origin, 6);
+    auto train =
+        requireValue(simulation::Train::placeOnRail(track.rails.rails().front().id, catalog,
+                                                    track.rails, track.network, nullptr, 1),
+                     "train with a wagon");
+    const double wagonSpacing =
+        simulation::kTrainHalfLength + simulation::kCouplingGap + simulation::kWagonHalfLength;
+    const double total = simulation::kTrainHalfLength + wagonSpacing + simulation::kWagonHalfLength;
+    require(train.wagonCount() == 1 && std::abs(train.rearReach() - (total - 1.75)) < 1e-12,
+            "one wagon, rear buffer behind the locomotive centre");
+    // Le tampon arrière du wagon est au début de la ligne, le wagon derrière la locomotive.
+    const auto center = centerPose(train, track);
+    require(std::abs(std::hypot(center.x - origin.x, center.z - origin.z) - train.rearReach()) <
+                kTolerance,
+            "train placed from its rear buffer");
+    const auto wagon = requireValue(train.wagonPlacement(0, catalog, track.rails, track.network),
+                                    "wagon placement");
+    require(std::abs(std::hypot(wagon.body.x - center.x, wagon.body.z - center.z) - wagonSpacing) <
+                    kTolerance &&
+                std::abs(std::hypot(wagon.body.x - origin.x, wagon.body.z - origin.z) -
+                         simulation::kWagonHalfLength) < kTolerance,
+            "wagon coupled behind the locomotive");
+    const auto parts =
+        requireValue(train.vehicleInstances(catalog, track.rails, track.network), "train parts");
+    require(parts.size() == 2 * simulation::kTrainPartCount &&
+                parts[simulation::kTrainPartCount].model == simulation::kWagonModelId,
+            "fourteen parts, wagon body after the locomotive");
+    // Rails couverts : les quatre premiers droits (7,25 unités depuis le début).
+    require(train.occupiedRails(catalog, track.rails, track.network).size() == 4,
+            "the wagon covers its rails too");
+
+    // Marche avant jusqu'au bout : la locomotive s'arrête à son tampon avant.
+    for (int press = 0; press < 8; ++press) {
+        train.accelerate();
+    }
+    runUntilStopped(train, track);
+    const double length = 12.0;
+    const auto front = centerPose(train, track);
+    require(std::abs(std::hypot(front.x - origin.x, front.z - origin.z) -
+                     (length - simulation::kTrainHalfLength)) < 0.05,
+            "locomotive buffers at the far end");
+    // Marche arrière jusqu'au début : le wagon, en tête, s'arrête à son tampon arrière.
+    for (int press = 0; press < 8; ++press) {
+        train.decelerate();
+    }
+    runUntilStopped(train, track);
+    const auto back = centerPose(train, track);
+    require(std::abs(std::hypot(back.x - origin.x, back.z - origin.z) - train.rearReach()) < 0.05,
+            "wagon buffers at the start when reversing");
+}
+
 } // namespace
 
 /**
@@ -613,7 +689,9 @@ int main(int argc, char **argv) {
         checkCommands(catalog);
         checkTurnout(catalog);
         checkCrossing(catalog);
-        std::cout << "Train: circle, line stops, turnout, crossing, commands, wheels: PASS\n";
+        checkWagon(catalog);
+        std::cout
+            << "Train: circle, line stops, turnout, crossing, commands, wheels, wagon: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

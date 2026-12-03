@@ -31,6 +31,8 @@ enum class StepKind : std::uint8_t {
     NewCrossing,
     /** @brief Traversée d'un croisement déjà posé, par sa voie restante. */
     PassExisting,
+    /** @brief Aiguillage gauche pris en pointe par sa voie directe ; sa branche est retenue. */
+    TurnoutLeft,
 };
 
 /** @brief Étape du tracé : nature et nombre de pièces. */
@@ -44,22 +46,27 @@ struct Step {
 /**
  * @brief Tracé de la boucle, à partir de l'extrémité ouest de la ligne médiane, cap à l'est.
  *
- * Ligne médiane et ses trois croisements, demi-cercle est vers la ligne sud, coin sud-ouest
- * vers le nord, croisement 1, demi-cercle intérieur nord, croisement 2, demi-cercle
- * intérieur sud, croisement 3, coin nord-est, ligne nord et demi-cercle ouest.
+ * Ligne médiane et ses trois croisements, demi-cercle est vers la ligne sud (3 droits, un
+ * aiguillage gauche de la longueur de 2 droits, 4 droits), coin sud-ouest vers le nord,
+ * croisement 1, demi-cercle intérieur nord, croisement 2, demi-cercle intérieur sud,
+ * croisement 3, coin nord-est, ligne nord et demi-cercle ouest.
  */
 constexpr std::array kSteps{
     Step{StepKind::Straight, 1},   Step{StepKind::NewCrossing, 1},
     Step{StepKind::Straight, 4},   Step{StepKind::NewCrossing, 1},
     Step{StepKind::Straight, 4},   Step{StepKind::NewCrossing, 1},
     Step{StepKind::Straight, 1},   Step{StepKind::CurveRight, 8},
-    Step{StepKind::Straight, 9},   Step{StepKind::CurveRight, 4},
+    Step{StepKind::Straight, 3},   Step{StepKind::TurnoutLeft, 1},
+    Step{StepKind::Straight, 4},   Step{StepKind::CurveRight, 4},
     Step{StepKind::Straight, 2},   Step{StepKind::PassExisting, 1},
     Step{StepKind::CurveRight, 8}, Step{StepKind::PassExisting, 1},
     Step{StepKind::CurveLeft, 8},  Step{StepKind::PassExisting, 1},
     Step{StepKind::Straight, 2},   Step{StepKind::CurveLeft, 4},
     Step{StepKind::Straight, 9},   Step{StepKind::CurveLeft, 8},
 };
+
+/** @brief Droits de la voie de garage en impasse du circuit par défaut, après sa courbe. */
+constexpr int kSidingStraights{5};
 
 /**
  * @brief Recherche une définition par identifiant.
@@ -185,13 +192,17 @@ struct Builder {
 namespace tinytracks::railway {
 
 /**
- * @brief Construit la boucle de démonstration : 32 droits, 40 courbes R40 et 3 croisements.
- * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40 et rail.crossing_90.
+ * @brief Construit la boucle de démonstration et sa voie de garage : 35 droits, 41 courbes R40,
+ *        3 croisements et un aiguillage gauche.
+ * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40, rail.crossing_90 et
+ *        rail.turnout_r40_left.
  * @return Liste des rails raccordés, ou motif d'échec.
  */
 std::expected<PlacedRailList, DemoCircuitError> makeDemoCircuit(const RailCatalog &catalog) {
     // Port virtuel de départ : extrémité ouest de la ligne médiane, sortie vers l'est (cap 8).
     Builder builder{catalog, {}, {{-13.0, 0.0}, 0, 8, catalog.gauge}};
+    // Sortie déviée de l'aiguillage de la ligne sud, d'où part la voie de garage.
+    std::optional<RailPort> siding;
     for (const auto &step : kSteps) {
         for (int index = 0; index < step.count; ++index) {
             std::optional<DemoCircuitError> error;
@@ -211,6 +222,10 @@ std::expected<PlacedRailList, DemoCircuitError> makeDemoCircuit(const RailCatalo
             case StepKind::PassExisting:
                 error = builder.passExisting();
                 break;
+            case StepKind::TurnoutLeft:
+                error = builder.place("rail.turnout_r40_left", "entry", "straight");
+                siding = builder.lastPort("rail.turnout_r40_left", "diverging");
+                break;
             }
             if (error) {
                 return std::unexpected(*error);
@@ -225,6 +240,22 @@ std::expected<PlacedRailList, DemoCircuitError> makeDemoCircuit(const RailCatalo
                            : positionPort(straight->ports.front().geometry, first.pose);
     if (!start || !portsMeet(*start, builder.open)) {
         return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    if (!siding) {
+        return std::unexpected(DemoCircuitError::MissingPiece);
+    }
+    // Voie de garage hors de la boucle : la branche part vers le sud-ouest, une courbe à droite
+    // la redresse vers l'ouest, parallèle à la ligne sud, puis 5 droits jusqu'à l'impasse ; assez
+    // long pour y garer la locomotive et son wagon au-delà de l'aiguillage.
+    builder.open = *siding;
+    for (const auto &[count, type] :
+         {std::pair{1, std::string_view{"rail.curve_r40"}},
+          std::pair{kSidingStraights, std::string_view{"rail.straight"}}}) {
+        for (int index = 0; index < count; ++index) {
+            if (const auto error = builder.place(type, "entry", "exit")) {
+                return std::unexpected(*error);
+            }
+        }
     }
     return std::move(builder.rails);
 }

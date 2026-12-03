@@ -1,6 +1,7 @@
 /**
  * @file demo_circuit_test.cpp
- * @brief Recette sans GPU du circuit de démonstration, du huit avec pont (P6.G) et des ovales
+ * @brief Recette sans GPU du circuit de démonstration (P6.B : cinq minutes avec le premier wagon,
+ *        voie de garage, marche arrière), du huit avec pont (P6.G) et des ovales
  *        concentriques R40 et R56 (P6.H) : composition, fermeture, ouvrages, conflits et tours de
  *        train.
  */
@@ -9,6 +10,7 @@
 #include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
 #include "require_value.hpp"
+#include "simulation/simulation.hpp"
 #include "simulation/train.hpp"
 
 #include <algorithm>
@@ -358,6 +360,139 @@ void checkCurves(const tinytracks::railway::RailCatalog &catalog) {
     runLaps(catalog, rails, network, r32->id, 16 * 4.0 * std::numbers::pi / 8);
 }
 
+/**
+ * @brief Vérifie que les sept pièces de chaque véhicule sont dessinées et que le wagon reste
+ *        attelé : ses bogies à distance fixe le long de la voie, donc sa caisse à une corde un
+ *        peu plus courte en courbe.
+ * @param parts Pièces du train : locomotive puis wagon.
+ * @return Aucun (void).
+ */
+void requireCoupled(const std::vector<tinytracks::core::VehicleInstance> &parts) {
+    using namespace tinytracks;
+    require(parts.size() == 2 * simulation::kTrainPartCount &&
+                parts[0].model == simulation::kLocomotiveModelId &&
+                parts[simulation::kTrainPartCount].model == simulation::kWagonModelId,
+            "locomotive and first wagon drawn");
+    const auto &loco = parts[0];
+    const auto &wagon = parts[simulation::kTrainPartCount];
+    const double spacing =
+        simulation::kTrainHalfLength + simulation::kCouplingGap + simulation::kWagonHalfLength;
+    const double chord = std::hypot(loco.x - wagon.x, loco.z - wagon.z);
+    require(chord <= spacing + 1e-6 && chord > spacing - 0.4,
+            "wagon uncoupled from the locomotive");
+}
+
+/**
+ * @brief Recette P6.B sur le circuit par défaut : cinq minutes de circulation continue avec le
+ *        premier wagon, entrée dans la voie de garage par la branche déviée, arrêt au bout,
+ *        marche arrière jusqu'à la boucle, retour de l'aiguillage et nouveau tour.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkDemoSession(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeDemoCircuit(catalog), "demo circuit");
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    const auto all = rails.rails();
+    const auto turnout =
+        std::ranges::find(all, std::string("rail.turnout_r40_left"),
+                          [](const railway::PlacedRail &rail) { return rail.type.value; });
+    require(turnout != all.end(), "turnout missing");
+    // Les six dernières pièces posées forment la voie de garage : courbe puis cinq droits.
+    std::vector<core::InstanceId> siding;
+    for (std::size_t index = all.size() - 6; index < all.size(); ++index) {
+        siding.push_back(all[index].id);
+    }
+    const auto onSiding = [&siding](core::InstanceId rail) {
+        return std::ranges::find(siding, rail) != siding.end();
+    };
+    simulation::Simulation sim;
+    // Comme la session : le train complet sur le premier rail qui peut le porter.
+    bool placed = false;
+    for (const auto &rail : all) {
+        if (sim.placeTrain(rail.id, catalog, rails, network, 1)) {
+            placed = true;
+            break;
+        }
+    }
+    require(placed && sim.train()->wagonCount() == 1, "train with its first wagon placed");
+    const auto run = [&](double seconds, const auto &check) {
+        const int steps = static_cast<int>(seconds / core::FrameClock::kStepSeconds);
+        for (int step = 0; step < steps; ++step) {
+            sim.step(catalog, rails, network);
+            require(sim.train().has_value(), "train removed from the demo circuit");
+            requireCoupled(requireValue(
+                sim.train()->vehicleInstances(catalog, rails, network, &sim.turnouts()), "parts"));
+            check(step);
+        }
+    };
+    for (int press = 0; press < 20; ++press) {
+        sim.accelerateTrain();
+    }
+    // Cinq minutes de circulation continue, aiguillage sur la voie directe : jamais d'arrêt ni
+    // de voie de garage.
+    run(300.0, [&](int step) {
+        if (step > 240) {
+            require(sim.train()->speed() == simulation::kTrainMaxSpeed,
+                    "train stopped on the loop");
+        }
+        require(!onSiding(sim.train()->cursor().rail), "train entered the siding by itself");
+    });
+    require(sim.train()->odometer() > 0.95 * 300.0 * simulation::kTrainMaxSpeed,
+            "five minutes of continuous running");
+
+    // Branche déviée : dès que le train ne couvre plus l'aiguillage, le joueur le bascule.
+    bool switched = false;
+    run(30.0, [&](int) {
+        if (!switched) {
+            switched = sim.toggleTurnout(turnout->id, catalog, rails, network).has_value();
+        }
+    });
+    require(switched, "turnout switched to the siding");
+    // Le train entre dans la voie de garage et s'arrête seul au bout, wagon compris.
+    bool stopped = false;
+    run(60.0, [&](int) {
+        stopped = stopped || (sim.train()->speed() == 0.0 && onSiding(sim.train()->cursor().rail));
+    });
+    require(stopped && sim.train()->targetSpeed() == 0.0 &&
+                sim.train()->cursor().rail == siding.back(),
+            "train stopped at the open end of the siding");
+    for (const auto rail : sim.train()->occupiedRails(catalog, rails, network, &sim.turnouts())) {
+        require(onSiding(rail), "the whole train fits on the siding");
+    }
+
+    // Marche arrière : le train ressort, wagon en tête, et retrouve la boucle par l'aiguillage
+    // pris en talon par sa branche déviée.
+    for (int press = 0; press < 20; ++press) {
+        sim.decelerateTrain();
+    }
+    bool backOnLoop = false;
+    run(20.0, [&](int) {
+        const auto covered =
+            sim.train()->occupiedRails(catalog, rails, network, &sim.turnouts(), 1.0, 1.0);
+        backOnLoop = backOnLoop || std::ranges::none_of(covered, [&](core::InstanceId rail) {
+                         return onSiding(rail) || rail == turnout->id;
+                     });
+    });
+    require(backOnLoop && sim.train()->speed() < 0.0, "train reversed out of the siding");
+
+    // Aiguillage remis sur la voie directe, puis nouveau tour complet sans arrêt.
+    require(sim.toggleTurnout(turnout->id, catalog, rails, network).has_value(),
+            "turnout switched back once the train is clear");
+    sim.stopTrain();
+    for (int press = 0; press < 20; ++press) {
+        sim.accelerateTrain();
+    }
+    const double before = sim.train()->odometer();
+    run(40.0, [&](int) {
+        require(!onSiding(sim.train()->cursor().rail), "train went back into the siding");
+    });
+    const double lap = 32 * 2.0 + 40 * 5.0 * std::numbers::pi / 8 + 3 * 2 * 2.0;
+    require(sim.train()->speed() == simulation::kTrainMaxSpeed &&
+                sim.train()->odometer() - before > lap,
+            "train runs a full lap forward again");
+}
+
 } // namespace
 
 /**
@@ -375,16 +510,26 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = railway::parseRailCatalog(source);
         const auto rails = requireValue(railway::makeDemoCircuit(catalog), "demo circuit");
-        require(rails.size() == 75 && countType(rails, "rail.straight") == 32 &&
-                    countType(rails, "rail.curve_r40") == 40 &&
-                    countType(rails, "rail.crossing_90") == 3,
+        require(rails.size() == 80 && countType(rails, "rail.straight") == 35 &&
+                    countType(rails, "rail.curve_r40") == 41 &&
+                    countType(rails, "rail.crossing_90") == 3 &&
+                    countType(rails, "rail.turnout_r40_left") == 1,
                 "unexpected demo circuit composition");
         const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
-        // 156 ports, tous raccordés deux à deux : aucune extrémité libre.
-        require(network.externalCount() == 78, "demo circuit has a free end");
-        require(network.edges.size() == 78 + 78, "unexpected route count");
+        // 167 ports : 83 raccords et une seule extrémité libre, le bout de la voie de garage.
+        require(network.externalCount() == 83, "demo circuit must have exactly one free end");
+        // Aucune pièce de la voie de garage ne chevauche la boucle : chacune se reposerait.
+        const auto all = rails.rails();
+        for (std::size_t index = all.size() - 6; index < all.size(); ++index) {
+            auto others = rails;
+            require(others.remove(all[index].id).has_value(), "remove siding rail");
+            require(railway::preparePlacement(catalog, others, all[index].type, all[index].pose)
+                        .has_value(),
+                    "siding overlaps the loop");
+        }
 
-        // Longueur d'un tour : droits, courbes, et chaque croisement traversé deux fois.
+        // Longueur d'un tour : droits (l'aiguillage en vaut deux), courbes, et chaque croisement
+        // traversé deux fois.
         const double lap = 32 * 2.0 + 40 * 5.0 * std::numbers::pi / 8 + 3 * 2 * 2.0;
         auto train = requireValue(
             simulation::Train::placeOnRail(rails.rails().front().id, catalog, rails, network),
@@ -401,7 +546,9 @@ int main(int argc, char **argv) {
             }
         }
         require(train.odometer() > 2.0 * lap, "train did not complete two laps");
-        std::cout << "Demo circuit: 75 pieces, closed loop, train laps: PASS\n";
+        std::cout << "Demo circuit: 80 pieces, loop and siding, train laps: PASS\n";
+        checkDemoSession(catalog);
+        std::cout << "Demo session: 5 min with first wagon, siding, open end, reverse: PASS\n";
         checkInfinityLoop(catalog);
         std::cout << "Infinity loop: 106 pieces, bridged span, train over and under: PASS\n";
         checkConcentric(catalog);
