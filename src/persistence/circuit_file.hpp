@@ -16,8 +16,11 @@
  *   décimale d'un rail du fichier) et `position` (`straight` ou `diverging`) ;
  * - `train` (facultatif) : le train à l'arrêt, objet `rail`, `route` (indice de route de la
  *   pièce), `direction` (`forward` ou `reverse`), `distance` (unités depuis le début de la route
- *   dans ce sens), `wagons` (0 à simulation::kMaxWagons) et `held_routes` (routes couvertes par
- *   le train, objets `rail` et `route`, qui gardent sa branche sur un aiguillage pris en talon) ;
+ *   dans ce sens), `wagons` (0 à simulation::kMaxWagons), `held_routes` (routes couvertes par
+ *   le train, objets `rail` et `route`, qui gardent sa branche sur un aiguillage pris en talon)
+ *   et `locomotive` (facultatif depuis N2.5 : `diesel` ou `steam`, toujours écrit ; absent, la
+ *   locomotive est la diesel, comme dans les fichiers antérieurs ; toute autre valeur est
+ *   refusée) ;
  * - `garlands` (facultatif, P8.A1) : effets des guirlandes des décors lumineux hors du mode
  *   automatique, objets `decor` (chaîne décimale d'un décor du fichier) et `mode` (rainbow,
  *   chase, twinkle, breathe, alternate ou auto).
@@ -103,6 +106,8 @@ struct SavedTrain {
     std::size_t wagons{};
     /** @brief Routes couvertes par le train, de l'arrière vers l'avant. */
     std::vector<SavedRoute> held;
+    /** @brief Locomotive de tête ; la diesel quand le fichier ne la précise pas (N2.5). */
+    simulation::LocomotiveKind locomotive{simulation::LocomotiveKind::Diesel};
 };
 
 /** @brief Effet de la guirlande d'un décor lumineux, dans le fichier. */

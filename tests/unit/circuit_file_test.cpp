@@ -129,8 +129,9 @@ void checkRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
     require(text.find("\"format_version\": 1") != std::string::npos &&
                 text.find("\"x_millionths\"") != std::string::npos &&
                 text.find("\"position\": \"diverging\"") != std::string::npos &&
-                text.find("\"wagons\": 1") != std::string::npos && text.ends_with("}\n") &&
-                !text.starts_with("\xEF\xBB\xBF"),
+                text.find("\"wagons\": 1") != std::string::npos &&
+                text.find("\"locomotive\": \"diesel\"") != std::string::npos &&
+                text.ends_with("}\n") && !text.starts_with("\xEF\xBB\xBF"),
             "readable versioned document");
     const auto parsed = requireValue(persistence::parseCircuit(text), "parse saved circuit");
     const auto restored =
@@ -148,6 +149,7 @@ void checkRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
                 restored.turnouts.front().second == railway::TurnoutPosition::Diverging,
             "turnout position restored");
     require(restored.train && restored.train->wagonCount() == 1 && restored.train->speed() == 0.0 &&
+                restored.train->locomotive() == simulation::LocomotiveKind::Diesel &&
                 restored.train->cursor().route == sim.train()->cursor().route &&
                 restored.train->cursor().direction == sim.train()->cursor().direction &&
                 std::abs(restored.train->cursor().distance - sim.train()->cursor().distance) <
@@ -159,6 +161,59 @@ void checkRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
     require(persistence::serializeCircuit(persistence::captureCircuit(
                 restored.rails, again.turnouts(), again.train())) == text,
             "saving the restored circuit gives the same document");
+}
+
+/**
+ * @brief Aller-retour du train à vapeur (N2.5) : la locomotive est écrite, relue et reposée
+ *        avec son tender et son wagon ; le document relu redonne le même texte.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkSteamRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeTownDemoCircuit(catalog), "town circuit");
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    simulation::Simulation sim;
+    bool placed = false;
+    for (const auto &rail : rails.rails()) {
+        if (sim.placeTrain(rail.id, catalog, rails, network, 1,
+                           simulation::LocomotiveKind::Steam)) {
+            placed = true;
+            break;
+        }
+    }
+    require(placed, "steam train placed");
+    sim.accelerateTrain();
+    for (int step = 0; step < 120; ++step) {
+        sim.step(catalog, rails, network);
+    }
+    const auto text = persistence::serializeCircuit(
+        persistence::captureCircuit(rails, sim.turnouts(), sim.train()));
+    require(text.find("\"locomotive\": \"steam\"") != std::string::npos &&
+                text.find("\"format_version\": 1") != std::string::npos,
+            "steam locomotive written, same format version");
+    const auto restored =
+        requireValue(persistence::restoreCircuit(
+                         requireValue(persistence::parseCircuit(text), "parse"), catalog),
+                     "restore steam circuit");
+    require(restored.train && restored.train->locomotive() == simulation::LocomotiveKind::Steam &&
+                restored.train->wagonCount() == 1 && restored.train->speed() == 0.0 &&
+                std::abs(restored.train->cursor().distance - sim.train()->cursor().distance) <
+                    1e-12,
+            "steam train restored with its tender and wagon");
+    const auto restoredNetwork =
+        requireValue(railway::buildRailNetwork(catalog, restored.rails), "restored network");
+    const auto parts =
+        requireValue(restored.train->vehicleInstances(catalog, restored.rails, restoredNetwork),
+                     "restored steam parts");
+    require(parts[0].model == simulation::kSteamLocomotiveModelId &&
+                parts[simulation::kSteamLocomotiveParts].model == simulation::kTenderModelId,
+            "restored steam locomotive drawn with its tender");
+    simulation::Simulation again;
+    again.restore(restored.turnouts, restored.train);
+    require(persistence::serializeCircuit(persistence::captureCircuit(
+                restored.rails, again.turnouts(), again.train())) == text,
+            "saving the restored steam circuit gives the same document");
 }
 
 /**
@@ -260,6 +315,33 @@ void checkParseRefusals() {
     requireParseError(
         replaced(base, "\"turnouts\": []", replaced(train, "\"forward\"", "\"sideways\"")),
         CircuitErrorCode::OutOfRange, "unknown direction refused");
+    // Locomotive (N2.5) : absente (fichier antérieur), diesel par défaut ; diesel et vapeur lues ;
+    // toute autre valeur ou un type faux refusés.
+    const auto locomotiveOf = [&](const std::string &value) {
+        const auto document = tinytracks::testing::requireValue(
+            tinytracks::persistence::parseCircuit(replaced(
+                base, "\"turnouts\": []",
+                replaced(train, "\"wagons\": 0", "\"wagons\": 0, \"locomotive\": " + value))),
+            "train with a locomotive readable");
+        return document.train->locomotive;
+    };
+    const auto older = tinytracks::testing::requireValue(
+        tinytracks::persistence::parseCircuit(replaced(base, "\"turnouts\": []", train)),
+        "train without locomotive readable");
+    require(older.train &&
+                older.train->locomotive == tinytracks::simulation::LocomotiveKind::Diesel,
+            "older files keep the diesel");
+    require(locomotiveOf("\"steam\"") == tinytracks::simulation::LocomotiveKind::Steam &&
+                locomotiveOf("\"diesel\"") == tinytracks::simulation::LocomotiveKind::Diesel,
+            "diesel and steam read");
+    requireParseError(
+        replaced(base, "\"turnouts\": []",
+                 replaced(train, "\"wagons\": 0", "\"wagons\": 0, \"locomotive\": \"electric\"")),
+        CircuitErrorCode::OutOfRange, "unknown locomotive refused");
+    requireParseError(
+        replaced(base, "\"turnouts\": []",
+                 replaced(train, "\"wagons\": 0", "\"wagons\": 0, \"locomotive\": 1")),
+        CircuitErrorCode::WrongType, "numeric locomotive refused");
 }
 
 /**
@@ -321,6 +403,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         checkRoundTrip(catalog);
+        checkSteamRoundTrip(catalog);
         checkBridgeRoundTrip(catalog);
         checkParseRefusals();
         checkRestoreRefusals(catalog);

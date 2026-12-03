@@ -54,6 +54,8 @@ constexpr std::string_view kDirectionField{"direction"};
 constexpr std::string_view kDistanceField{"distance"};
 /** @brief Clé JSON « wagons » : nombre de wagons. */
 constexpr std::string_view kWagonsField{"wagons"};
+/** @brief Clé JSON « locomotive » : locomotive de tête du train, facultative (N2.5). */
+constexpr std::string_view kLocomotiveField{"locomotive"};
 /** @brief Clé JSON « held_routes » : routes couvertes par le train. */
 constexpr std::string_view kHeldField{"held_routes"};
 /** @brief Clé JSON « garlands » : effets des guirlandes, facultatifs. */
@@ -228,7 +230,8 @@ std::expected<tinytracks::persistence::SavedTrain, CircuitError>
 readTrain(const nlohmann::json &node) {
     constexpr std::array<std::string_view, 6> kRequired{
         kRailField, kRouteField, kDirectionField, kDistanceField, kWagonsField, kHeldField};
-    if (auto checked = checkFields(node, kTrainField, kRequired, {}); !checked) {
+    constexpr std::array<std::string_view, 1> kOptionalTrain{kLocomotiveField};
+    if (auto checked = checkFields(node, kTrainField, kRequired, kOptionalTrain); !checked) {
         return std::unexpected(checked.error());
     }
     tinytracks::persistence::SavedTrain train;
@@ -268,6 +271,19 @@ readTrain(const nlohmann::json &node) {
         return std::unexpected(wagons.error());
     }
     train.wagons = static_cast<std::size_t>(*wagons);
+    // Locomotive (N2.5) : absente dans les fichiers antérieurs, qui restent lisibles (diesel).
+    if (const auto locomotive = node.find(kLocomotiveField); locomotive != node.end()) {
+        if (!locomotive->is_string()) {
+            return fail(CircuitErrorCode::WrongType, kLocomotiveField);
+        }
+        if (*locomotive == "diesel") {
+            train.locomotive = tinytracks::simulation::LocomotiveKind::Diesel;
+        } else if (*locomotive == "steam") {
+            train.locomotive = tinytracks::simulation::LocomotiveKind::Steam;
+        } else {
+            return fail(CircuitErrorCode::OutOfRange, kLocomotiveField);
+        }
+    }
     const auto &held = node[kHeldField];
     if (!held.is_array()) {
         return fail(CircuitErrorCode::WrongType, kHeldField);
@@ -346,6 +362,8 @@ std::string serializeCircuit(const CircuitFile &file) {
             held.push_back(std::move(item));
         }
         entry[std::string(kHeldField)] = std::move(held);
+        entry[std::string(kLocomotiveField)] =
+            train.locomotive == simulation::LocomotiveKind::Steam ? "steam" : "diesel";
         document[std::string(kTrainField)] = std::move(entry);
     }
     if (!file.garlands.empty()) {
@@ -544,8 +562,8 @@ captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard
     }
     if (train) {
         const auto &cursor = train->cursor();
-        SavedTrain saved{cursor.rail.value, cursor.route,        cursor.direction,
-                         cursor.distance,   train->wagonCount(), {}};
+        SavedTrain saved{cursor.rail.value,   cursor.route, cursor.direction,   cursor.distance,
+                         train->wagonCount(), {},           train->locomotive()};
         for (const auto &route : train->heldRoutes()) {
             saved.held.push_back({route.rail.value, route.route});
         }
@@ -626,7 +644,7 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
             held.push_back({ids.at(route.rail), route.route});
         }
         auto train = simulation::Train::restore(cursor, std::move(held), saved.wagons, catalog,
-                                                restored.rails, *network, &board);
+                                                restored.rails, *network, &board, saved.locomotive);
         if (!train) {
             return fail(CircuitErrorCode::InvalidTrain, kTrainField);
         }
