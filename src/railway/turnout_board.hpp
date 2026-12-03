@@ -192,6 +192,16 @@ public:
            std::span<const core::InstanceId> occupied);
 
     /**
+     * @brief Rétablit la position d'un aiguillage chargé, au repos et sans transition (P7.A).
+     *
+     * Aucun contrôle d'occupation : l'appelant restaure un circuit entier, train compris.
+     * @param rail Instance d'aiguillage.
+     * @param position Position commandée, posée lames au repos.
+     * @return Aucun (void).
+     */
+    void restore(core::InstanceId rail, TurnoutPosition position);
+
+    /**
      * @brief Fait avancer les transitions en cours.
      * @param seconds Durée écoulée en secondes ; une valeur non finie ou négative est ignorée.
      * @return Aucun (void).

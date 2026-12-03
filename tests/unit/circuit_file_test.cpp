@@ -1,0 +1,328 @@
+/**
+ * @file circuit_file_test.cpp
+ * @brief Recette sans GPU du fichier de circuit (P7.A) : aller-retour complet (rails, ponts,
+ *        aiguillages, train et wagon), refus typés des documents invalides et restauration
+ *        transactionnelle.
+ */
+#include "railway/demo_circuit.hpp"
+#include "railway/rail_network.hpp"
+#include "require_value.hpp"
+#include "simulation/simulation.hpp"
+#include "world/circuit_file.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+/** @brief Extraction vérifiée des résultats attendus. */
+using tinytracks::testing::requireValue;
+
+/**
+ * @brief Arrête la recette si une propriété est fausse.
+ * @param condition Condition attendue.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void require(bool condition, const char *message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/**
+ * @brief Vérifie qu'un document est refusé à la lecture avec le motif attendu.
+ * @param text Document JSON.
+ * @param code Motif attendu.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void requireParseError(const std::string &text, tinytracks::world::CircuitErrorCode code,
+                       const char *message) {
+    const auto parsed = tinytracks::world::parseCircuit(text);
+    require(!parsed && parsed.error().code == code, message);
+}
+
+/**
+ * @brief Vérifie qu'un document lisible est refusé à la restauration avec le motif attendu.
+ * @param text Document JSON.
+ * @param catalog Catalogue réel.
+ * @param code Motif attendu.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void requireRestoreError(const std::string &text, const tinytracks::railway::RailCatalog &catalog,
+                         tinytracks::world::CircuitErrorCode code, const char *message) {
+    const auto parsed = requireValue(tinytracks::world::parseCircuit(text), message);
+    const auto restored = tinytracks::world::restoreCircuit(parsed, catalog);
+    require(!restored && restored.error().code == code, message);
+}
+
+/**
+ * @brief Remplace la première occurrence d'un texte, qui doit exister.
+ * @param text Document à modifier.
+ * @param from Texte recherché.
+ * @param to Texte de remplacement.
+ * @return Document modifié.
+ */
+std::string replaced(std::string text, const std::string &from, const std::string &to) {
+    const auto at = text.find(from);
+    require(at != std::string::npos, "test fixture text not found");
+    return text.replace(at, from.size(), to);
+}
+
+/**
+ * @brief Document minimal valide : un droit au centre du plateau.
+ * @param none Aucun paramètre.
+ * @return Document JSON.
+ */
+std::string oneStraight() {
+    return R"({
+    "format_version": 1,
+    "rails": [
+        {"id": "7", "type": "rail.straight", "x_millionths": 0, "z_millionths": 0,
+         "heading": 0, "altitude_plates": 0, "bridged": false}
+    ],
+    "turnouts": []
+})";
+}
+
+/**
+ * @brief Aller-retour du circuit par défaut : train et wagon arrêtés sur la voie de garage,
+ *        aiguillage dévié ; le document relu redonne le même circuit et le même texte.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeDemoCircuit(catalog), "demo circuit");
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    simulation::Simulation sim;
+    bool placed = false;
+    for (const auto &rail : rails.rails()) {
+        if (sim.placeTrain(rail.id, catalog, rails, network, 1)) {
+            placed = true;
+            break;
+        }
+    }
+    require(placed, "train placed");
+    const auto turnout =
+        std::ranges::find(rails.rails(), std::string("rail.turnout_r40_left"),
+                          [](const railway::PlacedRail &rail) { return rail.type.value; });
+    require(sim.toggleTurnout(turnout->id, catalog, rails, network).has_value(), "turnout set");
+    for (int press = 0; press < 8; ++press) {
+        sim.accelerateTrain();
+    }
+    // Le train part sur la boucle, entre dans la voie de garage et s'y arrête.
+    for (int step = 0; step < 60 * 60; ++step) {
+        sim.step(catalog, rails, network);
+    }
+    require(sim.train() && sim.train()->speed() == 0.0, "train parked on the siding");
+
+    const auto file = world::captureCircuit(rails, sim.turnouts(), sim.train());
+    const auto text = world::serializeCircuit(file);
+    require(text.find("\"format_version\": 1") != std::string::npos &&
+                text.find("\"x_millionths\"") != std::string::npos &&
+                text.find("\"position\": \"diverging\"") != std::string::npos &&
+                text.find("\"wagons\": 1") != std::string::npos && text.ends_with("}\n") &&
+                !text.starts_with("\xEF\xBB\xBF"),
+            "readable versioned document");
+    const auto parsed = requireValue(world::parseCircuit(text), "parse saved circuit");
+    const auto restored = requireValue(world::restoreCircuit(parsed, catalog), "restore circuit");
+    require(restored.rails.size() == rails.size(), "same rail count");
+    for (std::size_t index = 0; index < rails.size(); ++index) {
+        const auto &before = rails.rails()[index];
+        const auto &after = restored.rails.rails()[index];
+        require(before.type.value == after.type.value && before.pose.x == after.pose.x &&
+                    before.pose.z == after.pose.z && before.pose.heading == after.pose.heading &&
+                    before.pose.altitude == after.pose.altitude && before.bridged == after.bridged,
+                "rail restored identically");
+    }
+    require(restored.turnouts.size() == 1 &&
+                restored.turnouts.front().second == railway::TurnoutPosition::Diverging,
+            "turnout position restored");
+    require(restored.train && restored.train->wagonCount() == 1 && restored.train->speed() == 0.0 &&
+                restored.train->cursor().route == sim.train()->cursor().route &&
+                restored.train->cursor().direction == sim.train()->cursor().direction &&
+                std::abs(restored.train->cursor().distance - sim.train()->cursor().distance) <
+                    1e-12,
+            "parked train restored");
+    // Les identifiants sont réattribués dans l'ordre du fichier : 1 à n, comme le circuit d'origine.
+    simulation::Simulation again;
+    again.restore(restored.turnouts, restored.train);
+    require(world::serializeCircuit(
+                world::captureCircuit(restored.rails, again.turnouts(), again.train())) == text,
+            "saving the restored circuit gives the same document");
+}
+
+/**
+ * @brief Aller-retour d'un circuit à pont : le drapeau pont est conservé.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkBridgeRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails = requireValue(railway::makeInfinityLoopDemoCircuit(catalog), "infinity");
+    const railway::TurnoutBoard board;
+    const auto text = world::serializeCircuit(world::captureCircuit(rails, board, std::nullopt));
+    const auto restored = requireValue(
+        world::restoreCircuit(requireValue(world::parseCircuit(text), "parse"), catalog),
+        "restore");
+    const auto bridgedCount = [](const railway::PlacedRailList &list) {
+        return std::ranges::count_if(list.rails(),
+                                     [](const railway::PlacedRail &rail) { return rail.bridged; });
+    };
+    require(bridgedCount(restored.rails) == 3 && bridgedCount(rails) == 3 && !restored.train,
+            "bridged rails restored, no train");
+}
+
+/**
+ * @brief Refus typés à la lecture : syntaxe, version, champs, domaines, identifiants et
+ *        références ; un document valide minimal est accepté.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkParseRefusals() {
+    using tinytracks::world::CircuitErrorCode;
+    const auto base = oneStraight();
+    require(tinytracks::world::parseCircuit(base).has_value(), "minimal document accepted");
+    requireParseError(std::string(tinytracks::world::kMaxCircuitBytes + 1, ' '),
+                      CircuitErrorCode::TooLarge, "oversized document refused");
+    requireParseError("\xEF\xBB\xBF" + base, CircuitErrorCode::Syntax, "BOM refused");
+    requireParseError("{", CircuitErrorCode::Syntax, "broken JSON refused");
+    requireParseError(replaced(base, "\"turnouts\": []", "\"turnouts\": [], \"turnouts\": []"),
+                      CircuitErrorCode::Syntax, "duplicate key refused");
+    requireParseError("[]", CircuitErrorCode::NotObject, "array root refused");
+    requireParseError(replaced(base, "\"format_version\": 1,", ""),
+                      CircuitErrorCode::UnsupportedVersion, "missing version refused");
+    requireParseError(replaced(base, "\"format_version\": 1", "\"format_version\": 2"),
+                      CircuitErrorCode::UnsupportedVersion, "future version refused");
+    requireParseError(replaced(base, "\"format_version\": 1", "\"format_version\": \"1\""),
+                      CircuitErrorCode::WrongType, "textual version refused");
+    requireParseError(replaced(base, "\"turnouts\": []", "\"turnouts\": [], \"script\": \"x\""),
+                      CircuitErrorCode::UnknownField, "unknown field refused");
+    requireParseError(replaced(base, "\"bridged\": false", "\"bridged\": false, \"colour\": 1"),
+                      CircuitErrorCode::UnknownField, "unknown rail field refused");
+    requireParseError(replaced(base, ", \"bridged\": false", ""), CircuitErrorCode::MissingField,
+                      "missing rail field refused");
+    requireParseError(replaced(base, "\"id\": \"7\"", "\"id\": 7"), CircuitErrorCode::WrongType,
+                      "numeric id refused");
+    for (const auto *id : {"\"0\"", "\"07\"", "\"-7\"", "\"7a\"", "\"99999999999999999999\""}) {
+        requireParseError(replaced(base, "\"id\": \"7\"", std::string("\"id\": ") + id),
+                          CircuitErrorCode::OutOfRange, "malformed id refused");
+    }
+    requireParseError(replaced(base, "\"heading\": 0", "\"heading\": 32"),
+                      CircuitErrorCode::OutOfRange, "heading out of range refused");
+    requireParseError(replaced(base, "\"heading\": 0", "\"heading\": 1.5"),
+                      CircuitErrorCode::WrongType, "fractional heading refused");
+    requireParseError(replaced(base, "\"altitude_plates\": 0", "\"altitude_plates\": -1"),
+                      CircuitErrorCode::OutOfRange, "negative altitude refused");
+    requireParseError(replaced(base, "\"x_millionths\": 0", "\"x_millionths\": 1e300"),
+                      CircuitErrorCode::WrongType, "non-integer position refused");
+    requireParseError(replaced(base, "\"rail.straight\"", "\"Rail Straight\""),
+                      CircuitErrorCode::OutOfRange, "malformed type refused");
+    const std::string second = R"(,
+        {"id": "7", "type": "rail.straight", "x_millionths": 2000000, "z_millionths": 0,
+         "heading": 0, "altitude_plates": 0, "bridged": false}
+    ])";
+    requireParseError(replaced(base, "\n    ]", second), CircuitErrorCode::DuplicateId,
+                      "duplicate rail id refused");
+    requireParseError(replaced(base, "\"turnouts\": []",
+                               R"("turnouts": [{"rail": "8", "position": "diverging"}])"),
+                      CircuitErrorCode::MissingReference, "turnout on a missing rail refused");
+    requireParseError(
+        replaced(base, "\"turnouts\": []", R"("turnouts": [{"rail": "7", "position": "left"}])"),
+        CircuitErrorCode::OutOfRange, "unknown turnout position refused");
+    const std::string train =
+        R"("turnouts": [], "train": {"rail": "7", "route": 0, "direction": "forward",
+          "distance": 1.0, "wagons": 0, "held_routes": [{"rail": "7", "route": 0}]})";
+    require(tinytracks::world::parseCircuit(replaced(base, "\"turnouts\": []", train)).has_value(),
+            "train document readable");
+    requireParseError(replaced(base, "\"turnouts\": []",
+                               replaced(train, "\"rail\": \"7\", \"route\": 0, \"dir",
+                                        "\"rail\": \"9\", \"route\": 0, \"dir")),
+                      CircuitErrorCode::MissingReference, "train on a missing rail refused");
+    requireParseError(replaced(base, "\"turnouts\": []",
+                               replaced(train, "\"distance\": 1.0", "\"distance\": -1.0")),
+                      CircuitErrorCode::OutOfRange, "negative distance refused");
+    requireParseError(
+        replaced(base, "\"turnouts\": []", replaced(train, "\"wagons\": 0", "\"wagons\": 5")),
+        CircuitErrorCode::OutOfRange, "too many wagons refused");
+    requireParseError(
+        replaced(base, "\"turnouts\": []", replaced(train, "\"forward\"", "\"sideways\"")),
+        CircuitErrorCode::OutOfRange, "unknown direction refused");
+}
+
+/**
+ * @brief Refus typés à la restauration, sans aucun circuit partiel : type inconnu, pose hors
+ *        plateau ou en double, pont inéligible, aiguillage sur une pièce fixe, train hors voie.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkRestoreRefusals(const tinytracks::railway::RailCatalog &catalog) {
+    using tinytracks::world::CircuitErrorCode;
+    const auto base = oneStraight();
+    require(requireValue(tinytracks::world::restoreCircuit(
+                             requireValue(tinytracks::world::parseCircuit(base), "parse"), catalog),
+                         "restore")
+                    .rails.size() == 1,
+            "minimal circuit restored");
+    requireRestoreError(replaced(base, "\"rail.straight\"", "\"rail.teleporter\""), catalog,
+                        CircuitErrorCode::UnknownType, "unknown type refused");
+    requireRestoreError(replaced(base, "\"x_millionths\": 0", "\"x_millionths\": 999000000"),
+                        catalog, CircuitErrorCode::InvalidRail, "rail off the board refused");
+    const std::string twin = R"(,
+        {"id": "8", "type": "rail.straight", "x_millionths": 0, "z_millionths": 0,
+         "heading": 0, "altitude_plates": 0, "bridged": false}
+    ])";
+    requireRestoreError(replaced(base, "\n    ]", twin), catalog, CircuitErrorCode::InvalidRail,
+                        "duplicate pose refused");
+    requireRestoreError(replaced(base, "\"bridged\": false", "\"bridged\": true"), catalog,
+                        CircuitErrorCode::InvalidBridge, "bridge on a ground rail refused");
+    requireRestoreError(replaced(base, "\"turnouts\": []",
+                                 R"("turnouts": [{"rail": "7", "position": "diverging"}])"),
+                        catalog, CircuitErrorCode::NotATurnout,
+                        "turnout state on a straight refused");
+    requireRestoreError(
+        replaced(base, "\"turnouts\": []",
+                 R"("turnouts": [], "train": {"rail": "7", "route": 0, "direction": "forward",
+                    "distance": 1.0, "wagons": 0, "held_routes": []})"),
+        catalog, CircuitErrorCode::InvalidTrain, "locomotive longer than its track refused");
+    requireRestoreError(
+        replaced(base, "\"turnouts\": []",
+                 R"("turnouts": [], "train": {"rail": "7", "route": 3, "direction": "forward",
+                    "distance": 1.0, "wagons": 0, "held_routes": []})"),
+        catalog, CircuitErrorCode::InvalidTrain, "missing route refused");
+}
+
+} // namespace
+
+/**
+ * @brief Exécute la recette du fichier de circuit.
+ * @param argc Nombre d'arguments.
+ * @param argv Chemin du catalogue ferroviaire réel en premier argument.
+ * @return Zéro si toutes les vérifications réussissent.
+ */
+int main(int argc, char **argv) {
+    try {
+        require(argc == 2, "catalog path missing");
+        std::ifstream stream(argv[1], std::ios::binary);
+        require(stream.good(), "catalog not found");
+        const std::string source(std::istreambuf_iterator<char>{stream}, {});
+        const auto catalog = tinytracks::railway::parseRailCatalog(source);
+        checkRoundTrip(catalog);
+        checkBridgeRoundTrip(catalog);
+        checkParseRefusals();
+        checkRestoreRefusals(catalog);
+        std::cout << "Circuit file: round trip, typed refusals, transactional restore: PASS\n";
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

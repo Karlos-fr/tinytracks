@@ -23,6 +23,8 @@
 #include "ui/theme.hpp"
 #include "ui/toolbar.hpp"
 #include "ui/tween.hpp"
+#include "world/circuit_file.hpp"
+#include "world/circuit_store.hpp"
 #include "world/flat_board.hpp"
 
 #include <algorithm>
@@ -158,6 +160,8 @@ public:
         services_ = std::move(services);
         systemLocale_ = std::string(locale);
         startSettings();
+        circuitStore_ = world::CircuitStore{services_.storage.get()};
+        pendingCircuit_.reset();
         camera_ = {};
         editor_.clear();
         if (scene_ == rendering::SceneKind::Board) {
@@ -169,11 +173,22 @@ public:
         }
         input_.reset();
         toolbar_.reset();
-        selected_.reset();
         simulation_.reset();
-        vehicleCount_ = 0;
+        clearWorldViews();
         ensureTrain();
         suppressInput_ = false;
+        return true;
+    }
+
+    /**
+     * @brief Oublie les vues et animations attachées aux rails du circuit en cours, avant un
+     *        changement de circuit ou une nouvelle session.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void clearWorldViews() {
+        selected_.reset();
+        vehicleCount_ = 0;
         previewAngleValid_ = false;
         previewMagnetKey_.clear();
         previewGlide_ = false;
@@ -194,7 +209,6 @@ public:
         hoveredLever_.reset();
         leverCues_.clear();
         turnoutViews_.clear();
-        return true;
     }
 
     /**
@@ -230,6 +244,7 @@ public:
             return false;
         }
         pollSettings();
+        serviceCircuit();
         for (int step = 0; step < batch->steps; ++step) {
             simulation_.step(editor_.catalog(), editor_.railList(), editor_.network());
         }
@@ -326,6 +341,8 @@ public:
     void shutdown() noexcept {
         flushSettings();
         settingsStore_ = settings::SettingsStore{nullptr};
+        circuitStore_ = world::CircuitStore{nullptr};
+        pendingCircuit_.reset();
         loop_.shutdown();
         services_ = {};
         editor_.clear();
@@ -410,7 +427,9 @@ private:
      * @return Aucun (void).
      */
     void saveSettingsIfNeeded() {
-        if (!settingsDirty_ || !settingsLoaded_ || options_.isOpen() || settingsStore_.busy()) {
+        // Le stockage n'accepte qu'une requête à la fois : le circuit passe d'abord.
+        if (!settingsDirty_ || !settingsLoaded_ || options_.isOpen() || settingsStore_.busy() ||
+            circuitStore_.busy() || pendingCircuit_) {
             return;
         }
         settingsDirty_ = false;
@@ -554,7 +573,139 @@ private:
             // Un bouton encore enfoncé à la fermeture ne doit pas agir sur le plateau.
             suppressInput_ = true;
         }
+        if (events.circuit) {
+            handleCircuitCommand(*events.circuit);
+        }
         return events.consumed;
+    }
+
+    /**
+     * @brief Applique une commande de la section Circuit : vider ou recharger la démonstration
+     *        aussitôt, enregistrer ou charger dès que le stockage est libre.
+     * @param command Commande demandée (déjà confirmée si elle remplace le circuit).
+     * @return Aucun (void).
+     */
+    void handleCircuitCommand(ui::CircuitCommand command) {
+        switch (command) {
+        case ui::CircuitCommand::Save:
+        case ui::CircuitCommand::Load:
+            // Une seule opération de circuit à la fois : la dernière demandée l'emporte.
+            pendingCircuit_ = command;
+            serviceCircuit();
+            break;
+        case ui::CircuitCommand::Empty:
+            replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt);
+            options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitEmptied);
+            break;
+        case ui::CircuitCommand::Demo: {
+            auto demo = demoRails(editor_.catalog());
+            if (demo) {
+                replaceCircuit(std::move(*demo), {}, std::nullopt);
+                options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitDemo);
+            }
+            break;
+        }
+        }
+    }
+
+    /**
+     * @brief Lance l'opération de circuit en attente quand le stockage est libre, puis traite sa
+     *        réponse : message de résultat, et circuit remplacé seulement s'il est entièrement
+     *        valide.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void serviceCircuit() {
+        if (pendingCircuit_ && !circuitStore_.busy() && !settingsStore_.busy()) {
+            const auto command = *std::exchange(pendingCircuit_, std::nullopt);
+            const bool saving = command == ui::CircuitCommand::Save;
+            const auto accepted =
+                saving ? circuitStore_.requestSave(world::captureCircuit(
+                             editor_.railList(), simulation_.turnouts(), simulation_.train()))
+                       : circuitStore_.requestLoad();
+            if (!accepted) {
+                options_.showCircuitNotice(saving ? ui::OptionsNoticeKind::CircuitSaveFailed
+                                                  : ui::OptionsNoticeKind::CircuitLoadFailed);
+            }
+        }
+        const auto event = circuitStore_.poll();
+        if (!event) {
+            return;
+        }
+        if (event->operation == world::CircuitOperation::Save) {
+            options_.showCircuitNotice(event->status == world::CircuitStatus::Ok
+                                           ? ui::OptionsNoticeKind::CircuitSaved
+                                           : ui::OptionsNoticeKind::CircuitSaveFailed);
+            return;
+        }
+        switch (event->status) {
+        case world::CircuitStatus::Ok: {
+            auto restored = world::restoreCircuit(*event->file, editor_.catalog());
+            if (!restored) {
+                options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitInvalid);
+                return;
+            }
+            replaceCircuit(std::move(restored->rails), restored->turnouts,
+                           std::move(restored->train));
+            options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitLoaded);
+            return;
+        }
+        case world::CircuitStatus::Missing:
+            options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitMissing);
+            return;
+        case world::CircuitStatus::Invalid:
+            options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitInvalid);
+            return;
+        case world::CircuitStatus::Unavailable:
+        case world::CircuitStatus::StorageError:
+            options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitLoadFailed);
+            return;
+        }
+    }
+
+    /**
+     * @brief Remplace le circuit en cours par un circuit déjà validé, avec ses aiguillages et son
+     *        train ; sans train, il est reposé automatiquement comme au démarrage.
+     * @param rails Rails du nouveau circuit.
+     * @param turnouts Positions des aiguillages hors voie directe.
+     * @param train Train à l'arrêt, ou absence.
+     * @return Aucun (void).
+     */
+    void
+    replaceCircuit(railway::PlacedRailList rails,
+                   std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
+                   std::optional<simulation::Train> train) {
+        railway::RailCatalog catalog = editor_.catalog();
+        if (!editor_.load(std::move(catalog), std::move(rails))) {
+            return;
+        }
+        simulation_.restore(turnouts, std::move(train));
+        clearWorldViews();
+        ensureTrain();
+    }
+
+    /**
+     * @brief Construit le circuit de présentation choisi pour la session.
+     * @param catalog Catalogue validé.
+     * @return Rails du circuit, ou absence si sa construction échoue.
+     */
+    [[nodiscard]] std::optional<railway::PlacedRailList>
+    demoRails(const railway::RailCatalog &catalog) const {
+        auto showcase =
+            demoLayout_ == railway::DemoLayout::Turnouts ? railway::makeTurnoutDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Storey ? railway::makeStoreyDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Ramp   ? railway::makeRampDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Bridge ? railway::makeBridgeDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::InfinityLoop
+                ? railway::makeInfinityLoopDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Concentric
+                ? railway::makeConcentricDemoCircuit(catalog)
+            : demoLayout_ == railway::DemoLayout::Curves ? railway::makeCurvesDemoCircuit(catalog)
+                                                         : railway::makeDemoCircuit(catalog);
+        if (!showcase) {
+            return std::nullopt;
+        }
+        return std::move(*showcase);
     }
 
     /**
@@ -570,24 +721,10 @@ private:
         }
         try {
             auto catalog = railway::parseRailCatalog(*source);
-            // Circuit de démonstration : boucle fermée à trois croisements, pour l'essai du train ;
-            // l'ovale des aiguillages, l'ovale à un étage et la boucle des rampes ne sont chargés
-            // que sur demande de développement.
-            auto showcase = demoLayout_ == railway::DemoLayout::Turnouts
-                                ? railway::makeTurnoutDemoCircuit(catalog)
-                            : demoLayout_ == railway::DemoLayout::Storey
-                                ? railway::makeStoreyDemoCircuit(catalog)
-                            : demoLayout_ == railway::DemoLayout::Ramp
-                                ? railway::makeRampDemoCircuit(catalog)
-                            : demoLayout_ == railway::DemoLayout::Bridge
-                                ? railway::makeBridgeDemoCircuit(catalog)
-                            : demoLayout_ == railway::DemoLayout::InfinityLoop
-                                ? railway::makeInfinityLoopDemoCircuit(catalog)
-                            : demoLayout_ == railway::DemoLayout::Concentric
-                                ? railway::makeConcentricDemoCircuit(catalog)
-                            : demoLayout_ == railway::DemoLayout::Curves
-                                ? railway::makeCurvesDemoCircuit(catalog)
-                                : railway::makeDemoCircuit(catalog);
+            // Circuit de démonstration : boucle à trois croisements et voie de garage, pour
+            // l'essai du train ; les circuits de recette ne sont chargés que sur demande de
+            // développement.
+            auto showcase = demoRails(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {
             return false;
@@ -2106,6 +2243,10 @@ private:
     settings::SettingsStore settingsStore_{nullptr};
     /** @brief Vrai une fois la lecture de settings.json terminée (ou impossible). */
     bool settingsLoaded_{};
+    /** @brief Lecture et écriture du circuit enregistré sur le stockage de services_ (P7.A). */
+    world::CircuitStore circuitStore_{nullptr};
+    /** @brief Enregistrement ou chargement demandé, lancé dès que le stockage est libre. */
+    std::optional<ui::CircuitCommand> pendingCircuit_;
     /** @brief Vrai si des réglages modifiés attendent d'être écrits. */
     bool settingsDirty_{};
     /** @brief Réglages de rendu transmis en dernier au renderer, ou absence. */

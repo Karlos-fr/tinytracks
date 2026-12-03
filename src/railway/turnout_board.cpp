@@ -307,6 +307,19 @@ std::span<const TurnoutState> TurnoutBoard::states() const noexcept {
 }
 
 /**
+ * @brief Rétablit la position d'un aiguillage chargé, au repos et sans transition (P7.A).
+ * @param rail Instance d'aiguillage.
+ * @param position Position commandée, posée lames au repos.
+ * @return Aucun (void).
+ */
+void TurnoutBoard::restore(core::InstanceId rail, TurnoutPosition position) {
+    std::erase_if(states_, [rail](const TurnoutState &state) { return state.rail == rail; });
+    if (position != TurnoutPosition::Straight) {
+        states_.push_back({rail, position, 1.0});
+    }
+}
+
+/**
  * @brief Remet tous les aiguillages à l'état initial, sans transition.
  * @param none Aucun paramètre.
  * @return Aucun (void).

@@ -32,8 +32,12 @@ constexpr std::size_t kQualityRow{3};
 constexpr std::size_t kStructureRow{4};
 /** @brief Ligne de navigation du flou de profondeur (Graphismes). */
 constexpr std::size_t kDepthBlurRow{5};
+/** @brief Ligne de navigation Enregistrer / Charger (Général, section Circuit). */
+constexpr std::size_t kCircuitRow{6};
+/** @brief Ligne de navigation Circuit vide / Démonstration (Général, section Circuit). */
+constexpr std::size_t kCircuitResetRow{7};
 /** @brief Première ligne de navigation des touches, une par action (Touches). */
-constexpr std::size_t kFirstBindingRow{6};
+constexpr std::size_t kFirstBindingRow{8};
 /** @brief Ligne de navigation du bouton « Réinitialiser les touches » (Touches). */
 constexpr std::size_t kResetRow{kFirstBindingRow + kActionCount};
 /** @brief Ligne de navigation du bouton Fermer, dernière ligne de chaque onglet. */
@@ -42,7 +46,10 @@ constexpr std::size_t kCloseRow{kResetRow + 1};
 static_assert(kCloseRow + 1 == tinytracks::ui::kOptionsRowCount, "rows match the public count");
 
 /** @brief Lignes de l'onglet Général, dans l'ordre de navigation. */
-constexpr std::array<std::size_t, 3> kGeneralRows{kTabsRow, kLanguageRow, kCloseRow};
+constexpr std::array<std::size_t, 5> kGeneralRows{kTabsRow, kLanguageRow, kCircuitRow,
+                                                  kCircuitResetRow, kCloseRow};
+/** @brief Boutons de circuit par ligne de navigation. */
+constexpr std::size_t kCircuitPerRow{2};
 
 /** @brief Lignes de l'onglet Graphismes, dans l'ordre de navigation. */
 constexpr std::array<std::size_t, 6> kGraphicsRows{kTabsRow,      kAmbienceRow,  kQualityRow,
@@ -80,6 +87,12 @@ constexpr std::string_view kUnboundKey{"ui.options.keys.unbound"};
 constexpr std::string_view kResetKey{"ui.options.keys.reset"};
 /** @brief Clé de traduction du bouton Fermer. */
 constexpr std::string_view kCloseKey{"ui.options.close"};
+/** @brief Clé de traduction d'un bouton de circuit qui attend son second clic. */
+constexpr std::string_view kConfirmKey{"ui.options.circuit.confirm"};
+/** @brief Clés de traduction des boutons de circuit, dans l'ordre de CircuitCommand. */
+constexpr std::array<std::string_view, tinytracks::ui::kOptionsCircuitCount> kCircuitKeys{
+    "ui.options.circuit.save", "ui.options.circuit.load", "ui.options.circuit.empty",
+    "ui.options.circuit.demo"};
 
 /** @brief Position d'un élément dans la grille de navigation globale. */
 struct RowColumn {
@@ -112,6 +125,8 @@ RowColumn locateItem(OptionsItem item) noexcept {
         return {kFirstBindingRow + item.index, item.slot};
     case OptionsItemKind::ResetKeys:
         return {kResetRow, 0};
+    case OptionsItemKind::Circuit:
+        return {kCircuitRow + item.index / kCircuitPerRow, item.index % kCircuitPerRow};
     case OptionsItemKind::Close:
         break;
     }
@@ -213,6 +228,8 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
         return "ui.options.section.structures";
     case OptionsSection::DepthBlur:
         return "ui.options.section.depth_blur";
+    case OptionsSection::Circuit:
+        return "ui.options.section.circuit";
     }
     return {};
 }
@@ -232,6 +249,7 @@ OptionsTab optionsSectionTab(OptionsSection section) noexcept {
     case OptionsSection::Keys:
         return OptionsTab::Keys;
     case OptionsSection::Language:
+    case OptionsSection::Circuit:
         break;
     }
     return OptionsTab::General;
@@ -313,6 +331,16 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
                                                                                  column, section};
     layoutChips(left, contentTop + section + rowGap, column, row, chipGap, layout.languageCount,
                 layout.languageChips);
+    // Puis le circuit (P7.A) : Enregistrer et Charger, puis Circuit vide et Démonstration.
+    double circuitTop = contentTop + section + rowGap + row + kOptionsSectionGap * scale;
+    layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Circuit)] = {left, circuitTop,
+                                                                                column, section};
+    circuitTop += section + rowGap;
+    for (std::size_t line = 0; line < kOptionsCircuitCount / kCircuitPerRow; ++line) {
+        layoutChips(left, circuitTop, column, row, chipGap, kCircuitPerRow,
+                    std::span<Rect>(layout.circuitButtons).subspan(line * kCircuitPerRow));
+        circuitTop += row + rowGap;
+    }
 
     // Onglet Graphismes : ambiance, qualité, ouvrages et flou, chacun sur une ligne de pastilles.
     double y = contentTop;
@@ -373,6 +401,8 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
                    : Rect{};
     case OptionsItemKind::ResetKeys:
         return layout.resetKeys;
+    case OptionsItemKind::Circuit:
+        return item.index < kOptionsCircuitCount ? layout.circuitButtons[item.index] : Rect{};
     case OptionsItemKind::Close:
         return layout.close;
     }
@@ -387,6 +417,7 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
 std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept {
     switch (item.kind) {
     case OptionsItemKind::Language:
+    case OptionsItemKind::Circuit:
         return OptionsTab::General;
     case OptionsItemKind::Ambience:
     case OptionsItemKind::Quality:
@@ -406,10 +437,28 @@ std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept {
 /**
  * @brief Donne la clé de traduction d'un message.
  * @param kind Nature du message.
- * @return Clé « ui.options.keys.<nom> », vide pour None.
+ * @return Clé « ui.options.keys.<nom> » ou « ui.options.circuit.<nom> », vide pour None.
  */
 std::string_view optionsNoticeKey(OptionsNoticeKind kind) noexcept {
     switch (kind) {
+    case OptionsNoticeKind::CircuitConfirm:
+        return "ui.options.circuit.confirm_notice";
+    case OptionsNoticeKind::CircuitSaved:
+        return "ui.options.circuit.saved";
+    case OptionsNoticeKind::CircuitSaveFailed:
+        return "ui.options.circuit.save_failed";
+    case OptionsNoticeKind::CircuitLoaded:
+        return "ui.options.circuit.loaded";
+    case OptionsNoticeKind::CircuitMissing:
+        return "ui.options.circuit.missing";
+    case OptionsNoticeKind::CircuitInvalid:
+        return "ui.options.circuit.invalid";
+    case OptionsNoticeKind::CircuitLoadFailed:
+        return "ui.options.circuit.load_failed";
+    case OptionsNoticeKind::CircuitEmptied:
+        return "ui.options.circuit.emptied";
+    case OptionsNoticeKind::CircuitDemo:
+        return "ui.options.circuit.demo_loaded";
     case OptionsNoticeKind::Swapped:
         return "ui.options.keys.swapped";
     case OptionsNoticeKind::Unbound:
@@ -666,6 +715,11 @@ OptionsMenuEvents OptionsMenuController::update(settings::Settings &settings,
         }
     }
     pulseSeconds_ = std::fmod(pulseSeconds_ + dt, kOptionsCapturePulsePeriod);
+    // Une confirmation non donnée à temps est abandonnée, comme à la fermeture du menu.
+    confirmSeconds_ = std::max(0.0, confirmSeconds_ - dt);
+    if (!open_ || confirmSeconds_ <= 0.0) {
+        confirming_.reset();
+    }
     buildView(layout, settings);
     return events;
 }
@@ -722,6 +776,7 @@ void OptionsMenuController::selectTab(OptionsTab tab) noexcept {
     tabSlideSign_ = static_cast<double>(tabIndex(tab)) >= from ? 1.0 : -1.0;
     tabProgress_ = 0.0;
     capturing_.reset();
+    confirming_.reset();
 }
 
 /**
@@ -747,6 +802,9 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
     }
     if (row == kDepthBlurRow) {
         return kOptionsDepthBlurCount;
+    }
+    if (row == kCircuitRow || row == kCircuitResetRow) {
+        return kCircuitPerRow;
     }
     if (row >= kFirstBindingRow && row < kResetRow) {
         return kSlotsPerAction;
@@ -779,6 +837,9 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
     }
     if (row == kDepthBlurRow) {
         return {OptionsItemKind::DepthBlur, clamped, 0};
+    }
+    if (row == kCircuitRow || row == kCircuitResetRow) {
+        return {OptionsItemKind::Circuit, (row - kCircuitRow) * kCircuitPerRow + clamped, 0};
     }
     if (row >= kFirstBindingRow && row < kResetRow) {
         return {OptionsItemKind::Binding, row - kFirstBindingRow, clamped};
@@ -971,6 +1032,20 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
         }
         showNotice(OptionsNoticeKind::ResetDone, settings::Action::Rotate, {});
         break;
+    case OptionsItemKind::Circuit: {
+        const auto command = static_cast<CircuitCommand>(item.index);
+        // Charger ou repartir remplace le circuit en cours : un second clic sur le même bouton,
+        // dans le délai, confirme ; Enregistrer agit aussitôt.
+        if (!circuitCommandNeedsConfirmation(command) || confirming_ == item.index) {
+            confirming_.reset();
+            events.circuit = command;
+        } else {
+            confirming_ = item.index;
+            confirmSeconds_ = kOptionsConfirmSeconds;
+            showNotice(OptionsNoticeKind::CircuitConfirm, settings::Action::Rotate, {});
+        }
+        break;
+    }
     case OptionsItemKind::Close:
         close();
         events.closed = true;
@@ -1092,6 +1167,15 @@ void OptionsMenuController::showNotice(OptionsNoticeKind kind, settings::Action 
 }
 
 /**
+ * @brief Affiche le résultat d'une commande de circuit, rendu plus tard par la session.
+ * @param kind Message de circuit (CircuitSaved à CircuitDemo).
+ * @return Aucun (void).
+ */
+void OptionsMenuController::showCircuitNotice(OptionsNoticeKind kind) noexcept {
+    showNotice(kind, settings::Action::Rotate, {});
+}
+
+/**
  * @brief Compose la vue en lecture seule de l'image.
  * @param layout Disposition de l'image.
  * @param settings Réglages courants.
@@ -1185,6 +1269,12 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
         }
         case OptionsItemKind::ResetKeys:
             entry.labelKey = kResetKey;
+            break;
+        case OptionsItemKind::Circuit:
+            // Le bouton qui attend son second clic s'allume en miel et demande confirmation.
+            entry.confirming = confirming_ == item.index;
+            entry.selected = entry.confirming;
+            entry.labelKey = entry.confirming ? kConfirmKey : kCircuitKeys[item.index];
             break;
         case OptionsItemKind::Close:
             entry.labelKey = kCloseKey;

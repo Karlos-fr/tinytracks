@@ -354,6 +354,37 @@ Train::placeOnRail(core::InstanceId rail, const railway::RailCatalog &catalog,
 }
 
 /**
+ * @brief Reconstruit un train à l'arrêt depuis un curseur enregistré (P7.A).
+ * @param cursor Curseur du centre de la locomotive.
+ * @param held Routes que le train couvrait, prioritaires pour retrouver sa branche sur un
+ *        aiguillage pris en talon.
+ * @param wagons Nombre de wagons attelés, de 0 à kMaxWagons.
+ * @param catalog Catalogue des pièces.
+ * @param rails Liste des rails posés.
+ * @param network Graphe des raccords du circuit.
+ * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+ * @return Train à l'arrêt, ou motif du refus si le curseur est invalide (UnknownRail) ou si un
+ *         véhicule n'est pas sur la voie (TrackTooShort).
+ */
+std::expected<Train, TrainPlacementError>
+Train::restore(const TrackCursor &cursor, std::vector<OccupiedRoute> held, std::size_t wagons,
+               const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+               const railway::RailNetwork &network, const railway::TurnoutBoard *turnouts) {
+    const auto resolved = resolveCursor(cursor, catalog, rails);
+    if (!resolved || wagons > kMaxWagons || !std::isfinite(cursor.distance) ||
+        cursor.distance < 0.0 || cursor.distance > railway::routeLength(*resolved->route)) {
+        return std::unexpected(TrainPlacementError::UnknownRail);
+    }
+    Train train(cursor, std::move(held), wagons);
+    // Les routes enregistrées guident le parcours d'un tampon à l'autre, puis sont recalculées.
+    train.held_ = train.occupiedRoutes(catalog, rails, network, turnouts, 0.0, 0.0);
+    if (!train.allPlaced(catalog, rails, network, turnouts)) {
+        return std::unexpected(TrainPlacementError::TrackTooShort);
+    }
+    return train;
+}
+
+/**
  * @brief Augmente la vitesse de consigne d'un pas, dans la limite de la vitesse maximale.
  * @param none Aucun paramètre.
  * @return Aucun (void).

@@ -88,22 +88,27 @@ inline constexpr std::size_t kOptionsStructureCount{2};
 inline constexpr std::size_t kOptionsDepthBlurCount{2};
 /** @brief Nombre d'onglets du menu. */
 inline constexpr std::size_t kOptionsTabCount{3};
+/** @brief Nombre de boutons de la section Circuit (P7.A). */
+inline constexpr std::size_t kOptionsCircuitCount{4};
+/** @brief Durée pendant laquelle un bouton de circuit attend son second clic, en secondes. */
+inline constexpr double kOptionsConfirmSeconds{4.0};
 /**
  * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, cinq lignes de
- *        choix, une par action, Réinitialiser, Fermer ; chaque onglet n'en parcourt qu'une partie.
+ *        choix, deux lignes de circuit, une par action, Réinitialiser, Fermer ; chaque onglet
+ *        n'en parcourt qu'une partie.
  */
-inline constexpr std::size_t kOptionsRowCount{6 + settings::kActionCount + 2};
+inline constexpr std::size_t kOptionsRowCount{8 + settings::kActionCount + 2};
 /** @brief Nombre d'éléments interactifs du menu, tous onglets confondus. */
 inline constexpr std::size_t kOptionsItemCapacity{
     kOptionsTabCount + kOptionsMaxLanguages + kOptionsAmbienceCount + kOptionsQualityCount +
-    kOptionsStructureCount + kOptionsDepthBlurCount +
+    kOptionsStructureCount + kOptionsDepthBlurCount + kOptionsCircuitCount +
     settings::kActionCount * settings::kSlotsPerAction + 2};
 /** @brief Clé de traduction du titre du menu. */
 inline constexpr std::string_view kOptionsTitleKey{"ui.options.title"};
 
 /** @brief Onglets du menu, dans l'ordre d'affichage de gauche à droite. */
 enum class OptionsTab : std::uint8_t {
-    /** @brief Réglages généraux : langue de l'interface (onglet par défaut). */
+    /** @brief Réglages généraux : langue de l'interface et circuit (onglet par défaut). */
     General,
     /** @brief Réglages visuels : ambiance, qualité, ouvrages, flou de profondeur. */
     Graphics,
@@ -132,10 +137,12 @@ enum class OptionsSection : std::uint8_t {
     Structures,
     /** @brief Flou de profondeur (onglet Graphismes, en dernier). */
     DepthBlur,
+    /** @brief Circuit enregistré, vide ou de démonstration (onglet Général, sous la langue). */
+    Circuit,
 };
 
 /** @brief Nombre de sections du menu. */
-inline constexpr std::size_t kOptionsSectionCount{6};
+inline constexpr std::size_t kOptionsSectionCount{7};
 
 /**
  * @brief Donne la clé de traduction de l'intitulé d'une section.
@@ -195,6 +202,8 @@ struct OptionsMenuLayout {
     std::array<Rect, kOptionsStructureCount> structureChips{};
     /** @brief Pastilles du flou de profondeur : Activé puis Désactivé. */
     std::array<Rect, kOptionsDepthBlurCount> depthBlurChips{};
+    /** @brief Boutons de la section Circuit, dans l'ordre de CircuitCommand. */
+    std::array<Rect, kOptionsCircuitCount> circuitButtons{};
     /** @brief Libellés des actions, dans l'ordre de settings::allActions. */
     std::array<Rect, settings::kActionCount> bindingLabels{};
     /** @brief Cases des touches : [action][emplacement principal ou secondaire]. */
@@ -238,9 +247,33 @@ enum class OptionsItemKind : std::uint8_t {
     Binding,
     /** @brief Bouton « Réinitialiser les touches ». */
     ResetKeys,
+    /** @brief Bouton de la section Circuit, index dans l'ordre de CircuitCommand. */
+    Circuit,
     /** @brief Bouton Fermer. */
     Close,
 };
+
+/** @brief Commandes de la section Circuit (P7.A), dans l'ordre d'affichage. */
+enum class CircuitCommand : std::uint8_t {
+    /** @brief Enregistrer le circuit en cours, sans confirmation. */
+    Save,
+    /** @brief Charger le circuit enregistré, après confirmation (le circuit en cours est remplacé). */
+    Load,
+    /** @brief Repartir d'un plateau vide, après confirmation. */
+    Empty,
+    /** @brief Repartir du circuit de démonstration, après confirmation. */
+    Demo,
+};
+
+/**
+ * @brief Indique si une commande de circuit remplace le circuit en cours et demande donc un
+ *        second clic.
+ * @param command Commande connue.
+ * @return Vrai pour Charger, Circuit vide et Circuit de démonstration.
+ */
+[[nodiscard]] constexpr bool circuitCommandNeedsConfirmation(CircuitCommand command) noexcept {
+    return command != CircuitCommand::Save;
+}
 
 /** @brief Élément interactif désigné par sa nature, son index et son emplacement. */
 struct OptionsItem {
@@ -309,6 +342,24 @@ enum class OptionsNoticeKind : std::uint8_t {
     Reserved,
     /** @brief Toutes les touches ont retrouvé leurs valeurs par défaut. */
     ResetDone,
+    /** @brief Un bouton de circuit attend son second clic : le circuit en cours sera remplacé. */
+    CircuitConfirm,
+    /** @brief Le circuit a été enregistré. */
+    CircuitSaved,
+    /** @brief L'enregistrement a échoué (stockage indisponible ou en erreur). */
+    CircuitSaveFailed,
+    /** @brief Le circuit enregistré a été chargé. */
+    CircuitLoaded,
+    /** @brief Aucun circuit n'a encore été enregistré. */
+    CircuitMissing,
+    /** @brief Le fichier enregistré est invalide : la partie en cours est conservée. */
+    CircuitInvalid,
+    /** @brief La lecture a échoué (stockage indisponible ou en erreur). */
+    CircuitLoadFailed,
+    /** @brief Le plateau a été vidé. */
+    CircuitEmptied,
+    /** @brief Le circuit de démonstration a été rechargé. */
+    CircuitDemo,
 };
 
 /** @brief Message courant du menu et son fondu. */
@@ -366,6 +417,8 @@ struct OptionsItemView {
     bool selected{};
     /** @brief Vrai pour la case en attente d'une nouvelle touche. */
     bool capturing{};
+    /** @brief Vrai pour le bouton de circuit qui attend son second clic. */
+    bool confirming{};
     /**
      * @brief Clé de traduction du libellé ; vide pour une case de touche affectée, dont le
      *        libellé se compose avec settings::chordLabel(chord).
@@ -461,6 +514,8 @@ struct OptionsMenuEvents {
     bool languageChanged{};
     /** @brief Vrai si le menu s'est fermé à cette image. */
     bool closed{};
+    /** @brief Commande de circuit demandée à cette image (confirmée si nécessaire), ou absence. */
+    std::optional<CircuitCommand> circuit;
 };
 
 /** @brief Traitement attendu d'un appui sur Échap, selon l'état du jeu. */
@@ -575,6 +630,13 @@ public:
      * @return Vue en lecture seule, valable jusqu'au prochain update.
      */
     [[nodiscard]] const OptionsMenuView &view() const noexcept;
+
+    /**
+     * @brief Affiche le résultat d'une commande de circuit, rendu plus tard par la session.
+     * @param kind Message de circuit (CircuitSaved à CircuitDemo).
+     * @return Aucun (void).
+     */
+    void showCircuitNotice(OptionsNoticeKind kind) noexcept;
 
 private:
     /**
@@ -754,6 +816,10 @@ private:
     double noticeSeconds_{};
     /** @brief Phase de la pulsation de capture, en secondes. */
     double pulseSeconds_{};
+    /** @brief Bouton de circuit qui attend son second clic, index de CircuitCommand. */
+    std::optional<std::size_t> confirming_;
+    /** @brief Temps restant pour confirmer, en secondes. */
+    double confirmSeconds_{};
     /** @brief Vue de la dernière image. */
     OptionsMenuView view_{};
 };

@@ -1104,6 +1104,92 @@ void checkSettingsPersistence() {
     }
 }
 
+/**
+ * @brief Recette en session de la section Circuit (P7.A) : enregistrer, vider, recharger à
+ *        l'identique, refuser un fichier corrompu sans toucher au circuit, retrouver la
+ *        démonstration et signaler l'absence de sauvegarde.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkCircuitInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    std::map<std::string, std::string, std::less<>> documents;
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    services.storage = std::make_unique<MemoryStorage>(documents);
+    require(session.init("fr-FR", std::move(services)), "session with storage");
+    platform::RawInput raw{};
+    idleFrames(session, raw, 3);
+    const std::vector<railway::PlacedRail> initial(renderer.last.rails.begin(),
+                                                   renderer.last.rails.end());
+    require(initial.size() == 80, "demo circuit at start");
+    // Échap ouvre, ferme puis rouvre le menu : aucun appui n'est perdu après une fermeture.
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    require(!session.optionsOpen(), "escape closes the menu");
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    require(session.optionsOpen(), "escape reopens the menu after closing it");
+    const auto layout = renderer.last.options->layout;
+    const auto press = [&](ui::CircuitCommand command, int clicks) {
+        for (int click = 0; click < clicks; ++click) {
+            clickAt(session, raw,
+                    layout.circuitButtons[static_cast<std::size_t>(command)].center());
+        }
+        idleFrames(session, raw, 3);
+    };
+    const auto notice = [&renderer]() { return renderer.last.optionsText->notice; };
+
+    // Enregistrer : un document versionné dans le stockage, distinct des réglages.
+    press(ui::CircuitCommand::Save, 1);
+    require(documents.contains("circuit") &&
+                documents["circuit"].find("\"format_version\": 1") != std::string::npos &&
+                notice() == "Circuit enregistré.",
+            "circuit saved");
+    // Circuit vide : un seul clic ne fait qu'armer, le second vide le plateau.
+    press(ui::CircuitCommand::Empty, 1);
+    require(renderer.last.rails.size() == 80, "one click does not clear the board");
+    press(ui::CircuitCommand::Empty, 1);
+    require(renderer.last.rails.empty() && renderer.last.rollingStock.empty() &&
+                notice() == "Plateau vidé.",
+            "second click clears the board, no train");
+    // Charger : le circuit revient à l'identique, train compris.
+    press(ui::CircuitCommand::Load, 2);
+    require(renderer.last.rails.size() == initial.size() && notice() == "Circuit chargé." &&
+                !renderer.last.rollingStock.empty(),
+            "saved circuit loaded");
+    for (std::size_t index = 0; index < initial.size(); ++index) {
+        const auto &before = initial[index];
+        const auto &after = renderer.last.rails[index];
+        require(before.type.value == after.type.value && before.pose.x == after.pose.x &&
+                    before.pose.z == after.pose.z && before.pose.heading == after.pose.heading,
+                "loaded rail identical");
+    }
+    // Fichier corrompu : refusé, la partie en cours reste intacte.
+    press(ui::CircuitCommand::Empty, 2);
+    documents["circuit"] = "{ broken";
+    press(ui::CircuitCommand::Load, 2);
+    require(renderer.last.rails.empty() &&
+                notice() == "Le circuit enregistré est illisible : rien n\u2019a changé.",
+            "corrupt save refused without touching the board");
+    // Démonstration, puis absence de sauvegarde.
+    press(ui::CircuitCommand::Demo, 2);
+    require(renderer.last.rails.size() == 80 && notice() == "Circuit de démonstration rechargé.",
+            "demo circuit restored");
+    documents.erase("circuit");
+    press(ui::CircuitCommand::Load, 2);
+    require(renderer.last.rails.size() == 80 &&
+                notice() == "Aucun circuit enregistré pour l\u2019instant.",
+            "missing save reported, circuit kept");
+}
+
 } // namespace
 
 /**
@@ -1124,8 +1210,9 @@ int main(int argc, char **argv) {
         checkRenderPreferences();
         checkOptionsInSession();
         checkSettingsPersistence();
+        checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
-                     "copy-paste, turnout lever, options menu and settings: PASS\n";
+                     "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

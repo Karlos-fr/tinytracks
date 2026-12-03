@@ -343,6 +343,77 @@ void testOpenClose() {
 }
 
 /**
+ * @brief Vérifie la section Circuit (P7.A) : boutons dans l'onglet Général, Enregistrer
+ *        immédiat, second clic exigé pour Charger, Circuit vide et Démonstration, confirmation
+ *        abandonnée après le délai, au changement de bouton ou d'onglet, et messages de résultat.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void testCircuitSection() {
+    OptionsMenuController menu;
+    Settings settings;
+    openFully(menu, settings);
+    const auto &layout = menu.view().layout;
+    const auto &header = layout.sectionHeaders[static_cast<std::size_t>(OptionsSection::Circuit)];
+    require(header.y > layout.languageChips[0].y + layout.languageChips[0].height,
+            "circuit section below the language");
+    for (std::size_t index = 0; index < kOptionsCircuitCount; ++index) {
+        const OptionsItem item{OptionsItemKind::Circuit, index, 0};
+        require(isShown(menu.view(), item) && inside(layout.circuitButtons[index], layout.content),
+                "circuit button shown in the general tab");
+        for (std::size_t other = 0; other < index; ++other) {
+            require(!overlaps(layout.circuitButtons[other], layout.circuitButtons[index]),
+                    "circuit buttons do not overlap");
+        }
+    }
+    const OptionsItem save{OptionsItemKind::Circuit, 0, 0};
+    const OptionsItem load{OptionsItemKind::Circuit, 1, 0};
+    const OptionsItem empty{OptionsItemKind::Circuit, 2, 0};
+    const OptionsItem demo{OptionsItemKind::Circuit, 3, 0};
+    require(itemView(menu.view(), save).labelKey == "ui.options.circuit.save" &&
+                itemView(menu.view(), demo).labelKey == "ui.options.circuit.demo",
+            "circuit labels");
+    const auto saved = clickItem(menu, settings, save);
+    require(saved.circuit == CircuitCommand::Save && !saved.changed, "save acts at once");
+
+    // Charger remplace le circuit : le premier clic arme, le second confirme.
+    const auto armed = clickItem(menu, settings, load);
+    require(!armed.circuit && itemView(menu.view(), load).confirming &&
+                itemView(menu.view(), load).selected &&
+                itemView(menu.view(), load).labelKey == "ui.options.circuit.confirm" &&
+                menu.view().notice.kind == OptionsNoticeKind::CircuitConfirm,
+            "first click on load asks for confirmation");
+    const auto loaded = clickItem(menu, settings, load);
+    require(loaded.circuit == CircuitCommand::Load && !itemView(menu.view(), load).confirming,
+            "second click confirms load");
+
+    // Un autre bouton remplace la confirmation en attente ; le délai l'abandonne.
+    static_cast<void>(clickItem(menu, settings, empty));
+    const auto switched = clickItem(menu, settings, demo);
+    require(!switched.circuit && itemView(menu.view(), demo).confirming &&
+                !itemView(menu.view(), empty).confirming,
+            "another button takes over the confirmation");
+    // Le menu plafonne le pas de chaque image : le délai s'écoule sur plusieurs images.
+    for (double elapsed = 0.0; elapsed < kOptionsConfirmSeconds + 0.1; elapsed += kFrame) {
+        static_cast<void>(idle(menu, settings));
+    }
+    require(!itemView(menu.view(), demo).confirming, "confirmation expires");
+    require(!clickItem(menu, settings, demo).circuit, "expired confirmation is armed again");
+    require(clickItem(menu, settings, demo).circuit == CircuitCommand::Demo, "demo confirmed");
+    static_cast<void>(clickItem(menu, settings, empty));
+    clickTab(menu, settings, OptionsTab::Graphics);
+    clickTab(menu, settings, OptionsTab::General);
+    require(!itemView(menu.view(), empty).confirming, "changing tab drops the confirmation");
+
+    // Résultat rendu plus tard par la session.
+    menu.showCircuitNotice(OptionsNoticeKind::CircuitSaved);
+    static_cast<void>(idle(menu, settings));
+    require(menu.view().notice.kind == OptionsNoticeKind::CircuitSaved &&
+                optionsNoticeKey(OptionsNoticeKind::CircuitSaved) == "ui.options.circuit.saved",
+            "circuit result notice");
+}
+
+/**
  * @brief Vérifie la navigation au clavier, d'un onglet à l'autre, et les choix.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -364,7 +435,12 @@ void testKeyboard() {
             "enter selects French");
     require(!press(menu, settings, Key::Enter).changed, "same choice is not a change");
 
-    // Onglet Général : onglets, langue, Fermer ; Bas depuis la langue mène à Fermer.
+    // Onglet Général : onglets, langue, deux lignes de circuit (P7.A), Fermer. Depuis Français
+    // (deuxième pastille), Bas garde la colonne : Charger, puis Démonstration, puis Fermer.
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Circuit, 1, 0}).focused, "down to load");
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Circuit, 3, 0}).focused, "down to demo");
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Close, 0, 0}).focused, "down to close");
     static_cast<void>(press(menu, settings, Key::Tab));
@@ -479,8 +555,9 @@ void testTabs() {
     require(std::abs(view.tabIndicator.x - layout.tabs[0].x) < 1e-9 &&
                 std::abs(view.tabIndicator.width - layout.tabs[0].width) < 1e-9,
             "honey pill under the active tab");
-    // Visibles : trois onglets, les langues et Fermer, rien d'autre.
-    require(view.itemCount == kOptionsTabCount + layout.languageCount + 1, "general items only");
+    // Visibles : trois onglets, les langues, les boutons de circuit et Fermer, rien d'autre.
+    require(view.itemCount == kOptionsTabCount + layout.languageCount + kOptionsCircuitCount + 1,
+            "general items only");
     require(itemView(view, {OptionsItemKind::Tab, 0, 0}).labelKey == "ui.options.tab.general" &&
                 itemView(view, {OptionsItemKind::Tab, 1, 0}).labelKey ==
                     "ui.options.tab.graphics" &&
@@ -686,6 +763,18 @@ void testTranslations() {
     for (const auto tab : {OptionsTab::General, OptionsTab::Graphics, OptionsTab::Keys}) {
         requireTranslated(optionsTabLabelKey(tab));
     }
+    for (const auto key :
+         {"ui.options.circuit.save", "ui.options.circuit.load", "ui.options.circuit.empty",
+          "ui.options.circuit.demo", "ui.options.circuit.confirm"}) {
+        requireTranslated(key);
+    }
+    for (const auto kind : {OptionsNoticeKind::CircuitConfirm, OptionsNoticeKind::CircuitSaved,
+                            OptionsNoticeKind::CircuitSaveFailed, OptionsNoticeKind::CircuitLoaded,
+                            OptionsNoticeKind::CircuitMissing, OptionsNoticeKind::CircuitInvalid,
+                            OptionsNoticeKind::CircuitLoadFailed, OptionsNoticeKind::CircuitEmptied,
+                            OptionsNoticeKind::CircuitDemo}) {
+        requireTranslated(optionsNoticeKey(kind));
+    }
     requireTranslated(depthBlurLabelKey(true));
     requireTranslated(depthBlurLabelKey(false));
     for (const auto language : languageChoices(true)) {
@@ -825,6 +914,7 @@ int main() {
         testLayout();
         testOpenClose();
         testKeyboard();
+        testCircuitSection();
         testTabs();
         testMouseAndCapture();
         testEscapeRoute();

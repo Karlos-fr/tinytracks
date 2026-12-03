@@ -1942,6 +1942,7 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
                 case OptionsItemKind::Quality:
                 case OptionsItemKind::Structure:
                 case OptionsItemKind::DepthBlur:
+                case OptionsItemKind::Circuit:
                     drawOptionsChip(item, label, font, scale, groupAlpha, view.keyboardFocus);
                     break;
                 case OptionsItemKind::Binding:

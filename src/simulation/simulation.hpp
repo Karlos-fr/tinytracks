@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
+#include <utility>
 #include <vector>
 
 /** @brief État logique du jeu avancé indépendamment du rendu. */
@@ -41,6 +43,22 @@ public:
         ticks_ = 0;
         train_.reset();
         turnouts_.clear();
+    }
+
+    /**
+     * @brief Remplace l'état par celui d'un circuit chargé : aiguillages au repos sur leur
+     *        position et train à l'arrêt (P7.A).
+     * @param turnouts Positions des aiguillages hors voie directe, par instance.
+     * @param train Train reconstruit et validé, ou absence.
+     * @return Aucun (void).
+     */
+    void restore(std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
+                 std::optional<Train> train) {
+        reset();
+        for (const auto &[rail, position] : turnouts) {
+            turnouts_.restore(rail, position);
+        }
+        train_ = std::move(train);
     }
 
     /**

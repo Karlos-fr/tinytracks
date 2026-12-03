@@ -65,7 +65,9 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/settings/settings_store.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp"
-    "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp")
+    "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/circuit_file.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -263,6 +265,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_bridge_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_bridge_tests)
     add_test(NAME tinytracks_bridge_tests COMMAND tinytracks_bridge_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Fichier de circuit (P7.A) : écriture, lecture stricte, refus typés et restauration.
+    add_executable(tinytracks_circuit_file_tests "${PROJECT_SOURCE_DIR}/tests/unit/circuit_file_test.cpp")
+    target_link_libraries(tinytracks_circuit_file_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_circuit_file_tests)
+    add_test(NAME tinytracks_circuit_file_tests COMMAND tinytracks_circuit_file_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Aiguillages (P6.A) : bascule, refus, talonnage, routage, conservation de l'état et levier.
