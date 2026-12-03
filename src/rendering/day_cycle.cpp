@@ -231,6 +231,8 @@ Ambience blendAmbience(const Ambience &from, const Ambience &to, float t) noexce
     result.vignette = mixFloat(from.vignette, to.vignette, t);
     result.vignetteColor = mixColor(from.vignetteColor, to.vignetteColor, t);
     result.backgroundTint = mixColor(from.backgroundTint, to.backgroundTint, t);
+    result.snowCover = mixFloat(from.snowCover, to.snowCover, t);
+    result.wetness = mixFloat(from.wetness, to.wetness, t);
     return result;
 }
 

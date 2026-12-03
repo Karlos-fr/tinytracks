@@ -159,6 +159,15 @@ public:
     void setLocalLights(std::span<const LocalLight> lights) noexcept;
 
     /**
+     * @brief Donne la carte des traces dans la neige de la prochaine passe de scène (P8.B4).
+     * @param texture Identifiant OpenGL de la texture en niveaux de gris (0 : pas de traces),
+     *        possédée par l'appelant.
+     * @param halfExtent Demi-côté du plateau couvert par la carte, en unités.
+     * @return Aucun (void).
+     */
+    void setSnowTracks(unsigned texture, float halfExtent) noexcept;
+
+    /**
      * @brief Nombre d'échantillons MSAA réellement utilisés.
      * @param none Aucun paramètre.
      * @return 0 si le rendu hors écran est fait sans MSAA (repli ou qualité basse).
@@ -367,6 +376,10 @@ private:
     std::array<LocalLight, kMaxLocalLights> localLights_{};
     /** @brief Nombre de lumières locales valides. */
     std::size_t localLightCount_{};
+    /** @brief Texture des traces dans la neige (non possédée), 0 sans traces. */
+    unsigned snowTracks_{};
+    /** @brief Demi-côté du plateau couvert par la carte des traces, en unités. */
+    float snowTrackHalf_{1.0F};
     /** @brief Coût GPU actif, déduit de settings_. */
     QualitySettings quality_{qualitySettingsFor(RenderQuality::High)};
     /** @brief Vrai entre un load() réussi et release(). */

@@ -17,6 +17,8 @@
 #include "railway/turnout_board.hpp"
 #include "rendering/contemplation.hpp"
 #include "rendering/day_cycle.hpp"
+#include "rendering/snow_tracks.hpp"
+#include "rendering/weather_look.hpp"
 #include "rendering/renderer.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
@@ -35,6 +37,7 @@
 #include "world/garland.hpp"
 #include "world/level_crossing.hpp"
 #include "world/traffic_light.hpp"
+#include "world/weather.hpp"
 
 #include <algorithm>
 #include <array>
@@ -991,10 +994,93 @@ private:
      * @return Ambiance transmise au renderer.
      */
     [[nodiscard]] rendering::Ambience frameAmbience() const {
-        if (settings_.ambience == settings::Ambience::DayCycle) {
-            return rendering::dayCycleAmbience(dayHours_);
+        const auto &sky = weather_.state();
+        const auto base = settings_.ambience == settings::Ambience::DayCycle
+                              ? rendering::dayCycleAmbience(dayHours_)
+                              : rendering::ambienceFor(toAmbiencePreset(settings_.ambience));
+        return rendering::applyWeather(base, sky.rain, sky.snow, sky.snowCover, sky.wetness);
+    }
+
+    /**
+     * @brief Fait avancer la météo (P8.B4) selon le pilotage des réglages et rend les
+     *        conducteurs prudents sous la pluie ou la neige.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateWeather() {
+        world::WeatherMode mode = world::WeatherMode::Automatic;
+        switch (settings_.weather) {
+        case settings::Weather::Clear:
+            mode = world::WeatherMode::Clear;
+            break;
+        case settings::Weather::Rain:
+            mode = world::WeatherMode::Rain;
+            break;
+        case settings::Weather::Snow:
+            mode = world::WeatherMode::Snow;
+            break;
+        case settings::Weather::Automatic:
+            break;
         }
-        return rendering::ambienceFor(toAmbiencePreset(settings_.ambience));
+        weather_.setMode(mode);
+        weather_.update(frameSeconds_);
+        const auto &sky = weather_.state();
+        traffic_.setCaution(simulation::weatherCaution(sky.rain, sky.snow));
+    }
+
+    /**
+     * @brief Imprime les roues des voitures dans la neige tenue (P8.B4) : deux sillons par
+     *        voiture, reliés depuis l'image précédente ; la neige qui tombe les rebouche, la fonte
+     *        les efface. Les lignes modifiées partent au GPU dix fois par seconde au plus.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateSnowTracks() {
+        const auto &sky = weather_.state();
+        if (sky.snowCover <= 0.0) {
+            snowTracks_.clear();
+            wheelTrail_.clear();
+        } else {
+            snowTracks_.refill(frameSeconds_, sky.snow);
+            const auto &cars = traffic_.views();
+            wheelTrail_.resize(cars.size());
+            for (std::size_t index = 0; index < cars.size(); ++index) {
+                const auto &car = cars[index];
+                const double forwardX = std::sin(car.yaw);
+                const double forwardZ = -std::cos(car.yaw);
+                // Essieu arrière au tiers arrière de la caisse ; roues à kWheelSide du milieu.
+                const double rear = simulation::kCarModels[car.model].length * 0.3;
+                const double axleX = car.x - forwardX * rear;
+                const double axleZ = car.z - forwardZ * rear;
+                std::array<double, 4> wheels{axleX + forwardZ * kWheelSide,
+                                             axleZ - forwardX * kWheelSide,
+                                             axleX - forwardZ * kWheelSide,
+                                             axleZ + forwardX * kWheelSide};
+                auto &previous = wheelTrail_[index];
+                // Une voiture loin de sa position précédente (ajout, retrait, reconstruction) ne
+                // trace pas de trait à travers le plateau.
+                const bool joined = previous.has_value() &&
+                                    std::hypot(wheels[0] - (*previous)[0],
+                                               wheels[1] - (*previous)[1]) < 1.0;
+                for (std::size_t wheel = 0; wheel < 2; ++wheel) {
+                    const double x = wheels[wheel * 2];
+                    const double z = wheels[wheel * 2 + 1];
+                    if (joined) {
+                        snowTracks_.stampSegment((*previous)[wheel * 2],
+                                                 (*previous)[wheel * 2 + 1], x, z, kWheelTrack);
+                    } else {
+                        snowTracks_.stamp(x, z, kWheelTrack);
+                    }
+                }
+                previous = wheels;
+            }
+        }
+        trackUploadClock_ += frameSeconds_;
+        snowTrackRows_ = {};
+        if (trackUploadClock_ >= 0.1) {
+            trackUploadClock_ = 0.0;
+            snowTrackRows_ = snowTracks_.takeDirtyRows();
+        }
     }
 
     /**
@@ -2401,7 +2487,9 @@ private:
         updateTrainView();
         updateBulbViews();
         updateDayClock();
+        updateWeather();
         updateTraffic();
+        updateSnowTracks();
         updateSupportViews();
         const auto &view = toolbar_.view();
         updateTooltipText(view);
@@ -2472,7 +2560,14 @@ private:
                         options_.isVisible() ? nullptr : &skyClock_,
                         lampViews_,
                         contemplating_,
-                        contemplating_ ? static_cast<float>(director_.veil()) : 0.0F});
+                        contemplating_ ? static_cast<float>(director_.veil()) : 0.0F,
+                        static_cast<float>(weather_.state().rain),
+                        static_cast<float>(weather_.state().snow),
+                        static_cast<float>(weather_.state().windX),
+                        static_cast<float>(weather_.state().windZ),
+                        &snowTracks_,
+                        snowTrackRows_,
+                        snowTracks_.hasTracks() && weather_.state().snowCover > 0.0});
     }
 
     /**
@@ -2773,6 +2868,20 @@ private:
     double frameSeconds_{};
     /** @brief Heure du monde du cycle jour/nuit (P8.B1), en heures dans [0, 24). */
     double dayHours_{rendering::kDayStartHours};
+    /** @brief Météo du monde (P8.B4). */
+    world::WeatherController weather_;
+    /** @brief Écart latéral des roues au milieu de la voiture, en unités. */
+    static constexpr double kWheelSide{0.31};
+    /** @brief Demi-largeur d'un sillon de roue dans la neige, en unités. */
+    static constexpr double kWheelTrack{0.06};
+    /** @brief Traces des roues dans la neige. */
+    rendering::SnowTrackMap snowTracks_{world::FlatBoard::kHalfExtent};
+    /** @brief Roues arrière de chaque voiture à l'image précédente (x, z gauche puis droite). */
+    std::vector<std::optional<std::array<double, 4>>> wheelTrail_;
+    /** @brief Temps écoulé depuis le dernier envoi des traces au GPU, en secondes. */
+    double trackUploadClock_{};
+    /** @brief Lignes des traces à envoyer au GPU pour cette image. */
+    rendering::SnowTrackRows snowTrackRows_{};
     /** @brief Heure du monde affichée pour l'image. */
     ui::SkyClockView skyClock_;
     /** @brief Lanternes des lampadaires de l'image (P8.B2). */

@@ -431,6 +431,22 @@ void testDayCycle() {
     require(!parseSettings(R"({"format_version": 1, "day_length": "forever"})", Settings{}) &&
                 !parseSettings(R"({"format_version": 1, "day_length": 10})", Settings{}),
             "unknown day length refused");
+    // Météo (P8.B4) : automatique par défaut, écrite, relue, absente ou refusée.
+    require(Settings{}.weather == Weather::Automatic && weatherChoices().size() == 4 &&
+                weatherChoices()[3] == Weather::Snow && weatherName(Weather::Clear) == "clear" &&
+                weatherLabelKey(Weather::Rain) == "ui.options.weather.rain",
+            "automatic weather first, snow last");
+    Settings snowy;
+    snowy.weather = Weather::Snow;
+    const std::string snowText = serializeSettings(snowy);
+    require(snowText.find("    \"weather\": \"snow\"") != std::string::npos, "weather written");
+    const auto snowParsed = parseSettings(snowText, Settings{});
+    require(snowParsed && snowParsed->weather == Weather::Snow, "weather round-trip");
+    const auto noWeather = parseSettings(R"({"format_version": 1})", snowy);
+    require(noWeather && noWeather->weather == Weather::Snow, "absent weather keeps fallback");
+    require(!parseSettings(R"({"format_version": 1, "weather": "hail"})", Settings{}) &&
+                !parseSettings(R"({"format_version": 1, "weather": true})", Settings{}),
+            "unknown weather refused");
 }
 
 /**

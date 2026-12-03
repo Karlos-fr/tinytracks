@@ -410,7 +410,7 @@ double Traffic::targetSpeed(std::size_t index, double lightSeconds,
                             std::span<const railway::RailPoint> directions, double dt) {
     auto &car = cars_[index];
     const double half = kCarModels[car.model].length / 2.0;
-    double target = kCarCruiseSpeed;
+    double target = kCarCruiseSpeed * caution_;
     // Voiture devant : dans l'axe de marche, à moins de kCarLateralClearance de côté, pas en sens
     // inverse. La vitesse visée garde kCarStandstillGap entre les pare-chocs.
     const auto &p = positions[index];
@@ -769,6 +769,28 @@ std::size_t Traffic::randomModel() {
         pick -= kCarModels[index].weight;
     }
     return 0;
+}
+
+/**
+ * @brief Donne la prudence des voitures par mauvais temps.
+ * @param rain Intensité de la pluie, de 0 à 1.
+ * @param snow Intensité de la neige, de 0 à 1.
+ * @return Facteur de la vitesse de croisière, de 0,5 à 1.
+ */
+double weatherCaution(double rain, double snow) noexcept {
+    const auto clamp01 = [](double value) {
+        return std::isfinite(value) ? std::clamp(value, 0.0, 1.0) : 0.0;
+    };
+    return std::clamp(1.0 - 0.3 * clamp01(rain) - 0.45 * clamp01(snow), 0.5, 1.0);
+}
+
+/**
+ * @brief Fixe la prudence des conducteurs.
+ * @param factor Facteur de la vitesse de croisière.
+ * @return Aucun (void).
+ */
+void Traffic::setCaution(double factor) noexcept {
+    caution_ = std::isfinite(factor) ? std::clamp(factor, 0.5, 1.0) : 1.0;
 }
 
 } // namespace tinytracks::simulation

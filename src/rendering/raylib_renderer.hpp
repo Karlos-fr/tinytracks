@@ -296,6 +296,14 @@ private:
     void createGlowTexture();
 
     /**
+     * @brief Tient à jour la texture des traces dans la neige (P8.B4) : créée à la première
+     *        carte reçue, puis seules les lignes modifiées sont envoyées ; transmise au pipeline.
+     * @param frame Image donnant la carte, les lignes modifiées et l'état des traces.
+     * @return Aucun (void).
+     */
+    void updateSnowTracks(const RenderFrame &frame);
+
+    /**
      * @brief Dessine la scène 3D par la chaîne « jouet » : ombre, scène MSAA, flou de maquette.
      * @param frame Données de présentation de l'image.
      * @param prototype Modèle du diorama, ou nullptr.
@@ -348,6 +356,8 @@ private:
     std::map<std::string, RenderTexture2D, std::less<>> thumbnails_;
     /** @brief Texture du halo doux des ampoules (dégradé radial), créée à l'ouverture. */
     Texture2D glowTexture_{};
+    /** @brief Texture des traces dans la neige, en niveaux de gris, créée à la demande. */
+    Texture2D snowTracksTexture_{};
     /** @brief Boîtes englobantes locales des caisses, pour leurs ombres de contact. */
     std::map<std::string, BoundingBox, std::less<>> bodyBounds_;
     /** @brief Réglages de rendu ; défaut de la plateforme appliqué à open() s'ils sont libres. */

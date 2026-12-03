@@ -2,7 +2,8 @@
  * @file toy.fs
  * @brief Éclairage stylisé « jouet en plastique » : hémisphère deux tons, soleil enveloppant,
  *        liseré, spéculaire Blinn-Phong piloté par la rugosité, ombre PCF et ombres de contact ;
- *        lumières locales de nuit (lanternes et phares, P8.B2).
+ *        lumières locales de nuit (lanternes et phares, P8.B2) ; neige sur le dessus des objets et
+ *        sol mouillé (P8.B4).
  *
  * Les couleurs des GLB (baseColorFactor) sont utilisées telles quelles, comme le rendu validé
  * lors de la recherche d'ambiance P5.A : le calcul se fait directement sur ces valeurs, sans
@@ -32,6 +33,11 @@ uniform vec3 uViewDir;        // direction normalisée VERS la caméra (orthogra
 uniform vec3 uShadowFill;     // lumière chaude ajoutée dans l'ombre (évite les ombres noires)
 uniform float uEmissiveBoost; // multiplicateur de l'émissif
 uniform float uShadowStrength; // force des ombres projetées, 0 (effacées) à 1 (pleines)
+uniform float uSnowCover;     // neige tenue sur le dessus des objets, 0..1 (P8.B4)
+uniform float uWetness;       // sol mouillé par la pluie, 0..1 (P8.B4)
+uniform sampler2D uSnowTracks; // traces des roues dans la neige, r : 0 intact, 1 dégagé
+uniform int uTracksOn;         // 0 : pas de carte des traces
+uniform float uTrackHalf;      // demi-côté du plateau couvert par la carte, en unités
 
 // --- Ombre du soleil ---
 uniform int uShadowsOn;              // 0 : pas d'ombre projetée
@@ -156,6 +162,19 @@ vec3 localLights(vec3 p, vec3 n)
     return sum;
 }
 
+// Bruit de valeur lissé (pseudo-aléatoire stable dans le monde) : donne des plaques de neige.
+float valueNoise(vec2 p)
+{
+    vec2 cell = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+    float b = fract(sin(dot(cell + vec2(1.0, 0.0), vec2(127.1, 311.7))) * 43758.5453);
+    float c = fract(sin(dot(cell + vec2(0.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+    float d = fract(sin(dot(cell + vec2(1.0, 1.0), vec2(127.1, 311.7))) * 43758.5453);
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 // Épaule douce au-dessus de 0,8 : les reflets ne saturent pas brutalement.
 vec3 softClip(vec3 c)
 {
@@ -172,6 +191,26 @@ void main()
     float metal = clamp(uMetallic, 0.0, 1.0);
     // Métal mat : la rugosité effective des métaux est relevée (rails, roues).
     float rough = mix(clamp(uRoughness, 0.05, 1.0), max(uRoughness, 0.62), metal);
+
+    // Neige (P8.B4) : elle tient sur les faces tournées vers le haut, d'abord par plaques puis
+    // partout ; elle couvre la couleur, le métal et le vernis.
+    float upFacing = smoothstep(0.45, 0.85, n.y);
+    float patches = valueNoise(vWorldPos.xz * 1.7) * 0.6 + valueNoise(vWorldPos.xz * 5.3) * 0.4;
+    float snowMask = upFacing * smoothstep(patches - 0.15, patches + 0.05, uSnowCover * 1.25 - 0.1);
+    // Traces des roues : seulement au ras du sol (chaussée, herbe), pas sur les toits.
+    float tracks = 0.0;
+    if (uTracksOn != 0 && vWorldPos.y < 0.25) {
+        tracks = texture(uSnowTracks, (vWorldPos.xz + uTrackHalf) / (2.0 * uTrackHalf)).r;
+    }
+    snowMask *= 1.0 - 0.85 * tracks;
+    albedo = mix(albedo, vec3(0.93, 0.95, 0.98), snowMask);
+    metal *= 1.0 - snowMask;
+    rough = mix(rough, 0.85, snowMask);
+    // Sol mouillé : dessus plus sombres et plus brillants, sauf là où la neige a tenu.
+    // Le fond des traces est de la neige tassée et fondue : il brille comme un sol mouillé.
+    float wet = max(uWetness, 0.7 * tracks * uSnowCover) * upFacing * (1.0 - snowMask);
+    albedo *= 1.0 - 0.28 * wet;
+    rough = mix(rough, rough * 0.35, wet);
 
     float ndl = dot(n, l);
     float ndv = max(dot(n, v), 0.0);
@@ -208,6 +247,8 @@ void main()
     vec3 metalTint = mix(vec3(1.0), albedo, 0.6) * 0.55;
     vec3 specColor = mix(plasticTint, metalTint, metal) * uSunColor;
     vec3 spec = specColor * specular * uSpecStrength * (1.0 - rough * 0.7) * visibility;
+    // Le sol mouillé reflète un peu le ciel voilé même sans soleil direct.
+    spec += uSkyColor * wet * 0.12 * pow(ndh, 8.0);
 
     // Reflet du ciel sur le plastique vernis (Fresnel approché) et liseré lumineux.
     float fresnel = pow(1.0 - ndv, 4.0);

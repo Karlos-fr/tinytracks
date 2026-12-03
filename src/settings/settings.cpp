@@ -17,6 +17,7 @@ namespace {
 
 using tinytracks::settings::Ambience;
 using tinytracks::settings::DayLength;
+using tinytracks::settings::Weather;
 using tinytracks::settings::GraphicsQuality;
 using tinytracks::settings::LanguagePreference;
 using tinytracks::settings::SettingsError;
@@ -64,6 +65,18 @@ constexpr std::array<NamedValue<DayLength>, 3> kDayLengths{{
 constexpr std::array<DayLength, 3> kDayLengthValues{DayLength::Short, DayLength::Medium,
                                                     DayLength::Long};
 
+/** @brief Météos dans l'ordre du menu. */
+constexpr std::array<NamedValue<Weather>, 4> kWeathers{{
+    {Weather::Automatic, "automatic", "ui.options.weather.automatic"},
+    {Weather::Clear, "clear", "ui.options.weather.clear"},
+    {Weather::Rain, "rain", "ui.options.weather.rain"},
+    {Weather::Snow, "snow", "ui.options.weather.snow"},
+}};
+
+/** @brief Valeurs seules des météos, pour weatherChoices. */
+constexpr std::array<Weather, 4> kWeatherValues{Weather::Automatic, Weather::Clear, Weather::Rain,
+                                                Weather::Snow};
+
 /** @brief Niveaux de qualité dans l'ordre du menu. */
 constexpr std::array<NamedValue<GraphicsQuality>, 3> kQualities{{
     {GraphicsQuality::High, "high", "ui.options.quality.high"},
@@ -107,6 +120,8 @@ constexpr std::string_view kQualityField{"graphics_quality"};
 constexpr std::string_view kStructureStyleField{"structure_style"};
 /** @brief Propriété facultative de la durée d'une journée du cycle jour/nuit. */
 constexpr std::string_view kDayLengthField{"day_length"};
+/** @brief Propriété facultative de la météo. */
+constexpr std::string_view kWeatherField{"weather"};
 /** @brief Propriété facultative du flou de profondeur (booléen JSON). */
 constexpr std::string_view kDepthBlurField{"depth_blur"};
 /** @brief Propriété des affectations de touches. */
@@ -315,6 +330,35 @@ double dayLengthSeconds(DayLength length) noexcept {
 }
 
 /**
+ * @brief Donne le nom stable d'une météo.
+ * @param weather Météo connue.
+ * @return Nom stable, vide si inconnue.
+ */
+std::string_view weatherName(Weather weather) noexcept {
+    const auto *entry = findValue(kWeathers, weather);
+    return entry ? entry->name : std::string_view{};
+}
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une météo.
+ * @param weather Météo connue.
+ * @return Clé de traduction, vide si inconnue.
+ */
+std::string_view weatherLabelKey(Weather weather) noexcept {
+    const auto *entry = findValue(kWeathers, weather);
+    return entry ? entry->labelKey : std::string_view{};
+}
+
+/**
+ * @brief Énumère les météos dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique des quatre météos.
+ */
+std::span<const Weather> weatherChoices() noexcept {
+    return kWeatherValues;
+}
+
+/**
  * @brief Donne la clé de traduction du libellé d'un style d'ouvrage.
  * @param style Style connu.
  * @return Clé de traduction, vide si inconnu.
@@ -422,6 +466,7 @@ std::string serializeSettings(const Settings &settings) {
     document[std::string(kLanguageField)] = std::string(languageName(settings.language));
     document[std::string(kAmbienceField)] = std::string(ambienceName(settings.ambience));
     document[std::string(kDayLengthField)] = std::string(dayLengthName(settings.dayLength));
+    document[std::string(kWeatherField)] = std::string(weatherName(settings.weather));
     document[std::string(kQualityField)] = std::string(qualityName(settings.quality));
     document[std::string(kStructureStyleField)] =
         std::string(structureStyleName(settings.structureStyle));
@@ -483,7 +528,7 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
     for (const auto &[name, value] : document.items()) {
         if (name != kVersionField && name != kLanguageField && name != kAmbienceField &&
             name != kQualityField && name != kStructureStyleField && name != kDepthBlurField &&
-            name != kDayLengthField && name != kBindingsField) {
+            name != kDayLengthField && name != kWeatherField && name != kBindingsField) {
             return fail(SettingsErrorCode::UnknownField, name);
         }
     }
@@ -518,6 +563,13 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
             return std::unexpected(value.error());
         }
         result.dayLength = *value;
+    }
+    if (const auto node = document.find(kWeatherField); node != document.end()) {
+        const auto value = readEnum(*node, kWeathers, kWeatherField);
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        result.weather = *value;
     }
     if (const auto node = document.find(kQualityField); node != document.end()) {
         const auto value = readEnum(*node, kQualities, kQualityField);

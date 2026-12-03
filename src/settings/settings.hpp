@@ -56,6 +56,18 @@ enum class DayLength : std::uint8_t {
     Long,
 };
 
+/** @brief Météo choisie par le joueur (P8.B4). */
+enum class Weather : std::uint8_t {
+    /** @brief Épisodes automatiques de pluie et de neige (par défaut). */
+    Automatic,
+    /** @brief Toujours beau temps. */
+    Clear,
+    /** @brief Pluie continue. */
+    Rain,
+    /** @brief Neige continue. */
+    Snow,
+};
+
 /** @brief Niveau de qualité graphique demandé au rendu. */
 enum class GraphicsQuality : std::uint8_t {
     /** @brief Haute : valeur par défaut sur bureau. */
@@ -91,6 +103,11 @@ struct Settings {
      *        settings.json (format 1 inchangé), dix minutes si elle est absente.
      */
     DayLength dayLength{DayLength::Medium};
+    /**
+     * @brief Météo ; propriété facultative « weather » de settings.json (format 1 inchangé),
+     *        épisodes automatiques si elle est absente.
+     */
+    Weather weather{Weather::Automatic};
     /** @brief Qualité graphique. */
     GraphicsQuality quality{GraphicsQuality::High};
     /**
@@ -198,6 +215,27 @@ struct SettingsError {
  * @return 240, 600 ou 1 200 secondes.
  */
 [[nodiscard]] double dayLengthSeconds(DayLength length) noexcept;
+
+/**
+ * @brief Donne le nom stable d'une météo.
+ * @param weather Météo connue.
+ * @return « automatic », « clear », « rain » ou « snow » ; vide si inconnue.
+ */
+[[nodiscard]] std::string_view weatherName(Weather weather) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une météo.
+ * @param weather Météo connue.
+ * @return Clé « ui.options.weather.<nom> », vide si inconnue.
+ */
+[[nodiscard]] std::string_view weatherLabelKey(Weather weather) noexcept;
+
+/**
+ * @brief Énumère les météos dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique : automatique, beau temps, pluie, neige.
+ */
+[[nodiscard]] std::span<const Weather> weatherChoices() noexcept;
 
 /**
  * @brief Donne le nom stable d'un style d'ouvrage.

@@ -28,18 +28,20 @@ constexpr std::size_t kLanguageRow{1};
 constexpr std::size_t kAmbienceRow{2};
 /** @brief Ligne de navigation des durées de journée (Graphismes, P8.B1). */
 constexpr std::size_t kDayLengthRow{3};
+/** @brief Ligne de navigation des météos (Graphismes, P8.B4). */
+constexpr std::size_t kWeatherRow{4};
 /** @brief Ligne de navigation des qualités (Graphismes). */
-constexpr std::size_t kQualityRow{4};
+constexpr std::size_t kQualityRow{5};
 /** @brief Ligne de navigation des styles d'ouvrage (Graphismes). */
-constexpr std::size_t kStructureRow{5};
+constexpr std::size_t kStructureRow{6};
 /** @brief Ligne de navigation du flou de profondeur (Graphismes). */
-constexpr std::size_t kDepthBlurRow{6};
+constexpr std::size_t kDepthBlurRow{7};
 /** @brief Ligne de navigation Enregistrer / Charger (Général, section Circuit). */
-constexpr std::size_t kCircuitRow{7};
+constexpr std::size_t kCircuitRow{8};
 /** @brief Ligne de navigation Circuit vide / Démonstration (Général, section Circuit). */
-constexpr std::size_t kCircuitResetRow{8};
+constexpr std::size_t kCircuitResetRow{9};
 /** @brief Première ligne de navigation des touches, une par action (Touches). */
-constexpr std::size_t kFirstBindingRow{9};
+constexpr std::size_t kFirstBindingRow{10};
 /** @brief Ligne de navigation du bouton « Réinitialiser les touches » (Touches). */
 constexpr std::size_t kResetRow{kFirstBindingRow + kActionCount};
 /** @brief Ligne de navigation du bouton Fermer, dernière ligne de chaque onglet. */
@@ -54,8 +56,9 @@ constexpr std::array<std::size_t, 5> kGeneralRows{kTabsRow, kLanguageRow, kCircu
 constexpr std::size_t kCircuitPerRow{2};
 
 /** @brief Lignes de l'onglet Graphismes, dans l'ordre de navigation. */
-constexpr std::array<std::size_t, 7> kGraphicsRows{
-    kTabsRow, kAmbienceRow, kDayLengthRow, kQualityRow, kStructureRow, kDepthBlurRow, kCloseRow};
+constexpr std::array<std::size_t, 8> kGraphicsRows{kTabsRow,      kAmbienceRow, kDayLengthRow,
+                                                   kWeatherRow,   kQualityRow,  kStructureRow,
+                                                   kDepthBlurRow, kCloseRow};
 
 /**
  * @brief Construit les lignes de l'onglet Touches : onglets, une par action, Réinitialiser,
@@ -119,6 +122,8 @@ RowColumn locateItem(OptionsItem item) noexcept {
         return {kAmbienceRow, item.index};
     case OptionsItemKind::DayLength:
         return {kDayLengthRow, item.index};
+    case OptionsItemKind::Weather:
+        return {kWeatherRow, item.index};
     case OptionsItemKind::Quality:
         return {kQualityRow, item.index};
     case OptionsItemKind::Structure:
@@ -236,6 +241,8 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
         return "ui.options.section.circuit";
     case OptionsSection::DayLength:
         return "ui.options.section.day_length";
+    case OptionsSection::Weather:
+        return "ui.options.section.weather";
     }
     return {};
 }
@@ -249,6 +256,7 @@ OptionsTab optionsSectionTab(OptionsSection section) noexcept {
     switch (section) {
     case OptionsSection::Ambience:
     case OptionsSection::DayLength:
+    case OptionsSection::Weather:
     case OptionsSection::Quality:
     case OptionsSection::Structures:
     case OptionsSection::DepthBlur:
@@ -282,9 +290,9 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
         viewport.width <= 0.0 || viewport.height <= 0.0) {
         return {};
     }
-    // Onglet Graphismes : quatre blocs « intitulé + pastilles » séparés par un espace.
+    // Onglet Graphismes : six blocs « intitulé + pastilles » séparés par un espace.
     constexpr double kChoiceBlock = kOptionsSectionHeight + kOptionsRowGap + kOptionsRowHeight;
-    constexpr double kGraphicsHeight = 4.0 * kChoiceBlock + 3.0 * kOptionsSectionGap;
+    constexpr double kGraphicsHeight = 6.0 * kChoiceBlock + 5.0 * kOptionsSectionGap;
     // Onglet Touches (le plus haut) : une ligne par action, puis le bouton.
     constexpr double kKeysHeight =
         static_cast<double>(kActionCount) * (kOptionsRowHeight + kOptionsRowGap) +
@@ -351,16 +359,16 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
 
     // Onglet Graphismes : ambiance, qualité, ouvrages et flou, chacun sur une ligne de pastilles.
     double y = contentTop;
-    const std::array<std::size_t, 5> counts{kOptionsAmbienceCount, kOptionsDayLengthCount,
-                                            kOptionsQualityCount, kOptionsStructureCount,
-                                            kOptionsDepthBlurCount};
-    const std::array<std::span<Rect>, 5> chips{
-        std::span<Rect>(layout.ambienceChips), std::span<Rect>(layout.dayLengthChips),
-        std::span<Rect>(layout.qualityChips), std::span<Rect>(layout.structureChips),
-        std::span<Rect>(layout.depthBlurChips)};
-    const std::array<OptionsSection, 5> sections{
-        OptionsSection::Ambience, OptionsSection::DayLength, OptionsSection::Quality,
-        OptionsSection::Structures, OptionsSection::DepthBlur};
+    const std::array<std::size_t, 6> counts{kOptionsAmbienceCount,  kOptionsDayLengthCount,
+                                            kOptionsWeatherCount,   kOptionsQualityCount,
+                                            kOptionsStructureCount, kOptionsDepthBlurCount};
+    const std::array<std::span<Rect>, 6> chips{
+        std::span<Rect>(layout.ambienceChips),  std::span<Rect>(layout.dayLengthChips),
+        std::span<Rect>(layout.weatherChips),   std::span<Rect>(layout.qualityChips),
+        std::span<Rect>(layout.structureChips), std::span<Rect>(layout.depthBlurChips)};
+    const std::array<OptionsSection, 6> sections{
+        OptionsSection::Ambience, OptionsSection::DayLength,  OptionsSection::Weather,
+        OptionsSection::Quality,  OptionsSection::Structures, OptionsSection::DepthBlur};
     for (std::size_t index = 0; index < counts.size(); ++index) {
         layout.sectionHeaders[static_cast<std::size_t>(sections[index])] = {left, y, column,
                                                                             section};
@@ -400,6 +408,8 @@ Rect optionsItemBounds(const OptionsMenuLayout &layout, OptionsItem item) noexce
         return item.index < kOptionsAmbienceCount ? layout.ambienceChips[item.index] : Rect{};
     case OptionsItemKind::DayLength:
         return item.index < kOptionsDayLengthCount ? layout.dayLengthChips[item.index] : Rect{};
+    case OptionsItemKind::Weather:
+        return item.index < kOptionsWeatherCount ? layout.weatherChips[item.index] : Rect{};
     case OptionsItemKind::Quality:
         return item.index < kOptionsQualityCount ? layout.qualityChips[item.index] : Rect{};
     case OptionsItemKind::Structure:
@@ -432,6 +442,7 @@ std::optional<OptionsTab> optionsItemTab(OptionsItem item) noexcept {
         return OptionsTab::General;
     case OptionsItemKind::Ambience:
     case OptionsItemKind::DayLength:
+    case OptionsItemKind::Weather:
     case OptionsItemKind::Quality:
     case OptionsItemKind::Structure:
     case OptionsItemKind::DepthBlur:
@@ -809,6 +820,9 @@ std::size_t OptionsMenuController::rowSize(std::size_t row) const noexcept {
     if (row == kDayLengthRow) {
         return kOptionsDayLengthCount;
     }
+    if (row == kWeatherRow) {
+        return kOptionsWeatherCount;
+    }
     if (row == kQualityRow) {
         return kOptionsQualityCount;
     }
@@ -846,6 +860,9 @@ OptionsItem OptionsMenuController::itemAt(std::size_t row, std::size_t column) c
     }
     if (row == kDayLengthRow) {
         return {OptionsItemKind::DayLength, clamped, 0};
+    }
+    if (row == kWeatherRow) {
+        return {OptionsItemKind::Weather, clamped, 0};
     }
     if (row == kQualityRow) {
         return {OptionsItemKind::Quality, clamped, 0};
@@ -924,6 +941,8 @@ void OptionsMenuController::focusRow(std::size_t row, const settings::Settings &
         focusColumn_ = choiceIndex(settings::ambienceChoices(), settings.ambience);
     } else if (focusRow_ == kDayLengthRow) {
         focusColumn_ = choiceIndex(settings::dayLengthChoices(), settings.dayLength);
+    } else if (focusRow_ == kWeatherRow) {
+        focusColumn_ = choiceIndex(settings::weatherChoices(), settings.weather);
     } else if (focusRow_ == kQualityRow) {
         focusColumn_ = choiceIndex(settings::qualityChoices(), settings.quality);
     } else if (focusRow_ == kStructureRow) {
@@ -1022,6 +1041,14 @@ void OptionsMenuController::activate(OptionsItem item, settings::Settings &setti
         const auto choice = settings::dayLengthChoices()[item.index];
         if (settings.dayLength != choice) {
             settings.dayLength = choice;
+            events.changed = true;
+        }
+        break;
+    }
+    case OptionsItemKind::Weather: {
+        const auto choice = settings::weatherChoices()[item.index];
+        if (settings.weather != choice) {
+            settings.weather = choice;
             events.changed = true;
         }
         break;
@@ -1269,6 +1296,12 @@ void OptionsMenuController::buildView(const OptionsMenuLayout &layout,
             const auto value = settings::dayLengthChoices()[item.index];
             entry.selected = value == settings.dayLength;
             entry.labelKey = settings::dayLengthLabelKey(value);
+            break;
+        }
+        case OptionsItemKind::Weather: {
+            const auto value = settings::weatherChoices()[item.index];
+            entry.selected = value == settings.weather;
+            entry.labelKey = settings::weatherLabelKey(value);
             break;
         }
         case OptionsItemKind::Quality: {

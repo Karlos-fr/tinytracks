@@ -10,6 +10,7 @@
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
 #include "rendering/shadow_fit.hpp"
+#include "rendering/weather_look.hpp"
 #include "simulation/traffic.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
@@ -1018,6 +1019,72 @@ void drawGlows(const tinytracks::rendering::RenderFrame &frame,
             Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(210.0F * level * strength)});
     }
     EndBlendMode();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
+ * @brief Dessine la pluie et la neige qui tombent autour du point regardé (P8.B4) : gouttes en
+ *        traits fins inclinés par le vent, clapotis en petits cercles qui s'élargissent au sol,
+ *        flocons en petits disques doux ; testés en profondeur mais sans l'écrire, après les
+ *        objets opaques.
+ * @param frame Image donnant les intensités, le temps d'animation et la caméra.
+ * @param camera Caméra de la scène.
+ * @param flake Texture du flocon (dégradé radial blanc), ou texture vide : pas de neige.
+ * @param night Part de nuit de l'ambiance, de 0 à 1 : la pluie est plus discrète la nuit.
+ * @return Aucun (void).
+ */
+void drawWeather(const tinytracks::rendering::RenderFrame &frame, const Camera3D &camera,
+                 const Texture2D &flake, float night) {
+    namespace rendering = tinytracks::rendering;
+    if (frame.rain <= 0.01F && frame.snow <= 0.01F) {
+        return;
+    }
+    // Zone couverte proportionnelle au cadrage : la densité à l'écran reste semblable.
+    const double halfWidth = std::clamp(frame.camera.verticalSize * 0.8, 6.0, 40.0);
+    const rendering::FallArea area{{frame.camera.target.x, 0.0, frame.camera.target.z},
+                                   halfWidth,
+                                   frame.windX,
+                                   frame.windZ};
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    if (frame.rain > 0.01F) {
+        const auto alpha =
+            static_cast<unsigned char>(std::clamp(150.0F - 70.0F * night, 0.0F, 255.0F));
+        const Color streak{196, 208, 226, alpha};
+        // Le trait suit la vitesse de la goutte : chute verticale et vent.
+        const Vector3 motion = Vector3Normalize(
+            {frame.windX, -static_cast<float>(rendering::kRainSpeed), frame.windZ});
+        for (const auto &drop : rendering::rainDrops(frame.rain, frame.animationSeconds, area)) {
+            const Vector3 top{static_cast<float>(drop.position.x),
+                              static_cast<float>(drop.position.y),
+                              static_cast<float>(drop.position.z)};
+            DrawLine3D(top, Vector3Add(top, Vector3Scale(motion, drop.size)), streak);
+        }
+        // Clapotis : un anneau qui s'élargit et s'efface, juste au-dessus de la chaussée des
+        // routes (0,06) et du marquage, pour rester visible sur l'herbe comme sur l'asphalte.
+        for (const auto &splash :
+             rendering::rainSplashes(frame.rain, frame.animationSeconds, area)) {
+            const float age = std::clamp(splash.age, 0.0F, 1.0F);
+            const auto ring = static_cast<unsigned char>(static_cast<float>(alpha) * (1.0F - age));
+            DrawCircle3D({static_cast<float>(splash.position.x),
+                          static_cast<float>(splash.position.y) + 0.075F,
+                          static_cast<float>(splash.position.z)},
+                         0.04F + 0.16F * age, {1.0F, 0.0F, 0.0F}, 90.0F,
+                         Color{214, 224, 238, ring});
+        }
+    }
+    if (frame.snow > 0.01F && flake.id != 0) {
+        const auto level = static_cast<unsigned char>(230.0F - 60.0F * night);
+        for (const auto &flakePosition :
+             rendering::snowFlakes(frame.snow, frame.animationSeconds, area)) {
+            DrawBillboard(camera, flake,
+                          {static_cast<float>(flakePosition.position.x),
+                           static_cast<float>(flakePosition.position.y),
+                           static_cast<float>(flakePosition.position.z)},
+                          flakePosition.size * 2.4F, Color{255, 255, 255, level});
+        }
+    }
     rlDrawRenderBatchActive();
     rlEnableDepthMask();
 }
@@ -2188,6 +2255,7 @@ void drawOptionsMenu(const tinytracks::rendering::RenderFrame &frame, const Font
                 case OptionsItemKind::Language:
                 case OptionsItemKind::Ambience:
                 case OptionsItemKind::DayLength:
+                case OptionsItemKind::Weather:
                 case OptionsItemKind::Quality:
                 case OptionsItemKind::Structure:
                 case OptionsItemKind::DepthBlur:
@@ -3087,6 +3155,41 @@ void RaylibRenderer::createGlowTexture() {
 }
 
 /**
+ * @brief Tient à jour la texture des traces dans la neige.
+ * @param frame Image donnant la carte, les lignes modifiées et l'état des traces.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::updateSnowTracks(const RenderFrame &frame) {
+    const auto *map = frame.snowTracks;
+    if (map == nullptr) {
+        pipeline_.setSnowTracks(0U, 1.0F);
+        return;
+    }
+    constexpr int kSide = static_cast<int>(kSnowTrackResolution);
+    const auto texels = map->texels();
+    if (snowTracksTexture_.id == 0) {
+        // LoadTextureFromImage copie les texels sans les modifier.
+        Image image{const_cast<std::uint8_t *>(texels.data()), kSide, kSide, 1,
+                    PIXELFORMAT_UNCOMPRESSED_GRAYSCALE};
+        snowTracksTexture_ = LoadTextureFromImage(image);
+        if (snowTracksTexture_.id != 0) {
+            SetTextureFilter(snowTracksTexture_, TEXTURE_FILTER_BILINEAR);
+            SetTextureWrap(snowTracksTexture_, TEXTURE_WRAP_CLAMP);
+        }
+    } else if (frame.snowTrackRows.count > 0) {
+        const std::size_t first = std::min(frame.snowTrackRows.first, kSnowTrackResolution - 1);
+        const std::size_t count =
+            std::min(frame.snowTrackRows.count, kSnowTrackResolution - first);
+        UpdateTextureRec(snowTracksTexture_,
+                         Rectangle{0.0F, static_cast<float>(first), static_cast<float>(kSide),
+                                   static_cast<float>(count)},
+                         texels.data() + first * kSnowTrackResolution);
+    }
+    pipeline_.setSnowTracks(frame.snowTracksOn ? snowTracksTexture_.id : 0U,
+                            static_cast<float>(map->halfExtent()));
+}
+
+/**
  * @brief Ferme la fenêtre et les ressources du socle.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -3098,6 +3201,10 @@ void RaylibRenderer::close() noexcept {
         if (glowTexture_.id != 0) {
             UnloadTexture(glowTexture_);
             glowTexture_ = {};
+        }
+        if (snowTracksTexture_.id != 0) {
+            UnloadTexture(snowTracksTexture_);
+            snowTracksTexture_ = {};
         }
         releaseInterface();
         releaseRailModels();
@@ -3341,6 +3448,7 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     const auto lights = collectNightLights(frame, bodyBounds_);
     const float night = pipeline_.ambience().nightGlow;
     pipeline_.setLocalLights(localLightsFor(lights, night, frame.camera.target, kMaxLocalLights));
+    updateSnowTracks(frame);
     pipeline_.beginScenePass(
         Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_, supports,
@@ -3348,6 +3456,7 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     // Ampoules, puis leurs halos doux, après tous les objets opaques de la scène.
     drawNightLights(lights, night);
     drawGlows(frame, lights, camera, glowTexture_, night);
+    drawWeather(frame, camera, glowTexture_, night);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }

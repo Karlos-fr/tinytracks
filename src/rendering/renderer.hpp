@@ -9,6 +9,7 @@
 #include "railway/placed_rail_list.hpp"
 #include "railway/supports.hpp"
 #include "rendering/camera.hpp"
+#include "rendering/snow_tracks.hpp"
 #include "rendering/toy_look.hpp"
 #include "rendering/vehicle_lights.hpp"
 #include "settings/settings.hpp"
@@ -362,6 +363,20 @@ struct RenderFrame {
     bool contemplation{};
     /** @brief Opacité du voile du fondu entre deux plans de contemplation, de 0 à 1. */
     float veil{};
+    /** @brief Intensité de la pluie qui tombe (P8.B4), de 0 à 1. */
+    float rain{};
+    /** @brief Intensité de la neige qui tombe (P8.B4), de 0 à 1. */
+    float snow{};
+    /** @brief Vent selon X qui pousse pluie et flocons, en unités par seconde. */
+    float windX{};
+    /** @brief Vent selon Z qui pousse pluie et flocons, en unités par seconde. */
+    float windZ{};
+    /** @brief Carte des traces de roues dans la neige, ou nullptr (P8.B4). */
+    const SnowTrackMap *snowTracks{};
+    /** @brief Lignes de la carte des traces à envoyer au GPU pour cette image. */
+    SnowTrackRows snowTrackRows{};
+    /** @brief Vrai si les traces doivent creuser la neige tenue (il en reste une). */
+    bool snowTracksOn{};
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

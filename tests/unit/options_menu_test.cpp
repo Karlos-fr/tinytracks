@@ -479,6 +479,18 @@ void testKeyboard() {
     const auto longer = press(menu, settings, Key::Enter);
     require(longer.changed && settings.dayLength == tinytracks::settings::DayLength::Long,
             "enter selects twenty-minute days");
+
+    // Météo (P8.B4), sous la durée d'une journée : automatique par défaut.
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Weather, 0, 0}).focused &&
+                itemView(menu.view(), {OptionsItemKind::Weather, 0, 0}).selected,
+            "weather row, automatic by default");
+    static_cast<void>(press(menu, settings, Key::Right));
+    static_cast<void>(press(menu, settings, Key::Right));
+    const auto rainy = press(menu, settings, Key::Enter);
+    require(rainy.changed && settings.weather == tinytracks::settings::Weather::Rain &&
+                itemView(menu.view(), {OptionsItemKind::Weather, 2, 0}).selected,
+            "enter selects rain");
     static_cast<void>(press(menu, settings, Key::Tab));
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Structure, 0, 0}).focused,
@@ -894,8 +906,10 @@ void testComposedText() {
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
     require(label({OptionsItemKind::Ambience, 3, 0}) == "Soir" &&
                 label({OptionsItemKind::Ambience, 0, 0}) == "Jour et nuit" &&
-                label({OptionsItemKind::DayLength, 2, 0}) == "20 min",
-            "ambience and day length chips");
+                label({OptionsItemKind::DayLength, 2, 0}) == "20 min" &&
+                label({OptionsItemKind::Weather, 0, 0}) == "Automatique" &&
+                label({OptionsItemKind::Weather, 3, 0}) == "Neige",
+            "ambience, day length and weather chips");
     require(label({OptionsItemKind::Structure, 0, 0}) == "Bois et laiton" &&
                 label({OptionsItemKind::Structure, 1, 0}) == "Briques grises",
             "structure chips");

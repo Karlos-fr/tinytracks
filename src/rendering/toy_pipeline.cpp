@@ -15,6 +15,8 @@ namespace {
 
 /** @brief Unité de texture réservée à la carte d'ombre (hors des unités du lot de Raylib). */
 constexpr int kShadowTextureSlot = 14;
+/** @brief Unité de texture de la carte des traces dans la neige (P8.B4). */
+constexpr int kSnowTrackTextureSlot = 13;
 
 /** @brief Biais de profondeur de la carte d'ombre, en unités du monde (recherche : 0,0006 × 25). */
 constexpr double kWorldDepthBias = 0.015;
@@ -577,6 +579,8 @@ void ToyPipeline::endScenePass() {
     rlDrawRenderBatchActive();
     rlActiveTextureSlot(kShadowTextureSlot);
     rlDisableTexture();
+    rlActiveTextureSlot(kSnowTrackTextureSlot);
+    rlDisableTexture();
     rlActiveTextureSlot(0);
     if (multisample_.framebuffer != 0) {
         gl_.resolve(multisample_, sceneTarget_.id);
@@ -602,6 +606,17 @@ void ToyPipeline::setAmbience(const Ambience &ambience) noexcept {
 void ToyPipeline::setLocalLights(std::span<const LocalLight> lights) noexcept {
     localLightCount_ = std::min(lights.size(), kMaxLocalLights);
     std::copy_n(lights.begin(), localLightCount_, localLights_.begin());
+}
+
+/**
+ * @brief Donne la carte des traces dans la neige de la prochaine passe de scène.
+ * @param texture Identifiant OpenGL de la texture, 0 sans traces.
+ * @param halfExtent Demi-côté du plateau couvert, en unités.
+ * @return Aucun (void).
+ */
+void ToyPipeline::setSnowTracks(unsigned texture, float halfExtent) noexcept {
+    snowTracks_ = texture;
+    snowTrackHalf_ = std::isfinite(halfExtent) && halfExtent > 0.0F ? halfExtent : 1.0F;
 }
 
 /**
@@ -652,6 +667,8 @@ void ToyPipeline::uploadSceneUniforms() {
                     SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
     setFloat(shader, "uEmissiveBoost", a.emissiveBoost);
     setFloat(shader, "uShadowStrength", std::clamp(a.shadowStrength, 0.0F, 1.0F));
+    setFloat(shader, "uSnowCover", std::clamp(a.snowCover, 0.0F, 1.0F));
+    setFloat(shader, "uWetness", std::clamp(a.wetness, 0.0F, 1.0F));
     const bool shadows = frustum_.has_value();
     setInt(shader, "uShadowsOn", shadows ? 1 : 0);
     if (shadows) {
@@ -694,6 +711,14 @@ void ToyPipeline::uploadSceneUniforms() {
     rlEnableTexture(shadows ? shadowTarget_.depth.id : 0U);
     rlActiveTextureSlot(0);
     rlSetUniform(GetShaderLocation(shader, "uShadowMap"), &slot, SHADER_UNIFORM_INT, 1);
+    // Traces dans la neige : liées sur leur propre unité, lues seulement si la carte existe.
+    int trackSlot = kSnowTrackTextureSlot;
+    rlActiveTextureSlot(trackSlot);
+    rlEnableTexture(snowTracks_);
+    rlActiveTextureSlot(0);
+    rlSetUniform(GetShaderLocation(shader, "uSnowTracks"), &trackSlot, SHADER_UNIFORM_INT, 1);
+    setInt(shader, "uTracksOn", snowTracks_ != 0U ? 1 : 0);
+    setFloat(shader, "uTrackHalf", snowTrackHalf_);
 }
 
 /**

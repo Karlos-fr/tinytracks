@@ -74,7 +74,8 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/simulation/traffic.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp")
+    "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/weather.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -90,6 +91,8 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vehicle_lights.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/snow_tracks.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/weather_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vertex_blend.cpp")
 target_include_directories(tinytracks_render_logic PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_render_logic PUBLIC nlohmann_json::nlohmann_json)
@@ -298,6 +301,12 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_traffic_tests)
     add_test(NAME tinytracks_traffic_tests COMMAND tinytracks_traffic_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Météo (P8.B4) : pluie et neige, épisodes à graine fixe, voile, particules, prudence.
+    add_executable(tinytracks_weather_tests "${PROJECT_SOURCE_DIR}/tests/unit/weather_test.cpp")
+    target_link_libraries(tinytracks_weather_tests PRIVATE tinytracks_core tinytracks_render_logic)
+    tinytracks_configure_target(tinytracks_weather_tests)
+    add_test(NAME tinytracks_weather_tests COMMAND tinytracks_weather_tests)
 
     # Fichier de circuit (P7.A) : écriture, lecture stricte, refus typés et restauration.
     add_executable(tinytracks_circuit_file_tests "${PROJECT_SOURCE_DIR}/tests/unit/circuit_file_test.cpp")

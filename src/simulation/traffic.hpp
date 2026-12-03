@@ -53,6 +53,15 @@ inline constexpr std::array<std::array<std::uint8_t, 3>, 7> kCarColors{{{214, 48
 
 /** @brief Vitesse de croisière des voitures, en unités par seconde. */
 inline constexpr double kCarCruiseSpeed{2.4};
+/**
+ * @brief Donne la prudence des voitures par mauvais temps (P8.B4) : elles roulent moins vite
+ *        sous la pluie et encore moins sous la neige.
+ * @param rain Intensité de la pluie, de 0 à 1.
+ * @param snow Intensité de la neige, de 0 à 1.
+ * @return Facteur appliqué à la vitesse de croisière, de 0,5 à 1 (1 par beau temps).
+ */
+[[nodiscard]] double weatherCaution(double rain, double snow) noexcept;
+
 /** @brief Accélération des voitures, en unités par seconde carrée. */
 inline constexpr double kCarAcceleration{1.6};
 /** @brief Décélération maximale des voitures, en unités par seconde carrée. */
@@ -228,6 +237,13 @@ public:
               std::span<const core::InstanceId> closedCrossings);
 
     /**
+     * @brief Fixe la prudence des conducteurs (P8.B4).
+     * @param factor Facteur de la vitesse de croisière, borné à [0,5, 1] ; non fini : 1.
+     * @return Aucun (void).
+     */
+    void setCaution(double factor) noexcept;
+
+    /**
      * @brief Positionne les voitures pour l'image.
      * @param none Aucun paramètre.
      * @return Une vue par voiture.
@@ -378,6 +394,8 @@ private:
     std::size_t manualModel_{};
     /** @brief État du générateur pseudo-aléatoire. */
     std::uint64_t seed_{0x9E3779B97F4A7C15ULL};
+    /** @brief Facteur de la vitesse de croisière dû à la météo, 1 par beau temps. */
+    double caution_{1.0};
 };
 
 } // namespace tinytracks::simulation

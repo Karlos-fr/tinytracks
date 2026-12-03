@@ -101,6 +101,10 @@ struct Ambience {
     float nightGlow{};
     /** @brief Teinte multipliée à la couleur du fond hors du plateau (bleu nuit la nuit). */
     ColorRgb backgroundTint{1.0F, 1.0F, 1.0F};
+    /** @brief Neige tenue sur le dessus des objets (P8.B4), de 0 à 1. */
+    float snowCover{};
+    /** @brief Sol mouillé par la pluie (P8.B4), de 0 à 1. */
+    float wetness{};
 };
 
 /** @brief Nombre maximal de lumières locales envoyées au shader toy.fs (P8.B2). */
