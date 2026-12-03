@@ -384,6 +384,495 @@ def bogie_model():
     return v
 
 
+# --- Locomotive à vapeur et tender (N2.1) -------------------------------------------------
+#
+# Modèle original : silhouette classique d'une petite locomotive à tender, sans reprendre de
+# machine existante identifiable. Repère identique au reste du matériel : avant vers -Z, Y vers
+# le haut, origine au sol (dessous des traverses), au milieu de la longueur hors tampons.
+# Les cotes partagées avec le jeu sont reprises dans src/simulation/steam_layout.hpp.
+
+STEAM_PALETTE = {
+    'steam_green': ('#1d4a35', .0, .4),
+    'steam_green_dark': ('#143627', .0, .45),
+    'brass': ('#c9a03c', .7, .3),
+    'cream': ('#efe2bf', .0, .5),
+    'wheel_red': ('#b5262b', .0, .45),
+    'tyre': ('#2b2e31', .5, .4),
+    'rod': ('#a3a9b0', .75, .3),
+    'smokebox': ('#303336', .1, .6),
+    'coal': ('#1b1c1e', .0, .8),
+    'fire': ('#d8642a', .0, .6),
+}
+"""Couleurs de la vapeur : (couleur, métal, rugosité) par rôle, ajoutées à PALETTE."""
+PALETTE.update(STEAM_PALETTE)
+
+STEAM_LENGTH = 24 * STUD
+"""Longueur hors tampons de la locomotive à vapeur (3 unités)."""
+TENDER_LENGTH = 16 * STUD
+"""Longueur hors tampons du tender (2 unités)."""
+DRIVER_RADIUS = .16
+"""Rayon de roulement des trois roues motrices couplées."""
+DRIVER_Z = (-.40, .02, .44)
+"""Position des trois essieux moteurs le long du châssis (avant, milieu, arrière)."""
+DRIVER_AXLE_Y = RAIL_TOP + DRIVER_RADIUS
+"""Hauteur des essieux moteurs et de l'axe des cylindres."""
+PONY_RADIUS = .09
+"""Rayon des roues de l'essieu porteur avant."""
+PONY_Z = -1.25
+"""Position de l'essieu porteur avant."""
+TENDER_AXLE_Z = .55
+"""Demi-empattement des deux essieux du tender."""
+CRANK_RADIUS = .07
+"""Rayon de manivelle : distance de l'axe d'une roue motrice à son maneton."""
+PIN_PHASE = {1: 0., -1: math.pi / 2}
+"""Calage des manetons par côté (+1 droite, -1 gauche), en radians, roulis nul.
+
+Convention de l'angle a : point (y, z) = (r cos a, -r sin a) autour de l'axe ; le roulis du jeu
+fait croître a quand la locomotive avance (le haut de la roue part vers l'avant, -Z).
+"""
+RETURN_LEAD = math.pi / 2
+"""Avance du maneton de contre-manivelle sur le maneton principal, en radians."""
+RETURN_RADIUS = .05
+"""Distance de l'axe de la roue du milieu au maneton de contre-manivelle."""
+CYLINDER_Z = (-1.10, -.77)
+"""Fond avant et fond arrière des cylindres."""
+CYLINDER_RADIUS = .07
+"""Rayon des cylindres."""
+CONNECTING_ROD = .62
+"""Longueur de la bielle motrice, entre maneton et crosse."""
+COUPLING_ROD = DRIVER_Z[1] - DRIVER_Z[0]
+"""Entraxe des manetons reliés par la bielle d'accouplement (de part et d'autre du milieu)."""
+PISTON_ROD = .33
+"""Longueur de la tige de piston, depuis l'axe de la crosse vers l'avant."""
+ECCENTRIC_ROD = .45
+"""Longueur de la barre d'excentrique, de la contre-manivelle au tiroir."""
+VALVE_ROD = .45
+"""Longueur de la tige de tiroir, vers l'avant depuis son articulation."""
+VALVE_Y = .40
+"""Hauteur de la tige de tiroir, au-dessus des cylindres."""
+ROD_X = {'coupling': .355, 'connecting': .385, 'return': .405, 'eccentric': .42, 'valve': .385}
+"""Plans latéraux (|x|) des pièces mobiles, de la roue vers l'extérieur."""
+STEAM_BUDGETS = {'loco_steam': 9000, 'steam_tender': 4000, 'steam_driver_wheelset': 4000,
+                 'steam_pony_wheelset': 3000, 'steam_tender_wheelset': 3000, 'rod': 600}
+"""Budgets de triangles par modèle ; 'rod' vaut pour chaque pièce mobile."""
+STEAM_SWEPT_LIMIT = .663 - .05
+"""Demi-largeur balayée maximale en R40 : poutres du pont à treillis moins la marge exigée."""
+
+
+def crank_point(angle, radius):
+    """Retourne (y, z) d'un point de manivelle selon la convention de PIN_PHASE."""
+    return radius * math.cos(angle), -radius * math.sin(angle)
+
+
+def frustum(center, r_bottom, r_top, height, sections=24):
+    """Construit un tronc de cône vertical fermé, base en center (convexe, donc étanche)."""
+    x0, y0, z0 = center
+    points = []
+    for r, y in ((r_bottom, y0), (r_top, y0 + height)):
+        points.extend((x0 + r * math.cos(t), y, z0 + r * math.sin(t))
+                      for t in np.linspace(0, 2 * math.pi, sections, endpoint=False))
+    return tm.convex.convex_hull(points)
+
+
+def ring(center, r_in, r_out, width, sections=28):
+    """Construit un anneau fermé d'axe X (bandage, jante)."""
+    mesh = tm.creation.annulus(r_in, r_out, width, sections=sections)
+    mesh.apply_transform(tm.transformations.rotation_matrix(math.pi / 2, [0, 1, 0]))
+    mesh.apply_translation(center)
+    return mesh
+
+
+def link(x, start, end, thickness, height_start, height_end=None):
+    """Construit une barre plate dans le plan (y, z), d'épaisseur latérale donnée, effilée.
+
+    @param start Extrémité (y, z) de départ ; @param end extrémité (y, z) d'arrivée.
+    """
+    height_end = height_start if height_end is None else height_end
+    (y0, z0), (y1, z1) = start, end
+    length = math.hypot(y1 - y0, z1 - z0)
+    ny, nz = -(z1 - z0) / length, (y1 - y0) / length
+    points = []
+    for (y, z), h in (((y0, z0), height_start), ((y1, z1), height_end)):
+        for s in (-.5, .5):
+            for dx in (-thickness / 2, thickness / 2):
+                points.append((x + dx, y + s * h * ny, z + s * h * nz))
+    return tm.convex.convex_hull(points)
+
+
+def steam_wheelset(name, radius, spokes, crank=False):
+    """Essieu monté à roues rouges à rayons, origine sur l'axe, tourné autour de X en roulant.
+
+    Avec crank, chaque roue porte un contrepoids et un maneton calé selon PIN_PHASE : le
+    maneton dépasse jusqu'au plan de la contre-manivelle pour porter les bielles.
+    """
+    v = Vehicle(name, 2 * radius, [])
+    node = 'wheels'
+    v.add('tyre', cylinder((0, 0, 0), .02, 2 * (GAUGE / 2 + WHEEL_WIDTH / 2 + .008), 'x', 12),
+          node)
+    rim = min(.03, radius * .22)
+    for side in (-1, 1):
+        xc = side * GAUGE / 2
+        outer = side * (GAUGE / 2 + WHEEL_WIDTH / 2)
+        v.add('tyre', ring((xc, 0, 0), radius - rim * .6, radius, WHEEL_WIDTH), node)
+        v.add('tyre', ring((side * (GAUGE / 2 - WHEEL_WIDTH / 2 - .005), 0, 0), radius - rim * .6,
+                           radius + FLANGE, .01), node)
+        v.add('wheel_red', ring((xc, 0, 0), radius - rim * 1.4, radius - rim * .55,
+                                WHEEL_WIDTH * .7), node)
+        hub = radius * .24
+        v.add('wheel_red', cylinder((xc, 0, 0), hub, WHEEL_WIDTH * .8, 'x', 16), node)
+        v.add('brass', cylinder((outer + side * .004, 0, 0), hub * .5, .01, 'x', 12), node)
+        span = radius - rim * 1.2 - hub * .8
+        for k in range(spokes):
+            angle = 2 * math.pi * (k + .5) / spokes
+            y, z = crank_point(angle, hub * .8 + span / 2)
+            v.add('wheel_red', block((xc, y, z), (WHEEL_WIDTH * .45, span + .01, radius * .12),
+                                     .002, [1, 0, 0], -angle), node)
+        if not crank:
+            continue
+        phase = PIN_PHASE[side]
+        # Contrepoids en croissant, à l'opposé du maneton, entre moyeu et jante.
+        arc = np.linspace(phase + math.pi - .55, phase + math.pi + .55, 7)
+        points = []
+        for r in (radius * .5, radius - rim * 1.3):
+            for a in arc:
+                y, z = crank_point(a, r)
+                points.extend(((xc - WHEEL_WIDTH * .3, y, z), (xc + WHEEL_WIDTH * .3, y, z)))
+        v.add('wheel_red', tm.convex.convex_hull(points), node)
+        # Bossage et maneton jusqu'au plan de la contre-manivelle.
+        y, z = crank_point(phase, CRANK_RADIUS)
+        v.add('wheel_red', cylinder((outer + side * .002, y, z), .032, .012, 'x', 14), node)
+        pin_end = side * (ROD_X['return'] + .012)
+        v.add('rod', cylinder(((outer + pin_end) / 2, y, z), .014, abs(pin_end - outer), 'x', 10),
+              node)
+    return v
+
+
+def steam_locomotive():
+    """Locomotive à vapeur de 24 studs : châssis rigide, trois essieux couplés, bissel avant.
+
+    Seule la caisse est exportée : roues et bielles sont des modèles séparés que le jeu place
+    et anime. Chaudière vert sapin cerclée de laiton, dôme et cheminée évasée en laiton, boîte
+    à fumée graphite, cabine crème ouverte à l'arrière (foyer visible), chasse-pierres et phare.
+    """
+    v = Vehicle('loco_steam', STEAM_LENGTH, [DRIVER_Z[0], DRIVER_Z[2]])
+    half = v.length / 2
+    plate_y, plate_t = .455, .03
+    plate_top = plate_y + plate_t / 2
+    # Longerons intérieurs et traverses de tête.
+    for side in (-1, 1):
+        v.add('black', block((side * .24, .31, 0), (.04, .26, 2 * half - .2), .008))
+    for end in (-1, 1):
+        v.add('wheel_red', block((0, .36, end * (half - .05)), (BODY_WIDTH, .12, .1), .01))
+        for x in (-.24, .24):
+            v.add('black', cylinder((x, .36, end * (half + .02)), .03, .06, 'z', 14))
+            v.add('rod', cylinder((x, .36, end * (half + .055)), .05, .015, 'z', 16))
+        v.add('black', block((0, .34, end * (half + .04)), (.1, .05, .08), .006))
+    # Tablier (passerelles) vert foncé au-dessus des roues, bordure laiton.
+    v.add('steam_green_dark', block((0, plate_y, 0), (BODY_WIDTH, plate_t, 2 * half - .12), .006))
+    for side in (-1, 1):
+        v.add('brass', block((side * (BODY_WIDTH / 2 + .004), plate_y, 0),
+                             (.01, .012, 2 * half - .14), .002))
+    # Boîte à fumée, porte et chaudière vert sapin cerclée de laiton.
+    boiler_y, boiler_r = plate_top + .2, .2
+    smoke_front, smoke_back = -half + .14, -.95
+    v.add('smokebox', cylinder((0, boiler_y, (smoke_front + smoke_back) / 2), boiler_r + .01,
+                               smoke_back - smoke_front, 'z', 32))
+    v.add('smokebox', cylinder((0, boiler_y, smoke_front - .01), boiler_r - .02, .025, 'z', 32))
+    v.add('brass', cylinder((0, boiler_y, smoke_front - .026), .025, .012, 'z', 12))
+    v.add('black', block((0, plate_top + .05, (smoke_front + smoke_back) / 2),
+                         (.42, .1, smoke_back - smoke_front), .01))
+    boiler_back = .58
+    v.add('steam_green', cylinder((0, boiler_y, (smoke_back + boiler_back) / 2), boiler_r,
+                                  boiler_back - smoke_back, 'z', 32))
+    for z in (smoke_back + .02, -.45, .05, boiler_back - .04):
+        v.add('brass', cylinder((0, boiler_y, z), boiler_r + .006, .03, 'z', 32))
+    # Rambardes le long de la chaudière.
+    for side in (-1, 1):
+        v.add('brass', cylinder((side * (boiler_r + .03), boiler_y + .06, -.2), .008, 1.4, 'z', 8))
+    # Cheminée évasée, dôme et soupapes en laiton.
+    top_y = boiler_y + boiler_r
+    chimney_z = -1.17
+    v.add('brass', cylinder((0, top_y - .02 + .09, chimney_z), .06, .18, 'y', 20))
+    v.add('brass', frustum((0, top_y + .16, chimney_z), .06, .095, .1, 24))
+    v.add('black', cylinder((0, top_y + .26, chimney_z), .07, .004, 'y', 20))
+    dome_z = -.2
+    v.add('brass', cylinder((0, top_y + .02, dome_z), .085, .1, 'y', 24))
+    dome = tm.creation.icosphere(2, .085)
+    dome.apply_translation((0, top_y + .07, dome_z))
+    v.add('brass', dome)
+    v.add('brass', cylinder((0, top_y + .03, .35), .03, .1, 'y', 12))
+    v.add('brass', cylinder((0, top_y + .1, .35), .012, .06, 'y', 8))
+    # Phare sur le haut de la boîte à fumée, tourné vers l'avant.
+    lamp_y, lamp_z = top_y + .06, smoke_front + .06
+    v.add('black', block((0, lamp_y, lamp_z), (.09, .09, .08), .01))
+    v.add('light', cylinder((0, lamp_y, lamp_z - .045), .032, .012, 'z', 16))
+    # Selle des cylindres, cylindres, boîtes à tiroir et glissières de crosse.
+    cyl_mid = (CYLINDER_Z[0] + CYLINDER_Z[1]) / 2
+    cyl_len = CYLINDER_Z[1] - CYLINDER_Z[0]
+    v.add('black', block((0, DRIVER_AXLE_Y + .05, cyl_mid), (.66, .14, cyl_len - .04), .01))
+    for side in (-1, 1):
+        x = side * ROD_X['connecting']
+        v.add('steam_green', cylinder((x, DRIVER_AXLE_Y, cyl_mid), CYLINDER_RADIUS, cyl_len, 'z',
+                                      24))
+        for z in CYLINDER_Z:
+            v.add('brass', cylinder((x, DRIVER_AXLE_Y, z), CYLINDER_RADIUS + .006, .02, 'z', 24))
+        v.add('steam_green_dark', block((x, VALVE_Y - .02, cyl_mid + .01), (.09, .1, cyl_len - .06),
+                                        .01))
+        for dy in (-.035, .035):
+            v.add('rod', block((x, DRIVER_AXLE_Y + dy, -.62), (.016, .012, .30), .002))
+        v.add('black', block((side * .38, .39, -.45), (.03, .12, .03), .005))
+    # Bissel : longerons courts et boîtes autour de l'essieu porteur.
+    for side in (-1, 1):
+        v.add('black', block((side * .22, RAIL_TOP + PONY_RADIUS + .02, PONY_Z), (.03, .07, .22),
+                             .006))
+    # Boîtes d'essieu des roues motrices, sur les longerons.
+    for z in DRIVER_Z:
+        for side in (-1, 1):
+            v.add('black', block((side * .245, DRIVER_AXLE_Y, z), (.05, .07, .08), .006))
+    # Chasse-pierres en coin, à barreaux, sous la traverse avant.
+    tip = -half - .06
+    points = []
+    for x, z in ((-.3, -half + .02), (.3, -half + .02), (0, tip)):
+        points.extend(((x, RAIL_TOP + .03, z), (x * .9, .3, z + .01 if x else z + .03)))
+    v.add('wheel_red', tm.convex.convex_hull(points))
+    for x in (-.18, -.06, .06, .18):
+        v.add('black', block((x, .19, -half - .015 - .04 * (1 - abs(x) / .3)), (.025, .16, .02),
+                             .004))
+    # Cabine crème ouverte à l'arrière : face avant à hublots, flancs à baie, toit vert.
+    cab_front, cab_back = .55, half - .08
+    cab_mid = (cab_front + cab_back) / 2
+    cab_len = cab_back - cab_front
+    cab_top = 1.06
+    wall = .03
+    v.add('cream', block((0, (plate_top + cab_top) / 2, cab_front + wall / 2),
+                         (BODY_WIDTH - .02, cab_top - plate_top, wall), .006))
+    for x in (-.2, .2):
+        v.add('window', cylinder((x, cab_top - .2, cab_front - .003), .055, .012, 'z', 16))
+        # Cerclage laiton du hublot, plus mince que la vitre qui le recouvre au centre.
+        v.add('brass', cylinder((x, cab_top - .2, cab_front - .001), .068, .004, 'z', 16))
+    for side in (-1, 1):
+        x = side * (BODY_WIDTH / 2 - .01 - wall / 2)
+        v.add('cream', block((x, plate_top + .17, cab_mid), (wall, .34, cab_len), .006))
+        v.add('cream', block((x, cab_top - .05, cab_mid), (wall, .1, cab_len), .006))
+        v.add('cream', block((x, (plate_top + cab_top) / 2, cab_front + .06), (wall, cab_top -
+                                                                               plate_top, .12),
+                             .006))
+        v.add('cream', block((x, (plate_top + cab_top) / 2, cab_back - .05), (wall, cab_top -
+                                                                              plate_top, .1),
+                             .006))
+        v.add('steam_green', block((x + side * .004, plate_top + .3, cab_mid), (.012, .03,
+                                                                                cab_len + .01),
+                                   .003))
+        # Main courante de cabine.
+        v.add('brass', cylinder((side * (BODY_WIDTH / 2 + .01), plate_top + .25, cab_back - .01),
+                                .008, .3, 'y', 8))
+    v.add('steam_green', block((0, cab_top + .03, cab_mid + .02), (BODY_WIDTH + .04, .05,
+                                                                   cab_len + .12), .015))
+    # Foyer : façade noire et porte orangée visibles par l'arrière ouvert de la cabine.
+    v.add('black', block((0, plate_top + .22, cab_front + .1), (.46, .44, .14), .01))
+    v.add('fire', block((0, plate_top + .16, cab_front + .175), (.14, .1, .012), .003))
+    v.add('brass', cylinder((.12, plate_top + .38, cab_front + .18), .03, .02, 'z', 12))
+    v.add('brass', cylinder((-.12, plate_top + .38, cab_front + .18), .03, .02, 'z', 12))
+    # Marchepieds sous la cabine.
+    for side in (-1, 1):
+        v.add('black', block((side * (BODY_WIDTH / 2 - .02), .3, cab_back - .1), (.06, .02, .12),
+                             .004))
+        v.add('black', block((side * (BODY_WIDTH / 2 - .02), .38, cab_back - .1), (.015, .16, .1),
+                             .003))
+    return v
+
+
+def steam_tender():
+    """Tender à deux essieux de 16 studs : longerons extérieurs, caisse à eau, soute à charbon.
+
+    Seule la caisse est exportée : les deux essieux (steam_tender_wheelset) sont placés par le
+    jeu à ±TENDER_AXLE_Z. Les tampons et feux arrière sont à l'arrière (+Z).
+    """
+    v = Vehicle('steam_tender', TENDER_LENGTH, [-TENDER_AXLE_Z, TENDER_AXLE_Z])
+    half = v.length / 2
+    wheel_y = RAIL_TOP + WHEEL_RADIUS
+    deck_y = DECK_BOTTOM + DECK_THICKNESS / 2
+    deck_top = DECK_BOTTOM + DECK_THICKNESS
+    v.add('black', block((0, deck_y, 0), (BODY_WIDTH, DECK_THICKNESS, v.length - .04), .01))
+    # Longerons extérieurs à boîtes d'essieu et ressorts : les roues restent visibles.
+    for side in (-1, 1):
+        x = side * (FRAME_X + .005)
+        v.add('black', block((x, DECK_BOTTOM - .025, 0), (.025, .05, v.length - .3), .006))
+        for z in (-TENDER_AXLE_Z, TENDER_AXLE_Z):
+            v.add('black', block((x + side * .01, (wheel_y + DECK_BOTTOM - .06) / 2, z),
+                                 (.03, DECK_BOTTOM - wheel_y + .02, .07), .006))
+            v.add('rod', block((x + side * .015, wheel_y + .07, z), (.02, .02, .2), .004))
+    for end in (-1, 1):
+        v.add('wheel_red', block((0, deck_y - .02, end * (half - .04)), (BODY_WIDTH + .01, .1,
+                                                                          .08), .01))
+        for x in (-.24, .24):
+            v.add('black', cylinder((x, deck_y - .02, end * (half + .02)), .03, .06, 'z', 14))
+            v.add('rod', cylinder((x, deck_y - .02, end * (half + .055)), .05, .015, 'z', 16))
+        v.add('black', block((0, deck_y - .04, end * (half + .04)), (.1, .05, .08), .006))
+    # Caisse à eau vert sapin, filets laiton, soute avant plus basse et chargée de charbon.
+    tank_front, tank_back = -half + .2, half - .1
+    tank_top = deck_top + .43
+    tank_w = BODY_WIDTH - .03
+    v.add('steam_green', block((0, (deck_top + tank_top) / 2, (tank_front + tank_back) / 2),
+                               (tank_w, tank_top - deck_top, tank_back - tank_front), .012))
+    for y in (deck_top + .06, tank_top - .05):
+        v.add('brass', block((0, y, (tank_front + tank_back) / 2),
+                             (tank_w + .012, .014, tank_back - tank_front + .012), .003))
+    v.add('steam_green_dark', block((0, tank_top + .015, .45), (tank_w - .04, .03, .7), .006))
+    v.add('brass', cylinder((0, tank_top + .045, .55), .07, .03, 'y', 16))
+    # Hausses de la soute et tas de charbon reproductible (blocs fixes, sans hasard).
+    coal_back = .1
+    for side in (-1, 1):
+        v.add('steam_green', block((side * (tank_w / 2 - .015), tank_top + .06,
+                                    (tank_front + coal_back) / 2),
+                                   (.03, .12, coal_back - tank_front), .006))
+    v.add('steam_green', block((0, tank_top + .06, coal_back), (tank_w, .12, .03), .006))
+    v.add('coal', block((0, tank_top + .04, (tank_front + coal_back) / 2),
+                        (tank_w - .06, .08, coal_back - tank_front - .04), .01))
+    for k, (x, z, s) in enumerate(((-.18, -.55, .11), (.02, -.6, .13), (.2, -.5, .1),
+                                   (-.1, -.3, .12), (.12, -.25, .11), (-.22, -.12, .09),
+                                   (.05, -.05, .1), (.22, -.02, .08))):
+        rock = tm.creation.icosphere(0, s / 2)
+        rock.apply_transform(tm.transformations.rotation_matrix(.7 * k, [0, 1, 0]))
+        rock.apply_translation((x, tank_top + .08 + .02 * (k % 3), z))
+        v.add('coal', rock)
+    # Plateau avant, coffres à outils et passerelle vers la cabine.
+    v.add('steam_green_dark', block((-.2, deck_top + .1, -half + .12), (.22, .2, .14), .01))
+    v.add('steam_green_dark', block((.2, deck_top + .1, -half + .12), (.22, .2, .14), .01))
+    # Échelle arrière et marchepieds.
+    for x in (-.12, .12):
+        v.add('black', block((x, (deck_top + tank_top) / 2, tank_back + .012), (.015, .4, .015),
+                             .003))
+    for y in np.linspace(deck_top + .08, tank_top - .06, 4):
+        v.add('black', block((0, y, tank_back + .012), (.24, .012, .015), .003))
+    for side in (-1, 1):
+        for end in (-1, 1):
+            v.add('black', block((side * (BODY_WIDTH / 2 - .02), DECK_BOTTOM - .05,
+                                  end * (half - .2)), (.06, .02, .1), .004))
+    return v
+
+
+def steam_rods():
+    """Pièces mobiles du mécanisme, chacune centrée sur son articulation, plan latéral x = 0.
+
+    Le jeu les place à ±ROD_X de l'axe et les anime d'après l'angle des roues motrices :
+    - steam_coupling_rod : bielle d'accouplement, origine au maneton du milieu, horizontale ;
+    - steam_connecting_rod : bielle motrice, origine au maneton du milieu, vers l'avant (-Z)
+      jusqu'à la crosse, inclinée par le jeu autour de X ;
+    - steam_crosshead : crosse et tige de piston, origine à l'axe de la crosse ;
+    - steam_return_crank : contre-manivelle, origine au maneton du milieu, tourne avec la roue ;
+    - steam_eccentric_rod : barre d'excentrique, origine à la contre-manivelle, vers l'avant ;
+    - steam_valve_rod : tige de tiroir, origine à son articulation, horizontale vers l'avant.
+    """
+    rods = []
+    coupling = Vehicle('steam_coupling_rod', 2 * COUPLING_ROD, [])
+    coupling.add('rod', link(0, (0, -COUPLING_ROD), (0, COUPLING_ROD), .018, .034, .034))
+    for z in (-COUPLING_ROD, 0, COUPLING_ROD):
+        coupling.add('rod', cylinder((0, 0, z), .026, .02, 'x', 14))
+    rods.append(coupling)
+    connecting = Vehicle('steam_connecting_rod', CONNECTING_ROD, [])
+    connecting.add('rod', link(0, (0, 0), (0, -CONNECTING_ROD), .018, .042, .028))
+    connecting.add('rod', cylinder((0, 0, 0), .034, .022, 'x', 16))
+    connecting.add('rod', cylinder((0, 0, -CONNECTING_ROD), .022, .022, 'x', 12))
+    rods.append(connecting)
+    crosshead = Vehicle('steam_crosshead', PISTON_ROD, [])
+    crosshead.add('rod', block((0, 0, 0), (.03, .05, .07), .006))
+    crosshead.add('rod', cylinder((0, 0, -PISTON_ROD / 2 - .02), .012, PISTON_ROD - .04, 'z', 10))
+    crosshead.add('brass', cylinder((0, 0, 0), .012, .036, 'x', 10))
+    rods.append(crosshead)
+    ret = Vehicle('steam_return_crank', CRANK_RADIUS, [])
+    ey, ez = crank_point(RETURN_LEAD, RETURN_RADIUS)
+    py, pz = crank_point(0., CRANK_RADIUS)
+    ret.add('rod', link(0, (0, 0), (ey - py, ez - pz), .012, .03, .02))
+    ret.add('rod', cylinder((0, 0, 0), .024, .014, 'x', 12))
+    ret.add('brass', cylinder((0, ey - py, ez - pz), .014, .02, 'x', 10))
+    rods.append(ret)
+    eccentric = Vehicle('steam_eccentric_rod', ECCENTRIC_ROD, [])
+    eccentric.add('rod', link(0, (0, 0), (0, -ECCENTRIC_ROD), .012, .022, .018))
+    eccentric.add('rod', cylinder((0, 0, 0), .018, .016, 'x', 10))
+    # L'articulation avant rejoint latéralement la tige de tiroir, plus près du châssis ; elle
+    # est symétrique pour que le même modèle serve aux deux côtés.
+    eccentric.add('rod', cylinder((0, 0, -ECCENTRIC_ROD), .014,
+                                  2 * (ROD_X['eccentric'] - ROD_X['valve']) + .012, 'x', 10))
+    rods.append(eccentric)
+    valve = Vehicle('steam_valve_rod', VALVE_ROD, [])
+    valve.add('rod', cylinder((0, 0, -VALVE_ROD / 2), .01, VALVE_ROD, 'z', 10))
+    valve.add('rod', block((0, 0, -.02), (.02, .03, .05), .004))
+    rods.append(valve)
+    return rods
+
+
+def swept_half_width(scene, pivots, radius):
+    """Demi-largeur balayée d'une caisse sur un cercle : écart maximal à l'axe de la voie.
+
+    Les deux points de la caisse posés sur la voie (pivots, en z local) sont sur le cercle ;
+    la caisse suit leur corde, comme dans le jeu. Seuls les sommets au-dessus du rail comptent.
+    """
+    front, rear = pivots
+    angle = (rear - front) / radius
+    f = np.array([radius, 0.])
+    r = np.array([radius * math.cos(angle), radius * math.sin(angle)])
+    axis = (r - f) / np.linalg.norm(r - f)
+    normal = np.array([axis[1], -axis[0]])
+    middle = (f + r) / 2
+    worst = 0.
+    for mesh in scene.dump():
+        points = mesh.vertices[mesh.vertices[:, 1] > RAIL_TOP]
+        if len(points) == 0:
+            continue
+        along = points[:, 2] - (front + rear) / 2
+        world = middle + np.outer(along, axis) + np.outer(points[:, 0], normal)
+        worst = max(worst, float(np.abs(np.linalg.norm(world, axis=1) - radius).max()))
+    return worst
+
+
+def export_steam(output, manifest):
+    """Exporte la vapeur : caisses, essieux, pièces mobiles ; contrôle budgets et gabarit."""
+    def triangles(vehicle):
+        return sum(len(m.faces) for ms in vehicle.parts.values() for m in ms)
+
+    def save(vehicle, budget, extra=None):
+        count = triangles(vehicle)
+        assert count <= budget, f'{vehicle.name}: {count} triangles > {budget}'
+        scene = vehicle.scene()
+        scene.export(output / f'{vehicle.name}.glb', include_normals=True)
+        desc = {'id': vehicle.name, 'triangles': count, 'bounds': scene.bounds.tolist()}
+        desc.update(extra or {})
+        manifest.append(desc)
+        print(vehicle.name, count, flush=True)
+        return scene
+
+    loco = steam_locomotive()
+    loco_scene = save(loco, STEAM_BUDGETS['loco_steam'],
+                      {'length': loco.length, 'drivers': DRIVER_Z, 'pony': PONY_Z})
+    tender = steam_tender()
+    tender_scene = save(tender, STEAM_BUDGETS['steam_tender'],
+                        {'length': tender.length, 'axles': [-TENDER_AXLE_Z, TENDER_AXLE_Z]})
+    for scene, length in ((loco_scene, STEAM_LENGTH), (tender_scene, TENDER_LENGTH)):
+        low, high = scene.bounds
+        assert high[0] - low[0] < GAUGE + .3, 'vapeur : trop large'
+        # Hauteur bornée par celle de la diesel (gabarit des ponts à treillis).
+        assert high[1] < 1.178 + 1e-9, f'vapeur : trop haute ({high[1]})'
+        assert abs(high[2] - low[2] - length) < .2, 'vapeur : longueur hors tampons'
+    # Gabarit balayé en courbe R40 (rayon 5, plus petite courbe pontée) : marge d'au moins
+    # VEHICLE_MARGIN (0,05) jusqu'à la face intérieure des poutres du pont à treillis la plus
+    # proche de l'axe (0,663, voir art/prototypes/bridge/README.md).
+    for scene, pivots in ((loco_scene, (DRIVER_Z[0], DRIVER_Z[2])),
+                          (tender_scene, (-TENDER_AXLE_Z, TENDER_AXLE_Z))):
+        swept = swept_half_width(scene, pivots, 5.)
+        print(f'  gabarit balayé R40 : {swept:.3f}', flush=True)
+        assert swept <= STEAM_SWEPT_LIMIT, f'vapeur : gabarit R40 {swept}'
+    for name, radius, spokes, crank in (('steam_driver_wheelset', DRIVER_RADIUS, 12, True),
+                                        ('steam_pony_wheelset', PONY_RADIUS, 8, False),
+                                        ('steam_tender_wheelset', WHEEL_RADIUS, 10, False)):
+        wheels = steam_wheelset(name, radius, spokes, crank)
+        scene = save(wheels, STEAM_BUDGETS[name], {'radius': radius})
+        # Le boudin descend sous le rail ; la bande de roulement repose sur lui.
+        assert abs(scene.bounds[0][1] + radius + FLANGE) < 1e-6, f'{name}: rayon'
+    for rod in steam_rods():
+        save(rod, STEAM_BUDGETS['rod'])
+
+
 def main():
     """Exporte les caisses sans bogies, le bogie commun et un descriptif des cotes."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -413,6 +902,7 @@ def main():
         desc['bounds'] = body.bounds.tolist()
         manifest.append(desc)
         print(vehicle.name, desc['triangles'], flush=True)
+    export_steam(args.output, manifest)
     (args.output / 'rolling_stock.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 

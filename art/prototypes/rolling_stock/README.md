@@ -26,10 +26,33 @@ Le script écrit aussi `rolling_stock.json` (cotes de chaque véhicule) dans le 
 - **Nœuds** : `body.<matériau>`, `container.<matériau>` dans les caisses, `bogie_0.<matériau>` dans `bogie.glb` ; les phares utilisent un matériau émissif.
 - **Contrôles du générateur** : maillages étanches et orientés, roues sur le rail, largeur hors tout bornée.
 
+## Locomotive à vapeur et tender (N2.1, version du 4 décembre 2026)
+
+Silhouette classique et jouet d'une petite locomotive à tender, dessinée pour le projet : chaudière ronde vert sapin cerclée de laiton, dôme et cheminée évasée en laiton, boîte à fumée graphite, cabine crème ouverte à l'arrière (façade du foyer et porte orangée visibles), toit vert, chasse-pierres rouge à barreaux, phare sur la boîte à fumée, tablier vert foncé bordé de laiton, traverses rouges et tampons. Aucune machine existante n'est reprise (ni plan, ni numéro, ni livrée identifiable). Mêmes repère, écartement (5 studs), largeur de caisse (6 studs) et hauteur de rail que la diesel.
+
+| Fichier | Rôle | Cotes et pivot | Triangles (budget) |
+|---|---|---|---|
+| `loco_steam.glb` | Caisse de la locomotive sans roues ni bielles : longerons, tablier, chaudière, cylindres vert sapin cerclés de laiton, boîtes à tiroir, glissières de crosse, cabine, foyer | 24 studs (3 unités) hors tampons, origine au milieu de la longueur, au sol ; haut de cheminée 1,132, demi-largeur 0,461 (cylindres) | 6 300 (9 000) |
+| `steam_tender.glb` | Tender : longerons extérieurs à boîtes d'essieu et ressorts, caisse à eau vert sapin à filets laiton, soute à charbon (blocs fixes), coffres, échelle | 16 studs (2 unités), origine au milieu, essieux à ±0,55, haut 1,023 | 2 804 (4 000) |
+| `steam_driver_wheelset.glb` | Essieu moteur : roues rouges à 12 rayons, bandage sombre, contrepoids, bossage et maneton qui dépasse jusqu'au plan des bielles | rayon 0,16, origine sur l'axe ; dessiné trois fois, essieux à z = -0,40, 0,02 et 0,44, axe à y = 0,26 | 3 312 (4 000) |
+| `steam_pony_wheelset.glb` | Essieu porteur avant (bissel), roues rouges à 8 rayons | rayon 0,09, origine sur l'axe ; z = -1,25, axe à y = 0,19 | 2 576 (3 000) |
+| `steam_tender_wheelset.glb` | Essieu du tender, roues rouges à 10 rayons | rayon 0,11 (celui du wagon), origine sur l'axe | 2 816 (3 000) |
+| `steam_coupling_rod.glb` | Bielle d'accouplement des trois manetons | origine au maneton du milieu, entraxe 0,42 de chaque côté, plan |x| = 0,355 | 180 (600) |
+| `steam_connecting_rod.glb` | Bielle motrice | origine au maneton du milieu, longueur 0,62 vers l'avant (-Z), plan |x| = 0,385 | 124 (600) |
+| `steam_crosshead.glb` | Crosse et tige de piston | origine à l'axe de la crosse, tige de 0,33 vers l'avant, plan |x| = 0,385 | 140 (600) |
+| `steam_return_crank.glb` | Contre-manivelle | origine au maneton du milieu, bras jusqu'au point à 0,05 de l'axe, calé 90° en avance ; plan |x| = 0,405 | 100 (600) |
+| `steam_eccentric_rod.glb` | Barre d'excentrique (distribution simplifiée) | origine à la contre-manivelle, longueur 0,45 vers l'avant ; plan |x| = 0,42 | 92 (600) |
+| `steam_valve_rod.glb` | Tige de tiroir | origine à son articulation (y = 0,40), 0,45 vers l'avant ; plan |x| = 0,385 | 100 (600) |
+
+- **Mécanisme** : manivelle de 0,07 ; manetons calés à 0° à droite et à 90° à gauche (angle a : point (y, z) = (r cos a, −r sin a), a croissant quand la locomotive avance) ; cylindres de rayon 0,07 entre z = −1,10 et −0,77, axe à la hauteur des essieux. Les pièces mobiles sont symétriques en X : le même modèle sert aux deux côtés, placé à ±|x|.
+- **Châssis rigide** : le jeu oriente la caisse selon la corde entre les essieux moteurs avant et arrière ; l'essieu porteur suit la voie. Le générateur vérifie le gabarit balayé en courbe R40 (rayon 5) : 0,574 pour la locomotive et 0,441 pour le tender, sous la limite de 0,613 (face intérieure des poutres du pont à treillis, 0,663, moins la marge de 0,05).
+- **Contrôles du générateur** : maillages étanches et orientés, budgets de triangles, largeur hors tout (0,922 < écartement + 0,3), hauteur sous celle de la diesel (1,178, gabarit des ponts), longueur hors tampons, bande de roulement des trois essieux sur le rail.
+- **Couleurs** (couleur, métal, rugosité) : vert sapin `#1d4a35`, vert foncé `#143627`, laiton `#c9a03c` (0,7 ; 0,3), crème `#efe2bf`, rouge des roues `#b5262b`, bandage `#2b2e31`, acier des bielles `#a3a9b0` (0,75 ; 0,3), boîte à fumée `#303336`, charbon `#1b1c1e`, porte du foyer `#d8642a` ; le phare reprend le matériau émissif `light`.
+
 ## Provenance et licence
 
-Créations originales du projet, sous le même régime que le reste des ressources originales (voir `LICENSE`). L'allure générale et les couleurs s'inspirent des notices de montage publiques des sets LEGO 60052, 7939 et 60336, consultées comme référence visuelle : aucune notice, image, pièce, logo, numéro ni autocollant n'est repris ou versionné, et les modèles ne reproduisent pas les sets brique par brique. LEGO est une marque du groupe LEGO, qui ne parraine pas ce projet.
+Créations originales du projet, sous le même régime que le reste des ressources originales (voir `LICENSE`). L'allure générale et les couleurs de la diesel et des wagons s'inspirent des notices de montage publiques des sets LEGO 60052, 7939 et 60336, consultées comme référence visuelle : aucune notice, image, pièce, logo, numéro ni autocollant n'est repris ou versionné, et les modèles ne reproduisent pas les sets brique par brique. LEGO est une marque du groupe LEGO, qui ne parraine pas ce projet. La locomotive à vapeur, son tender et leurs pièces mobiles (N2.1) sont des créations originales générées entièrement par `generate.py`, sans référence visuelle externe ni reprise d'une machine identifiable.
 
 ## Limites connues
 
-Version de travail à améliorer : pas de texture, détails volontairement simplifiés. Depuis P6.B, le jeu attelle `wagon_container.glb` derrière la locomotive (bogies à ±1,1, 0,25 unité entre les tampons) ; `wagon_open.glb` n'est pas encore utilisé.
+Version de travail à améliorer : pas de texture, détails volontairement simplifiés. La distribution de la vapeur est simplifiée (contre-manivelle, barre d'excentrique et tige de tiroir, sans coulisse ni relevage). Depuis P6.B, le jeu attelle `wagon_container.glb` derrière la locomotive (bogies à ±1,1, 0,25 unité entre les tampons) ; `wagon_open.glb` n'est pas encore utilisé.

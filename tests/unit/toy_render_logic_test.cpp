@@ -815,6 +815,18 @@ void checkMaterialFactors(const std::filesystem::path &models) {
                           near(loco[index].roughness, 0.35, 1e-6));
     }
     require(light && metal, "locomotive light and metal factors");
+    // Locomotive à vapeur (N2.1) : phare émissif et laiton métallique.
+    const auto steamDocument = readGlbJson(models / "loco_steam.glb");
+    const auto steam = requireValue(readMaterialFactors(steamDocument), "steam factors");
+    bool steamLight = false;
+    bool brass = false;
+    for (std::size_t index = 0; index < steam.size(); ++index) {
+        const auto name = steamDocument["materials"][index].value("name", std::string());
+        steamLight = steamLight || (name == "light" && near(steam[index].emissive[1], 0.92, 1e-6));
+        brass = brass || (name == "brass" && near(steam[index].metallic, 0.7, 1e-6) &&
+                          near(steam[index].roughness, 0.3, 1e-6));
+    }
+    require(steamLight && brass, "steam locomotive light and brass factors");
     const auto straight =
         requireValue(readMaterialFactors(readGlbJson(models / "straight.glb")), "straight factors");
     require(straight.size() == 3 && near(straight[2].metallic, 0.65, 1e-6),
@@ -839,12 +851,27 @@ struct NormalExpectation {
  * @return Aucun (void).
  */
 void checkExportedNormals(const std::filesystem::path &models) {
-    constexpr NormalExpectation kFiles[] = {
-        {"loco_diesel.glb", true},       {"wagon_container.glb", true},
-        {"wagon_open.glb", true},        {"bogie.glb", true},
-        {"wheelset.glb", true},          {"straight.glb", false},
-        {"curve_r40.glb", false},        {"crossing_90.glb", false},
-        {"turnout_r40_left.glb", false}, {"turnout_r40_right_animated.glb", false}};
+    constexpr NormalExpectation kFiles[] = {{"loco_diesel.glb", true},
+                                            {"wagon_container.glb", true},
+                                            {"wagon_open.glb", true},
+                                            {"bogie.glb", true},
+                                            {"wheelset.glb", true},
+                                            {"straight.glb", false},
+                                            {"curve_r40.glb", false},
+                                            {"crossing_90.glb", false},
+                                            {"turnout_r40_left.glb", false},
+                                            {"turnout_r40_right_animated.glb", false},
+                                            {"loco_steam.glb", true},
+                                            {"steam_tender.glb", true},
+                                            {"steam_driver_wheelset.glb", true},
+                                            {"steam_pony_wheelset.glb", true},
+                                            {"steam_tender_wheelset.glb", true},
+                                            {"steam_coupling_rod.glb", true},
+                                            {"steam_connecting_rod.glb", true},
+                                            {"steam_crosshead.glb", true},
+                                            {"steam_return_crank.glb", true},
+                                            {"steam_eccentric_rod.glb", true},
+                                            {"steam_valve_rod.glb", true}};
     for (const auto &expectation : kFiles) {
         const auto document = readGlbJson(models / expectation.file);
         bool sawFacetedTie = expectation.allFaceted;
