@@ -28,6 +28,12 @@ namespace tinytracks::rendering::drawing {
 
 namespace {
 
+/** @brief Rayon de la sphère qui englobe un panneau carré tourné vers la caméra, par unité de côté. */
+constexpr float kBillboardReach = 0.7072F;
+
+/** @brief Rayon de la sphère qui englobe un clapotis (anneau et gouttelettes), en unités. */
+constexpr float kSplashReach = 0.35F;
+
 /**
  * @brief Donne un point du rond de rails de l'écran de chargement, vu en perspective douce.
  * @param center Centre du rond, en pixels.
@@ -89,16 +95,21 @@ void drawLoadingLocomotive(double seconds, double alpha) {
  *        (localLightsFor). Une lumière de rayon nul (source invisible) n'est pas dessinée.
  * @param lights Lumières de l'image.
  * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
+ * @param volume Volume vu par la passe de scène ; une ampoule hors de lui n'est pas envoyée.
  * @return Aucun (void).
  */
-void drawNightLights(std::span<const NightLight> lights, float nightGlow) {
+void drawNightLights(std::span<const NightLight> lights, float nightGlow,
+                     const ViewVolume &volume) {
     const auto channel = [](std::uint8_t value, float level) {
         return static_cast<unsigned char>(static_cast<float>(value) * (0.35F + 0.65F * level));
     };
     // Sélection et dessin dans la même boucle : aucune liste intermédiaire n'est allouée (N1.1).
     for (const auto &light : lights) {
         const float level = nightLightLevel(light, nightGlow);
-        if (level <= 0.02F || light.radius <= 0.0F) {
+        if (level <= 0.02F || light.radius <= 0.0F ||
+            !volume.mayContain({static_cast<float>(light.position.x),
+                                static_cast<float>(light.position.y),
+                                static_cast<float>(light.position.z), light.radius})) {
             continue;
         }
         const auto &rgb = light.color;
@@ -120,10 +131,11 @@ void drawNightLights(std::span<const NightLight> lights, float nightGlow) {
  * @param camera Caméra de la scène.
  * @param glow Texture du halo (dégradé radial blanc), ou texture vide : rien n'est dessiné.
  * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @param volume Volume vu par la passe de scène ; un halo hors de lui n'est pas envoyé.
  * @return Aucun (void).
  */
 void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, const Camera3D &camera,
-               const Texture2D &glow, float night) {
+               const Texture2D &glow, float night, const ViewVolume &volume) {
     if (glow.id == 0) {
         return;
     }
@@ -134,24 +146,27 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
     const float strength = 0.45F + 0.55F * night;
     for (const auto &bulb : frame.bulbs) {
         const float glowLevel = std::clamp(bulb.glow, 0.0F, 1.0F) * strength;
-        if (glowLevel <= 0.01F) {
+        const float size = bulb.radius * (7.0F + 5.0F * night);
+        if (glowLevel <= 0.01F ||
+            !volume.mayContain({bulb.x, bulb.y, bulb.z, size * kBillboardReach})) {
             continue;
         }
         DrawBillboard(
-            camera, glow, {bulb.x, bulb.y, bulb.z}, bulb.radius * (7.0F + 5.0F * night),
+            camera, glow, {bulb.x, bulb.y, bulb.z}, size,
             Color{bulb.red, bulb.green, bulb.blue, static_cast<unsigned char>(200.0F * glowLevel)});
     }
     for (const auto &light : lights) {
         const float level = nightLightLevel(light, night);
-        if (level <= 0.02F || light.radius <= 0.0F) {
+        const float size = light.radius * (8.0F + 6.0F * night);
+        const Vector3 at{static_cast<float>(light.position.x), static_cast<float>(light.position.y),
+                         static_cast<float>(light.position.z)};
+        if (level <= 0.02F || light.radius <= 0.0F ||
+            !volume.mayContain({at.x, at.y, at.z, size * kBillboardReach})) {
             continue;
         }
         const auto &rgb = light.color;
         DrawBillboard(
-            camera, glow,
-            {static_cast<float>(light.position.x), static_cast<float>(light.position.y),
-             static_cast<float>(light.position.z)},
-            light.radius * (8.0F + 6.0F * night),
+            camera, glow, at, size,
             Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(210.0F * level * strength)});
     }
     EndBlendMode();
@@ -170,10 +185,11 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
  *        ni neige ni gouttelettes.
  * @param night Part de nuit de l'ambiance, de 0 à 1 : pluie et neige sont plus discrètes la nuit.
  * @param scratch Listes de travail réutilisées pour les gouttes, clapotis et flocons.
+ * @param volume Volume vu par la passe de scène ; une particule hors de lui n'est pas envoyée.
  * @return Aucun (void).
  */
 void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture2D &flake,
-                 float night, FrameScratch &scratch) {
+                 float night, FrameScratch &scratch, const ViewVolume &volume) {
     if (frame.rain <= 0.01F && frame.snow <= 0.01F) {
         return;
     }
@@ -195,6 +211,10 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
                               static_cast<float>(drop.position.z)};
             const Vector3 middle = Vector3Add(top, Vector3Scale(motion, drop.size * 0.55F));
             const Vector3 head = Vector3Add(top, Vector3Scale(motion, drop.size));
+            const Vector3 center = Vector3Lerp(top, head, 0.5F);
+            if (!volume.mayContain({center.x, center.y, center.z, drop.size * 0.5F})) {
+                continue;
+            }
             const auto alpha = static_cast<unsigned char>(base * drop.alpha);
             DrawLine3D(top, middle, Color{190, 202, 220, static_cast<unsigned char>(alpha / 3)});
             DrawLine3D(middle, head, Color{206, 216, 232, alpha});
@@ -210,6 +230,10 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
             const Vector3 at{static_cast<float>(splash.position.x),
                              static_cast<float>(splash.position.y) + 0.075F,
                              static_cast<float>(splash.position.z)};
+            // Anneau (rayon au plus 0,13) et gouttelettes (portée 0,16, saut 0,1, taille 0,05).
+            if (!volume.mayContain({at.x, at.y, at.z, kSplashReach})) {
+                continue;
+            }
             DrawCircle3D(at, 0.02F + 0.11F * age, {1.0F, 0.0F, 0.0F}, 90.0F,
                          Color{214, 224, 238, ring});
             if (flake.id == 0 || age > 0.7F) {
@@ -231,12 +255,15 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
         const float level = 235.0F - 60.0F * night;
         snowFlakesInto(frame.snow, frame.animationSeconds, area, scratch.flakes);
         for (const auto &flakePosition : scratch.flakes) {
+            const Vector3 at{static_cast<float>(flakePosition.position.x),
+                             static_cast<float>(flakePosition.position.y),
+                             static_cast<float>(flakePosition.position.z)};
+            const float size = flakePosition.size * 2.6F;
+            if (!volume.mayContain({at.x, at.y, at.z, size * kBillboardReach})) {
+                continue;
+            }
             DrawBillboard(
-                camera, flake,
-                {static_cast<float>(flakePosition.position.x),
-                 static_cast<float>(flakePosition.position.y),
-                 static_cast<float>(flakePosition.position.z)},
-                flakePosition.size * 2.6F,
+                camera, flake, at, size,
                 Color{255, 255, 255, static_cast<unsigned char>(level * flakePosition.alpha)});
         }
     }

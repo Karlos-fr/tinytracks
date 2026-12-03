@@ -15,6 +15,7 @@
 #include "rendering/toy_look.hpp"
 #include "rendering/vehicle_lights.hpp"
 #include "rendering/vertex_blend.hpp"
+#include "rendering/view_volume.hpp"
 #include "require_value.hpp"
 
 #include <nlohmann/json.hpp>
@@ -626,6 +627,60 @@ void checkInstancePacking() {
 }
 
 /**
+ * @brief Vérifie le volume vu par une passe (N1.5) : sphères dedans, dehors, à cheval sur un
+ *        bord, volume illimité, sphères englobantes transformées prudentes.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkViewVolume() {
+    using namespace tinytracks::rendering;
+    // Projection orthographique : x dans [-10, 10], y dans [-5, 5], z (profondeur -Z) dans
+    // [1, 101], en colonnes.
+    ColumnMatrix ortho{};
+    ortho[0] = 2.0F / 20.0F;
+    ortho[5] = 2.0F / 10.0F;
+    ortho[10] = -2.0F / 100.0F;
+    ortho[14] = -(101.0F + 1.0F) / 100.0F;
+    ortho[15] = 1.0F;
+    const ViewVolume volume(ortho);
+    require(volume.mayContain({0.0F, 0.0F, -50.0F, 0.1F}) &&
+                volume.mayContain({10.4F, 0.0F, -50.0F, 0.5F}) &&
+                volume.mayContain({0.0F, -5.2F, -50.0F, 0.3F}),
+            "inside or straddling spheres are kept");
+    require(!volume.mayContain({10.6F, 0.0F, -50.0F, 0.5F}) &&
+                !volume.mayContain({0.0F, 6.0F, -50.0F, 0.5F}) &&
+                !volume.mayContain({0.0F, 0.0F, 1.0F, 0.5F}) &&
+                !volume.mayContain({0.0F, 0.0F, -102.0F, 0.5F}),
+            "spheres beyond a plane are culled");
+    require(ViewVolume{}.mayContain({1e6F, 0.0F, 0.0F, 1.0F}) &&
+                volume.mayContain({std::nanf(""), 0.0F, 0.0F, 1.0F}),
+            "unbounded volume and non finite spheres keep everything");
+    const auto box = sphereAroundBox({-1.0F, 0.0F, -2.0F}, {1.0F, 2.0F, 2.0F});
+    require(near(box.x, 0.0) && near(box.y, 1.0) && near(box.radius, std::sqrt(6.0), 1e-6),
+            "sphere around a box");
+    // Rotation d'un quart de tour autour de Y, échelle 2, translation (5, 0, 0).
+    ColumnMatrix turn{};
+    turn[2] = -2.0F;
+    turn[5] = 2.0F;
+    turn[8] = 2.0F;
+    turn[12] = 5.0F;
+    turn[15] = 1.0F;
+    const auto placed = transformSphere({1.0F, 0.0F, 0.0F, 1.0F}, turn);
+    require(near(placed.x, 5.0, 1e-6) && near(placed.z, -2.0, 1e-6) && placed.radius >= 2.0F &&
+                placed.radius < 2.001F,
+            "rotated and scaled sphere");
+    // Cisaillement : la plus longue colonne (racine de 2) sous-estimerait l'allongement (1,618).
+    ColumnMatrix shear{};
+    shear[0] = 1.0F;
+    shear[4] = 1.0F;
+    shear[5] = 1.0F;
+    shear[10] = 1.0F;
+    shear[15] = 1.0F;
+    require(transformSphere({0.0F, 0.0F, 0.0F, 1.0F}, shear).radius >= 1.618F,
+            "sheared sphere stays conservative");
+}
+
+/**
  * @brief Vérifie les normales plates d'un triangle, d'un cube indexé et les refus.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -904,6 +959,7 @@ int main(int argc, char **argv) {
         checkFlatNormals();
         checkPalette();
         checkInstancePacking();
+        checkViewVolume();
         checkMaterialFactors(argv[1]);
         checkExportedNormals(argv[1]);
         checkVertexBlend();

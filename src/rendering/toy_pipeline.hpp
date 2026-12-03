@@ -14,6 +14,7 @@
 #include "rendering/gl_extensions.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "rendering/toy_look.hpp"
+#include "rendering/view_volume.hpp"
 
 #include <raylib.h>
 
@@ -298,6 +299,22 @@ public:
     void setInstancing(bool enabled);
 
     /**
+     * @brief Volume vu par la passe ouverte (N1.5), pour écarter ce qui ne peut pas y laisser de
+     *        fragment (ampoules, halos, particules).
+     * @param none Aucun paramètre.
+     * @return Volume de la caméra (scène) ou du soleil (ombre) ; hors passe, un volume qui
+     *         contient tout.
+     */
+    [[nodiscard]] const ViewVolume &passVolume() const noexcept;
+
+    /**
+     * @brief Compte les modèles écartés hors du volume des passes depuis le chargement (recettes).
+     * @param none Aucun paramètre.
+     * @return Nombre de dessins de modèles évités, toutes passes confondues.
+     */
+    [[nodiscard]] std::size_t modelsCulled() const noexcept;
+
+    /**
      * @brief Compte les instances dessinées par lots depuis le chargement (recettes).
      * @param none Aucun paramètre.
      * @return Nombre d'instances envoyées par glDrawElementsInstanced, toutes passes confondues.
@@ -417,6 +434,14 @@ private:
         int paletteOn{-1};
         /** @brief Matrices et teinte lues dans les attributs d'instance (uInstanced, N1.3). */
         int instanced{-1};
+    };
+
+    /** @brief Version palette d'un modèle (N1.2) et sa sphère englobante (N1.5). */
+    struct PaletteModel {
+        /** @brief Maillages palette, une tranche par 65 535 sommets au plus. */
+        std::vector<Mesh> meshes;
+        /** @brief Sphère englobante dans le repère du modèle (avant model.transform). */
+        BoundingSphere bounds;
     };
 
     /** @brief Lot d'instances d'un même modèle palette et d'un même style (N1.3). */
@@ -643,7 +668,7 @@ private:
      * @brief Maillages palette de chaque modèle préparé, indexés par l'adresse du modèle (non
      *        possédé) ; possédés ici et libérés par release().
      */
-    std::unordered_map<const Model *, std::vector<Mesh>> palettes_;
+    std::unordered_map<const Model *, PaletteModel> palettes_;
     /** @brief Dernière valeur envoyée à uPaletteOn : -1 inconnue, 0 uniformes, 1 palette. */
     int paletteMode_{-1};
     /** @brief Emplacement de uInstanced dans depthShader_ (N1.3). */
@@ -662,6 +687,17 @@ private:
     std::size_t instanceCapacity_{};
     /** @brief Instances dessinées par lots depuis le chargement. */
     std::size_t instancesDrawn_{};
+    /** @brief Volume vu par la passe ouverte ; contient tout hors passe (N1.5). */
+    ViewVolume passVolume_;
+    /** @brief Dessins de modèles écartés hors du volume depuis le chargement. */
+    std::size_t modelsCulled_{};
+    /**
+     * @brief Capture le volume de la passe qui vient d'ouvrir, d'après les matrices courantes de
+     *        rlgl (vue puis projection).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void capturePassVolume();
     /** @brief Passe ouverte (ombre, scène ou aucune), qui choisit le shader de drawModel. */
     Pass pass_{Pass::None};
     /** @brief Caméra de l'image en cours. */

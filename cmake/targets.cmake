@@ -108,6 +108,7 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/shadow_fit.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vehicle_lights.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/view_volume.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/loading_screen.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/snow_tracks.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/weather_look.cpp"

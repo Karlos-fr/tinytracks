@@ -975,12 +975,13 @@ void RaylibRenderer::updateFrameStatistics() {
     if (statsSeconds_ >= 5.0) {
         TraceLog(LOG_INFO,
                  "TinyTracks: %d images en %.2f s, moyenne %.3f ms (min %.3f, max %.3f), %dx%d, "
-                 "qualite %d, MSAA %d, ombres %d, instances %llu",
+                 "qualite %d, MSAA %d, ombres %d, instances %llu, modeles ecartes %llu",
                  statsFrames_, statsSeconds_, 1000.0 * statsSeconds_ / statsFrames_,
                  1000.0 * statsShortest_, 1000.0 * statsLongest_, GetRenderWidth(),
                  GetRenderHeight(), static_cast<int>(renderSettings_.quality),
                  pipeline_.activeMsaaSamples(), pipeline_.shadowMapSize(),
-                 static_cast<unsigned long long>(pipeline_.instancesDrawn()));
+                 static_cast<unsigned long long>(pipeline_.instancesDrawn()),
+                 static_cast<unsigned long long>(pipeline_.modelsCulled()));
         statsSeconds_ = 0.0;
         statsFrames_ = 0;
     }
@@ -1043,9 +1044,10 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_,
                               supports, bridges, scratch_);
     // Ampoules, puis leurs halos doux, après tous les objets opaques de la scène.
-    drawing::drawNightLights(lights, night);
-    drawing::drawGlows(frame, lights, camera, glowTexture_, night);
-    drawing::drawWeather(frame, camera, glowTexture_, night, scratch_);
+    const auto &volume = pipeline_.passVolume();
+    drawing::drawNightLights(lights, night, volume);
+    drawing::drawGlows(frame, lights, camera, glowTexture_, night, volume);
+    drawing::drawWeather(frame, camera, glowTexture_, night, scratch_, volume);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }

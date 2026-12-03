@@ -9,6 +9,7 @@
 #include "rendering/loading_screen.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/vehicle_lights.hpp"
+#include "rendering/view_volume.hpp"
 
 #include <raylib.h>
 
@@ -41,9 +42,10 @@ collectNightLights(const RenderFrame &frame,
  *        (localLightsFor). Une lumière de rayon nul (source invisible) n'est pas dessinée.
  * @param lights Lumières de l'image.
  * @param nightGlow Part de nuit de l'ambiance, de 0 à 1.
+ * @param volume Volume vu par la passe de scène ; une ampoule hors de lui n'est pas envoyée.
  * @return Aucun (void).
  */
-void drawNightLights(std::span<const NightLight> lights, float nightGlow);
+void drawNightLights(std::span<const NightLight> lights, float nightGlow, const ViewVolume &volume);
 
 /**
  * @brief Dessine le rayonnement des ampoules : un halo doux, dégradé gaussien toujours tourné
@@ -55,10 +57,11 @@ void drawNightLights(std::span<const NightLight> lights, float nightGlow);
  * @param camera Caméra de la scène.
  * @param glow Texture du halo (dégradé radial blanc), ou texture vide : rien n'est dessiné.
  * @param night Part de nuit de l'ambiance, de 0 à 1.
+ * @param volume Volume vu par la passe de scène ; un halo hors de lui n'est pas envoyé.
  * @return Aucun (void).
  */
 void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, const Camera3D &camera,
-               const Texture2D &glow, float night);
+               const Texture2D &glow, float night, const ViewVolume &volume);
 
 /**
  * @brief Dessine la pluie et la neige qui tombent autour du point regardé (P8.B4) : gouttes en
@@ -71,10 +74,11 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
  *        ni neige ni gouttelettes.
  * @param night Part de nuit de l'ambiance, de 0 à 1 : pluie et neige sont plus discrètes la nuit.
  * @param scratch Listes de travail réutilisées pour les gouttes, clapotis et flocons.
+ * @param volume Volume vu par la passe de scène ; une particule hors de lui n'est pas envoyée.
  * @return Aucun (void).
  */
 void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture2D &flake,
-                 float night, FrameScratch &scratch);
+                 float night, FrameScratch &scratch, const ViewVolume &volume);
 
 /**
  * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,

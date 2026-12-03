@@ -105,11 +105,12 @@ void checkMaterials(const Model &loco, const Model &straight) {
  * @param shadows Vrai pour cadrer la carte d'ombre, faux pour la désactiver.
  * @param screenshot Chemin de la capture PNG.
  * @param tiltStrength Force du flou de maquette demandée, de 0 à 1.
+ * @param farAway Vrai pour ajouter une locomotive loin hors de l'image et de la carte d'ombre.
  * @return Résumé de l'image.
  */
 Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModels &models,
                   int width, int height, bool shadows, const std::filesystem::path &screenshot,
-                  float tiltStrength = 1.0F) {
+                  float tiltStrength = 1.0F, bool farAway = false) {
     using namespace tinytracks::rendering;
     CameraView view;
     view.target = {0.0, 0.0, 0.0};
@@ -132,7 +133,11 @@ Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModel
     const std::array<ContactShadow, 1> contacts{
         ContactShadow{0.0F, 0.0F, 0.0F, -1.0F, 1.3F, 0.45F}};
     pipeline.beginFrame(width, height, camera, frustum, contacts);
-    const auto drawCasters = [&pipeline, &models]() {
+    const auto drawCasters = [&pipeline, &models, farAway]() {
+        if (farAway) {
+            pipeline.drawModel(*models.loco, MatrixTranslate(300.0F, 0.21F, -300.0F), WHITE,
+                               DrawStyle::VehicleLit);
+        }
         for (int index = -2; index <= 1; ++index) {
             pipeline.drawModel(*models.straight,
                                MatrixTranslate(0.0F, 0.0F, static_cast<float>(index) * 2.0F), WHITE,
@@ -321,6 +326,14 @@ int main(int argc, char **argv) {
         require(pipeline.instancesDrawn() == instanced, "no batch when instancing is off");
         pipeline.setInstancing(true);
         require(single.hash == palette.hash, "instanced batches draw the same pixels");
+
+        // N1.5 : une locomotive hors de l'image et de la carte d'ombre est écartée dans les deux
+        // passes sans changer un pixel.
+        const auto culledBefore = pipeline.modelsCulled();
+        const auto far =
+            renderScene(pipeline, models, 800, 450, true, output / "far-away.png", 1.0F, true);
+        require(pipeline.modelsCulled() == culledBefore + 2 && far.hash == palette.hash,
+                "invisible model culled in both passes, same pixels");
 
         reportEmbeddedVariants(assets / "shaders");
         pipeline.release();

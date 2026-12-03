@@ -60,6 +60,18 @@ Matrix toMatrix(const std::array<double, 16> &values) noexcept {
 }
 
 /**
+ * @brief Recopie une matrice Raylib en tableau de seize flottants en colonnes.
+ * @param matrix Matrice Raylib.
+ * @return Coefficients, colonne par colonne (m0..m3 d'abord).
+ */
+tinytracks::rendering::ColumnMatrix columnsOf(const Matrix &matrix) noexcept {
+    const float16 values = MatrixToFloatV(matrix);
+    tinytracks::rendering::ColumnMatrix result{};
+    std::copy_n(values.v, result.size(), result.begin());
+    return result;
+}
+
+/**
  * @brief Multiplie deux couleurs composante par composante, comme DrawModelEx.
  * @param base Couleur de la matière.
  * @param tint Teinte appliquée.
@@ -588,6 +600,7 @@ bool ToyPipeline::beginShadowPass() {
     rlSetMatrixModelview(toMatrix(frustum_->viewProjection));
     // Rails et roues sont fins : les deux faces écrivent la profondeur.
     rlDisableBackfaceCulling();
+    capturePassVolume();
     pass_ = Pass::Shadow;
     return true;
 }
@@ -605,6 +618,7 @@ void ToyPipeline::endShadowPass() {
     rlEnableBackfaceCulling();
     EndMode3D();
     EndTextureMode();
+    passVolume_ = {};
     pass_ = Pass::None;
 }
 
@@ -625,6 +639,7 @@ void ToyPipeline::beginScenePass(Color background) {
     BeginMode3D(camera_);
     uploadSceneUniforms();
     paletteMode_ = -1;
+    capturePassVolume();
     pass_ = Pass::Scene;
 }
 
@@ -649,7 +664,37 @@ void ToyPipeline::endScenePass() {
         gl_.resolve(multisample_, sceneTarget_.id);
     }
     EndTextureMode();
+    passVolume_ = {};
     pass_ = Pass::None;
+}
+
+/**
+ * @brief Capture le volume de la passe qui vient d'ouvrir (N1.5).
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void ToyPipeline::capturePassVolume() {
+    // Même composition que DrawMesh : modèle × vue × projection, ici sans le modèle.
+    passVolume_ =
+        ViewVolume(columnsOf(MatrixMultiply(rlGetMatrixModelview(), rlGetMatrixProjection())));
+}
+
+/**
+ * @brief Volume vu par la passe ouverte (N1.5).
+ * @param none Aucun paramètre.
+ * @return Volume de la passe, ou volume qui contient tout hors passe.
+ */
+const ViewVolume &ToyPipeline::passVolume() const noexcept {
+    return passVolume_;
+}
+
+/**
+ * @brief Compte les modèles écartés hors du volume des passes depuis le chargement.
+ * @param none Aucun paramètre.
+ * @return Nombre de dessins de modèles évités.
+ */
+std::size_t ToyPipeline::modelsCulled() const noexcept {
+    return modelsCulled_;
 }
 
 /**
@@ -909,7 +954,16 @@ void ToyPipeline::drawModel(const Model &model, const Matrix &transform, Color t
     const std::vector<Mesh> *palette = nullptr;
     if (pass_ != Pass::None && style != DrawStyle::Flat) {
         const auto found = palettes_.find(&model);
-        palette = found != palettes_.end() ? &found->second : nullptr;
+        if (found != palettes_.end()) {
+            // Hors du volume de la passe (N1.5) : aucun fragment possible, rien à dessiner.
+            const auto world = transformSphere(
+                found->second.bounds, columnsOf(MatrixMultiply(full, rlGetMatrixTransform())));
+            if (!passVolume_.mayContain(world)) {
+                ++modelsCulled_;
+                return;
+            }
+            palette = &found->second.meshes;
+        }
     }
     // Modèle palette opaque (N1.3) : mis en attente, dessiné par lot avec ses semblables.
     const bool opaque = style == DrawStyle::GroundLit || style == DrawStyle::VehicleLit;
@@ -992,12 +1046,7 @@ bool ToyPipeline::enqueue(const Model &model, const std::vector<Mesh> &meshes, c
     const Matrix matModelView = MatrixMultiply(matModel, rlGetMatrixModelview());
     const Matrix mvp = MatrixMultiply(matModelView, rlGetMatrixProjection());
     const Matrix normal = MatrixTranspose(MatrixInvert(matModel));
-    const auto columns = [](const Matrix &matrix) {
-        const float16 values = MatrixToFloatV(matrix);
-        ColumnMatrix result{};
-        std::copy_n(values.v, result.size(), result.begin());
-        return result;
-    };
+    const auto columns = [](const Matrix &matrix) { return columnsOf(matrix); };
     const std::array<float, 4> color{
         static_cast<float>(tint.r) / 255.0F, static_cast<float>(tint.g) / 255.0F,
         static_cast<float>(tint.b) / 255.0F, static_cast<float>(tint.a) / 255.0F};
@@ -1205,7 +1254,18 @@ bool ToyPipeline::preparePalette(const Model &model) {
         UploadMesh(&mesh, false);
         meshes.push_back(mesh);
     }
-    palettes_.emplace(&model, std::move(meshes));
+    // Sphère englobante locale (N1.5), d'après toutes les positions du modèle.
+    std::array<float, 3> low{primitives.front().positions[0], primitives.front().positions[1],
+                             primitives.front().positions[2]};
+    std::array<float, 3> high = low;
+    for (const auto &primitive : primitives) {
+        for (std::size_t index = 0; index < primitive.positions.size(); ++index) {
+            const std::size_t axis = index % 3;
+            low[axis] = std::min(low[axis], primitive.positions[index]);
+            high[axis] = std::max(high[axis], primitive.positions[index]);
+        }
+    }
+    palettes_.emplace(&model, PaletteModel{std::move(meshes), sphereAroundBox(low, high)});
     return true;
 }
 
@@ -1215,8 +1275,8 @@ bool ToyPipeline::preparePalette(const Model &model) {
  * @return Aucun (void).
  */
 void ToyPipeline::releasePalettes(bool withContext) noexcept {
-    for (auto &[model, meshes] : palettes_) {
-        for (auto &mesh : meshes) {
+    for (auto &[model, palette] : palettes_) {
+        for (auto &mesh : palette.meshes) {
             if (withContext) {
                 UnloadMesh(mesh);
             } else {

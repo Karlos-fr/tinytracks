@@ -636,11 +636,17 @@ void drawCars(const RenderFrame &frame, const ResourceCache &models, ToyPipeline
  * Seule l'ampoule est dessinée ici ; son rayonnement est un halo doux (drawGlows) et la
  * lumière qu'elle projette est calculée par le shader.
  * @param frame Image contenant les ampoules.
+ * @param volume Volume vu par la passe ; une ampoule entièrement hors de lui n'est pas envoyée
+ *        (N1.5).
  * @return Aucun (void).
  */
-void drawBulbs(const RenderFrame &frame) {
+void drawBulbs(const RenderFrame &frame, const ViewVolume &volume) {
     for (const auto &bulb : frame.bulbs) {
-        DrawSphereEx({bulb.x, bulb.y, bulb.z}, bulb.radius * 0.8F, 6, 8,
+        const float radius = bulb.radius * 0.8F;
+        if (!volume.mayContain({bulb.x, bulb.y, bulb.z, radius})) {
+            continue;
+        }
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, radius, 6, 8,
                      Color{bulb.red, bulb.green, bulb.blue, 255});
     }
 }
@@ -805,7 +811,7 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
         drawCars(frame, models, painter);
         if (!shadowPass) {
             drawCrossingBarriers(frame);
-            drawBulbs(frame);
+            drawBulbs(frame, painter.passVolume());
         }
     } else {
         if (!shadowPass) {
