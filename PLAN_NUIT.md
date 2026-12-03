@@ -1,0 +1,227 @@
+# Plan de nuit — TinyTracks
+
+Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le suivi de PLAN_DE_REALISATION.md restent applicables : une tâche à la fois, contrôle documentaire, tests, build et recette consignée avant chaque commit. Ce qui n'a pas pu être mesuré ou vérifié est signalé, jamais supposé.
+
+**Ordre d'exécution** (choix du propriétaire) : N1, N2, N3, N4, N5, N6, puis N7.
+
+**Règles de la nuit** : un commit par tâche, au format du dépôt, sur main ; la recette de chaque tâche est rédigée « à valider par le propriétaire » et sa case reste vide jusqu'à sa validation ; aucun push sans son accord ; un blocage long est consigné et la tâche suivante est entreprise.
+
+## N1 — Optimisation graphique à rendu identique
+
+**Objectif** : réduire le coût de chaque image (processeur et carte graphique) et le temps de démarrage, sans aucun changement visible.
+
+**Règle absolue** : l'image produite reste identique. Chaque tâche est validée par une comparaison image par image avec la référence (même scène, même instant, même réglages). Une différence de pixel non expliquée par l'arrondi des calculs graphiques fait abandonner ou corriger la tâche. Les pistes qui changeraient le rendu (flou en demi-résolution, anticrénelage allégé) sont exclues.
+
+**Méthode** : mesurer avant, optimiser, mesurer après ; une tâche par commit ; le gain chiffré et la comparaison d'images sont consignés dans la recette.
+
+- [ ] N1.0 — Banc de mesure et de comparaison.
+  - Scène de référence scriptée et reproductible : petite ville, nuit, pluie, caméra fixe puis orbite, temps figé pour les captures.
+  - Mesures enregistrées : durée de chaque image (moyenne, 95e centile), nombre d'envois de dessin à la carte graphique, temps par passe (ombre, scène, post-traitement, interface), temps de démarrage.
+  - Captures de référence et outil de comparaison image par image (écart maximal, nombre de pixels différents).
+  - Critère : deux exécutions successives sans modification donnent les mêmes images et des mesures stables.
+- [ ] N1.1 — Ne pas recalculer ce qui ne change pas.
+  - Emplacements des paramètres du shader cherchés une seule fois au chargement (21 recherches par nom à chaque image aujourd'hui).
+  - Listes construites à chaque image (lumières, particules, vues des voitures, ampoules, supports) réutilisées au lieu d'être réallouées.
+  - Critère : images identiques, moins d'allocations et de temps processeur par image.
+- [ ] N1.2 — Palette de couleurs partagée.
+  - Couleurs des matériaux portées par les sommets ou par une petite texture palette, pour qu'un modèle multicolore (rond-point : 10 primitives, locomotive : 10) se dessine en un seul envoi.
+  - Les générateurs de art/ et les exports GLB restent la source de vérité ; la conversion se fait au chargement ou à l'export, reproductible.
+  - Critère : images identiques, envois de dessin divisés d'autant.
+- [ ] N1.3 — Instanciation des pièces répétées.
+  - Les pièces identiques (droits, rampes, courbes, routes, lampadaires, supports) dessinées en un envoi par modèle avec un tableau de positions, dans la passe d'ombre comme dans la scène.
+  - Les cas particuliers restent dessinés à part : pièce soulevée, aperçu, sélection, secousses, rebonds de pose, aiguillages animés.
+  - Critère : images identiques, envois de dessin fortement réduits sur la petite ville.
+- [ ] N1.4 — Assemblage statique du circuit.
+  - Voie, routes, ponts, supports et décor fusionnés en quelques gros maillages regroupés par matériau, reconstruits seulement quand le circuit change (pose, suppression, pont, chargement).
+  - À comparer avec N1.3 : ne garder que la solution la plus rapide ou leur combinaison mesurée.
+  - Critère : images identiques, reconstruction assez rapide pour ne pas créer d'à-coup à la pose d'une pièce.
+- [ ] N1.5 — Ne pas dessiner l'invisible.
+  - Pièces hors du cadre de la caméra ignorées dans la passe de scène ; pièces hors de la zone d'ombre ignorées dans la passe d'ombre.
+  - Voitures, ampoules et particules calculées seulement près du regard.
+  - Critère : images identiques, gain mesuré surtout en vue rapprochée.
+- [ ] N1.6 — Carte d'ombre recalculée seulement si nécessaire.
+  - Ombre recalculée quand la direction du soleil ou un objet change ; sinon, carte de l'image précédente réutilisée. Variante à mesurer : ombre statique en cache et ombres des objets mobiles (train, voitures, barrières) ajoutées.
+  - Critère : images identiques à chaque instant, y compris pendant le cycle jour/nuit et quand le train roule.
+- [ ] N1.7 — Lumières de nuit triées par zone.
+  - Le shader n'évalue pour chaque pixel que les lumières dont la portée l'atteint, au lieu de parcourir les 32 lumières (la contribution d'une lumière hors de portée est déjà nulle).
+  - Critère : images identiques de nuit, temps de la passe de scène réduit.
+- [ ] N1.8 — Pluie et neige envoyées d'un bloc.
+  - Les 1 300 gouttes, les clapotis et les flocons regroupés en un seul envoi par type au lieu d'un tracé par particule.
+  - Critère : images identiques sous la pluie et sous la neige.
+- [ ] N1.9 — Démarrage plus rapide.
+  - Vignettes des pièces gardées sur disque (invalidées si le catalogue ou les modèles changent) ou rendues pendant l'écran de chargement.
+  - Critère : vignettes identiques, temps de démarrage réduit et mesuré.
+
+**Recette du sujet** : tableau avant/après de la scène de référence (durée d'image, envois de dessin, temps par passe, démarrage), comparaison d'images sans écart, 39 tests CTest et contrôle documentaire verts, plateformes testées consignées (Windows ; Linux, Web et Android à vérifier plus tard).
+
+## N2 — Locomotive à vapeur
+
+**Objectif** : une seconde locomotive, à vapeur, originale et jouet, avec bielles animées et fumée vivante, choisie par le joueur à côté de la diesel actuelle (préparation de P8.D, variantes de matériel roulant).
+
+**Choix du propriétaire** : la vapeur s'ajoute à la diesel, au choix du joueur ; silhouette classique avec tender ; vert sapin et laiton. Modèle original produit par les générateurs de art/, sans reprendre de locomotive existante identifiable (AGENTS.md, section 8).
+
+- [ ] N2.1 — Modèles de la locomotive et du tender (art/prototypes/rolling_stock).
+  - Locomotive : châssis rigide à trois grandes roues motrices couplées et un petit essieu porteur avant ; chaudière ronde vert sapin, cerclages, dôme et cheminée évasée en laiton, cabine crème, chasse-pierres, phare, roues rouges à rayons et manetons visibles, cylindres de chaque côté.
+  - Pièces mobiles exportées à part pour être animées : bielle d'accouplement, bielle motrice, tige de piston et crosse, barres de distribution simplifiées.
+  - Tender à deux essieux, soute à charbon et caisse à eau, mêmes couleurs.
+  - Générateur paramétré et reproductible, budgets de polygones, pivots et dimensions documentés, ressources ajoutées à leur registre avec licence et origine.
+- [ ] N2.2 — Composition et circulation.
+  - Le train à vapeur se compose de la locomotive, du tender puis des wagons ; la locomotive roule sur son châssis rigide (pas de bogie), le tender sur ses deux essieux.
+  - Attelage, inscription en courbe, rampes, ponts, passages à niveau et feux de la locomotive (phare, feux arrière) comme pour la diesel ; ombre de contact et lumière de nuit adaptées.
+  - Critère : tours complets sans arrêt ni décrochage sur la petite ville et les circuits de recette (rampes, ponts, courbes R32 à R120), testés sans GPU.
+- [ ] N2.3 — Bielles et mécanisme animés.
+  - Positions calculées à partir de la rotation des roues déjà connue du train : bielle d'accouplement qui décrit un cercle en restant horizontale, bielle motrice qui relie la crosse au maneton de la roue du milieu, tige de piston qui coulisse dans le cylindre, barres de distribution qui suivent ; marche arrière comprise.
+  - Logique pure testable (positions des manetons et des bielles selon l'angle des roues), dessin dans le renderer.
+  - Critère : aucune bielle ne se sépare de son maneton, à toute vitesse et en marche arrière.
+- [ ] N2.4 — Fumée et vapeur.
+  - Bouffées de fumée à la cheminée au rythme des roues (quatre par tour), plus serrées avec la vitesse, plus épaisses à l'accélération, mince filet à l'arrêt ; elles montent, gonflent, s'estompent et sont poussées par le vent de la météo.
+  - Jet de vapeur blanc des purgeurs au démarrage, au ras des rails.
+  - De nuit : fumée plus sombre, lueur douce du foyer dans la cabine.
+  - Logique pure testable (rythme, nombre et âge des bouffées), dessin doux dans le style des flocons et de la vapeur de l'écran de chargement.
+  - Critère : rythme fidèle aux tours de roue, aucune bouffée à l'arrêt complet hormis le filet, coût mesuré avec le banc de N1.0.
+- [ ] N2.5 — Choix de la locomotive.
+  - Le joueur choisit sa locomotive en la posant depuis le groupe « Matériel roulant » de la barre d'outils (voir N3) ; le tender est posé et attelé automatiquement derrière la vapeur.
+  - Le circuit enregistré mémorise le type de chaque locomotive.
+  - Critère : tests de la pose, de la session et du fichier de circuit (écriture, relecture, valeur absente ou inconnue refusée).
+
+**Recette du sujet** : captures en jeu de jour et de nuit (bielles en mouvement, fumée, vapeur au démarrage, marche arrière), courte vidéo de la vapeur sur la petite ville, tests verts, plateformes testées consignées.
+
+## N3 — Poser les trains et les wagons
+
+**Objectif** : le joueur pose lui-même locomotives et wagons, compose ses trains, en fait rouler autant qu'il veut, et les voit dérailler de façon spectaculaire s'ils se percutent.
+
+**Choix du propriétaire** : aucune limite de nombre de trains en jeu ; collisions = beau déraillement « juicy » ; trois nouveaux wagons ; pilotage du train actif sélectionné.
+
+- [ ] N3.1 — Groupe « Matériel roulant » dans la barre d'outils.
+  - Tuiles : locomotive diesel, locomotive à vapeur (tender attelé automatiquement), wagon porte-conteneurs et les trois nouveaux wagons (N3.2) ; vignettes rendues comme celles des pièces, info-bulles traduites.
+  - Pose sur un rail : le véhicule s'aimante dans l'axe de la voie, aperçu fantôme vert ou rose comme les pièces ; sens de marche choisi par l'outil Tourner ou en glissant dans le sens voulu ; pose refusée hors voie, sur un véhicule ou à cheval sur une extrémité libre.
+  - Annuler et rétablir couvrent toutes les poses, suppressions et déplacements de véhicules.
+- [ ] N3.2 — Trois nouveaux wagons.
+  - Wagon-citerne, tombereau chargé (bois ou charbon) et voiture de voyageurs, originaux, couleurs jouet, produits par les générateurs de art/ avec les mêmes bogies et essieux, ressources documentées.
+- [ ] N3.3 — Attelage, dételage et manœuvres.
+  - Un wagon posé contre l'extrémité d'un train s'y attelle avec un petit rebond ; posé seul, il reste garé sur la voie.
+  - Un clic entre deux véhicules les dételle ; un train qui pousse lentement des véhicules garés s'y attelle (au-delà d'une vitesse d'accostage, c'est une collision : N3.6).
+  - Supprimer un véhicule avec l'outil Supprimer ; soulever un train ou un groupe de wagons et le reposer ailleurs.
+- [ ] N3.4 — Plusieurs trains et train actif.
+  - Autant de trains et de wagons garés que le joueur en pose ; seule une borne technique haute protège les fichiers et la mémoire (AGENTS.md, section 7 : tailles excessives refusées au chargement), documentée et testée.
+  - Un clic sur un train le rend actif : les touches et le compteur de vitesse le pilotent, un léger halo le désigne ; les autres trains gardent leur vitesse.
+  - Le premier lancement et la démonstration posent un train comme aujourd'hui ; un train n'est plus reposé automatiquement ailleurs quand son rail disparaît (il déraille, N3.6).
+- [ ] N3.5 — Le monde partagé entre tous les trains.
+  - Passages à niveau, aiguillages occupés (bascule interdite sous un train), feux des trains de nuit, ombres de contact et mode contemplation (qui suit les trains à tour de rôle) tiennent compte de tous les trains et wagons.
+  - Simulation à pas fixe et ordre de traitement explicite pour rester déterministe (AGENTS.md, section 7).
+- [ ] N3.6 — Collisions et déraillement « juicy ».
+  - Détection : deux véhicules qui se touchent (rattrapage, face-à-face, croisement, aiguillage pris en écharpe) ou un train qui arrive sur un rail supprimé ou au bout d'une voie à vitesse élevée.
+  - Déraillement : les véhicules quittent la voie et partent selon leur vitesse et l'angle du choc ; ils sautent, pivotent, rebondissent et glissent, se couchent sur le flanc, se décrochent les uns des autres ; violence proportionnelle à la vitesse. Mouvement physique simplifié, déterministe, calculé dans une logique pure testable.
+  - Effets : petite secousse de la caméra, nuage de poussière, étincelles aux points de choc, bouffées de vapeur pour la vapeur, éclats légers ; la locomotive renversée garde ses feux.
+  - Réparation : un clic sur un véhicule déraillé le remet sur la voie la plus proche (ou l'outil Supprimer le retire) ; annuler revient avant le choc.
+  - Critère : tests sans GPU (détection, trajectoires bornées et déterministes, aucun véhicule sous le sol ni hors du plateau, réparation), captures et courte vidéo d'un déraillement.
+- [ ] N3.7 — Sauvegarde.
+  - Le fichier de circuit garde tous les trains (type de locomotive, ordre et type des véhicules, sens, position, vitesse nulle), les wagons garés et les véhicules déraillés ; les fichiers actuels à un seul train restent lus (champ facultatif, format 1 inchangé si compatible, sinon migration documentée et testée).
+  - Critère : écriture, relecture, fichiers anciens, valeurs absentes, inconnues ou excessives refusées sans toucher à la partie.
+
+**Recette du sujet** : captures et courte vidéo (pose, attelage, deux trains qui se croisent, déraillement), tests verts, plateformes testées consignées.
+
+## N4 — Arbres variés et saisons
+
+**Objectif** : des arbres de plusieurs essences, tous différents grâce à une graine, qui changent d'aspect au fil des saisons du jeu.
+
+**Choix du propriétaire** : saisons qui défilent avec les journées du jeu (réglage Automatique ou saison figée) ; pose arbre par arbre et pinceau à forêt ; six essences et un buisson.
+
+- [ ] N4.1 — Modèles des essences (art/prototypes/decor).
+  - Chêne rond, bouleau élancé au tronc blanc, peuplier en fuseau, arbre fruitier, sapin, pin parasol et buisson, originaux, style jouet.
+  - Chaque essence exporte quelques variantes de forme (houppiers en boules ou en cônes, nombre de branches) et des parties séparées : tronc et branches, feuillage, fleurs, fruits, neige posée, pour que la saison change l'aspect sans nouveau modèle.
+  - Générateur paramétré et reproductible, budgets de polygones adaptés à des centaines d'arbres, ressources documentées.
+- [ ] N4.2 — Graine et variété.
+  - Chaque arbre posé reçoit une graine, sauvegardée avec le circuit ; elle choisit la variante et fait varier la hauteur, l'ampleur, l'inclinaison, la rotation et la nuance de vert, de façon déterministe.
+  - Logique pure testable : même graine, même arbre ; graines différentes, arbres visiblement différents dans des bornes fixées.
+  - Dessin compatible avec l'instanciation de N1.3 (une variante = un modèle partagé, le reste en paramètres par instance).
+- [ ] N4.3 — Cycle des saisons.
+  - Les saisons défilent avec les journées du jeu (durée d'une saison en journées à fixer et documenter) ; réglage « Saison » dans Options > Graphismes : Automatique, Printemps, Été, Automne, Hiver ; propriété facultative de settings.json (format 1 inchangé).
+  - Saison affichée discrètement près de l'heure du monde.
+  - Lien avec la météo : épisodes de neige plus fréquents en hiver, absents en été.
+- [ ] N4.4 — Aspect selon la saison.
+  - Printemps : vert tendre, fleurs blanches ou roses sur les fruitiers, quelques pétales qui volent.
+  - Été : feuillage dense vert profond, fruits rouges.
+  - Automne : orangé, roux et jaune, nuance propre à chaque arbre, feuilles qui tombent et tapis de feuilles au pied.
+  - Hiver : feuillus nus, persistants poudrés de neige, la neige de la météo s'y ajoute.
+  - Passage d'une saison à l'autre en fondu progressif, arbre par arbre (décalage tiré de la graine) ; houppiers qui se balancent légèrement avec le vent de la météo.
+- [ ] N4.5 — Pose des arbres.
+  - Tuile « Arbres » dans le groupe décor : essence au choix ou au hasard, aperçu fantôme, rotation, déplacement, suppression, annuler et rétablir comme les autres pièces.
+  - Pinceau à forêt : en glissant, des arbres naissent autour du pointeur, espacés naturellement, sans empiéter sur les voies, les routes ni les autres décors ; pinceau gomme pour en retirer ; graines tirées de façon reproductible.
+  - Sauvegarde : essence, position, rotation et graine de chaque arbre ; fichiers anciens toujours lus.
+- [ ] N4.6 — Arbres dans la démonstration.
+  - Bosquets et alignements dans la petite ville (bords de rocade, intérieur de l'ovale, abords du rond-point), sans gêner la circulation ni la vue sur le pont.
+
+**Recette du sujet** : captures des quatre saisons sur la petite ville, courte vidéo d'un passage d'une saison à l'autre et du pinceau à forêt, coût mesuré avec le banc de N1.0 (centaines d'arbres), tests verts, plateformes testées consignées.
+
+## N5 — Aiguillages de tous les rayons et variantes
+
+**Objectif** : une famille complète d'aiguillages alignée sur les courbes (R32 à R120), plus les variantes symétrique, courbe, triple et communication.
+
+**Choix du propriétaire** : tous les rayons R32 à R120 ; toutes les variantes proposées.
+
+- [ ] N5.1 — Aiguillages simples de chaque rayon.
+  - Gauche et droit pour R32, R40 (existant, inchangé), R56, R72, R88, R104 et R120.
+  - Voie déviée qui tourne du même angle qu'une courbe de son rayon (22,5° pour R32 à R56, 11,25° pour R72 à R120) puis se prolonge droite ; voie directe de longueur entière (multiple de 2 unités) ; la voie déviée se termine sur un raccord valide et se prolonge naturellement par des courbes du même rayon.
+  - Géométrie des raccords et modèles produits par le même générateur (art/prototypes/p203), comme l'aiguillage R40 : une seule définition géométrique pour le modèle et les ports (AGENTS.md, section 8).
+- [ ] N5.2 — Aiguillage symétrique (Y).
+  - Les deux branches s'écartent chacune de la moitié de l'angle, pour les rayons où la demi-déviation tombe sur un cap valide ; levier à deux positions.
+- [ ] N5.3 — Aiguillage courbe.
+  - Deux voies courbes de rayons voisins à 2 unités d'entraxe (R56 extérieure et R40 intérieure, puis les paires plus grandes), gauche et droit, pour bifurquer en pleine courbe entre ovales concentriques.
+- [ ] N5.4 — Aiguillage triple.
+  - Gauche, tout droit et droite dans une même pièce ; levier à trois positions (un clic fait le tour gauche → droit → droite) ; aiguilles animées pour les trois routes.
+- [ ] N5.5 — Communication.
+  - Deux aiguillages assemblés en une pièce qui fait passer d'une voie à la voie parallèle voisine (entraxe 2 unités), dans les deux sens ; un seul levier qui bascule les deux.
+- [ ] N5.6 — Intégration commune.
+  - Catalogue : ports, routes, emprises et modèles validés par les outils de validation et de mutations ; aiguilles animées, levier cliquable, bascule interdite sous un train, rails et ouvrages en hauteur (supports, ponts si le gabarit le permet), sauvegarde des positions de levier ; trains et trafic de N3 compris.
+  - Barre d'outils : groupe « Aiguillages » avec une fenêtre de choix par type, rayon et côté, comme les courbes ; info-bulles traduites ; vignettes.
+  - Critère : tests sans GPU de chaque pièce (raccords, routes, prolongement par les courbes du même rayon, tours de train sur chaque branche, bascule et occupation), captures en jeu.
+
+**Recette du sujet** : un circuit de recette avec chaque aiguillage et chaque variante parcouru par un train sur toutes ses branches, captures, tests verts, plateformes testées consignées.
+
+## N6 — Pièces de voie complexes
+
+**Objectif** : les pièces complexes d'un grand catalogue de rails pour briques (relevées dans le catalogue TrixBrix), refaites avec nos propres modèles et la géométrie de notre grille, en plus de N5.
+
+**Choix du propriétaire** : les treize pièces présentées (schémas vus de dessus du 3 décembre 2026). Les modèles sont originaux : on reprend des types de pièces, pas l'apparence d'un produit (AGENTS.md, section 8).
+
+- [ ] N6.1 — Traversées-jonctions double et simple (TJD, TJS) : deux voies qui se croisent en biais, passage de l'une à l'autre dans les deux sens (double) ou un seul (simple) ; leviers et aiguilles animés ; rayons cohérents avec N5.
+- [ ] N6.2 — Communications double et géante : deux voies parallèles reliées en X avec croisement central ; version multi-voies (trois ou quatre voies parallèles) ; leviers indépendants par aiguillage.
+- [ ] N6.3 — Faisceau de voies : gare de triage à 3 ou 4 voies parallèles, gauche ou droite, prolongeable par un aiguillage perpendiculaire de faisceau.
+- [ ] N6.4 — Virage compact : virage à 90° qui contient trois aiguillages et ouvre plusieurs voies courbes parallèles, gauche et droite.
+- [ ] N6.5 — Embranchement en T et double Y : voie qui part à gauche et à droite à angle droit (rayons mixtes) ; deux fourches en Y imbriquées sur deux rayons voisins.
+- [ ] N6.6 — Croisements en biais et en étoile : 45° gauche et droit, 22,5°, 90° court et long, croisement en étoile (plusieurs voies au même point).
+- [ ] N6.7 — Croisements traversants : une courbe qui passe sur une voie droite, et deux arcs qui se coupent, pour les rayons où la géométrie tombe sur la grille.
+- [ ] N6.8 — Aiguillages à entraxe personnalisé : voie déviée qui arrive collée ou très proche de la voie directe (entraxe réduit à fixer d'après notre gabarit), en simple, triple et communication, pour serrer les voies en gare.
+- [ ] N6.9 — Section de dételage : portion de voie qui détèle les véhicules arrêtés dessus (avec l'attelage de N3), signalée au sol ; aucun effet sur un train qui la franchit sans s'arrêter.
+- [ ] N6.10 — Intégration commune, comme N5.6 : définitions du catalogue validées (ports, routes, emprises, collisions entre voies qui se croisent sur une même pièce), modèles par les générateurs de art/ avec une seule définition géométrique, leviers, occupation par les trains, poses en hauteur si le gabarit le permet, sauvegarde, groupe de la barre d'outils et vignettes, tests sans GPU avec un train sur chaque route.
+
+**Recette du sujet** : un circuit de recette par famille (jonctions, communications, faisceau, croisements) parcouru par des trains sur toutes les routes, captures, tests verts, plateformes testées consignées. Les pièces dont la géométrie ne tombe pas sur notre grille sont signalées et adaptées, jamais forcées.
+
+## N7 — Compilation et recette Linux, Web et Android
+
+**Objectif** : remettre les trois autres plateformes au niveau de Windows : elles compilent, leurs tests passent et le jeu tourne avec toutes les fonctions récentes (ville, voitures, météo, jour et nuit, menu, chargement). Point de départ : recette P3.C (Linux et Web affichaient le plateau ; Android se fermait au démarrage faute de lire ses ressources dans l'APK) et tout le code écrit depuis, compilé seulement avec MSVC.
+
+**Choix du propriétaire** : Android testé sur émulateur seulement ; en cas de blocage long (outil manquant, bogue profond), consigner précisément et passer à la plateforme suivante, décision au matin. Toujours en local, sans workflow GitHub Actions (AGENTS.md, section 10).
+
+- [ ] N7.0 — Environnements.
+  - Retrouver ou réinstaller : chaîne Linux sous WSL2 (Ubuntu, GCC 14, LLVM 20, Xvfb), emsdk 7.0.0, SDK et NDK Android, émulateur et image système.
+  - Script de vérification des outils (`tools/`) qui dit clairement ce qui manque avant toute compilation.
+- [ ] N7.1 — Linux.
+  - Remettre le build en état (GCC et Clang, plus stricts que MSVC), puis CTest complet, formatage, clang-tidy, ASan et UBSan, identité binaire des GLB générés.
+  - Lancement du jeu sous Xvfb : captures de la petite ville, du menu Options, de la pluie et de la nuit.
+- [ ] N7.2 — Web.
+  - Build WebGL2 avec les variantes GLSL ES des shaders ; vérifier neige, traces dans la neige (texture d'une composante), flou de profondeur, lumières locales, écran de chargement.
+  - Chargement découpé sur plusieurs images pour que l'écran de chargement s'anime vraiment (la boucle bloquante actuelle n'affiche rien sous le Web).
+  - Stockage réel IndexedDB (réglages, circuit), entrées souris, molette et clavier ; raccourcis réservés par le navigateur (Échap, Ctrl+W qui ferme l'onglet au lieu d'annuler, Ctrl+Tab) détectés et contournés.
+  - Taille du téléchargement et temps de démarrage mesurés.
+- [ ] N7.3 — Android.
+  - Lecture de toutes les ressources depuis l'APK par l'`AAssetManager` (modèles, police, shaders, catalogue, traductions) : le blocage de P3.C.
+  - Tactile : pincer pour zoomer, deux doigts pour tourner la caméra, appui long pour soulever une pièce ; barre d'outils et menu à la taille du doigt.
+  - Cycle de vie : mise en arrière-plan et retour, rotation de l'écran, perte du contexte graphique avec rechargement des ressources GPU ; bouton Retour équivalent à Échap ; stockage interne des réglages et du circuit.
+  - Recette sur émulateur : APK installé et lancé, captures, aucun plantage en 10 minutes de jeu.
+- [ ] N7.4 — Recette commune.
+  - Même scène de référence sur les quatre plateformes, captures comparées à Windows, écarts consignés (formes, couleurs, performances).
+  - `docs/BUILD.md` mis à jour avec les commandes réellement exécutées et les versions des outils ; aucune réussite supposée pour une plateforme non lancée.
+
+**Recette du sujet** : tableau par plateforme (build, tests, lancement, captures, écarts, blocages consignés), mis à jour aussi dans PLAN_DE_REALISATION.md (P9.A pour la partie Android et Web).
