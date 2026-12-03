@@ -37,8 +37,11 @@ bool near(double actual, double expected, double tolerance = 1e-9) {
     return std::abs(actual - expected) <= tolerance;
 }
 
-/** @brief Viewport de référence de la fenêtre native, à l'échelle 1. */
-constexpr tinytracks::core::Viewport kViewport{960.0, 600.0};
+/**
+ * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les treize
+ *        tuiles (968 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 1 %.
+ */
+constexpr tinytracks::core::Viewport kViewport{1024.0, 600.0};
 
 /** @brief Banc d'essai pilotant la barre avec des entrées brutes, comme la session. */
 class Bench {
@@ -135,7 +138,9 @@ void checkLayout() {
     using tinytracks::ui::kCopyTile;
     using tinytracks::ui::kDeleteTile;
     using tinytracks::ui::kPasteTile;
+    using tinytracks::ui::kRedoTile;
     using tinytracks::ui::kRotateTile;
+    using tinytracks::ui::kUndoTile;
     require(near(base.tiles[kDeleteTile].x - base.tiles[kRotateTile].x,
                  theme::kTileSize + theme::kTileGap),
             "delete right after rotate");
@@ -149,11 +154,15 @@ void checkLayout() {
             "paste right after copy");
     require(
         base.panel.x + base.panel.width <= kViewport.width &&
-            base.tiles[kPasteTile].x + base.tiles[kPasteTile].width <
+            base.tiles[kRedoTile].x + base.tiles[kRedoTile].width <
                 base.panel.x + base.panel.width &&
             near(base.panel.x + base.panel.width,
-                 base.tiles[kPasteTile].x + base.tiles[kPasteTile].width + theme::kPanelEndPadding),
-        "panel contains every tile, paste last");
+                 base.tiles[kRedoTile].x + base.tiles[kRedoTile].width + theme::kPanelEndPadding) &&
+            near(base.tiles[kUndoTile].x - base.tiles[kPasteTile].x,
+                 theme::kTileSize + theme::kTileGap) &&
+            near(base.tiles[kRedoTile].x - base.tiles[kUndoTile].x,
+                 theme::kTileSize + theme::kTileGap),
+        "panel contains every tile, undo and redo last");
     require(tinytracks::ui::toolKind(kRotateTile) == tinytracks::ui::ToolKind::Rotate &&
                 tinytracks::ui::toolKind(kDeleteTile) == tinytracks::ui::ToolKind::Delete &&
                 tinytracks::ui::toolKind(kCopyTile) == tinytracks::ui::ToolKind::Copy &&
@@ -161,15 +170,16 @@ void checkLayout() {
             "tile kinds in bar order");
     const auto tall = makeToolbarLayout({1920.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
-    const auto small = makeToolbarLayout({640.0, 400.0});
+    // Fenêtre basse, assez large pour les treize tuiles à l'échelle minimale (968 × 0,75 = 726).
+    const auto small = makeToolbarLayout({760.0, 400.0});
     require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
     const auto narrow = makeToolbarLayout({400.0, 600.0});
     require(narrow.visible && narrow.scale < 1.0 &&
                 narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
             "narrow window shrinks the bar to fit");
-    // Juste assez large à l'échelle 1 : la barre de onze tuiles tient au pixel près.
+    // Juste assez large à l'échelle 1 : la barre de treize tuiles tient au pixel près.
     const auto snug = makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin, 600.0});
-    require(near(snug.scale, 1.0, 1e-9), "eleven tiles fit exactly in their needed width");
+    require(near(snug.scale, 1.0, 1e-9), "thirteen tiles fit exactly in their needed width");
     const auto tight =
         makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin - 50.0, 600.0});
     require(tight.scale < 1.0 && tight.panel.x + tight.panel.width <=

@@ -58,6 +58,106 @@ void EditorController::clear() noexcept {
     placementHeading_ = 0;
     // Le presse-papiers dépend du catalogue : il est vidé avec lui.
     clipboard_.clear();
+    // Un nouveau catalogue ou une nouvelle session repart sans historique.
+    undo_.clear();
+    redo_.clear();
+}
+
+/**
+ * @brief Remplace le circuit entier en gardant le catalogue, comme une étape annulable.
+ * @param rails Nouveau circuit, déjà validé.
+ * @return Vrai si son graphe est cohérent ; faux laisse le circuit précédent intact.
+ */
+bool EditorController::replaceRails(railway::PlacedRailList rails) {
+    cancel();
+    auto before = rails_;
+    rails_.restoreSnapshot(rails);
+    if (!refreshNetwork()) {
+        rails_.restoreSnapshot(before);
+        static_cast<void>(refreshNetwork());
+        return false;
+    }
+    remember(std::move(before), true);
+    return true;
+}
+
+/**
+ * @brief Annule la dernière modification du circuit.
+ * @param none Aucun paramètre.
+ * @return Nature de l'étape annulée, None s'il n'y en avait pas.
+ */
+HistoryStep EditorController::undo() {
+    return travel(undo_, redo_);
+}
+
+/**
+ * @brief Rétablit la dernière modification annulée.
+ * @param none Aucun paramètre.
+ * @return Nature de l'étape rétablie, None s'il n'y en avait pas.
+ */
+HistoryStep EditorController::redo() {
+    return travel(redo_, undo_);
+}
+
+/**
+ * @brief Indique si une modification peut être annulée.
+ * @param none Aucun paramètre.
+ * @return Vrai si l'historique n'est pas vide.
+ */
+bool EditorController::canUndo() const noexcept {
+    return !undo_.empty();
+}
+
+/**
+ * @brief Indique si une modification annulée peut être rétablie.
+ * @param none Aucun paramètre.
+ * @return Vrai jusqu'à la prochaine modification nouvelle du circuit.
+ */
+bool EditorController::canRedo() const noexcept {
+    return !redo_.empty();
+}
+
+/**
+ * @brief Enregistre l'état précédent d'une modification réussie.
+ * @param before Rails avant la modification.
+ * @param replacement Vrai pour un remplacement du circuit entier.
+ * @return Aucun (void).
+ */
+void EditorController::remember(railway::PlacedRailList before, bool replacement) {
+    if (undo_.size() >= kHistoryLimit) {
+        undo_.erase(undo_.begin());
+    }
+    undo_.push_back({std::move(before), replacement});
+    redo_.clear();
+}
+
+/**
+ * @brief Passe d'une pile de l'historique à l'autre.
+ * @param from Pile dont le sommet est restauré.
+ * @param to Pile qui reçoit le circuit courant.
+ * @return Nature de l'étape, None si from est vide.
+ */
+HistoryStep EditorController::travel(std::vector<HistoryEntry> &from,
+                                     std::vector<HistoryEntry> &to) {
+    if (from.empty()) {
+        return HistoryStep::None;
+    }
+    // Un déplacement ou un collage en cours porte des poses calculées sur le circuit qui va
+    // changer : il est abandonné, comme la sélection. La pièce en main est gardée (on annule
+    // une pose pour reposer aussitôt la même pièce) ; son aperçu est recalculé à l'image
+    // suivante.
+    cancelMove();
+    selection_.clear();
+    preview_.reset();
+    candidate_.reset();
+    resetMagnet();
+    auto entry = std::move(from.back());
+    from.pop_back();
+    to.push_back({rails_, entry.replacement});
+    rails_.restoreSnapshot(entry.rails);
+    // Chaque étape a été enregistrée avec un graphe cohérent : il se reconstruit à l'identique.
+    static_cast<void>(refreshNetwork());
+    return entry.replacement ? HistoryStep::Replacement : HistoryStep::Edit;
 }
 
 /**
@@ -119,12 +219,17 @@ bool EditorController::removeSelected() {
         removalRefused_ = true;
         return true;
     }
+    auto before = rails_;
     bool removed = false;
     for (const auto id : selection_) {
         removed = rails_.remove(id).has_value() || removed;
     }
     selection_.clear();
-    return !removed || refreshNetwork();
+    if (!removed) {
+        return true;
+    }
+    remember(std::move(before), false);
+    return refreshNetwork();
 }
 
 /**
@@ -221,9 +326,11 @@ std::expected<BridgeToggle, railway::BridgeError> EditorController::toggleBridge
     if (const auto checked = railway::checkBridgeChange(catalog_, fixed, changed); !checked) {
         return std::unexpected(checked.error());
     }
+    auto before = rails_;
     if (!rails_.setBridged(toggle.changed, toggle.bridged)) {
         return std::unexpected(railway::BridgeError::EmptySelection);
     }
+    remember(std::move(before), false);
     // Le drapeau ne change pas les raccords : le graphe reste valide, seul l'habillage change.
     static_cast<void>(refreshNetwork());
     return toggle;
@@ -327,12 +434,14 @@ bool EditorController::tapAlong(std::optional<core::Ray> pointer, bool toggle) {
     if (!preview_ || !candidate_) {
         return true;
     }
+    auto before = rails_;
     const auto added = rails_.add(preview_->type, candidate_->pose);
     if (!added) {
         return true;
     }
     if (refreshNetwork()) {
         selection_.assign(1, *added);
+        remember(std::move(before), false);
         return true;
     }
     // La pose rendrait le graphe incohérent : on la retire et le graphe précédent reste valide.
@@ -554,10 +663,12 @@ MoveOutcome EditorController::commitMove(std::span<const core::InstanceId> locke
     });
     const bool allowed = moveAllowed_ && !carried;
     cancelMove();
+    auto before = rails_;
     if (!allowed || !rails_.moveRails(group)) {
         return MoveOutcome::Returned;
     }
     if (refreshNetwork()) {
+        remember(std::move(before), false);
         return MoveOutcome::Placed;
     }
     // La pose rendrait le graphe incohérent : les poses d'origine sont rétablies.
@@ -664,11 +775,14 @@ bool EditorController::commitPaste() {
     if (!pasting() || !moveAllowed_) {
         return false;
     }
+    auto before = rails_;
     const auto added = rails_.addRails(moveGroup_);
     if (!added) {
         return false;
     }
-    if (!refreshNetwork()) {
+    if (refreshNetwork()) {
+        remember(std::move(before), false);
+    } else {
         // Graphe ambigu : les nouvelles pièces, ajoutées en fin de liste, sont retirées ; la liste
         // redevient identique à celle du graphe précédent, resté en place.
         for (const auto id : *added) {

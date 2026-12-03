@@ -1077,6 +1077,107 @@ void checkPasteExclusivity(const tinytracks::railway::RailCatalog &catalog) {
             "escape-like cancel drops the ghost");
 }
 
+/**
+ * @brief Vérifie l'historique (P7.B) : pose, suppression, déplacement, collage et remplacement
+ *        annulés puis rétablis à l'identique, pièce en main conservée, rétablissement oublié
+ *        après une nouvelle modification, identifiants jamais réattribués, limite de taille.
+ * @param catalog Catalogue réel validé.
+ * @return Aucun (void).
+ */
+void checkHistory(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    editor::EditorController editor;
+    require(editor.load(catalog, {}), "history load");
+    require(!editor.canUndo() && !editor.canRedo() && editor.undo() == editor::HistoryStep::None &&
+                editor.redo() == editor::HistoryStep::None,
+            "empty history");
+    const auto place = [&editor](double x, double z) {
+        const core::Vec3 point{x, 0.0, z};
+        editor.updatePreview(point);
+        require(editor.previewAllowed() && editor.tap(point), "history placement");
+    };
+    editor.selectPiece(0);
+    place(20.0, 20.0);
+    place(26.0, 20.0);
+    const auto first = editor.rails()[0];
+    const auto second = editor.rails()[1];
+    require(editor.canUndo() && !editor.canRedo(), "two placements recorded");
+
+    // Annuler retire la dernière pose ; la pièce en main reste en main.
+    require(editor.undo() == editor::HistoryStep::Edit && editor.rails().size() == 1 &&
+                editor.rails()[0].id == first.id && editor.activePiece() == 0 &&
+                editor.selection().empty() && editor.canRedo(),
+            "undo removes the last placement, piece kept in hand");
+    require(editor.redo() == editor::HistoryStep::Edit && editor.rails().size() == 2 &&
+                editor.rails()[1].id == second.id && samePose(editor.rails()[1].pose, second.pose),
+            "redo restores the same rail and identifier");
+
+    // Une nouvelle modification après une annulation oublie le rétablissement, et ne réutilise
+    // pas l'identifiant retiré.
+    require(editor.undo() == editor::HistoryStep::Edit, "undo again");
+    place(32.0, 20.0);
+    require(!editor.canRedo() && editor.rails().size() == 2 &&
+                editor.rails()[1].id.value > second.id.value,
+            "new edit drops redo, identifiers never reused");
+
+    // Suppression annulée.
+    editor.cancel();
+    editor.selectRails(std::array{first.id}, false);
+    require(editor.removeSelected() && editor.rails().size() == 1, "removal");
+    require(editor.undo() == editor::HistoryStep::Edit && editor.rails().size() == 2 &&
+                editor.rails()[0].id == first.id,
+            "undo restores the removed rail at its place in the list");
+
+    // Déplacement annulé : la pièce revient à sa pose d'origine.
+    const auto grab = centerOf(catalog, railOf(editor, first.id));
+    require(editor.beginMove(grab, {}).has_value(), "lift for history");
+    editor.updateMove({grab.x + 4.0, grab.z + 6.0});
+    require(editor.commitMove({}) == editor::MoveOutcome::Placed &&
+                !samePose(railOf(editor, first.id).pose, first.pose),
+            "rail moved");
+    require(editor.undo() == editor::HistoryStep::Edit &&
+                samePose(railOf(editor, first.id).pose, first.pose),
+            "undo puts the moved rail back");
+    require(editor.redo() == editor::HistoryStep::Edit &&
+                !samePose(railOf(editor, first.id).pose, first.pose),
+            "redo moves it again");
+
+    // Collage annulé ; le fantôme en main est abandonné par l'annulation.
+    editor.selectRails(std::array{first.id}, false);
+    require(editor.copySelection() && editor.beginPaste({-30.0, -30.0}) && editor.commitPaste() &&
+                editor.rails().size() == 3,
+            "paste placed");
+    require(editor.undo() == editor::HistoryStep::Edit && editor.rails().size() == 2 &&
+                !editor.pasting(),
+            "undo removes the pasted copy and drops the ghost");
+
+    // Remplacement du circuit entier : une étape à part, annulable.
+    const auto kept = editor.rails().size();
+    require(editor.replaceRails(railway::PlacedRailList{}) && editor.rails().empty(),
+            "circuit replaced by an empty board");
+    require(editor.undo() == editor::HistoryStep::Replacement && editor.rails().size() == kept,
+            "undo brings the replaced circuit back");
+    require(editor.redo() == editor::HistoryStep::Replacement && editor.rails().empty(),
+            "redo empties it again");
+
+    // Limite : seules les kHistoryLimit dernières étapes restent annulables.
+    editor::EditorController busy;
+    require(busy.load(catalog, {}), "busy load");
+    busy.selectPiece(0);
+    for (std::size_t index = 0; index < editor::kHistoryLimit + 5; ++index) {
+        const core::Vec3 point{-60.0 + 3.0 * static_cast<double>(index % 40), 0.0,
+                               -50.0 + 4.0 * static_cast<double>(index / 40)};
+        busy.updatePreview(point);
+        require(busy.previewAllowed() && busy.tap(point), "busy placement");
+    }
+    std::size_t undone = 0;
+    while (busy.undo() != editor::HistoryStep::None) {
+        ++undone;
+    }
+    require(undone == editor::kHistoryLimit && busy.rails().size() == 5,
+            "history bounded to its limit");
+}
+
 } // namespace
 
 /**
@@ -1108,8 +1209,9 @@ int main(int argc, char **argv) {
         checkPasteMagnet(catalog);
         checkPasteRefusals(catalog);
         checkPasteExclusivity(catalog);
+        checkHistory(catalog);
         std::cout << "Editor palette, preview, placement, selection, network, smart magnet, "
-                     "group moves and copy-paste: PASS\n";
+                     "group moves, copy-paste and undo history: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

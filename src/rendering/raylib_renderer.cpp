@@ -1175,6 +1175,29 @@ void drawBridgeIcon(Vector2 center, float size, Color color) {
 }
 
 /**
+ * @brief Dessine l'icône Annuler ou Rétablir : un arc en demi-cercle terminé par une pointe,
+ *        à gauche pour revenir en arrière, à droite pour aller de l'avant.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param forward Vrai pour Rétablir (pointe à droite), faux pour Annuler (pointe à gauche).
+ * @return Aucun (void).
+ */
+void drawHistoryIcon(Vector2 center, float size, Color color, bool forward) {
+    const Vector2 hub{center.x, center.y + 3.0F * size};
+    const float radius = 8.5F * size;
+    const float thickness = 2.6F * size;
+    // Demi-cercle supérieur (les angles de Raylib croissent vers le bas de l'écran).
+    DrawRing(hub, radius - thickness * 0.5F, radius + thickness * 0.5F, 180.0F, 360.0F, 24, color);
+    const float side = forward ? 1.0F : -1.0F;
+    // Pointe à l'extrémité choisie, tournée vers le bas ; l'autre bout reçoit un arrondi.
+    const Vector2 tip{hub.x + side * radius, hub.y};
+    fillTriangle({tip.x - 5.0F * size, tip.y - 0.5F * size},
+                 {tip.x + 5.0F * size, tip.y - 0.5F * size}, {tip.x, tip.y + 6.5F * size}, color);
+    DrawCircleV({hub.x - side * radius, hub.y}, thickness * 0.5F, color);
+}
+
+/**
  * @brief Dessine l'icône Coller : une planchette à pince portant une flèche vers le bas.
  * @param center Centre de l'icône.
  * @param size Échelle d'affichage de l'icône.
@@ -1249,6 +1272,12 @@ void drawTile(const tinytracks::ui::ToolbarTileView &tile, const Texture2D *thum
     if (tile.kind == ToolKind::Bridge) {
         drawBridgeIcon(middle, iconScale,
                        toColor(tile.enabled ? theme::kTextBrown : theme::kDisabled, alpha));
+        return;
+    }
+    if (tile.kind == ToolKind::Undo || tile.kind == ToolKind::Redo) {
+        drawHistoryIcon(middle, iconScale,
+                        toColor(tile.enabled ? theme::kTextBrown : theme::kDisabled, alpha),
+                        tile.kind == ToolKind::Redo);
         return;
     }
     if (tile.kind == ToolKind::Copy || tile.kind == ToolKind::Paste) {

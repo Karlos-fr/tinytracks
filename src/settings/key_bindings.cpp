@@ -142,12 +142,22 @@ constexpr std::array<ActionInfo, tinytracks::settings::kActionCount> kActionInfo
     {Action::TrainStop, "train_stop", "ui.options.action.train_stop"},
     {Action::Copy, "copy", "ui.options.action.copy"},
     {Action::Paste, "paste", "ui.options.action.paste"},
+    {Action::Undo, "undo", "ui.options.action.undo"},
+    {Action::Redo, "redo", "ui.options.action.redo"},
 }};
 
 /** @brief Actions dans l'ordre d'affichage, exposées par allActions. */
 constexpr std::array<Action, tinytracks::settings::kActionCount> kAllActions{
-    Action::Rotate,          Action::Remove,    Action::RecenterCamera, Action::TrainAccelerate,
-    Action::TrainDecelerate, Action::TrainStop, Action::Copy,           Action::Paste,
+    Action::Rotate,
+    Action::Remove,
+    Action::RecenterCamera,
+    Action::TrainAccelerate,
+    Action::TrainDecelerate,
+    Action::TrainStop,
+    Action::Copy,
+    Action::Paste,
+    Action::Undo,
+    Action::Redo,
 };
 
 /** @brief Préfixe stable du modificateur Ctrl dans une combinaison écrite. */
@@ -175,6 +185,8 @@ defaultTable() noexcept {
                                                           std::nullopt};
     table[static_cast<std::size_t>(Action::Copy)] = {KeyChord{Key::C, true}, std::nullopt};
     table[static_cast<std::size_t>(Action::Paste)] = {KeyChord{Key::V, true}, std::nullopt};
+    table[static_cast<std::size_t>(Action::Undo)] = {KeyChord{Key::Z, true}, std::nullopt};
+    table[static_cast<std::size_t>(Action::Redo)] = {KeyChord{Key::Y, true}, std::nullopt};
     return table;
 }
 

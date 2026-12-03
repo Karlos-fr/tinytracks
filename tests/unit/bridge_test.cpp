@@ -674,7 +674,7 @@ void checkDemoAndToolbar(const railway::RailCatalog &catalog) {
             "bridge tile laid out with the edit commands");
     require(ui::toolKind(ui::kBridgeTile) == ui::ToolKind::Bridge &&
                 ui::toolKind(ui::kCopyTile) == ui::ToolKind::Copy &&
-                ui::kToolTileCount == ui::kPieceTileCount + 5,
+                ui::kToolTileCount == ui::kPieceTileCount + 7,
             "bridge tile between Delete and Copy");
     ui::ToolbarContext context{};
     require(!ui::toolEnabled(ui::kBridgeTile, context), "bridge greyed without eligible rail");

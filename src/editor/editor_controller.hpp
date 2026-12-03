@@ -98,6 +98,25 @@ struct BridgeToggle {
     std::optional<railway::BridgeError> skippedReason;
 };
 
+/** @brief Nombre maximal d'étapes conservées par l'historique annuler / rétablir (P7.B). */
+inline constexpr std::size_t kHistoryLimit{100};
+
+/** @brief Nature d'une étape annulée ou rétablie. */
+enum class HistoryStep : std::uint8_t {
+    /** @brief Rien à annuler ou à rétablir : le circuit n'a pas changé. */
+    None,
+    /**
+     * @brief Édition ordinaire (pose, suppression, déplacement, collage, pont) : les identifiants
+     *        des pièces gardent leur sens, les états qui en dépendent restent valides.
+     */
+    Edit,
+    /**
+     * @brief Remplacement du circuit entier (vide, démonstration, chargement) : les identifiants
+     *        des deux circuits peuvent se recouvrir, les états qui en dépendent sont à oublier.
+     */
+    Replacement,
+};
+
 /**
  * @brief Possède le circuit en cours d'édition et applique les commandes du joueur.
  *
@@ -125,6 +144,43 @@ public:
      * @return Aucun (void).
      */
     void clear() noexcept;
+
+    /**
+     * @brief Remplace le circuit entier en gardant le catalogue, comme une étape annulable
+     *        (P7.B) : circuit vide, démonstration ou circuit chargé.
+     * @param rails Nouveau circuit, déjà validé.
+     * @return Vrai si son graphe est cohérent ; faux laisse le circuit précédent intact.
+     */
+    [[nodiscard]] bool replaceRails(railway::PlacedRailList rails);
+
+    /**
+     * @brief Annule la dernière modification du circuit, après avoir abandonné tout outil en
+     *        cours (déplacement, collage) et vidé la sélection.
+     * @param none Aucun paramètre.
+     * @return Nature de l'étape annulée, None s'il n'y en avait pas.
+     */
+    HistoryStep undo();
+
+    /**
+     * @brief Rétablit la dernière modification annulée.
+     * @param none Aucun paramètre.
+     * @return Nature de l'étape rétablie, None s'il n'y en avait pas.
+     */
+    HistoryStep redo();
+
+    /**
+     * @brief Indique si une modification peut être annulée.
+     * @param none Aucun paramètre.
+     * @return Vrai si l'historique n'est pas vide.
+     */
+    [[nodiscard]] bool canUndo() const noexcept;
+
+    /**
+     * @brief Indique si une modification annulée peut être rétablie.
+     * @param none Aucun paramètre.
+     * @return Vrai jusqu'à la prochaine modification nouvelle du circuit.
+     */
+    [[nodiscard]] bool canRedo() const noexcept;
 
     /**
      * @brief Active un type de la palette, abandonne la sélection courante et tout déplacement.
@@ -683,6 +739,37 @@ private:
     bool pasting_{};
     /** @brief Presse-papiers : pièces copiées, poses relatives au centre du groupe. */
     std::vector<railway::PlacedRail> clipboard_;
+
+    /** @brief Étape de l'historique : circuit tel qu'il était, et nature du changement. */
+    struct HistoryEntry {
+        /** @brief Rails avant (pile annuler) ou après (pile rétablir) la modification. */
+        railway::PlacedRailList rails;
+        /** @brief Vrai si la modification a remplacé le circuit entier. */
+        bool replacement{};
+    };
+
+    /**
+     * @brief Enregistre l'état précédent d'une modification réussie et oublie les étapes
+     *        annulées, qui ne peuvent plus être rétablies.
+     * @param before Rails avant la modification.
+     * @param replacement Vrai pour un remplacement du circuit entier.
+     * @return Aucun (void).
+     */
+    void remember(railway::PlacedRailList before, bool replacement);
+
+    /**
+     * @brief Passe d'une pile de l'historique à l'autre : l'étape du sommet de from devient le
+     *        circuit courant, le circuit courant est empilé dans to.
+     * @param from Pile dont le sommet est restauré.
+     * @param to Pile qui reçoit le circuit courant.
+     * @return Nature de l'étape, None si from est vide.
+     */
+    HistoryStep travel(std::vector<HistoryEntry> &from, std::vector<HistoryEntry> &to);
+
+    /** @brief Étapes annulables, la plus récente à la fin, au plus kHistoryLimit. */
+    std::vector<HistoryEntry> undo_;
+    /** @brief Étapes annulées qui peuvent être rétablies, la plus récente à la fin. */
+    std::vector<HistoryEntry> redo_;
 };
 
 } // namespace tinytracks::editor

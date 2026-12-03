@@ -52,6 +52,10 @@ struct RawInput {
     bool copy{};
     /** @brief Collage ponctuel du presse-papiers (Ctrl+V, Ctrl gauche ou droit). */
     bool paste{};
+    /** @brief Annulation ponctuelle de la dernière modification (Ctrl+Z par défaut). */
+    bool undo{};
+    /** @brief Rétablissement ponctuel de la dernière annulation (Ctrl+Y par défaut). */
+    bool redo{};
     /**
      * @brief Première touche appuyée à cette image avec l'état de Ctrl, réservées comprises,
      *        pour la navigation et la capture du menu Options ; absence si aucune.
@@ -101,6 +105,10 @@ struct InputActions {
     bool copy{};
     /** @brief Collage du presse-papiers demandé. */
     bool paste{};
+    /** @brief Annulation de la dernière modification du circuit demandée. */
+    bool undo{};
+    /** @brief Rétablissement de la dernière modification annulée demandé. */
+    bool redo{};
     /** @brief Première touche appuyée à cette image avec l'état de Ctrl, ou absence. */
     std::optional<settings::KeyChord> key;
 };
@@ -137,6 +145,8 @@ public:
         result.fine = raw.fine;
         result.copy = raw.copy;
         result.paste = raw.paste;
+        result.undo = raw.undo;
+        result.redo = raw.redo;
         result.key = raw.pressedKey;
         result.touch = touch || wasTouch;
         const core::Vec2 delta{raw.pointer.x - previous_.pointer.x,

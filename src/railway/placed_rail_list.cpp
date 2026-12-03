@@ -156,6 +156,22 @@ PlacedRailList::moveRails(std::span<const PlacedRail> moved) {
 }
 
 /**
+ * @brief Remplace les rails par ceux d'un instantané de l'historique, sans faire reculer le
+ *        prochain identifiant.
+ * @param snapshot Liste valide enregistrée plus tôt.
+ * @return Aucun (void).
+ */
+void PlacedRailList::restoreSnapshot(const PlacedRailList &snapshot) {
+    rails_ = snapshot.rails_;
+    // Zéro signale l'épuisement des identifiants : il l'emporte, sinon le plus grand des deux.
+    if (nextId_.value != 0 && snapshot.nextId_.value != 0) {
+        nextId_.value = std::max(nextId_.value, snapshot.nextId_.value);
+    } else {
+        nextId_.value = 0;
+    }
+}
+
+/**
  * @brief Pose ou retire atomiquement le drapeau « pont » d'un ensemble d'instances.
  * @param ids Instances concernées ; les doublons sont permis.
  * @param bridged Nouvel état du drapeau.

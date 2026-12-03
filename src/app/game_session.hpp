@@ -265,10 +265,11 @@ public:
             actions.pointer = kNowhere;
         }
         const bool hasSelection = !editor_.selection().empty();
-        const auto controls = toolbar_.update(
-            {editor_.activePiece(), hasSelection, hasSelection, !editor_.clipboard().empty(),
-             editor_.pasting(), hasSelection && editor_.bridgeAvailable(), hasSelection},
-            actions, viewport, seconds);
+        const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
+                                               !editor_.clipboard().empty(), editor_.pasting(),
+                                               hasSelection && editor_.bridgeAvailable(),
+                                               hasSelection, editor_.canUndo(), editor_.canRedo()},
+                                              actions, viewport, seconds);
         if (!modal) {
             if (actions.recenter) {
                 camera_.recenter();
@@ -675,13 +676,49 @@ private:
     replaceCircuit(railway::PlacedRailList rails,
                    std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
                    std::optional<simulation::Train> train) {
-        railway::RailCatalog catalog = editor_.catalog();
-        if (!editor_.load(std::move(catalog), std::move(rails))) {
+        // Étape annulable (P7.B) : Annuler retrouve le circuit remplacé.
+        if (!editor_.replaceRails(std::move(rails))) {
             return;
         }
         simulation_.restore(turnouts, std::move(train));
         clearWorldViews();
         ensureTrain();
+    }
+
+    /**
+     * @brief Annule ou rétablit une modification du circuit (P7.B) et fait rebondir les pièces
+     *        qui réapparaissent ou reprennent leur place.
+     *
+     * Après une étape ordinaire, aiguillages et train restent en place : les identifiants
+     * gardent leur sens (un train dont la voie disparaît est reposé automatiquement). Après un
+     * remplacement du circuit entier, la simulation repart comme au chargement d'un circuit.
+     * @param forward Vrai pour Rétablir, faux pour Annuler.
+     * @return Aucun (void).
+     */
+    void travelHistory(bool forward) {
+        const std::vector<railway::PlacedRail> before(editor_.rails().begin(),
+                                                      editor_.rails().end());
+        const auto step = forward ? editor_.redo() : editor_.undo();
+        if (step == editor::HistoryStep::None) {
+            return;
+        }
+        if (step == editor::HistoryStep::Replacement) {
+            simulation_.reset();
+            clearWorldViews();
+            ensureTrain();
+            return;
+        }
+        selected_.reset();
+        for (const auto &rail : editor_.rails()) {
+            const auto previous = std::ranges::find(before, rail.id, &railway::PlacedRail::id);
+            const bool unchanged =
+                previous != before.end() && previous->pose.x == rail.pose.x &&
+                previous->pose.z == rail.pose.z && previous->pose.heading == rail.pose.heading &&
+                previous->pose.altitude == rail.pose.altitude && previous->bridged == rail.bridged;
+            if (!unchanged) {
+                startPlacementPulse(rail.id, std::nullopt, false);
+            }
+        }
     }
 
     /**
@@ -864,6 +901,10 @@ private:
             return "ui.toolbar.copy";
         case ui::ToolKind::Paste:
             return "ui.toolbar.paste";
+        case ui::ToolKind::Undo:
+            return "ui.toolbar.undo";
+        case ui::ToolKind::Redo:
+            return "ui.toolbar.redo";
         }
         return {};
     }
@@ -888,6 +929,13 @@ private:
         if (controls.toggled && !toolbar_.isOpen()) {
             editor_.releasePiece();
             editor_.cancelPaste();
+        }
+        // Annuler et Rétablir passent avant les autres commandes de l'image : elles agissent sur
+        // le circuit tel que le joueur le voit.
+        if (controls.undo || actions.undo) {
+            travelHistory(false);
+        } else if (controls.redo || actions.redo) {
+            travelHistory(true);
         }
         applyClipboardControls(controls, actions, viewport);
         // Clic droit bref, E ou bouton Tourner : quart de tour ; avec Maj : 22,5 degrés. Sur un
@@ -2103,6 +2151,12 @@ private:
                 break;
             case ui::ToolKind::Paste:
                 action = settings::Action::Paste;
+                break;
+            case ui::ToolKind::Undo:
+                action = settings::Action::Undo;
+                break;
+            case ui::ToolKind::Redo:
+                action = settings::Action::Redo;
                 break;
             case ui::ToolKind::Bridge:
             case ui::ToolKind::Piece:

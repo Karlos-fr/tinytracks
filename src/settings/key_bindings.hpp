@@ -226,10 +226,14 @@ enum class Action : std::uint8_t {
     Copy,
     /** @brief Coller le presse-papiers (Ctrl+V par défaut). */
     Paste,
+    /** @brief Annuler la dernière modification du circuit (Ctrl+Z par défaut). */
+    Undo,
+    /** @brief Rétablir la dernière modification annulée (Ctrl+Y par défaut). */
+    Redo,
 };
 
 /** @brief Nombre d'actions réaffectables. */
-inline constexpr std::size_t kActionCount{static_cast<std::size_t>(Action::Paste) + 1};
+inline constexpr std::size_t kActionCount{static_cast<std::size_t>(Action::Redo) + 1};
 
 /** @brief Nombre d'emplacements par action : principal (0) et secondaire (1). */
 inline constexpr std::size_t kSlotsPerAction{2};

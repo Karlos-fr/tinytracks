@@ -1188,6 +1188,36 @@ void checkCircuitInSession(const char *catalogPath) {
     require(renderer.last.rails.size() == 80 &&
                 notice() == "Aucun circuit enregistré pour l\u2019instant.",
             "missing save reported, circuit kept");
+
+    // Annuler et Rétablir (P7.B) : Ctrl+Z revient au plateau vidé d'avant la démonstration,
+    // Ctrl+Y y retourne et le train est reposé ; la tuile Annuler fait de même.
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    require(!session.optionsOpen(), "menu closed before undoing");
+    const auto shortcut = [&](bool redo) {
+        raw.undo = !redo;
+        raw.redo = redo;
+        idleFrames(session, raw, 1);
+        raw.undo = false;
+        raw.redo = false;
+        idleFrames(session, raw, 2);
+    };
+    shortcut(false);
+    require(renderer.last.rails.empty() && renderer.last.rollingStock.empty(),
+            "ctrl+z undoes the demo reload");
+    shortcut(true);
+    require(renderer.last.rails.size() == 80 && !renderer.last.rollingStock.empty(),
+            "ctrl+y redoes it and the train is placed again");
+    const auto bar = renderer.last.toolbar.layout;
+    clickAt(session, raw, bar.buttonCenter);
+    idleFrames(session, raw, 30);
+    require(renderer.last.toolbar.tiles[ui::kUndoTile].enabled &&
+                !renderer.last.toolbar.tiles[ui::kRedoTile].enabled,
+            "undo tile enabled, redo tile greyed");
+    clickAt(session, raw, bar.tiles[ui::kUndoTile].center());
+    idleFrames(session, raw, 2);
+    require(renderer.last.rails.empty() && renderer.last.toolbar.tiles[ui::kRedoTile].enabled,
+            "undo tile undoes, redo becomes available");
 }
 
 } // namespace

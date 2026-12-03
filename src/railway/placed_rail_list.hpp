@@ -130,6 +130,15 @@ public:
      */
     [[nodiscard]] std::size_t size() const noexcept;
 
+    /**
+     * @brief Remplace les rails par ceux d'un instantané de l'historique (P7.B), sans jamais
+     *        faire reculer le prochain identifiant : un identifiant retiré par une annulation
+     *        n'est pas réattribué, ce qui protège les états indexés par instance.
+     * @param snapshot Liste valide enregistrée plus tôt.
+     * @return Aucun (void).
+     */
+    void restoreSnapshot(const PlacedRailList &snapshot);
+
 private:
     /** @brief Stockage linéaire unique des instances posées. */
     std::vector<PlacedRail> rails_;

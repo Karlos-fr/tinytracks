@@ -128,8 +128,12 @@ inline constexpr std::size_t kBridgeTile{kPieceTileCount + 2};
 inline constexpr std::size_t kCopyTile{kPieceTileCount + 3};
 /** @brief Index de la tuile « Coller ». */
 inline constexpr std::size_t kPasteTile{kPieceTileCount + 4};
+/** @brief Index de la tuile « Annuler » (P7.B), après Coller. */
+inline constexpr std::size_t kUndoTile{kPieceTileCount + 5};
+/** @brief Index de la tuile « Rétablir » (P7.B), dernière tuile. */
+inline constexpr std::size_t kRedoTile{kPieceTileCount + 6};
 /** @brief Nombre total de tuiles de la barre. */
-inline constexpr std::size_t kToolTileCount{kPieceTileCount + 5};
+inline constexpr std::size_t kToolTileCount{kPieceTileCount + 7};
 
 /** @brief Nature d'une tuile de la barre d'outils. */
 enum class ToolKind : std::uint8_t {
@@ -145,13 +149,17 @@ enum class ToolKind : std::uint8_t {
     Copy,
     /** @brief Collage du presse-papiers en fantôme sous le pointeur. */
     Paste,
+    /** @brief Annulation de la dernière modification du circuit. */
+    Undo,
+    /** @brief Rétablissement de la dernière modification annulée. */
+    Redo,
 };
 
 /**
  * @brief Donne la nature d'une tuile d'après sa position dans la barre.
  * @param tile Index de tuile, de 0 à kToolTileCount - 1.
  * @return Pièce pour les kPieceTileCount premières, puis Tourner, Supprimer, Pont / viaduc,
- *         Copier et Coller.
+ *         Copier, Coller, Annuler et Rétablir.
  */
 [[nodiscard]] constexpr ToolKind toolKind(std::size_t tile) noexcept {
     if (tile < kPieceTileCount) {
@@ -166,6 +174,10 @@ enum class ToolKind : std::uint8_t {
         return ToolKind::Bridge;
     case kCopyTile:
         return ToolKind::Copy;
+    case kUndoTile:
+        return ToolKind::Undo;
+    case kRedoTile:
+        return ToolKind::Redo;
     default:
         return ToolKind::Paste;
     }
@@ -248,6 +260,10 @@ struct ToolbarLayout {
     layout.tiles[kCopyTile] = {x, tileY, tile, tile};
     x += tile + gap;
     layout.tiles[kPasteTile] = {x, tileY, tile, tile};
+    x += tile + gap;
+    layout.tiles[kUndoTile] = {x, tileY, tile, tile};
+    x += tile + gap;
+    layout.tiles[kRedoTile] = {x, tileY, tile, tile};
     x += tile;
     layout.panel = {margin, margin, x + theme::kPanelEndPadding * scale - margin, height};
     return layout;
@@ -311,6 +327,10 @@ struct ToolbarContext {
      *        commande quand même, pour que le jeu explique doucement le refus (rampe, trop bas).
      */
     bool bridgeExplains{};
+    /** @brief Vrai si une modification du circuit peut être annulée. */
+    bool undoEnabled{};
+    /** @brief Vrai si une modification annulée peut être rétablie. */
+    bool redoEnabled{};
 };
 
 /**
@@ -331,6 +351,10 @@ struct ToolbarContext {
     case ToolKind::Paste:
         // Un collage en cours se repose en recliquant sur sa tuile.
         return context.pasteEnabled || context.pasteActive;
+    case ToolKind::Undo:
+        return context.undoEnabled;
+    case ToolKind::Redo:
+        return context.redoEnabled;
     case ToolKind::Piece:
     case ToolKind::Rotate:
         break;
@@ -354,6 +378,10 @@ struct ToolbarActions {
     bool copy{};
     /** @brief Collage demandé, ou fantôme à reposer si un collage est en cours. */
     bool paste{};
+    /** @brief Annulation demandée (jamais émise sans étape à annuler). */
+    bool undo{};
+    /** @brief Rétablissement demandé (jamais émis sans étape à rétablir). */
+    bool redo{};
     /**
      * @brief Commande pont ou viaduc demandée : avec un rail éligible, ou sur la tuile grisée
      *        d'une sélection inéligible (le refus est alors expliqué) ; jamais sans sélection.
@@ -856,6 +884,12 @@ private:
             break;
         case ToolKind::Paste:
             result.paste = toolEnabled(hit.tile, context);
+            break;
+        case ToolKind::Undo:
+            result.undo = context.undoEnabled;
+            break;
+        case ToolKind::Redo:
+            result.redo = context.redoEnabled;
             break;
         }
     }
