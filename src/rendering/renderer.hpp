@@ -123,6 +123,24 @@ struct TurnoutView {
     double leverY{};
 };
 
+/** @brief Ampoule de guirlande d'un décor (P8.A1), déjà positionnée et colorée pour l'image. */
+struct BulbView {
+    /** @brief Abscisse monde du centre de l'ampoule. */
+    float x{};
+    /** @brief Hauteur monde du centre de l'ampoule. */
+    float y{};
+    /** @brief Ordonnée au sol du centre de l'ampoule. */
+    float z{};
+    /** @brief Composante rouge de la lumière, de 0 à 255. */
+    std::uint8_t red{};
+    /** @brief Composante verte de la lumière, de 0 à 255. */
+    std::uint8_t green{};
+    /** @brief Composante bleue de la lumière, de 0 à 255. */
+    std::uint8_t blue{};
+    /** @brief Éclat du halo, de 0 (ampoule éteinte) à 1 (pleine lumière). */
+    float glow{};
+};
+
 /** @brief Données en lecture seule nécessaires à une image du socle. */
 struct RenderFrame {
     /** @brief Scène à présenter pour cette session. */
@@ -265,6 +283,8 @@ struct RenderFrame {
     std::span<const railway::BridgeDeck> liftedDecks;
     /** @brief Rails que la commande pont ou viaduc changerait, surlignés pendant son survol. */
     std::span<const core::InstanceId> bridgeHints;
+    /** @brief Ampoules des guirlandes des décors posés (sans celles d'un décor en main). */
+    std::span<const BulbView> bulbs;
 };
 
 /** @brief Interface minimale de dessin du socle, enrichie lors des phases de rendu. */

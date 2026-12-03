@@ -51,6 +51,7 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/core/project_info.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/bridges.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/catalog_showcase.cpp"
+    "${PROJECT_SOURCE_DIR}/src/railway/decor.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/demo_circuit.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/placed_rail_list.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/rail_editor.cpp"
@@ -67,7 +68,8 @@ add_library(tinytracks_core STATIC
     "${PROJECT_SOURCE_DIR}/src/ui/options_menu.cpp"
     "${PROJECT_SOURCE_DIR}/src/ui/speedometer.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/circuit_file.cpp"
-    "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp")
+    "${PROJECT_SOURCE_DIR}/src/world/circuit_store.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/garland.cpp")
 target_include_directories(tinytracks_core PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_core PUBLIC nlohmann_json::nlohmann_json)
 set_target_properties(tinytracks_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -265,6 +267,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_bridge_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_bridge_tests)
     add_test(NAME tinytracks_bridge_tests COMMAND tinytracks_bridge_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Sapin de Noël (P8.A1) : décor posable, ampoules, boîtier, effets et enregistrement.
+    add_executable(tinytracks_decor_tests "${PROJECT_SOURCE_DIR}/tests/unit/decor_test.cpp")
+    target_link_libraries(tinytracks_decor_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_decor_tests)
+    add_test(NAME tinytracks_decor_tests COMMAND tinytracks_decor_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Fichier de circuit (P7.A) : écriture, lecture stricte, refus typés et restauration.

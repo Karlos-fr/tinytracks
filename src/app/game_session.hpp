@@ -11,6 +11,7 @@
 #include "editor/editor_controller.hpp"
 #include "i18n/catalog_data.hpp"
 #include "platform/common/host_services.hpp"
+#include "railway/decor.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/turnout_board.hpp"
 #include "rendering/renderer.hpp"
@@ -26,12 +27,14 @@
 #include "world/circuit_file.hpp"
 #include "world/circuit_store.hpp"
 #include "world/flat_board.hpp"
+#include "world/garland.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -69,6 +72,7 @@ inline constexpr std::array<std::string_view, ui::kPaletteSize> kPaletteBadgeKey
     "ui.toolbar.badge.r88",
     "ui.toolbar.badge.r104",
     "ui.toolbar.badge.r120",
+    "",
     "",
     "",
     ""};
@@ -162,6 +166,7 @@ public:
         startSettings();
         circuitStore_ = world::CircuitStore{services_.storage.get()};
         pendingCircuit_.reset();
+        garlands_.clear();
         camera_ = {};
         editor_.clear();
         if (scene_ == rendering::SceneKind::Board) {
@@ -595,13 +600,13 @@ private:
             serviceCircuit();
             break;
         case ui::CircuitCommand::Empty:
-            replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt);
+            replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt, {});
             options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitEmptied);
             break;
         case ui::CircuitCommand::Demo: {
             auto demo = demoRails(editor_.catalog());
             if (demo) {
-                replaceCircuit(std::move(*demo), {}, std::nullopt);
+                replaceCircuit(std::move(*demo), {}, std::nullopt, {});
                 options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitDemo);
             }
             break;
@@ -620,10 +625,10 @@ private:
         if (pendingCircuit_ && !circuitStore_.busy() && !settingsStore_.busy()) {
             const auto command = *std::exchange(pendingCircuit_, std::nullopt);
             const bool saving = command == ui::CircuitCommand::Save;
-            const auto accepted =
-                saving ? circuitStore_.requestSave(world::captureCircuit(
-                             editor_.railList(), simulation_.turnouts(), simulation_.train()))
-                       : circuitStore_.requestLoad();
+            const auto accepted = saving ? circuitStore_.requestSave(world::captureCircuit(
+                                               editor_.railList(), simulation_.turnouts(),
+                                               simulation_.train(), garlandList()))
+                                         : circuitStore_.requestLoad();
             if (!accepted) {
                 options_.showCircuitNotice(saving ? ui::OptionsNoticeKind::CircuitSaveFailed
                                                   : ui::OptionsNoticeKind::CircuitLoadFailed);
@@ -647,7 +652,7 @@ private:
                 return;
             }
             replaceCircuit(std::move(restored->rails), restored->turnouts,
-                           std::move(restored->train));
+                           std::move(restored->train), restored->garlands);
             options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitLoaded);
             return;
         }
@@ -670,19 +675,96 @@ private:
      * @param rails Rails du nouveau circuit.
      * @param turnouts Positions des aiguillages hors voie directe.
      * @param train Train à l'arrêt, ou absence.
+     * @param garlands Effets des guirlandes des décors, par instance du nouveau circuit.
      * @return Aucun (void).
      */
     void
     replaceCircuit(railway::PlacedRailList rails,
                    std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
-                   std::optional<simulation::Train> train) {
+                   std::optional<simulation::Train> train,
+                   std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands) {
         // Étape annulable (P7.B) : Annuler retrouve le circuit remplacé.
         if (!editor_.replaceRails(std::move(rails))) {
             return;
         }
         simulation_.restore(turnouts, std::move(train));
+        garlands_.clear();
+        for (const auto &[decor, mode] : garlands) {
+            garlands_[decor.value] = mode;
+        }
         clearWorldViews();
         ensureTrain();
+    }
+
+    /**
+     * @brief Liste les effets de guirlande hors du mode automatique, pour l'enregistrement.
+     * @param none Aucun paramètre.
+     * @return Paires (décor, effet), dans l'ordre des identifiants.
+     */
+    [[nodiscard]] std::vector<std::pair<core::InstanceId, world::GarlandMode>> garlandList() const {
+        std::vector<std::pair<core::InstanceId, world::GarlandMode>> list;
+        for (const auto &[id, mode] : garlands_) {
+            if (mode != world::GarlandMode::Auto) {
+                list.emplace_back(core::InstanceId{id}, mode);
+            }
+        }
+        return list;
+    }
+
+    /**
+     * @brief Passe la guirlande d'un décor à l'effet suivant, comme le bouton d'une vraie
+     *        guirlande : le sapin rebondit et un message nomme le nouvel effet.
+     * @param decor Décor dont le boîtier a été cliqué.
+     * @return Aucun (void).
+     */
+    void cycleGarland(core::InstanceId decor) {
+        auto &mode = garlands_[decor.value];
+        mode = world::nextGarlandMode(mode);
+        startPlacementPulse(decor, std::nullopt, false);
+        showToast(world::garlandModeLabelKey(mode));
+    }
+
+    /**
+     * @brief Calcule les ampoules de toutes les guirlandes pour l'image : position monde selon la
+     *        pose de chaque décor, couleur selon son effet et le temps d'animation.
+     *
+     * Un décor en main (déplacement) n'est pas éclairé ; les effets des décors retirés sont
+     * oubliés.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void updateBulbViews() {
+        bulbViews_.clear();
+        std::erase_if(garlands_, [this](const auto &entry) {
+            return editor_.railList().find(core::InstanceId{entry.first}) == nullptr;
+        });
+        for (const auto &rail : editor_.rails()) {
+            const auto piece = std::ranges::find(editor_.catalog().pieces, rail.type.value,
+                                                 &railway::CatalogPiece::id);
+            if (piece == editor_.catalog().pieces.end() || piece->bulbs.empty() ||
+                std::ranges::any_of(lifted_, [&rail](const rendering::LiftedRail &lifted) {
+                    return lifted.rail.id == rail.id;
+                })) {
+                continue;
+            }
+            const auto found = garlands_.find(rail.id.value);
+            const auto mode = found == garlands_.end() ? world::GarlandMode::Auto : found->second;
+            const auto positions = railway::decorBulbPositions(*piece, rail.pose);
+            for (std::size_t index = 0; index < positions.size(); ++index) {
+                const auto color = world::garlandColor(mode, index, positions.size(),
+                                                       animationSeconds_, rail.id.value);
+                // Verre teinté même éteint, pleine couleur allumée.
+                const double level = 0.25 + 0.75 * color.intensity;
+                const auto channel = [level](double value) {
+                    return static_cast<std::uint8_t>(std::clamp(value * level, 0.0, 1.0) * 255.0);
+                };
+                bulbViews_.push_back({static_cast<float>(positions[index].x),
+                                      static_cast<float>(positions[index].y),
+                                      static_cast<float>(positions[index].z), channel(color.red),
+                                      channel(color.green), channel(color.blue),
+                                      static_cast<float>(color.intensity)});
+            }
+        }
     }
 
     /**
@@ -704,6 +786,7 @@ private:
         }
         if (step == editor::HistoryStep::Replacement) {
             simulation_.reset();
+            garlands_.clear();
             clearWorldViews();
             ensureTrain();
             return;
@@ -1283,7 +1366,17 @@ private:
     bool toggleLeverAt(core::Vec2 pointer, core::Viewport viewport) {
         const auto lever = leverUnder(pointer, viewport);
         if (!lever) {
-            return false;
+            // Boîtier de guirlande d'un décor : le clic change l'effet au lieu de sélectionner.
+            const auto ray = camera_.pickRay(pointer, viewport);
+            const auto decor =
+                ray ? railway::decorSwitchAlong(editor_.catalog(), editor_.railList(), *ray,
+                                                railway::kDecorSwitchPickRadius)
+                    : std::nullopt;
+            if (!decor) {
+                return false;
+            }
+            cycleGarland(*decor);
+            return true;
         }
         const auto switched = simulation_.toggleTurnout(*lever, editor_.catalog(),
                                                         editor_.railList(), editor_.network());
@@ -1953,6 +2046,7 @@ private:
      */
     void draw(double interpolation) {
         updateTrainView();
+        updateBulbViews();
         updateSupportViews();
         const auto &view = toolbar_.view();
         updateTooltipText(view);
@@ -2015,7 +2109,8 @@ private:
                             ? std::span<const railway::BridgeAbutment>(visibleAbutments_)
                             : std::span<const railway::BridgeAbutment>(editor_.bridges().abutments),
                         liftDecks_,
-                        bridgeHints_});
+                        bridgeHints_,
+                        bulbViews_});
     }
 
     /**
@@ -2301,6 +2396,10 @@ private:
     world::CircuitStore circuitStore_{nullptr};
     /** @brief Enregistrement ou chargement demandé, lancé dès que le stockage est libre. */
     std::optional<ui::CircuitCommand> pendingCircuit_;
+    /** @brief Effet de la guirlande de chaque décor, par identifiant ; absent = automatique. */
+    std::map<std::uint64_t, world::GarlandMode> garlands_;
+    /** @brief Ampoules des guirlandes de l'image, transmises au renderer. */
+    std::vector<rendering::BulbView> bulbViews_;
     /** @brief Vrai si des réglages modifiés attendent d'être écrits. */
     bool settingsDirty_{};
     /** @brief Réglages de rendu transmis en dernier au renderer, ou absence. */

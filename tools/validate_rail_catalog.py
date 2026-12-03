@@ -8,7 +8,11 @@ import math
 import re
 from pathlib import Path
 
-IDENT = re.compile(r"^rail\.[a-z][a-z0-9_]*$")
+IDENT = re.compile(r"^(rail|decor)\.[a-z][a-z0-9_]*$")
+MAX_BULBS = 128
+"""Nombre maximal d'ampoules d'un décor lumineux."""
+MAX_DECOR_HEIGHT = 8
+"""Hauteur maximale d'un décor, en unités."""
 PATH = re.compile(r"^assets/(models|thumbnails)/[a-z0-9_\-]+\.(glb|png)$")
 MOBILE = {"blade_direct", "blade_diverging", "throwbar", "lever"}
 # Relief (P6.C) : altitudes en plaques de 0,05 unité, un étage de 40 plaques au plus par pièce,
@@ -102,7 +106,9 @@ def validate(data):
         require(type(name) is str and IDENT.fullmatch(name) and name not in seen, "ID absent ou dupliqué")
         seen.add(name)
         family = piece.get("family")
-        require(family in ("straight", "curve", "turnout", "crossing"), f"{name} : famille invalide")
+        require(family in ("straight", "curve", "turnout", "crossing", "decor"),
+                f"{name} : famille invalide")
+        require(name.startswith("decor.") == (family == "decor"), f"{name} : préfixe de famille")
         require(piece.get("name_key") == name, f"{name} : clé de traduction incohérente")
         require(point(piece.get("pivot"), name) == [0, 0], f"{name} : pivot non pris en charge")
         for field, ext in (("model", ".glb"), ("thumbnail", ".png")):
@@ -123,6 +129,10 @@ def validate(data):
         require(type(outline) is list and 3 <= len(outline) <= 64, f"{name} : empreinte invalide")
         for vertex in outline:
             point(vertex, name)
+        if family == "decor":
+            validate_decor(piece, name)
+            continue
+        require("lights" not in piece, f"{name} : lumières réservées aux décors")
         ports = piece.get("ports")
         port_count = {"turnout": 3, "crossing": 4}.get(family, 2)
         require(type(ports) is list and len(ports) == port_count, f"{name} : nombre de ports")
@@ -231,6 +241,27 @@ def validate(data):
                 (family == "turnout" and set(nodes or []) == MOBILE and len(nodes) == 4),
                 f"{name} : nœuds mobiles invalides")
     return len(pieces)
+
+
+def validate_decor(piece, name):
+    """Contrôle un décor : ni port ni route ni état, hauteur, ampoules et boîtier de guirlande."""
+    for field in ("ports", "routes", "mobile_nodes"):
+        require(piece.get(field) == [], f"{name} : {field} interdits pour un décor")
+    require("states" not in piece and "initial_state" not in piece, f"{name} : états interdits")
+    geometry = piece.get("geometry")
+    require(type(geometry) is dict and set(geometry) == {"height"} and
+            type(geometry["height"]) in (int, float) and
+            0 < geometry["height"] <= MAX_DECOR_HEIGHT, f"{name} : hauteur de décor invalide")
+    lights = piece.get("lights")
+    require(type(lights) is dict and set(lights) == {"bulbs", "switch"}, f"{name} : lumières invalides")
+    bulbs = lights["bulbs"]
+    require(type(bulbs) is list and 1 <= len(bulbs) <= MAX_BULBS, f"{name} : ampoules invalides")
+    for bulb in bulbs:
+        require(type(bulb) is list and len(bulb) == 3 and
+                all(type(v) in (int, float) and math.isfinite(v) for v in bulb) and
+                abs(bulb[0]) <= 64 and abs(bulb[2]) <= 64 and 0 <= bulb[1] <= geometry["height"],
+                f"{name} : ampoule hors du décor")
+    point(lights["switch"], name)
 
 
 def main():

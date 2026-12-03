@@ -139,9 +139,30 @@ struct CatalogPiece {
     /**
      * @brief Centre local du boîtier de manœuvre d'un aiguillage, au sol ; origine pour une
      *        pièce fixe. Dérivé de geometry.hand et geometry.toe comme dans animate_turnout.py.
+     *        Pour un décor lumineux, centre du boîtier de guirlande (lights.switch).
      */
     RailPoint lever;
+    /**
+     * @brief Ampoules d'un décor lumineux (famille decor) : positions locales (X, Y, Z) en
+     *        unités, Y vers le haut depuis le sol, dans l'ordre de la guirlande ; vide sinon.
+     */
+    std::vector<std::array<double, 3>> bulbs;
 };
+
+/** @brief Nombre maximal d'ampoules d'un décor lumineux. */
+inline constexpr std::size_t kMaxDecorBulbs{128};
+/** @brief Hauteur maximale d'un décor, en unités. */
+inline constexpr double kMaxDecorHeight{8.0};
+
+/**
+ * @brief Indique si une pièce du catalogue est un décor : sans port ni route, posée et éditée
+ *        comme un rail mais jamais parcourue par un train.
+ * @param piece Définition validée.
+ * @return Vrai pour la famille decor.
+ */
+[[nodiscard]] inline bool isDecor(const CatalogPiece &piece) noexcept {
+    return piece.family == "decor";
+}
 
 /** @brief Ensemble de pièces valides chargées depuis le JSON. */
 struct RailCatalog {
@@ -408,8 +429,11 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
         }
         const bool turnout = piece.family == "turnout";
         const bool crossing = piece.family == "crossing";
+        const bool decor = piece.family == "decor";
         if (piece.id.empty() || piece.nameKey != piece.id ||
-            (piece.family != "straight" && piece.family != "curve" && !turnout && !crossing) ||
+            (piece.family != "straight" && piece.family != "curve" && !turnout && !crossing &&
+             !decor) ||
+            piece.id.starts_with("decor.") != decor ||
             !validCatalogPath(piece.modelPath, CatalogAssetKind::Model) ||
             !validCatalogPath(piece.thumbnailPath, CatalogAssetKind::Thumbnail) ||
             (piece.family == "turnout" &&
@@ -424,6 +448,61 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
             if (other.id == piece.id) {
                 fail("Duplicate piece id");
             }
+        }
+        const auto readFootprint = [&]() {
+            const auto &rawFootprint = source.at("footprint");
+            if (!rawFootprint.is_array() || rawFootprint.size() < 3 || rawFootprint.size() > 64) {
+                fail("Invalid footprint");
+            }
+            for (const auto &coords : rawFootprint) {
+                if (!coords.is_array() || coords.size() != 2) {
+                    fail("Invalid footprint vertex");
+                }
+                RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
+                if (!bounded(point, kLocalLimit)) {
+                    fail("Invalid footprint coordinate");
+                }
+                piece.footprint.push_back(point);
+            }
+        };
+        if (decor) {
+            // Décor : ni port ni route ni état ; une hauteur, des ampoules et un boîtier.
+            if (!source.at("ports").empty() || !source.at("routes").empty() ||
+                !source.at("mobile_nodes").empty() || source.contains("states") ||
+                source.contains("initial_state")) {
+                fail("Decor with ports, routes or states");
+            }
+            readFootprint();
+            const double height = source.at("geometry").at("height").get<double>();
+            const auto &lights = source.at("lights");
+            const auto &rawBulbs = lights.at("bulbs");
+            const auto &rawSwitch = lights.at("switch");
+            if (!std::isfinite(height) || height <= 0.0 || height > kMaxDecorHeight ||
+                !rawBulbs.is_array() || rawBulbs.empty() || rawBulbs.size() > kMaxDecorBulbs ||
+                !rawSwitch.is_array() || rawSwitch.size() != 2) {
+                fail("Invalid decor geometry or lights");
+            }
+            for (const auto &raw : rawBulbs) {
+                if (!raw.is_array() || raw.size() != 3) {
+                    fail("Invalid bulb");
+                }
+                const std::array<double, 3> bulb{raw.at(0).get<double>(), raw.at(1).get<double>(),
+                                                 raw.at(2).get<double>()};
+                if (!bounded({bulb[0], bulb[2]}, kLocalLimit) || !std::isfinite(bulb[1]) ||
+                    bulb[1] < 0.0 || bulb[1] > height) {
+                    fail("Invalid bulb");
+                }
+                piece.bulbs.push_back(bulb);
+            }
+            piece.lever = {rawSwitch.at(0).get<double>(), rawSwitch.at(1).get<double>()};
+            if (!bounded(piece.lever, kLocalLimit)) {
+                fail("Invalid decor switch");
+            }
+            catalog.pieces.push_back(std::move(piece));
+            continue;
+        }
+        if (source.contains("lights")) {
+            fail("Lights are reserved to decors");
         }
         const auto &rawPorts = source.at("ports");
         const std::size_t portCount = turnout ? 3U : (crossing ? 4U : 2U);
@@ -463,20 +542,7 @@ inline void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) 
             })) {
             fail("Sloped turnout or crossing");
         }
-        const auto &rawFootprint = source.at("footprint");
-        if (!rawFootprint.is_array() || rawFootprint.size() < 3 || rawFootprint.size() > 64) {
-            fail("Invalid footprint");
-        }
-        for (const auto &coords : rawFootprint) {
-            if (!coords.is_array() || coords.size() != 2) {
-                fail("Invalid footprint vertex");
-            }
-            RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
-            if (!bounded(point, kLocalLimit)) {
-                fail("Invalid footprint coordinate");
-            }
-            piece.footprint.push_back(point);
-        }
+        readFootprint();
         if (source.contains("states")) {
             piece.states = source.at("states").get<std::vector<std::string>>();
         }

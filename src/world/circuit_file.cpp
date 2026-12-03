@@ -56,6 +56,12 @@ constexpr std::string_view kDistanceField{"distance"};
 constexpr std::string_view kWagonsField{"wagons"};
 /** @brief Routes couvertes par le train. */
 constexpr std::string_view kHeldField{"held_routes"};
+/** @brief Propriété facultative des effets de guirlande. */
+constexpr std::string_view kGarlandsField{"garlands"};
+/** @brief Référence à un décor du fichier. */
+constexpr std::string_view kDecorField{"decor"};
+/** @brief Effet de guirlande. */
+constexpr std::string_view kModeField{"mode"};
 /** @brief Plus grand indice de route accepté, bien au-delà des pièces du catalogue. */
 constexpr std::size_t kMaxRouteIndex{64};
 
@@ -340,6 +346,16 @@ std::string serializeCircuit(const CircuitFile &file) {
         entry[std::string(kHeldField)] = std::move(held);
         document[std::string(kTrainField)] = std::move(entry);
     }
+    if (!file.garlands.empty()) {
+        nlohmann::ordered_json garlands = nlohmann::ordered_json::array();
+        for (const auto &garland : file.garlands) {
+            nlohmann::ordered_json entry;
+            entry[std::string(kDecorField)] = idText(garland.decor);
+            entry[std::string(kModeField)] = std::string(garlandModeName(garland.mode));
+            garlands.push_back(std::move(entry));
+        }
+        document[std::string(kGarlandsField)] = std::move(garlands);
+    }
     return document.dump(4) + "\n";
 }
 
@@ -392,7 +408,7 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
         return fail(CircuitErrorCode::UnsupportedVersion, kVersionField);
     }
     constexpr std::array<std::string_view, 3> kRequired{kVersionField, kRailsField, kTurnoutsField};
-    constexpr std::array<std::string_view, 1> kOptional{kTrainField};
+    constexpr std::array<std::string_view, 2> kOptional{kTrainField, kGarlandsField};
     if (auto checked = checkFields(document, "document", kRequired, kOptional); !checked) {
         return std::unexpected(checked.error());
     }
@@ -461,19 +477,56 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
         }
         file.train = std::move(*saved);
     }
+    if (const auto garlands = document.find(kGarlandsField); garlands != document.end()) {
+        if (!garlands->is_array()) {
+            return fail(CircuitErrorCode::WrongType, kGarlandsField);
+        }
+        if (garlands->size() > rails.size()) {
+            return fail(CircuitErrorCode::OutOfRange, kGarlandsField);
+        }
+        std::set<std::uint64_t> decorated;
+        constexpr std::array<std::string_view, 2> kGarlandFields{kDecorField, kModeField};
+        for (const auto &node : *garlands) {
+            if (auto checked = checkFields(node, kGarlandsField, kGarlandFields, {}); !checked) {
+                return std::unexpected(checked.error());
+            }
+            const auto decor = readId(node[kDecorField], kDecorField);
+            if (!decor) {
+                return std::unexpected(decor.error());
+            }
+            if (!ids.contains(*decor)) {
+                return fail(CircuitErrorCode::MissingReference, kDecorField);
+            }
+            if (!decorated.insert(*decor).second) {
+                return fail(CircuitErrorCode::DuplicateId, kDecorField);
+            }
+            if (!node[kModeField].is_string()) {
+                return fail(CircuitErrorCode::WrongType, kModeField);
+            }
+            const auto mode = parseGarlandMode(node[kModeField].get_ref<const std::string &>());
+            if (!mode) {
+                return fail(CircuitErrorCode::OutOfRange, kModeField);
+            }
+            file.garlands.push_back({*decor, *mode});
+        }
+    }
     return file;
 }
 
 /**
- * @brief Capture l'état du jeu à enregistrer : rails, aiguillages hors voie directe et train.
+ * @brief Capture l'état du jeu à enregistrer : rails, aiguillages hors voie directe, train et
+ *        effets des guirlandes.
  * @param rails Rails posés.
  * @param turnouts Positions commandées des aiguillages (une transition compte pour sa cible).
  * @param train Train, ou absence ; il est enregistré à l'arrêt.
+ * @param garlands Effets des guirlandes par décor ; seuls ceux hors du mode automatique et dont
+ *        le décor est posé sont enregistrés.
  * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
  */
 CircuitFile captureCircuit(const railway::PlacedRailList &rails,
                            const railway::TurnoutBoard &turnouts,
-                           const std::optional<simulation::Train> &train) {
+                           const std::optional<simulation::Train> &train,
+                           std::span<const std::pair<core::InstanceId, GarlandMode>> garlands) {
     CircuitFile file;
     file.rails.reserve(rails.size());
     for (const auto &rail : rails.rails()) {
@@ -494,6 +547,11 @@ CircuitFile captureCircuit(const railway::PlacedRailList &rails,
             saved.held.push_back({route.rail.value, route.route});
         }
         file.train = std::move(saved);
+    }
+    for (const auto &[decor, mode] : garlands) {
+        if (mode != GarlandMode::Auto && rails.find(decor) != nullptr) {
+            file.garlands.push_back({decor.value, mode});
+        }
     }
     return file;
 }
@@ -544,6 +602,16 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
         }
         restored.turnouts.emplace_back(id, turnout.position);
         board.restore(id, turnout.position);
+    }
+    for (const auto &garland : file.garlands) {
+        const auto id = ids.at(garland.decor);
+        const auto *rail = restored.rails.find(id);
+        const auto piece =
+            std::ranges::find(catalog.pieces, rail->type.value, &railway::CatalogPiece::id);
+        if (!railway::isDecor(*piece) || piece->bulbs.empty()) {
+            return fail(CircuitErrorCode::NotADecor, idText(garland.decor));
+        }
+        restored.garlands.emplace_back(id, garland.mode);
     }
     const auto network = railway::buildRailNetwork(catalog, restored.rails);
     if (!network) {

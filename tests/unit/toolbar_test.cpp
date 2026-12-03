@@ -38,10 +38,10 @@ bool near(double actual, double expected, double tolerance = 1e-9) {
 }
 
 /**
- * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les treize
- *        tuiles (968 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 1 %.
+ * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les quatorze
+ *        tuiles (1 034 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 7 %.
  */
-constexpr tinytracks::core::Viewport kViewport{1024.0, 600.0};
+constexpr tinytracks::core::Viewport kViewport{1100.0, 600.0};
 
 /** @brief Banc d'essai pilotant la barre avec des entrées brutes, comme la session. */
 class Bench {
@@ -170,16 +170,16 @@ void checkLayout() {
             "tile kinds in bar order");
     const auto tall = makeToolbarLayout({1920.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
-    // Fenêtre basse, assez large pour les treize tuiles à l'échelle minimale (968 × 0,75 = 726).
-    const auto small = makeToolbarLayout({760.0, 400.0});
+    // Fenêtre basse, assez large pour les quatorze tuiles à l'échelle minimale (1 034 × 0,75 = 776).
+    const auto small = makeToolbarLayout({800.0, 400.0});
     require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
     const auto narrow = makeToolbarLayout({400.0, 600.0});
     require(narrow.visible && narrow.scale < 1.0 &&
                 narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
             "narrow window shrinks the bar to fit");
-    // Juste assez large à l'échelle 1 : la barre de treize tuiles tient au pixel près.
+    // Juste assez large à l'échelle 1 : la barre de quatorze tuiles tient au pixel près.
     const auto snug = makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin, 600.0});
-    require(near(snug.scale, 1.0, 1e-9), "thirteen tiles fit exactly in their needed width");
+    require(near(snug.scale, 1.0, 1e-9), "fourteen tiles fit exactly in their needed width");
     const auto tight =
         makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin - 50.0, 600.0});
     require(tight.scale < 1.0 && tight.panel.x + tight.panel.width <=

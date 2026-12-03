@@ -55,7 +55,13 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 12, "expected twelve kit pieces");
+        require(catalog.pieces.size() == 13, "expected thirteen kit pieces");
+        // Sapin de Noël (P8.A1) : décor sans port ni route, ampoules et boîtier de guirlande.
+        const auto &tree = catalog.pieces[12];
+        require(tree.id == "decor.xmas_tree" && tinytracks::railway::isDecor(tree) &&
+                    tree.ports.empty() && tree.routes.empty() && tree.bulbs.size() == 40 &&
+                    tree.lever.x > 0.0 && !tinytracks::railway::isDecor(catalog.pieces[0]),
+                "christmas tree decor contract");
         require(catalog.gauge == 625 && catalog.sleeperWidth == 1.0, "wrong dimensions");
         for (const std::size_t index : {2U, 3U}) {
             const auto &turnout = catalog.pieces[index];

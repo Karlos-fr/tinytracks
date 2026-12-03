@@ -870,6 +870,41 @@ void drawRollingStock(const tinytracks::rendering::RenderFrame &frame,
 }
 
 /**
+ * @brief Dessine les ampoules des guirlandes : une petite sphère colorée non éclairée, puis un
+ *        halo additif dont l'éclat suit l'intensité de l'ampoule.
+ *
+ * Le halo n'écrit pas dans le tampon de profondeur : il ne masque ni les autres halos ni les
+ * pièces dessinées après lui.
+ * @param frame Image contenant les ampoules.
+ * @return Aucun (void).
+ */
+void drawGarlandBulbs(const tinytracks::rendering::RenderFrame &frame) {
+    if (frame.bulbs.empty()) {
+        return;
+    }
+    constexpr float kBulbRadius = 0.045F;
+    constexpr float kGlowRadius = 0.11F;
+    for (const auto &bulb : frame.bulbs) {
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, kBulbRadius, 6, 8,
+                     Color{bulb.red, bulb.green, bulb.blue, 255});
+    }
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    BeginBlendMode(BLEND_ADDITIVE);
+    for (const auto &bulb : frame.bulbs) {
+        const auto alpha = static_cast<unsigned char>(std::clamp(bulb.glow, 0.0F, 1.0F) * 150.0F);
+        if (alpha == 0) {
+            continue;
+        }
+        DrawSphereEx({bulb.x, bulb.y, bulb.z}, kGlowRadius, 5, 8,
+                     Color{bulb.red, bulb.green, bulb.blue, alpha});
+    }
+    EndBlendMode();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
  * @brief Calcule les ombres de contact des caisses les plus proches de la cible de la caméra.
  * @param frame Image contenant le matériel roulant.
  * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
@@ -984,6 +1019,9 @@ void drawWorldContent(const tinytracks::rendering::RenderFrame &frame, const Mod
             drawPlacementCues(frame);
         }
         drawRollingStock(frame, models, painter);
+        if (!shadowPass) {
+            drawGarlandBulbs(frame);
+        }
     } else {
         if (!shadowPass) {
             if (lit) {

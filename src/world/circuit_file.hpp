@@ -16,7 +16,10 @@
  * - `train` (facultatif) : le train à l'arrêt, objet `rail`, `route` (indice de route de la
  *   pièce), `direction` (`forward` ou `reverse`), `distance` (unités depuis le début de la route
  *   dans ce sens), `wagons` (0 à simulation::kMaxWagons) et `held_routes` (routes couvertes par
- *   le train, objets `rail` et `route`, qui gardent sa branche sur un aiguillage pris en talon).
+ *   le train, objets `rail` et `route`, qui gardent sa branche sur un aiguillage pris en talon) ;
+ * - `garlands` (facultatif, P8.A1) : effets des guirlandes des décors lumineux hors du mode
+ *   automatique, objets `decor` (chaîne décimale d'un décor du fichier) et `mode` (rainbow,
+ *   chase, twinkle, breathe, alternate ou auto).
  *
  * Les identifiants du fichier ne servent qu'à relier ses éléments entre eux : la restauration
  * repose les rails dans l'ordre du fichier et leur attribue de nouveaux identifiants.
@@ -29,11 +32,13 @@
 #include "railway/route_geometry.hpp"
 #include "railway/turnout_board.hpp"
 #include "simulation/train.hpp"
+#include "world/garland.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -99,6 +104,14 @@ struct SavedTrain {
     std::vector<SavedRoute> held;
 };
 
+/** @brief Effet de la guirlande d'un décor lumineux, dans le fichier. */
+struct SavedGarland {
+    /** @brief Identifiant, dans le fichier, du décor. */
+    std::uint64_t decor{};
+    /** @brief Effet choisi par le joueur. */
+    GarlandMode mode{GarlandMode::Auto};
+};
+
 /** @brief Contenu d'un fichier de circuit, sans référence au moteur ni au rendu. */
 struct CircuitFile {
     /** @brief Rails, dans l'ordre de pose. */
@@ -107,6 +120,8 @@ struct CircuitFile {
     std::vector<SavedTurnout> turnouts;
     /** @brief Train à l'arrêt, ou absence. */
     std::optional<SavedTrain> train;
+    /** @brief Effets des guirlandes hors du mode automatique. */
+    std::vector<SavedGarland> garlands;
 };
 
 /** @brief Motifs de refus d'un fichier de circuit. */
@@ -141,6 +156,8 @@ enum class CircuitErrorCode : std::uint8_t {
     NotATurnout,
     /** @brief Train hors de la voie ou qui ne tient pas sur la voie. */
     InvalidTrain,
+    /** @brief Effet de guirlande sur une pièce qui n'est pas un décor lumineux. */
+    NotADecor,
     /** @brief Raccords du circuit incohérents. */
     InvalidNetwork,
 };
@@ -168,15 +185,20 @@ struct CircuitError {
 [[nodiscard]] std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text);
 
 /**
- * @brief Capture l'état du jeu à enregistrer : rails, aiguillages hors voie directe et train.
+ * @brief Capture l'état du jeu à enregistrer : rails, aiguillages hors voie directe, train et
+ *        effets des guirlandes.
  * @param rails Rails posés.
  * @param turnouts Positions commandées des aiguillages (une transition compte pour sa cible).
  * @param train Train, ou absence ; il est enregistré à l'arrêt.
+ * @param garlands Effets des guirlandes par décor ; seuls ceux hors du mode automatique et dont
+ *        le décor est posé sont enregistrés.
  * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
  */
-[[nodiscard]] CircuitFile captureCircuit(const railway::PlacedRailList &rails,
-                                         const railway::TurnoutBoard &turnouts,
-                                         const std::optional<simulation::Train> &train);
+[[nodiscard]] CircuitFile
+captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
+               const std::optional<simulation::Train> &train,
+               std::span<const std::pair<core::InstanceId, GarlandMode>> garlands =
+                   std::span<const std::pair<core::InstanceId, GarlandMode>>());
 
 /** @brief Circuit reconstruit et entièrement validé, prêt à remplacer la partie en cours. */
 struct RestoredCircuit {
@@ -186,6 +208,8 @@ struct RestoredCircuit {
     std::vector<std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts;
     /** @brief Train reconstruit à l'arrêt, ou absence. */
     std::optional<simulation::Train> train;
+    /** @brief Effets des guirlandes, par nouvel identifiant de décor. */
+    std::vector<std::pair<core::InstanceId, GarlandMode>> garlands;
 };
 
 /**
