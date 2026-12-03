@@ -16,6 +16,7 @@
 #include <rlgl.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +91,70 @@ void drawLoadingLocomotive(double seconds, double alpha) {
 } // namespace
 
 /**
+ * @brief Prépare le pinceau pour une caméra et une texture.
+ * @param camera Caméra de la scène.
+ * @param texture Texture des panneaux.
+ * @return Aucun (constructeur).
+ */
+BillboardBrush::BillboardBrush(const Camera3D &camera, const Texture2D &texture) noexcept
+    : texture_(texture) {
+    const Matrix view = MatrixLookAt(camera.position, camera.target, camera.up);
+    right_ = {view.m0, view.m4, view.m8};
+}
+
+/**
+ * @brief Ajoute un panneau, comme DrawBillboard.
+ * @param position Centre du panneau, en unités du monde.
+ * @param scale Côté du panneau, en unités du monde.
+ * @param tint Couleur multipliée à la texture.
+ * @return Aucun (void).
+ */
+void BillboardBrush::draw(Vector3 position, float scale, Color tint) const {
+    // Suite d'opérations recopiée de DrawBillboard, DrawBillboardRec et DrawBillboardPro de
+    // Raylib 6.0 (sans rotation), pour produire les mêmes flottants.
+    Rectangle source{0.0F, 0.0F, static_cast<float>(texture_.width),
+                     static_cast<float>(texture_.height)};
+    const Vector2 size{scale * std::fabs(source.width / source.height), scale};
+    Vector2 origin = Vector2Scale(size, 0.5F);
+    Vector3 right = Vector3Scale(right_, size.x);
+    Vector3 up = Vector3Scale({0.0F, 1.0F, 0.0F}, size.y);
+    if (size.x < 0.0F) {
+        source.x -= size.x;
+        source.width *= -1.0F;
+        right = Vector3Negate(right);
+        origin.x *= -1.0F;
+    }
+    if (size.y < 0.0F) {
+        source.y -= size.y;
+        source.height *= -1.0F;
+        up = Vector3Negate(up);
+        origin.y *= -1.0F;
+    }
+    const Vector3 origin3D = Vector3Add(Vector3Scale(Vector3Normalize(right), origin.x),
+                                        Vector3Scale(Vector3Normalize(up), origin.y));
+    std::array<Vector3, 4> points{Vector3Zero(), right, Vector3Add(up, right), up};
+    for (auto &point : points) {
+        point = Vector3Add(Vector3Subtract(point, origin3D), position);
+    }
+    const auto width = static_cast<float>(texture_.width);
+    const auto height = static_cast<float>(texture_.height);
+    const std::array<Vector2, 4> texcoords{
+        Vector2{source.x / width, (source.y + source.height) / height},
+        Vector2{(source.x + source.width) / width, (source.y + source.height) / height},
+        Vector2{(source.x + source.width) / width, source.y / height},
+        Vector2{source.x / width, source.y / height}};
+    rlSetTexture(texture_.id);
+    rlBegin(RL_QUADS);
+    rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+    for (std::size_t index = 0; index < points.size(); ++index) {
+        rlTexCoord2f(texcoords[index].x, texcoords[index].y);
+        rlVertex3f(points[index].x, points[index].y, points[index].z);
+    }
+    rlEnd();
+    rlSetTexture(0);
+}
+
+/**
  * @brief Dessine les ampoules des lumières de nuit (P8.B2) : petites sphères colorées ; leur
  *        halo doux est dessiné par drawGlows et la lumière qu'elles projettent par le shader
  *        (localLightsFor). Une lumière de rayon nul (source invisible) n'est pas dessinée.
@@ -144,6 +209,7 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
     rlDisableDepthMask();
     BeginBlendMode(BLEND_ADDITIVE);
     const float strength = 0.45F + 0.55F * night;
+    const BillboardBrush brush(camera, glow);
     for (const auto &bulb : frame.bulbs) {
         const float glowLevel = std::clamp(bulb.glow, 0.0F, 1.0F) * strength;
         const float size = bulb.radius * (7.0F + 5.0F * night);
@@ -151,8 +217,8 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
             !volume.mayContain({bulb.x, bulb.y, bulb.z, size * kBillboardReach})) {
             continue;
         }
-        DrawBillboard(
-            camera, glow, {bulb.x, bulb.y, bulb.z}, size,
+        brush.draw(
+            {bulb.x, bulb.y, bulb.z}, size,
             Color{bulb.red, bulb.green, bulb.blue, static_cast<unsigned char>(200.0F * glowLevel)});
     }
     for (const auto &light : lights) {
@@ -165,8 +231,8 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
             continue;
         }
         const auto &rgb = light.color;
-        DrawBillboard(
-            camera, glow, at, size,
+        brush.draw(
+            at, size,
             Color{rgb[0], rgb[1], rgb[2], static_cast<unsigned char>(210.0F * level * strength)});
     }
     EndBlendMode();
@@ -199,11 +265,15 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
         {frame.camera.target.x, 0.0, frame.camera.target.z}, halfWidth, frame.windX, frame.windZ};
     rlDrawRenderBatchActive();
     rlDisableDepthMask();
+    // Tout part dans le lot de rlgl, dans l'ordre d'origine (N1.8) : traits des gouttes en un
+    // seul bloc de lignes, panneaux par un pinceau dont le repère de caméra est calculé une fois.
+    const BillboardBrush brush(camera, flake);
     if (frame.rain > 0.01F) {
         // Pluie : traînées fines et inclinées par le vent, plus pâles vers la queue ; chaque goutte
         // a sa vitesse, sa longueur et sa transparence. La nuit, elles se voient moins.
         const float base = std::clamp(170.0F - 80.0F * night, 0.0F, 255.0F);
         rainDropsInto(frame.rain, frame.animationSeconds, area, scratch.drops);
+        rlBegin(RL_LINES);
         for (const auto &drop : scratch.drops) {
             const Vector3 motion = Vector3Normalize({frame.windX, -drop.speed, frame.windZ});
             const Vector3 top{static_cast<float>(drop.position.x),
@@ -216,12 +286,25 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
                 continue;
             }
             const auto alpha = static_cast<unsigned char>(base * drop.alpha);
-            DrawLine3D(top, middle, Color{190, 202, 220, static_cast<unsigned char>(alpha / 3)});
-            DrawLine3D(middle, head, Color{206, 216, 232, alpha});
+            // Mêmes sommets et couleurs que deux DrawLine3D successifs.
+            rlColor4ub(190, 202, 220, static_cast<unsigned char>(alpha / 3));
+            rlVertex3f(top.x, top.y, top.z);
+            rlVertex3f(middle.x, middle.y, middle.z);
+            rlColor4ub(206, 216, 232, alpha);
+            rlVertex3f(middle.x, middle.y, middle.z);
+            rlVertex3f(head.x, head.y, head.z);
         }
+        rlEnd();
         // Clapotis : un anneau qui s'élargit et s'efface, et trois gouttelettes qui rejaillissent
         // en cloche, juste au-dessus de la chaussée des routes (0,06) et du marquage.
         rainSplashesInto(frame.rain, frame.animationSeconds, area, scratch.splashes);
+        // Cercle unité de DrawCircle3D (36 segments de 10 degrés), calculé une fois par image.
+        std::array<Vector2, 37> circle{};
+        for (std::size_t step = 0; step < circle.size(); ++step) {
+            const auto degrees = static_cast<int>(step) * 10;
+            circle[step] = {sinf(DEG2RAD * static_cast<float>(degrees)),
+                            cosf(DEG2RAD * static_cast<float>(degrees))};
+        }
         for (const auto &splash : scratch.splashes) {
             const float age = std::clamp(splash.age, 0.0F, 1.0F);
             // Anneau discret qui s'estompe vite : on devine l'impact sans voir des bulles.
@@ -234,8 +317,21 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
             if (!volume.mayContain({at.x, at.y, at.z, kSplashReach})) {
                 continue;
             }
-            DrawCircle3D(at, 0.02F + 0.11F * age, {1.0F, 0.0F, 0.0F}, 90.0F,
-                         Color{214, 224, 238, ring});
+            // Même anneau que DrawCircle3D(at, rayon, axe X, 90 degrés), sans recalculer les
+            // sinus de chaque sommet ; l'anneau garde sa place entre les gouttelettes, car
+            // l'ordre du mélange compte là où ils se chevauchent.
+            const float radius = 0.02F + 0.11F * age;
+            rlPushMatrix();
+            rlTranslatef(at.x, at.y, at.z);
+            rlRotatef(90.0F, 1.0F, 0.0F, 0.0F);
+            rlBegin(RL_LINES);
+            for (std::size_t step = 0; step + 1 < circle.size(); ++step) {
+                rlColor4ub(214, 224, 238, ring);
+                rlVertex3f(circle[step].x * radius, circle[step].y * radius, 0.0F);
+                rlVertex3f(circle[step + 1].x * radius, circle[step + 1].y * radius, 0.0F);
+            }
+            rlEnd();
+            rlPopMatrix();
             if (flake.id == 0 || age > 0.7F) {
                 continue;
             }
@@ -243,8 +339,7 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
                 const float angle = splash.seed * 6.2832F + static_cast<float>(droplet) * 2.094F;
                 const float reach = 0.16F * age;
                 const float hop = 0.5F * age * (1.0F - age / 0.7F);
-                DrawBillboard(
-                    camera, flake,
+                brush.draw(
                     {at.x + reach * std::cos(angle), at.y + hop, at.z + reach * std::sin(angle)},
                     0.05F, Color{226, 234, 246, ring});
             }
@@ -262,8 +357,8 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
             if (!volume.mayContain({at.x, at.y, at.z, size * kBillboardReach})) {
                 continue;
             }
-            DrawBillboard(
-                camera, flake, at, size,
+            brush.draw(
+                at, size,
                 Color{255, 255, 255, static_cast<unsigned char>(level * flakePosition.alpha)});
         }
     }

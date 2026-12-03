@@ -23,6 +23,38 @@
 namespace tinytracks::rendering::drawing {
 
 /**
+ * @brief Pinceau de panneaux carrés tournés vers la caméra (halos, flocons, gouttelettes), N1.8 :
+ *        mêmes sommets, coordonnées de texture et couleurs que DrawBillboard de Raylib, mais le
+ *        repère de la caméra est calculé une fois pour tous les panneaux au lieu d'une fois par
+ *        panneau. Les panneaux s'ajoutent au lot de rlgl dans l'ordre des appels.
+ */
+class BillboardBrush {
+public:
+    /**
+     * @brief Prépare le pinceau pour une caméra et une texture.
+     * @param camera Caméra de la scène.
+     * @param texture Texture des panneaux (non possédée), valide pendant les dessins.
+     * @return Aucun (constructeur).
+     */
+    BillboardBrush(const Camera3D &camera, const Texture2D &texture) noexcept;
+
+    /**
+     * @brief Ajoute un panneau, comme DrawBillboard(camera, texture, position, scale, tint).
+     * @param position Centre du panneau, en unités du monde.
+     * @param scale Côté du panneau, en unités du monde.
+     * @param tint Couleur multipliée à la texture.
+     * @return Aucun (void).
+     */
+    void draw(Vector3 position, float scale, Color tint) const;
+
+private:
+    /** @brief Axe droit unitaire de la vue (première ligne de MatrixLookAt). */
+    Vector3 right_{};
+    /** @brief Texture des panneaux. */
+    Texture2D texture_{};
+};
+
+/**
  * @brief Rassemble les lumières de nuit de l'image : feux du train d'après les boîtes des
  *        caisses, feux des voitures, puis lanternes des lampadaires et sources invisibles des
  *        guirlandes, feux tricolores et feux de passage à niveau (RenderFrame::lamps).

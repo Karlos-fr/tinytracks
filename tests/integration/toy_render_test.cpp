@@ -3,6 +3,7 @@
  * @brief Recette GPU de la chaîne « jouet » : shaders, matières relues, normales, ombres,
  *        MSAA, post-traitement, redimensionnement, niveaux de qualité et recréation.
  */
+#include "rendering/draw_effects.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/shadow_fit.hpp"
 #include "rendering/toy_pipeline.hpp"
@@ -201,6 +202,56 @@ Frame renderScene(tinytracks::rendering::ToyPipeline &pipeline, const SceneModel
 }
 
 /**
+ * @brief Dessine trois cents panneaux translucides qui se chevauchent, par DrawBillboard de
+ *        Raylib ou par le pinceau de N1.8, et résume l'image obtenue.
+ * @param brush Vrai pour le pinceau BillboardBrush, faux pour DrawBillboard.
+ * @return Hachage FNV-1a des pixels.
+ */
+std::uint64_t renderBillboards(bool brush) {
+    const RenderTexture2D target = LoadRenderTexture(320, 200);
+    require(IsRenderTextureValid(target), "billboard target");
+    Image disc = GenImageGradientRadial(64, 64, 0.0F, WHITE, BLANK);
+    const Texture2D texture = LoadTextureFromImage(disc);
+    UnloadImage(disc);
+    const Camera3D camera{
+        {10.0F, 12.0F, 10.0F}, {0.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}, 8.0F, CAMERA_ORTHOGRAPHIC};
+    const tinytracks::rendering::drawing::BillboardBrush painter(camera, texture);
+    BeginTextureMode(target);
+    ClearBackground(BLACK);
+    BeginMode3D(camera);
+    for (int index = 0; index < 300; ++index) {
+        const auto t = static_cast<float>(index);
+        const Vector3 position{3.0F * std::sin(t), 2.0F * std::cos(t * 0.7F),
+                               3.0F * std::sin(t * 1.3F)};
+        const float size = 0.2F + 0.05F * static_cast<float>(index % 17);
+        const Color color{static_cast<unsigned char>(index * 7 % 256),
+                          static_cast<unsigned char>(index * 13 % 256), 200,
+                          static_cast<unsigned char>(60 + index % 150)};
+        if (brush) {
+            painter.draw(position, size, color);
+        } else {
+            DrawBillboard(camera, texture, position, size, color);
+        }
+    }
+    EndMode3D();
+    EndTextureMode();
+    Image image = LoadImageFromTexture(target.texture);
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (int y = 0; y < image.height; ++y) {
+        for (int x = 0; x < image.width; ++x) {
+            const Color color = GetImageColor(image, x, y);
+            for (const auto channel : {color.r, color.g, color.b, color.a}) {
+                hash = (hash ^ channel) * 1099511628211ULL;
+            }
+        }
+    }
+    UnloadImage(image);
+    UnloadTexture(texture);
+    UnloadRenderTexture(target);
+    return hash;
+}
+
+/**
  * @brief Compile les variantes GLSL ES 3.00 sur le pilote bureau, à titre indicatif.
  * @param shaders Dossier assets/shaders.
  * @return Aucun (void).
@@ -373,6 +424,10 @@ int main(int argc, char **argv) {
         require(pipeline.lightsSkipped() == skippedBefore + 1 && lit1.hash == lit2.hash &&
                     lit1.hash != palette.hash,
                 "light out of view skipped, same pixels");
+
+        // N1.8 : le pinceau de panneaux produit les mêmes pixels que DrawBillboard.
+        require(renderBillboards(true) == renderBillboards(false),
+                "billboard brush draws the same pixels as DrawBillboard");
 
         reportEmbeddedVariants(assets / "shaders");
         pipeline.release();
