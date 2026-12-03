@@ -124,6 +124,15 @@ void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLig
             continue;
         }
         const auto &box = body.box;
+        if (body.headlamp) {
+            // Phare unique (vapeur) : l'ampoule est la source du faisceau, qui vise la voie.
+            const auto &lamp = *body.headlamp;
+            NightLight headlight{place(body.position, body.yaw, lamp.x, lamp.y, lamp.z),
+                                 kHeadlightColor, 0.07F, 1.0F, true};
+            addBeam(headlight, body.position, body.yaw, lamp.y, lamp.z, 4.0, 10.0F, 30.0, 2.2F);
+            lights.push_back(headlight);
+            continue;
+        }
         const double height = box.minY + 0.32 * (box.maxY - box.minY);
         const double side = 0.3 * (box.maxX - box.minX);
         NightLight headlight{{}, kHeadlightColor, 0.07F, 1.0F, true};

@@ -60,8 +60,9 @@ makeContemplationScene(const editor::EditorController &editor,
         scene.center = {(minX + maxX) / 2.0, 0.0, (minZ + maxZ) / 2.0};
         scene.extent = std::max(maxX - minX, maxZ - minZ) / 2.0 + 3.0;
     }
-    const auto locomotive =
-        std::ranges::find(vehicles, simulation::kLocomotiveModelId, &core::VehicleInstance::model);
+    const auto locomotive = std::ranges::find_if(vehicles, [](const core::VehicleInstance &part) {
+        return simulation::isLocomotiveModel(part.model);
+    });
     if (locomotive != vehicles.end()) {
         scene.train = core::Vec3{locomotive->x, 0.0, locomotive->z};
         scene.trainYaw = locomotive->yaw;

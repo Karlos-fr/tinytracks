@@ -47,6 +47,32 @@ std::string preferredLocale() {
 }
 
 /**
+ * @brief Lit la locomotive de développement demandée par TINYTRACKS_LOCOMOTIVE (N2) : steam pose
+ *        le train à vapeur et son tender quand le circuit n'a pas de train ; toute autre valeur,
+ *        ou son absence, garde la diesel. Le choix du joueur viendra avec N3.1.
+ * @param none Aucun paramètre.
+ * @return Locomotive du train posé automatiquement.
+ */
+tinytracks::simulation::LocomotiveKind preferredLocomotive() {
+    std::string value;
+#ifdef _MSC_VER
+    // MSVC déconseille getenv ; _dupenv_s alloue une copie à libérer.
+    char *copy = nullptr;
+    std::size_t size = 0;
+    if (_dupenv_s(&copy, &size, "TINYTRACKS_LOCOMOTIVE") == 0 && copy != nullptr) {
+        value = copy;
+        std::free(copy);
+    }
+#else
+    if (const char *raw = std::getenv("TINYTRACKS_LOCOMOTIVE"); raw != nullptr) {
+        value = raw;
+    }
+#endif
+    return value == "steam" ? tinytracks::simulation::LocomotiveKind::Steam
+                            : tinytracks::simulation::LocomotiveKind::Diesel;
+}
+
+/**
  * @brief Lit le circuit de développement demandé par TINYTRACKS_DEMO_CIRCUIT.
  *
  * La valeur turnouts charge l'ovale de recette des aiguillages (P6.A), storey l'ovale posé à un
@@ -190,6 +216,7 @@ int runApplication(rendering::SceneKind scene) {
     auto session = std::make_unique<WebSession>(scene);
     session->game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
     session->game.setDemoLayout(preferredDemoLayout());
+    session->game.setDemoLocomotive(preferredLocomotive());
     if (!session->renderer.open() ||
         !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
@@ -206,6 +233,7 @@ int runApplication(rendering::SceneKind scene) {
     GameSession game(renderer, scene);
     game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
     game.setDemoLayout(preferredDemoLayout());
+    game.setDemoLocomotive(preferredLocomotive());
     if (!game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }

@@ -12,6 +12,7 @@
 #include "railway/rail_network.hpp"
 #include "railway/route_geometry.hpp"
 #include "railway/turnout_board.hpp"
+#include "simulation/steam_layout.hpp"
 
 #include <array>
 #include <cstddef>
@@ -59,8 +60,12 @@ inline constexpr std::size_t kMaxPiecesPerAdvance = 64;
 inline constexpr std::size_t kTrainPartCount = 7;
 /** @brief Nombre maximal de wagons attelés derrière la locomotive. */
 inline constexpr std::size_t kMaxWagons = 4;
-/** @brief Nombre maximal de pièces dessinées pour un train : locomotive et wagons. */
-inline constexpr std::size_t kMaxTrainParts = kTrainPartCount * (1 + kMaxWagons);
+/**
+ * @brief Nombre maximal de pièces dessinées pour un train : la plus grande des locomotives
+ *        (vapeur et son tender, ou diesel) et les wagons.
+ */
+inline constexpr std::size_t kMaxTrainParts =
+    kSteamRunningParts + kTenderPartCount + kTrainPartCount * kMaxWagons;
 /**
  * @brief Demi-longueur du wagon porte-conteneur hors tampons, en unités (28 studs au total,
  *        comme la locomotive).
@@ -78,6 +83,29 @@ inline constexpr std::string_view kWagonModelId = "wagon_container";
 inline constexpr std::string_view kBogieModelId = "bogie";
 /** @brief Identifiant du modèle d'essieu monté, origine au centre de l'axe. */
 inline constexpr std::string_view kWheelsetModelId = "wheelset";
+/** @brief Locomotive qui mène le train (N2). */
+enum class LocomotiveKind : std::uint8_t {
+    /** @brief Locomotive diesel sur deux bogies, wagons attelés directement derrière elle. */
+    Diesel,
+    /** @brief Locomotive à vapeur sur châssis rigide, suivie de son tender puis des wagons. */
+    Steam,
+};
+
+/**
+ * @brief Indique si un modèle de matériel roulant est une caisse : locomotive, tender ou wagon.
+ * @param model Identifiant du modèle.
+ * @return Vrai pour une caisse, qui reçoit une ombre de contact et porte des feux ; faux pour
+ *         les bogies, essieux et pièces mobiles.
+ */
+[[nodiscard]] bool isBodyModel(std::string_view model) noexcept;
+
+/**
+ * @brief Indique si un modèle de matériel roulant est la caisse d'une locomotive.
+ * @param model Identifiant du modèle.
+ * @return Vrai pour la diesel et la vapeur.
+ */
+[[nodiscard]] bool isLocomotiveModel(std::string_view model) noexcept;
+
 /**
  * @brief Marge de sécurité autour des tampons pendant laquelle un aiguillage reste verrouillé,
  *        en unités ; s'y ajoute la distance parcourue pendant une transition des lames.
@@ -236,12 +264,14 @@ public:
      * @param network Graphe des raccords du circuit.
      * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
      * @param wagons Nombre de wagons attelés derrière la locomotive, borné à kMaxWagons.
+     * @param kind Locomotive de tête ; la vapeur est suivie de son tender, puis des wagons.
      * @return Train posé, ou motif du refus si la voie ne peut pas le contenir tout entier.
      */
     [[nodiscard]] static std::expected<Train, TrainPlacementError>
     placeOnRail(core::InstanceId rail, const railway::RailCatalog &catalog,
                 const railway::PlacedRailList &rails, const railway::RailNetwork &network,
-                const railway::TurnoutBoard *turnouts = nullptr, std::size_t wagons = 0);
+                const railway::TurnoutBoard *turnouts = nullptr, std::size_t wagons = 0,
+                LocomotiveKind kind = LocomotiveKind::Diesel);
 
     /**
      * @brief Reconstruit un train à l'arrêt depuis un curseur enregistré (P7.A).
@@ -253,13 +283,15 @@ public:
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
      * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @param kind Locomotive de tête enregistrée.
      * @return Train à l'arrêt, ou motif du refus si le curseur est invalide (UnknownRail) ou si
      *         un véhicule n'est pas sur la voie (TrackTooShort).
      */
     [[nodiscard]] static std::expected<Train, TrainPlacementError>
     restore(const TrackCursor &cursor, std::vector<OccupiedRoute> held, std::size_t wagons,
             const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
-            const railway::RailNetwork &network, const railway::TurnoutBoard *turnouts = nullptr);
+            const railway::RailNetwork &network, const railway::TurnoutBoard *turnouts = nullptr,
+            LocomotiveKind kind = LocomotiveKind::Diesel);
 
     /**
      * @brief Augmente la vitesse de consigne d'un pas, dans la limite de la vitesse maximale.
@@ -297,7 +329,11 @@ public:
                             const railway::TurnoutBoard *turnouts = nullptr);
 
     /**
-     * @brief Calcule les poses monde de la caisse et des bogies.
+     * @brief Calcule les poses monde de la caisse de la locomotive et de ses deux points posés
+     *        sur la voie : bogies de la diesel, essieux moteurs avant et arrière de la vapeur.
+     *
+     * La caisse de la vapeur, sur châssis rigide, suit la corde entre ses essieux moteurs avant
+     * et arrière ; son origine est placée sur cette corde à sa cote locale.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
@@ -324,14 +360,30 @@ public:
                    const railway::TurnoutBoard *turnouts = nullptr) const;
 
     /**
-     * @brief Produit les pièces à dessiner : pour la locomotive puis pour chaque wagon, la
-     *        caisse, deux bogies et quatre essieux montés.
+     * @brief Calcule les poses monde de la caisse du tender et de ses deux essieux sur la voie.
      * @param catalog Catalogue des pièces.
      * @param rails Liste des rails posés.
      * @param network Graphe des raccords du circuit.
      * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
-     * @return kTrainPartCount pièces par véhicule dans cet ordre, ou absence si un bogie n'est
-     *         plus sur la voie.
+     * @return Poses (frontBogie et rearBogie désignent les essieux), ou absence sans tender ou
+     *         si un essieu n'est plus sur la voie.
+     */
+    [[nodiscard]] std::optional<TrainPlacement>
+    tenderPlacement(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                    const railway::RailNetwork &network,
+                    const railway::TurnoutBoard *turnouts = nullptr) const;
+
+    /**
+     * @brief Produit les pièces à dessiner : pour la locomotive diesel puis pour chaque wagon, la
+     *        caisse, deux bogies et quatre essieux montés ; pour la vapeur, d'abord sa caisse,
+     *        ses trois essieux moteurs et son essieu porteur, puis la caisse du tender et ses
+     *        deux essieux, avant les wagons.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @return Pièces dans cet ordre (kTrainPartCount par véhicule à bogies), ou absence si un
+     *         bogie ou un essieu n'est plus sur la voie.
      */
     [[nodiscard]] std::optional<std::vector<core::VehicleInstance>>
     vehicleInstances(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
@@ -422,6 +474,28 @@ public:
     [[nodiscard]] double rollAngle() const noexcept;
 
     /**
+     * @brief Retourne l'angle de roulis des roues motrices de la vapeur.
+     * @param none Aucun paramètre.
+     * @return Distance signée parcourue vers l'avant divisée par kSteamDriverRadius, dans
+     *         [0, 2 pi).
+     */
+    [[nodiscard]] double driverAngle() const noexcept;
+
+    /**
+     * @brief Retourne la locomotive de tête.
+     * @param none Aucun paramètre.
+     * @return Diesel ou vapeur.
+     */
+    [[nodiscard]] LocomotiveKind locomotive() const noexcept;
+
+    /**
+     * @brief Distance entre le centre de la locomotive et son tampon avant.
+     * @param none Aucun paramètre.
+     * @return Demi-longueur de la locomotive de tête, en unités.
+     */
+    [[nodiscard]] double frontReach() const noexcept;
+
+    /**
      * @brief Retourne le nombre de wagons attelés.
      * @param none Aucun paramètre.
      * @return Nombre de wagons, de 0 à kMaxWagons.
@@ -431,16 +505,23 @@ public:
     /**
      * @brief Distance entre le centre de la locomotive et le tampon arrière du dernier wagon.
      * @param none Aucun paramètre.
-     * @return Longueur en unités ; kTrainHalfLength sans wagon.
+     * @return Longueur en unités ; sans wagon, demi-longueur de la diesel ou bout du tender.
      */
     [[nodiscard]] double rearReach() const noexcept;
 
     /**
      * @brief Distance entre le centre de la locomotive et celui d'un wagon, le long de la voie.
-     * @param index Rang du wagon derrière la locomotive, à partir de 0.
+     * @param index Rang du wagon derrière la locomotive (ou le tender), à partir de 0.
      * @return Longueur en unités : tampons, écarts d'attelage et demi-longueurs.
      */
-    [[nodiscard]] static double wagonDistance(std::size_t index) noexcept;
+    [[nodiscard]] double wagonDistance(std::size_t index) const noexcept;
+
+    /**
+     * @brief Distance entre le centre de la locomotive à vapeur et celui de son tender.
+     * @param none Aucun paramètre.
+     * @return Longueur en unités : demi-longueurs et écart d'attelage.
+     */
+    [[nodiscard]] static double tenderDistance() noexcept;
 
 private:
     /**
@@ -448,9 +529,39 @@ private:
      * @param cursor Curseur du centre de la locomotive.
      * @param held Routes couvertes par le train à cette position.
      * @param wagons Nombre de wagons attelés, déjà borné à kMaxWagons.
+     * @param kind Locomotive de tête.
      * @return Aucun (constructeur).
      */
-    Train(TrackCursor cursor, std::vector<OccupiedRoute> held, std::size_t wagons) noexcept;
+    Train(TrackCursor cursor, std::vector<OccupiedRoute> held, std::size_t wagons,
+          LocomotiveKind kind) noexcept;
+
+    /**
+     * @brief Place la caisse rigide de la vapeur d'après ses essieux moteurs avant et arrière.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @return Caisse et essieux avant et arrière sur la voie, ou absence hors voie.
+     */
+    [[nodiscard]] std::optional<TrainPlacement>
+    steamPlacement(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                   const railway::RailNetwork &network,
+                   const railway::TurnoutBoard *turnouts) const;
+
+    /**
+     * @brief Ajoute les pièces de la locomotive à vapeur et de son tender.
+     * @param parts Pièces du train, complétées sur place.
+     * @param catalog Catalogue des pièces.
+     * @param rails Liste des rails posés.
+     * @param network Graphe des raccords du circuit.
+     * @param turnouts Positions des aiguillages, ou nullptr pour l'état initial du catalogue.
+     * @return Faux si un essieu n'est plus sur la voie.
+     */
+    [[nodiscard]] bool appendSteamParts(std::vector<core::VehicleInstance> &parts,
+                                        const railway::RailCatalog &catalog,
+                                        const railway::PlacedRailList &rails,
+                                        const railway::RailNetwork &network,
+                                        const railway::TurnoutBoard *turnouts) const;
 
     /**
      * @brief Place un véhicule d'après le curseur de son centre et l'écart de ses bogies.
@@ -495,6 +606,12 @@ private:
     double rollAngle_{};
     /** @brief Nombre de wagons attelés derrière la locomotive, de 0 à kMaxWagons. */
     std::size_t wagons_{};
+    /** @brief Angle de roulis des roues motrices de la vapeur, réduit modulo 2 pi. */
+    double driverAngle_{};
+    /** @brief Angle de roulis des roues de l'essieu porteur, réduit modulo 2 pi. */
+    double ponyAngle_{};
+    /** @brief Locomotive de tête. */
+    LocomotiveKind kind_{LocomotiveKind::Diesel};
 };
 
 } // namespace tinytracks::simulation

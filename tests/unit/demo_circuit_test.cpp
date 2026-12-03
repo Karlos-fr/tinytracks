@@ -56,12 +56,64 @@ std::size_t countType(const tinytracks::railway::PlacedRailList &rails, const ch
 }
 
 /**
+ * @brief Vérifie que le train à vapeur reste entier : roues motrices extrêmes à leurs points de
+ *        voie (corde du châssis rigide), tender et wagons attelés à distance fixe le long de la
+ *        voie, donc à une corde un peu plus courte en courbe.
+ * @param train Train à vapeur.
+ * @param catalog Catalogue réel.
+ * @param rails Circuit.
+ * @param network Graphe du circuit.
+ * @return Aucun (void).
+ */
+void requireSteamIntact(const tinytracks::simulation::Train &train,
+                        const tinytracks::railway::RailCatalog &catalog,
+                        const tinytracks::railway::PlacedRailList &rails,
+                        const tinytracks::railway::RailNetwork &network) {
+    using namespace tinytracks;
+    const auto loco = requireValue(train.placement(catalog, rails, network), "steam placement");
+    const auto tender =
+        requireValue(train.tenderPlacement(catalog, rails, network), "tender placement");
+    const auto parts = requireValue(train.vehicleInstances(catalog, rails, network), "steam parts");
+    require(parts[0].model == simulation::kSteamLocomotiveModelId &&
+                parts[5].model == simulation::kTenderModelId,
+            "steam locomotive and tender drawn");
+    // Jeu de roue toléré : 3 cm à l'échelle du jeu (0,03 unité) sur la courbe la plus serrée.
+    for (const auto &[wheel, track] :
+         {std::pair{parts[1], loco.frontBogie}, std::pair{parts[3], loco.rearBogie}}) {
+        require(std::hypot(wheel.x - track.x, wheel.z - track.z) < 0.03,
+                "steam driver off its rail");
+    }
+    const double tenderChord = std::hypot(loco.body.x - tender.body.x, loco.body.z - tender.body.z);
+    const double tenderSpacing = simulation::Train::tenderDistance();
+    require(tenderChord <= tenderSpacing + 0.05 && tenderChord > tenderSpacing - 0.4,
+            "tender uncoupled from the steam locomotive");
+    for (std::size_t index = 0; index < train.wagonCount(); ++index) {
+        const auto wagon =
+            requireValue(train.wagonPlacement(index, catalog, rails, network), "wagon placement");
+        const auto &ahead =
+            index == 0 ? tender.body
+                       : requireValue(train.wagonPlacement(index - 1, catalog, rails, network),
+                                      "previous wagon")
+                             .body;
+        const double spacing = index == 0
+                                   ? simulation::kTenderHalfLength + simulation::kCouplingGap +
+                                         simulation::kWagonHalfLength
+                                   : 2.0 * simulation::kWagonHalfLength + simulation::kCouplingGap;
+        const double chord = std::hypot(wagon.body.x - ahead.x, wagon.body.z - ahead.z);
+        require(chord <= spacing + 1e-6 && chord > spacing - 0.4, "wagon uncoupled");
+    }
+}
+
+/**
  * @brief Vérifie le huit de recette du relief : composition, raccords, portée pontée et piles,
  *        absence de conflit, puis plusieurs tours de train sur le pont et sous le pont.
  * @param catalog Catalogue réel.
+ * @param kind Locomotive de tête ; la vapeur, avec son tender, est vérifiée entière à chaque pas.
  * @return Aucun (void).
  */
-void checkInfinityLoop(const tinytracks::railway::RailCatalog &catalog) {
+void checkInfinityLoop(
+    const tinytracks::railway::RailCatalog &catalog,
+    tinytracks::simulation::LocomotiveKind kind = tinytracks::simulation::LocomotiveKind::Diesel) {
     using namespace tinytracks;
     const auto rails =
         requireValue(railway::makeInfinityLoopDemoCircuit(catalog), "infinity loop circuit");
@@ -132,9 +184,9 @@ void checkInfinityLoop(const tinytracks::railway::RailCatalog &catalog) {
     // Tours de train à vitesse maximale : montée, pont, descente, passage sous le pont.
     const double ramp = 2.0;
     const double lap = 62 * 2.0 + 20 * ramp + 24 * 5.0 * std::numbers::pi / 8;
-    auto train = requireValue(
-        simulation::Train::placeOnRail(rails.rails().front().id, catalog, rails, network),
-        "infinity train placement");
+    auto train = requireValue(simulation::Train::placeOnRail(rails.rails().front().id, catalog,
+                                                             rails, network, nullptr, 0, kind),
+                              "infinity train placement");
     for (int press = 0; press < 20; ++press) {
         train.accelerate();
     }
@@ -151,6 +203,9 @@ void checkInfinityLoop(const tinytracks::railway::RailCatalog &catalog) {
     double previousY = 0.0;
     for (int step = 0; step < steps; ++step) {
         require(train.step(dt, catalog, rails, network), "train left the infinity loop");
+        if (kind == simulation::LocomotiveKind::Steam) {
+            requireSteamIntact(train, catalog, rails, network);
+        }
         if (step > 240) {
             require(train.speed() == simulation::kTrainMaxSpeed, "train stopped on the eight");
         }
@@ -279,15 +334,20 @@ void checkConcentric(const tinytracks::railway::RailCatalog &catalog) {
  * @param network Graphe du circuit.
  * @param start Rail où la locomotive est posée.
  * @param lap Longueur d'un tour de la boucle de ce rail, en unités.
+ * @param kind Locomotive de tête ; la vapeur est vérifiée entière à chaque pas.
+ * @param wagons Nombre de wagons attelés.
  * @return Aucun (void).
  */
-void runLaps(const tinytracks::railway::RailCatalog &catalog,
-             const tinytracks::railway::PlacedRailList &rails,
-             const tinytracks::railway::RailNetwork &network, tinytracks::core::InstanceId start,
-             double lap) {
+void runLaps(
+    const tinytracks::railway::RailCatalog &catalog,
+    const tinytracks::railway::PlacedRailList &rails,
+    const tinytracks::railway::RailNetwork &network, tinytracks::core::InstanceId start, double lap,
+    tinytracks::simulation::LocomotiveKind kind = tinytracks::simulation::LocomotiveKind::Diesel,
+    std::size_t wagons = 0) {
     using namespace tinytracks;
-    auto train = requireValue(simulation::Train::placeOnRail(start, catalog, rails, network),
-                              "curve train placement");
+    auto train = requireValue(
+        simulation::Train::placeOnRail(start, catalog, rails, network, nullptr, wagons, kind),
+        "curve train placement");
     for (int press = 0; press < 20; ++press) {
         train.accelerate();
     }
@@ -297,6 +357,9 @@ void runLaps(const tinytracks::railway::RailCatalog &catalog,
         require(train.step(dt, catalog, rails, network), "train left its curve loop");
         if (step > 240) {
             require(train.speed() == simulation::kTrainMaxSpeed, "train stopped on a curve loop");
+        }
+        if (kind == simulation::LocomotiveKind::Steam) {
+            requireSteamIntact(train, catalog, rails, network);
         }
     }
     require(train.odometer() > 2.0 * lap, "train did not complete two curve laps");
@@ -362,6 +425,11 @@ void checkCurves(const tinytracks::railway::RailCatalog &catalog) {
                           [](const railway::PlacedRail &rail) { return rail.type.value; });
     require(r32 != rails.rails().end(), "R32 circle missing");
     runLaps(catalog, rails, network, r32->id, 16 * 4.0 * std::numbers::pi / 8);
+    // Vapeur, tender et un wagon (N2.2) : ovale R120 et cercle de R32.
+    runLaps(catalog, rails, network, rails.rails().front().id,
+            12 * 2.0 + 32 * 15.0 * std::numbers::pi / 16, simulation::LocomotiveKind::Steam, 1);
+    runLaps(catalog, rails, network, r32->id, 16 * 4.0 * std::numbers::pi / 8,
+            simulation::LocomotiveKind::Steam, 1);
 }
 
 /**
@@ -426,6 +494,9 @@ void checkTown(const tinytracks::railway::RailCatalog &catalog) {
     const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "town network");
     const double lap = 53 * 2.0 + 16 * 5.0 * std::numbers::pi / 8 + 6.0;
     runLaps(catalog, rails, network, rails.rails().front().id, lap);
+    // Vapeur, tender et premier wagon (N2.2) : rampes, pont et passage à niveau.
+    runLaps(catalog, rails, network, rails.rails().front().id, lap,
+            simulation::LocomotiveKind::Steam, 1);
 }
 
 /**
@@ -596,6 +667,7 @@ int main(int argc, char **argv) {
         checkDemoSession(catalog);
         std::cout << "Demo session: 5 min with first wagon, siding, open end, reverse: PASS\n";
         checkInfinityLoop(catalog);
+        checkInfinityLoop(catalog, simulation::LocomotiveKind::Steam);
         std::cout << "Infinity loop: 106 pieces, bridged span, train over and under: PASS\n";
         checkConcentric(catalog);
         std::cout << "Concentric R40/R56: 56 pieces, R56 bridge, train laps: PASS\n";

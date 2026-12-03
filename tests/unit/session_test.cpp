@@ -817,6 +817,36 @@ void checkContemplationInSession() {
 }
 
 /**
+ * @brief Vérifie le train à vapeur de développement (N2.2) : posé automatiquement sur la petite
+ *        ville avec son tender et le premier wagon, il est transmis au renderer dans l'ordre
+ *        locomotive, essieux, tender puis wagon.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkSteamInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLocomotive(simulation::LocomotiveKind::Steam);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session with the steam train");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first steam frame");
+    const auto &parts = renderer.last.rollingStock;
+    constexpr std::size_t kSteamParts =
+        simulation::kSteamRunningParts + simulation::kTenderPartCount;
+    require(parts.size() == kSteamParts + simulation::kTrainPartCount &&
+                parts[0].model == simulation::kSteamLocomotiveModelId &&
+                parts[simulation::kSteamRunningParts].model == simulation::kTenderModelId &&
+                parts[kSteamParts].model == simulation::kWagonModelId,
+            "steam locomotive, tender and first wagon drawn");
+}
+
+/**
  * @brief Cherche le libellé composé d'un élément du menu dans la dernière image.
  * @param frame Dernière image reçue, menu visible.
  * @param item Élément recherché.
@@ -1289,6 +1319,7 @@ int main(int argc, char **argv) {
         checkOptionsInSession();
         checkSettingsPersistence();
         checkContemplationInSession();
+        checkSteamInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

@@ -713,7 +713,7 @@ void drawConstructionGrid(double halfExtent, float alpha) {
  * @return Vrai pour une locomotive ou un wagon, qui reçoit une ombre de contact et des feux.
  */
 bool isVehicleBody(std::string_view model) noexcept {
-    return model != simulation::kBogieModelId && model != simulation::kWheelsetModelId;
+    return simulation::isBodyModel(model);
 }
 
 /**

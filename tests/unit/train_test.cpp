@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -671,6 +672,153 @@ void checkWagon(const railway::RailCatalog &catalog) {
             "wagon buffers at the start when reversing");
 }
 
+/**
+ * @brief Vérifie que les roues de la vapeur sont sur la voie : essieux moteurs avant et arrière
+ *        à leurs points de voie (corde du châssis rigide), essieu porteur et essieux du tender
+ *        à la hauteur de leur axe, toutes les pièces orientées comme leur caisse.
+ * @param parts Pièces du train à vapeur, dans l'ordre de vehicleInstances.
+ * @param loco Poses de la caisse et de ses essieux moteurs extrêmes.
+ * @param tolerance Écart horizontal admis entre roue et point de voie, en unités.
+ * @return Aucun (void).
+ */
+void requireSteamWheelsOnTrack(const std::vector<core::VehicleInstance> &parts,
+                               const simulation::TrainPlacement &loco, double tolerance) {
+    require(parts.size() >= simulation::kSteamRunningParts + simulation::kTenderPartCount &&
+                parts[0].model == simulation::kSteamLocomotiveModelId &&
+                parts[1].model == simulation::kSteamDriverModelId &&
+                parts[4].model == simulation::kSteamPonyModelId &&
+                parts[5].model == simulation::kTenderModelId &&
+                parts[6].model == simulation::kTenderWheelsetModelId,
+            "steam parts in order");
+    const auto near = [tolerance](const core::VehicleInstance &part,
+                                  const simulation::WorldPose &track) {
+        return std::hypot(part.x - track.x, part.z - track.z) < tolerance;
+    };
+    require(near(parts[1], loco.frontBogie) && near(parts[3], loco.rearBogie),
+            "steam drivers on their track points");
+    for (std::size_t index = 1; index <= 3; ++index) {
+        require(std::abs(parts[index].yaw - parts[0].yaw) < 1e-12 &&
+                    std::abs(parts[index].pitch - parts[0].pitch) < 1e-12,
+                "steam drivers fixed to the rigid frame");
+    }
+}
+
+/**
+ * @brief Vérifie le train à vapeur (N2.2) : tender attelé derrière la locomotive, wagon derrière
+ *        le tender, roues sur la voie en ligne droite et en courbe R40, angles des roues de
+ *        chaque rayon, arrêts aux deux bouts et pose refusée sur une voie trop courte.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkSteam(const railway::RailCatalog &catalog) {
+    using simulation::LocomotiveKind;
+    railway::RailPoint origin;
+    // 9 unités pour la vapeur, son tender et un wagon : refusé sur 4 droits (8 unités).
+    const auto shortLine = makeStraights(catalog, origin, 4);
+    require(!simulation::Train::placeOnRail(shortLine.rails.rails().front().id, catalog,
+                                            shortLine.rails, shortLine.network, nullptr, 1,
+                                            LocomotiveKind::Steam),
+            "steam train refused on a short line");
+    const auto track = makeStraights(catalog, origin, 6);
+    auto train = requireValue(simulation::Train::placeOnRail(track.rails.rails().front().id,
+                                                             catalog, track.rails, track.network,
+                                                             nullptr, 1, LocomotiveKind::Steam),
+                              "steam train with a wagon");
+    const double tenderSpacing =
+        simulation::kSteamHalfLength + simulation::kCouplingGap + simulation::kTenderHalfLength;
+    const double wagonSpacing = tenderSpacing + simulation::kTenderHalfLength +
+                                simulation::kCouplingGap + simulation::kWagonHalfLength;
+    require(train.locomotive() == LocomotiveKind::Steam &&
+                std::abs(train.frontReach() - simulation::kSteamHalfLength) < 1e-12 &&
+                std::abs(simulation::Train::tenderDistance() - tenderSpacing) < 1e-12 &&
+                std::abs(train.wagonDistance(0) - wagonSpacing) < 1e-12 &&
+                std::abs(train.rearReach() - (wagonSpacing + simulation::kWagonHalfLength)) < 1e-12,
+            "steam train lengths");
+    const auto center = centerPose(train, track);
+    require(std::abs(std::hypot(center.x - origin.x, center.z - origin.z) - train.rearReach()) <
+                kTolerance,
+            "steam train placed from its rear buffer");
+    const auto loco =
+        requireValue(train.placement(catalog, track.rails, track.network), "steam placement");
+    const auto tender = requireValue(train.tenderPlacement(catalog, track.rails, track.network),
+                                     "tender placement");
+    const auto wagon = requireValue(train.wagonPlacement(0, catalog, track.rails, track.network),
+                                    "wagon behind the tender");
+    // En ligne droite, l'origine de la caisse rigide est sur l'axe, au centre du train.
+    require(std::hypot(loco.body.x - center.x, loco.body.z - center.z) < kTolerance &&
+                std::abs(std::hypot(tender.body.x - center.x, tender.body.z - center.z) -
+                         tenderSpacing) < kTolerance &&
+                std::abs(std::hypot(wagon.body.x - center.x, wagon.body.z - center.z) -
+                         wagonSpacing) < kTolerance,
+            "tender and wagon coupled behind the steam locomotive");
+    const auto parts =
+        requireValue(train.vehicleInstances(catalog, track.rails, track.network), "steam parts");
+    require(parts.size() == simulation::kSteamRunningParts + simulation::kTenderPartCount +
+                                simulation::kTrainPartCount &&
+                parts[simulation::kSteamRunningParts + simulation::kTenderPartCount].model ==
+                    simulation::kWagonModelId,
+            "steam parts, then the wagon");
+    requireSteamWheelsOnTrack(parts, loco, kTolerance);
+    // Hauteurs : axe des roues motrices, du bissel et du tender au-dessus du dessous des traverses.
+    require(std::abs(parts[1].y - center.y - simulation::kSteamDriverAxleHeight) < 1e-9 &&
+                std::abs(parts[4].y - center.y - simulation::kSteamPonyAxleHeight) < 1e-9 &&
+                std::abs(parts[6].y - center.y - simulation::kWheelsetHeight) < 1e-9,
+            "steam axles at their heights");
+    // Essieu porteur à sa cote devant le centre.
+    require(std::abs(std::hypot(parts[4].x - center.x, parts[4].z - center.z) +
+                     simulation::kSteamPonyZ) < kTolerance,
+            "pony axle ahead of the drivers");
+
+    // Marche avant jusqu'au bout, puis arrière : arrêts aux tampons, angles des roues.
+    for (int press = 0; press < 8; ++press) {
+        train.accelerate();
+    }
+    runUntilStopped(train, track);
+    const auto front = centerPose(train, track);
+    const double travelled = std::hypot(front.x - center.x, front.z - center.z);
+    require(std::abs(std::hypot(front.x - origin.x, front.z - origin.z) -
+                     (12.0 - simulation::kSteamHalfLength)) < 0.05,
+            "steam locomotive buffers at the far end");
+    require(std::abs(angleDifference(train.driverAngle(),
+                                     travelled / simulation::kSteamDriverRadius)) < 1e-6 &&
+                std::abs(angleDifference(train.rollAngle(), travelled / simulation::kWheelRadius)) <
+                    1e-6,
+            "each wheel radius has its own roll angle");
+    for (int press = 0; press < 8; ++press) {
+        train.decelerate();
+    }
+    runUntilStopped(train, track);
+    const auto back = centerPose(train, track);
+    require(std::abs(std::hypot(back.x - origin.x, back.z - origin.z) - train.rearReach()) < 0.05,
+            "wagon buffers at the start when the steam train reverses");
+    require(std::abs(angleDifference(train.driverAngle(), 0.0)) < 1e-6,
+            "drivers back to their starting angle");
+
+    // Courbe R40 : châssis rigide, roues motrices à moins d'un centimètre de jeu de leur point.
+    railway::RailPoint circleCenter;
+    const auto circle = makeCircle(catalog, circleCenter);
+    auto round = requireValue(simulation::Train::placeOnRail(circle.rails.rails().front().id,
+                                                             catalog, circle.rails, circle.network,
+                                                             nullptr, 1, LocomotiveKind::Steam),
+                              "steam train on the circle");
+    for (int press = 0; press < 8; ++press) {
+        round.accelerate();
+    }
+    for (int step = 0; step < 600; ++step) {
+        stepTrain(round, circle);
+        const auto pose =
+            requireValue(round.placement(catalog, circle.rails, circle.network), "steam on curve");
+        const auto curveParts = requireValue(
+            round.vehicleInstances(catalog, circle.rails, circle.network), "steam curve parts");
+        requireSteamWheelsOnTrack(curveParts, pose, 0.01);
+        // Bissel sur le cercle (rayon 5), à la hauteur de son axe.
+        require(std::abs(
+                    std::hypot(curveParts[4].x - circleCenter.x, curveParts[4].z - circleCenter.z) -
+                    5.0) < kTolerance,
+                "pony axle on the curve");
+    }
+}
+
 } // namespace
 
 /**
@@ -690,8 +838,9 @@ int main(int argc, char **argv) {
         checkTurnout(catalog);
         checkCrossing(catalog);
         checkWagon(catalog);
-        std::cout
-            << "Train: circle, line stops, turnout, crossing, commands, wheels, wagon: PASS\n";
+        checkSteam(catalog);
+        std::cout << "Train: circle, line stops, turnout, crossing, commands, wheels, wagon, "
+                     "steam: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

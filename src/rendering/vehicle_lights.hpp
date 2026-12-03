@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -80,6 +81,11 @@ struct VehicleBody {
     BodyBox box;
     /** @brief Vrai pour la locomotive. */
     bool locomotive{};
+    /**
+     * @brief Phare unique d'une locomotive, en coordonnées locales du modèle (X droite, Y haut,
+     *        avant vers -Z) ; absent : paire de phares placée d'après la boîte (diesel).
+     */
+    std::optional<core::Vec3> headlamp;
 };
 
 /** @brief Voiture positionnée, pour placer ses feux. */
@@ -111,8 +117,9 @@ inline constexpr double kIndicatorPeriod{0.8};
 [[nodiscard]] bool indicatorPhase(double seconds) noexcept;
 
 /**
- * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive, qui
- *        éclairent la voie devant elle, deux feux rouges à l'arrière de la dernière caisse.
+ * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive (ou son
+ *        phare unique, pour la vapeur), qui éclairent la voie devant elle, deux feux rouges à
+ *        l'arrière de la dernière caisse.
  * @param bodies Caisses du train, dans l'ordre du convoi (locomotive en tête).
  * @return Lumières du train ; vide sans caisse.
  */

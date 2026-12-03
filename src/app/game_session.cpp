@@ -74,6 +74,15 @@ void GameSession::setDemoLayout(railway::DemoLayout layout) noexcept {
 }
 
 /**
+ * @brief Choisit la locomotive du train posé automatiquement quand le circuit n'en a pas.
+ * @param kind Diesel par défaut, ou vapeur avec son tender.
+ * @return Aucun (void).
+ */
+void GameSession::setDemoLocomotive(simulation::LocomotiveKind kind) noexcept {
+    demoLocomotive_ = kind;
+}
+
+/**
  * @brief Démarre la session avec une locale initiale.
  * @param locale Identifiant système ou choix explicite de langue.
  * @param services Services possédés par la session.
@@ -502,7 +511,8 @@ void GameSession::ensureTrain() {
     for (const std::size_t wagons : {kDemoWagons, std::size_t{0}}) {
         for (const bool clearOfTurnouts : {true, false}) {
             for (const auto &rail : editor_.rails()) {
-                if (simulation_.placeTrain(rail.id, catalog, rails, network, wagons) &&
+                if (simulation_.placeTrain(rail.id, catalog, rails, network, wagons,
+                                           demoLocomotive_) &&
                     (!clearOfTurnouts || !coversTurnout())) {
                     return;
                 }

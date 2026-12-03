@@ -387,10 +387,16 @@ collectNightLights(const RenderFrame &frame,
             continue;
         }
         const BoundingBox &box = bounds->second;
-        bodies.push_back({{part.x, part.y, part.z},
-                          part.yaw,
-                          {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
-                          part.model == simulation::kLocomotiveModelId});
+        VehicleBody body{{part.x, part.y, part.z},
+                         part.yaw,
+                         {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
+                         simulation::isLocomotiveModel(part.model)};
+        if (part.model == simulation::kSteamLocomotiveModelId) {
+            // Phare unique de la vapeur, sur la boîte à fumée (N2.2).
+            const auto &lamp = simulation::kSteamHeadlamp;
+            body.headlamp = core::Vec3{lamp[0], lamp[1], lamp[2]};
+        }
+        bodies.push_back(body);
     }
     auto &lights = scratch.nightLights;
     lights.clear();

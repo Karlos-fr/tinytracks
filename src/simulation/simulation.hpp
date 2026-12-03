@@ -124,12 +124,13 @@ public:
      * @param rails Rails posés du circuit.
      * @param network Graphe des raccords du circuit.
      * @param wagons Nombre de wagons attelés derrière la locomotive, borné à kMaxWagons.
+     * @param kind Locomotive de tête ; la vapeur est suivie de son tender.
      * @return Vrai si le train a été posé tout entier.
      */
     bool placeTrain(core::InstanceId rail, const railway::RailCatalog &catalog,
                     const railway::PlacedRailList &rails, const railway::RailNetwork &network,
-                    std::size_t wagons = 0) {
-        auto placed = Train::placeOnRail(rail, catalog, rails, network, &turnouts_, wagons);
+                    std::size_t wagons = 0, LocomotiveKind kind = LocomotiveKind::Diesel) {
+        auto placed = Train::placeOnRail(rail, catalog, rails, network, &turnouts_, wagons, kind);
         if (!placed) {
             return false;
         }

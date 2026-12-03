@@ -78,6 +78,14 @@ public:
     void setDemoLayout(railway::DemoLayout layout) noexcept;
 
     /**
+     * @brief Choisit la locomotive du train posé automatiquement quand le circuit n'en a pas
+     *        (développement et recette, en attendant le choix du joueur prévu en N3.1).
+     * @param kind Diesel par défaut, ou vapeur avec son tender.
+     * @return Aucun (void).
+     */
+    void setDemoLocomotive(simulation::LocomotiveKind kind) noexcept;
+
+    /**
      * @brief Démarre la session avec une locale initiale.
      * @param locale Identifiant système ou choix explicite de langue.
      * @param services Services possédés par la session, éventuellement indisponibles.
@@ -428,6 +436,8 @@ private:
     std::array<core::VehicleInstance, simulation::kMaxTrainParts> vehicles_{};
     /** @brief Nombre d'éléments valides dans vehicles_, zéro sans locomotive. */
     std::size_t vehicleCount_{};
+    /** @brief Locomotive du train posé automatiquement (développement, N2). */
+    simulation::LocomotiveKind demoLocomotive_{simulation::LocomotiveKind::Diesel};
     /** @brief Attend la fin des gestes maintenus pendant la suspension ou une fermeture. */
     bool suppressInput_{};
     /** @brief Vrai si le mode voitures est actif : un clic ajoute ou retire une voiture. */

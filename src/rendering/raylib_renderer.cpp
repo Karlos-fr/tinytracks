@@ -227,7 +227,7 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
 
 /**
  * @brief Charge les modèles du matériel roulant : locomotive, wagon, bogie et essieu monté ; puis
- *        les voitures des routes (P8.A3), facultatives.
+ *        la vapeur (N2) et les voitures des routes (P8.A3), facultatives.
  * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
  * @return Vrai si les quatre modèles du matériel roulant sont chargés ; sinon tout le cache
  *         ferroviaire est libéré.
@@ -246,8 +246,10 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
         railModelIds_.push_back(std::string(id));
         cacheBodyBounds(std::string(id));
     }
-    // Voitures des routes (P8.A3) : facultatives, une voiture sans modèle n'est pas dessinée.
-    std::vector<std::string_view> optional;
+    // Vapeur (N2) et voitures des routes (P8.A3) : facultatives, une pièce sans modèle n'est pas
+    // dessinée.
+    std::vector<std::string_view> optional(simulation::kSteamModelIds.begin(),
+                                           simulation::kSteamModelIds.end());
     for (const auto &car : simulation::kCarModels) {
         optional.push_back(car.body);
         optional.push_back(car.trim);
@@ -258,6 +260,7 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
         if (std::filesystem::is_regular_file(path, fileError) &&
             models_.acquire(std::string(id), path.string())) {
             railModelIds_.push_back(std::string(id));
+            cacheBodyBounds(std::string(id));
         } else {
             TraceLog(LOG_WARNING, "TinyTracks: modele %s indisponible", std::string(id).c_str());
         }
