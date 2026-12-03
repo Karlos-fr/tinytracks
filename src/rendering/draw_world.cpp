@@ -132,13 +132,15 @@ const Model *deckModel(const BridgeModels &bridges, const railway::BridgeDeck &d
  * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
  * @param bridges Modèles du pont du style actif.
+ * @param decks Liste de travail réutilisée, remplie de la travée de chaque rail.
  * @return Aucun (void).
  */
 void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAnimator &animator,
-               ToyPipeline &painter, const BridgeModels &bridges) {
+               ToyPipeline &painter, const BridgeModels &bridges,
+               std::vector<const Model *> &decks) {
     // Travée de chaque rail, par index dans frame.rails (les travées sont dans l'ordre de la
     // liste, mais l'index est vérifié contre l'identifiant).
-    std::vector<const Model *> decks(frame.rails.size(), nullptr);
+    decks.assign(frame.rails.size(), nullptr);
     for (const auto &deck : frame.bridgeDecks) {
         if (deck.rail < frame.rails.size() && frame.rails[deck.rail].id == deck.id) {
             decks[deck.rail] = deckModel(bridges, deck);
@@ -710,13 +712,15 @@ bool isVehicleBody(std::string_view model) noexcept {
  * @param frame Image contenant le matériel roulant.
  * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
  * @param target Cible de la caméra, pour choisir les caisses visibles en priorité.
+ * @param scratch Listes de travail réutilisées ; contacts reçoit le résultat.
  * @return Au plus kMaxContactShadows empreintes, de la plus proche à la plus lointaine.
  */
-std::vector<ContactShadow>
+std::span<const ContactShadow>
 collectContactShadows(const RenderFrame &frame,
                       const std::map<std::string, BoundingBox, std::less<>> &bodyBounds,
-                      Vector3 target) {
-    std::vector<std::pair<float, ContactShadow>> found;
+                      Vector3 target, FrameScratch &scratch) {
+    auto &found = scratch.rankedContacts;
+    found.clear();
     for (const auto &part : frame.rollingStock) {
         const auto bounds = bodyBounds.find(part.model);
         if (!isVehicleBody(part.model) || bounds == bodyBounds.end()) {
@@ -737,7 +741,8 @@ collectContactShadows(const RenderFrame &frame,
         found.emplace_back(dx * dx + dz * dz, contact);
     }
     std::ranges::sort(found, {}, &std::pair<float, ContactShadow>::first);
-    std::vector<ContactShadow> result;
+    auto &result = scratch.contacts;
+    result.clear();
     for (const auto &entry : found) {
         if (result.size() == kMaxContactShadows) {
             break;
@@ -762,12 +767,13 @@ collectContactShadows(const RenderFrame &frame,
  * @param supportElements Modèles des éléments de support du style actif, dans l'ordre de
  *        SupportElement ; vide ou nul si les supports ne sont pas disponibles.
  * @param bridges Modèles du pont du style actif (travées, extrémités et piles).
+ * @param scratch Listes de travail réutilisées d'une image à l'autre.
  * @return Aucun (void).
  */
 void drawWorldContent(const RenderFrame &frame, const Model *prototype, const ResourceCache &models,
                       TurnoutAnimator &animator, ToyPipeline &painter, bool shadowPass,
                       float gridAlpha, std::span<const Model *const> supportElements,
-                      const BridgeModels &bridges) {
+                      const BridgeModels &bridges, FrameScratch &scratch) {
     // Sauge du plateau provisoire : sous le soleil doré et l'étalonnage chaud, une base un peu
     // plus froide restitue à l'écran la teinte d'avant P5.A au lieu d'un vert-jaune délavé.
     const bool lit = painter.ready();
@@ -782,7 +788,7 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
             }
             drawConstructionGrid(frame.boardHalfExtent, lit ? gridAlpha : 1.0F);
         }
-        drawRails(frame, models, animator, painter, bridges);
+        drawRails(frame, models, animator, painter, bridges, scratch.decks);
         drawSupports(frame, supportElements, painter, shadowPass);
         drawBridgeAbutments(frame, bridges, painter);
         if (!shadowPass) {

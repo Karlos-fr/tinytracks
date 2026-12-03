@@ -433,6 +433,22 @@ BridgeModels RaylibRenderer::bridgeModels(settings::StructureStyle style) const 
 }
 
 /**
+ * @brief Résout une fois, après le chargement, les modèles des supports et du pont de chaque
+ *        style (N1.1) : l'image n'assemble plus de noms ni ne cherche dans le cache.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::cacheStructureModels() {
+    for (const auto style : settings::structureStyleChoices()) {
+        const auto index = static_cast<std::size_t>(style);
+        if (index < supportCache_.size()) {
+            supportCache_[index] = supportElements(style);
+            bridgeCache_[index] = bridgeModels(style);
+        }
+    }
+}
+
+/**
  * @brief Libère les modèles ferroviaires et leurs descripteurs de cache.
  * @param none Aucun paramètre.
  * @return Aucun (void).
@@ -445,6 +461,8 @@ void RaylibRenderer::releaseRailModels() noexcept {
     railModelIds_.clear();
     supportStylesReady_.fill(false);
     bridgeStylesReady_.fill(false);
+    supportCache_ = {};
+    bridgeCache_ = {};
     pieceIds_.clear();
     slopedPieceIds_.clear();
     bodyBounds_.clear();
@@ -641,6 +659,7 @@ bool RaylibRenderer::open() {
         presentLoadingStep(0.76);
         // Le pont non plus : sans ses modèles, les rails pontés restent dessinés nus.
         loadBridgeModels(GetApplicationDirectory());
+        cacheStructureModels();
         presentLoadingStep(0.82);
         if (!renderThumbnails()) {
             TraceLog(LOG_ERROR, "TinyTracks: vignettes des pieces impossibles a creer");
@@ -950,8 +969,10 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     if (frame.ambience) {
         pipeline_.setAmbience(*frame.ambience);
     }
-    const auto supports = supportElements(frame.structureStyle);
-    const auto bridges = bridgeModels(frame.structureStyle);
+    const auto styleIndex =
+        std::min(static_cast<std::size_t>(frame.structureStyle), supportCache_.size() - 1);
+    const auto &supports = supportCache_[styleIndex];
+    const auto &bridges = bridgeCache_[styleIndex];
     const Camera3D camera = sceneCamera(frame);
     const int width = std::max(GetRenderWidth(), 1);
     const int height = std::max(GetRenderHeight(), 1);
@@ -967,12 +988,12 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     fit.sceneMax = {half, 3.0, board ? half : 4.0};
     fit.mapSize = std::max(pipeline_.shadowMapSize(), 2);
     const auto frustum = fitShadowFrustum(fit);
-    const auto contacts =
-        drawing::collectContactShadows(frame, bodyBounds_, drawing::toRaylib(frame.camera.target));
+    const auto contacts = drawing::collectContactShadows(
+        frame, bodyBounds_, drawing::toRaylib(frame.camera.target), scratch_);
     pipeline_.beginFrame(width, height, camera, frustum, contacts);
     if (pipeline_.beginShadowPass()) {
         drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, true, gridAlpha_,
-                                  supports, bridges);
+                                  supports, bridges, scratch_);
         pipeline_.endShadowPass();
     }
     // Fond hors du plateau teinté par l'heure : crème le jour, bleu nuit la nuit.
@@ -984,18 +1005,20 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     };
     // Lumières de nuit (P8.B2) : phares et lanternes éclairent la scène dans le shader ; les
     // plus proches du point regardé sont retenues.
-    const auto lights = drawing::collectNightLights(frame, bodyBounds_);
+    const auto lights = drawing::collectNightLights(frame, bodyBounds_, scratch_);
     const float night = pipeline_.ambience().nightGlow;
-    pipeline_.setLocalLights(localLightsFor(lights, night, frame.camera.target, kMaxLocalLights));
+    localLightsInto(lights, night, frame.camera.target, kMaxLocalLights, scratch_.rankedLights,
+                    scratch_.localLights);
+    pipeline_.setLocalLights(scratch_.localLights);
     updateSnowTracks(frame);
     pipeline_.beginScenePass(
         Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_,
-                              supports, bridges);
+                              supports, bridges, scratch_);
     // Ampoules, puis leurs halos doux, après tous les objets opaques de la scène.
     drawing::drawNightLights(lights, night);
     drawing::drawGlows(frame, lights, camera, glowTexture_, night);
-    drawing::drawWeather(frame, camera, glowTexture_, night);
+    drawing::drawWeather(frame, camera, glowTexture_, night, scratch_);
     pipeline_.endScenePass();
     pipeline_.preparePostProcess(tiltStrength_);
 }
@@ -1028,9 +1051,10 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         pipeline_.composite();
     } else {
         BeginMode3D(camera);
+        const auto styleIndex =
+            std::min(static_cast<std::size_t>(frame.structureStyle), supportCache_.size() - 1);
         drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, 1.0F,
-                                  supportElements(frame.structureStyle),
-                                  bridgeModels(frame.structureStyle));
+                                  supportCache_[styleIndex], bridgeCache_[styleIndex], scratch_);
         EndMode3D();
     }
     // Mode contemplation (P8.B3) : ni interface ni marqueur, seulement le voile des fondus.

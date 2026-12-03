@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 /** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
@@ -168,5 +169,35 @@ inline constexpr double kIndicatorPeriod{0.8};
 [[nodiscard]] std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights,
                                                      float nightGlow, core::Vec3 focus,
                                                      std::size_t max);
+
+/**
+ * @brief Comme trainLights, mais ajoute les feux à une liste réutilisée (N1.1).
+ * @param bodies Caisses du train, dans l'ordre du convoi (locomotive en tête).
+ * @param lights Liste complétée ; son contenu existant est conservé.
+ * @return Aucun (void).
+ */
+void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLight> &lights);
+
+/**
+ * @brief Comme carLights, mais ajoute les feux à une liste réutilisée (N1.1).
+ * @param cars Voitures positionnées.
+ * @param lights Liste complétée ; son contenu existant est conservé.
+ * @return Aucun (void).
+ */
+void appendCarLights(std::span<const CarLamps> cars, std::vector<NightLight> &lights);
+
+/**
+ * @brief Comme localLightsFor, mais dans des listes réutilisées d'une image à l'autre (N1.1).
+ * @param lights Ampoules de l'image.
+ * @param nightGlow Part de nuit de l'ambiance.
+ * @param focus Point regardé par la caméra.
+ * @param max Nombre maximal de lumières retenues.
+ * @param found Liste de travail du classement par distance, vidée d'abord.
+ * @param result Lumières locales retenues, vidée d'abord ; même contenu que localLightsFor.
+ * @return Aucun (void).
+ */
+void localLightsInto(std::span<const NightLight> lights, float nightGlow, core::Vec3 focus,
+                     std::size_t max, std::vector<std::pair<double, LocalLight>> &found,
+                     std::vector<LocalLight> &result);
 
 } // namespace tinytracks::rendering

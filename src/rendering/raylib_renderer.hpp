@@ -228,6 +228,14 @@ private:
     [[nodiscard]] BridgeModels bridgeModels(settings::StructureStyle style) const;
 
     /**
+     * @brief Résout une fois, après le chargement, les modèles des supports et du pont de chaque
+     *        style (N1.1) : l'image n'assemble plus de noms ni ne cherche dans le cache.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void cacheStructureModels();
+
+    /**
      * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
      * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
      * @return Vrai si la police est chargée et possède son atlas de glyphes.
@@ -341,6 +349,12 @@ private:
     std::array<bool, 2> supportStylesReady_{};
     /** @brief Vrai pour chaque style d'ouvrage dont tous les modèles du pont sont chargés. */
     std::array<bool, 2> bridgeStylesReady_{};
+    /** @brief Éléments de support résolus de chaque style, indexés par StructureStyle (N1.1). */
+    std::array<std::array<const Model *, railway::kSupportElementCount>, 2> supportCache_{};
+    /** @brief Modèles du pont résolus de chaque style, indexés par StructureStyle (N1.1). */
+    std::array<BridgeModels, 2> bridgeCache_{};
+    /** @brief Listes de travail de l'image, réutilisées d'une image à l'autre (N1.1). */
+    drawing::FrameScratch scratch_;
     /** @brief Copies de travail des aiguillages, posées entre leurs deux positions. */
     TurnoutAnimator turnouts_;
     /** @brief Identifiants catalogue des pièces de voie, dont on rend les vignettes. */

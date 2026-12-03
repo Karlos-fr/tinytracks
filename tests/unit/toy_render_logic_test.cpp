@@ -232,6 +232,22 @@ void checkNightLights() {
                 chosen[0].axis.y < 0.0 && chosen[0].color.r > 0.0F,
             "headlight spots aimed at the ground, tail lights and lamp as points, nearest first");
     require(localLightsFor(all, 1.0F, {0.0, 0.0, 0.0}, 2).size() == 2, "capped to the maximum");
+    // N1.1 : les variantes à liste réutilisée ajoutent ou remplissent exactement la même chose.
+    std::vector<NightLight> appended(1, lamp);
+    appendTrainLights(bodies, appended);
+    appendCarLights(cars, appended);
+    require(appended.size() == 1 + train.size() + lamps.size() &&
+                near(appended[1].position.x, train[0].position.x) &&
+                near(appended.back().position.z, lamps.back().position.z),
+            "appended lights keep the existing ones and match the lists");
+    std::vector<std::pair<double, LocalLight>> ranked(5);
+    std::vector<LocalLight> reused(9);
+    localLightsInto(all, 1.0F, {0.0, 0.0, 0.0}, 16, ranked, reused);
+    require(reused.size() == chosen.size() && near(reused[3].position.x, chosen[3].position.x) &&
+                reused[0].coneCos == chosen[0].coneCos,
+            "reused local light list matches localLightsFor");
+    localLightsInto(all, 0.0F, {0.0, 0.0, 0.0}, 16, ranked, reused);
+    require(reused.empty(), "reused list cleared by day");
 }
 
 /**

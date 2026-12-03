@@ -271,6 +271,31 @@ void checkParticles() {
                 snowFlakes(1.0, 1.0, {center, 0.0, 0.0, 0.0}).empty() &&
                 rainSplashes(1.0, 1.0, {center, 10.0, std::nan(""), 0.0}).empty(),
             "invalid inputs give nothing");
+    // N1.1 : les variantes à liste réutilisée donnent exactement les mêmes particules et vident
+    // d'abord leur liste, dont la capacité est conservée.
+    std::vector<WeatherParticle> reused(3);
+    rainDropsInto(1.0, 1.0, windy, reused);
+    const auto capacity = reused.capacity();
+    require(reused.size() == pushed.size() &&
+                std::ranges::equal(reused, pushed,
+                                   [](const WeatherParticle &a, const WeatherParticle &b) {
+                                       return a.position.x == b.position.x &&
+                                              a.position.y == b.position.y &&
+                                              a.position.z == b.position.z && a.size == b.size &&
+                                              a.alpha == b.alpha && a.speed == b.speed;
+                                   }),
+            "reused drop list matches rainDrops");
+    snowFlakesInto(1.0, 5.0, still, reused);
+    require(reused.size() == flakes.size() && reused.capacity() >= capacity &&
+                reused.front().position.x == flakes.front().position.x,
+            "reused flake list matches snowFlakes");
+    std::vector<RainSplash> reusedSplashes(2);
+    rainSplashesInto(1.0, 1.0, windy, reusedSplashes);
+    require(reusedSplashes.size() == splashes.size() &&
+                reusedSplashes.back().position.x == splashes.back().position.x,
+            "reused splash list matches rainSplashes");
+    rainDropsInto(1.0, 1.0, {center, 0.0, 0.0, 0.0}, reused);
+    require(reused.empty(), "invalid area clears the reused list");
 }
 
 /**

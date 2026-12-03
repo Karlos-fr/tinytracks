@@ -71,61 +71,61 @@ Color multiply(Color base, Color tint) noexcept {
 }
 
 /**
- * @brief Envoie un uniforme flottant par son nom.
+ * @brief Envoie un uniforme flottant à un emplacement lu au chargement.
  * @param shader Programme cible.
- * @param name Nom GLSL de l'uniforme.
+ * @param location Emplacement de l'uniforme, -1 s'il est absent (rien n'est envoyé).
  * @param value Valeur à transmettre.
  * @return Aucun (void).
  */
-void setFloat(Shader shader, const char *name, float value) {
-    SetShaderValue(shader, GetShaderLocation(shader, name), &value, SHADER_UNIFORM_FLOAT);
+void setFloat(Shader shader, int location, float value) {
+    SetShaderValue(shader, location, &value, SHADER_UNIFORM_FLOAT);
 }
 
 /**
- * @brief Envoie un uniforme entier par son nom.
+ * @brief Envoie un uniforme entier à un emplacement lu au chargement.
  * @param shader Programme cible.
- * @param name Nom GLSL de l'uniforme.
+ * @param location Emplacement de l'uniforme, -1 s'il est absent.
  * @param value Valeur à transmettre.
  * @return Aucun (void).
  */
-void setInt(Shader shader, const char *name, int value) {
-    SetShaderValue(shader, GetShaderLocation(shader, name), &value, SHADER_UNIFORM_INT);
+void setInt(Shader shader, int location, int value) {
+    SetShaderValue(shader, location, &value, SHADER_UNIFORM_INT);
 }
 
 /**
- * @brief Envoie un uniforme vec2 par son nom.
+ * @brief Envoie un uniforme vec2 à un emplacement lu au chargement.
  * @param shader Programme cible.
- * @param name Nom GLSL de l'uniforme.
+ * @param location Emplacement de l'uniforme, -1 s'il est absent.
  * @param x Première composante.
  * @param y Seconde composante.
  * @return Aucun (void).
  */
-void setVec2(Shader shader, const char *name, float x, float y) {
+void setVec2(Shader shader, int location, float x, float y) {
     const std::array<float, 2> value{x, y};
-    SetShaderValue(shader, GetShaderLocation(shader, name), value.data(), SHADER_UNIFORM_VEC2);
+    SetShaderValue(shader, location, value.data(), SHADER_UNIFORM_VEC2);
 }
 
 /**
- * @brief Envoie un uniforme vec3 par son nom à partir d'une couleur d'ambiance.
+ * @brief Envoie un uniforme vec3 à partir d'une couleur d'ambiance.
  * @param shader Programme cible.
- * @param name Nom GLSL de l'uniforme.
+ * @param location Emplacement de l'uniforme, -1 s'il est absent.
  * @param color Composantes RVB.
  * @return Aucun (void).
  */
-void setColor(Shader shader, const char *name, tinytracks::rendering::ColorRgb color) {
+void setColor(Shader shader, int location, tinytracks::rendering::ColorRgb color) {
     const std::array<float, 3> value{color.r, color.g, color.b};
-    SetShaderValue(shader, GetShaderLocation(shader, name), value.data(), SHADER_UNIFORM_VEC3);
+    SetShaderValue(shader, location, value.data(), SHADER_UNIFORM_VEC3);
 }
 
 /**
- * @brief Envoie un uniforme vec3 par son nom à partir d'un vecteur du monde.
+ * @brief Envoie un uniforme vec3 à partir d'un vecteur du monde.
  * @param shader Programme cible.
- * @param name Nom GLSL de l'uniforme.
+ * @param location Emplacement de l'uniforme, -1 s'il est absent.
  * @param vector Composantes XYZ.
  * @return Aucun (void).
  */
-void setVector(Shader shader, const char *name, Vector3 vector) {
-    SetShaderValue(shader, GetShaderLocation(shader, name), &vector, SHADER_UNIFORM_VEC3);
+void setVector(Shader shader, int location, Vector3 vector) {
+    SetShaderValue(shader, location, &vector, SHADER_UNIFORM_VEC3);
 }
 
 /**
@@ -251,10 +251,7 @@ bool ToyPipeline::load(const std::filesystem::path &shaderRoot, RenderSettings s
         unloadShader(gradeShader_);
         return false;
     }
-    toyLocations_.metallic = GetShaderLocation(toyShader_, "uMetallic");
-    toyLocations_.roughness = GetShaderLocation(toyShader_, "uRoughness");
-    toyLocations_.emissive = GetShaderLocation(toyShader_, "uEmissive");
-    toyLocations_.contactReceive = GetShaderLocation(toyShader_, "uContactReceive");
+    cacheLocations();
     unitPlane_ = GenMeshPlane(1.0F, 1.0F, 1, 1);
     unitCube_ = GenMeshCube(1.0F, 1.0F, 1.0F);
     primitiveMaterial_ = LoadMaterialDefault();
@@ -268,6 +265,76 @@ bool ToyPipeline::load(const std::filesystem::path &shaderRoot, RenderSettings s
              embedded ? "GLSL ES 3.00" : "GLSL 330", static_cast<int>(settings_.quality),
              shadowMapSize(), quality_.msaaSamples, gl_.describeContext().c_str());
     return true;
+}
+
+/**
+ * @brief Lit une fois les emplacements des uniformes des trois shaders éclairés et post-traités
+ *        (N1.1) : GetShaderLocation interroge le pilote par nom, coûteux à chaque image.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void ToyPipeline::cacheLocations() {
+    const auto toy = [this](const char *name) { return GetShaderLocation(toyShader_, name); };
+    toyLocations_.metallic = toy("uMetallic");
+    toyLocations_.roughness = toy("uRoughness");
+    toyLocations_.emissive = toy("uEmissive");
+    toyLocations_.contactReceive = toy("uContactReceive");
+    toyLocations_.sunDir = toy("uSunDir");
+    toyLocations_.sunColor = toy("uSunColor");
+    toyLocations_.skyColor = toy("uSkyColor");
+    toyLocations_.groundColor = toy("uGroundColor");
+    toyLocations_.wrap = toy("uWrap");
+    toyLocations_.rimColor = toy("uRimColor");
+    toyLocations_.specStrength = toy("uSpecStrength");
+    toyLocations_.viewDir = toy("uViewDir");
+    toyLocations_.shadowFill = toy("uShadowFill");
+    toyLocations_.lightCount = toy("uLightCount");
+    toyLocations_.lightPos = toy("uLightPos");
+    toyLocations_.lightColor = toy("uLightColor");
+    toyLocations_.lightSpot = toy("uLightSpot");
+    toyLocations_.emissiveBoost = toy("uEmissiveBoost");
+    toyLocations_.shadowStrength = toy("uShadowStrength");
+    toyLocations_.snowCover = toy("uSnowCover");
+    toyLocations_.wetness = toy("uWetness");
+    toyLocations_.shadowsOn = toy("uShadowsOn");
+    toyLocations_.lightVP = toy("uLightVP");
+    toyLocations_.shadowTexel = toy("uShadowTexel");
+    toyLocations_.depthBias = toy("uDepthBias");
+    toyLocations_.normalOffset = toy("uNormalOffset");
+    toyLocations_.shadowRadius = toy("uShadowRadius");
+    toyLocations_.pcfSamples = toy("uPcfSamples");
+    toyLocations_.contactBox = toy("uContactBox");
+    toyLocations_.contactHalf = toy("uContactHalf");
+    toyLocations_.contactBase = toy("uContactBase");
+    toyLocations_.contactCount = toy("uContactCount");
+    toyLocations_.contactStrength = toy("uContactStrength");
+    toyLocations_.shadowMap = toy("uShadowMap");
+    toyLocations_.snowTracks = toy("uSnowTracks");
+    toyLocations_.tracksOn = toy("uTracksOn");
+    toyLocations_.trackHalf = toy("uTrackHalf");
+    const auto tilt = [this](const char *name) { return GetShaderLocation(tiltShader_, name); };
+    tiltLocations_.direction = tilt("uDirection");
+    tiltLocations_.outSize = tilt("uOutSize");
+    tiltLocations_.sourceTexel = tilt("uSourceTexel");
+    tiltLocations_.focusCenter = tilt("uFocusCenter");
+    tiltLocations_.focusHalf = tilt("uFocusHalf");
+    tiltLocations_.focusFalloff = tilt("uFocusFalloff");
+    tiltLocations_.maxRadius = tilt("uMaxRadius");
+    tiltLocations_.source = tilt("uSource");
+    const auto grade = [this](const char *name) { return GetShaderLocation(gradeShader_, name); };
+    gradeLocations_.outSize = grade("uOutSize");
+    gradeLocations_.focusCenter = grade("uFocusCenter");
+    gradeLocations_.focusHalf = grade("uFocusHalf");
+    gradeLocations_.focusFalloff = grade("uFocusFalloff");
+    gradeLocations_.tiltOn = grade("uTiltOn");
+    gradeLocations_.tint = grade("uTint");
+    gradeLocations_.lift = grade("uLift");
+    gradeLocations_.contrast = grade("uContrast");
+    gradeLocations_.saturation = grade("uSaturation");
+    gradeLocations_.vignette = grade("uVignette");
+    gradeLocations_.vignetteColor = grade("uVignetteColor");
+    gradeLocations_.sharp = grade("uSharp");
+    gradeLocations_.blurred = grade("uBlurred");
 }
 
 /**
@@ -605,17 +672,17 @@ void ToyPipeline::uploadSceneUniforms() {
     const Shader shader = toyShader_;
     const auto &a = ambience_;
     const auto sun = sunDirection(a);
-    setVector(shader, "uSunDir",
+    setVector(shader, toyLocations_.sunDir,
               {static_cast<float>(sun.x), static_cast<float>(sun.y), static_cast<float>(sun.z)});
-    setColor(shader, "uSunColor", a.sunColor);
-    setColor(shader, "uSkyColor", a.skyColor);
-    setColor(shader, "uGroundColor", a.groundColor);
-    setFloat(shader, "uWrap", a.wrap);
-    setColor(shader, "uRimColor", a.rimColor);
-    setFloat(shader, "uSpecStrength", a.specularStrength);
-    setVector(shader, "uViewDir",
+    setColor(shader, toyLocations_.sunColor, a.sunColor);
+    setColor(shader, toyLocations_.skyColor, a.skyColor);
+    setColor(shader, toyLocations_.groundColor, a.groundColor);
+    setFloat(shader, toyLocations_.wrap, a.wrap);
+    setColor(shader, toyLocations_.rimColor, a.rimColor);
+    setFloat(shader, toyLocations_.specStrength, a.specularStrength);
+    setVector(shader, toyLocations_.viewDir,
               Vector3Normalize(Vector3Subtract(camera_.position, camera_.target)));
-    setColor(shader, "uShadowFill", a.shadowFill);
+    setColor(shader, toyLocations_.shadowFill, a.shadowFill);
     // Lumières locales (P8.B2) : position et portée, couleur, axe et cône des projecteurs.
     std::array<float, kMaxLocalLights * 4> lightPos{};
     std::array<float, kMaxLocalLights * 4> lightColor{};
@@ -635,31 +702,30 @@ void ToyPipeline::uploadSceneUniforms() {
         lightSpot[base + 2] = static_cast<float>(light.axis.z);
         lightSpot[base + 3] = light.coneCos;
     }
-    setInt(shader, "uLightCount", static_cast<int>(localLightCount_));
-    SetShaderValueV(shader, GetShaderLocation(shader, "uLightPos"), lightPos.data(),
-                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
-    SetShaderValueV(shader, GetShaderLocation(shader, "uLightColor"), lightColor.data(),
-                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
-    SetShaderValueV(shader, GetShaderLocation(shader, "uLightSpot"), lightSpot.data(),
-                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxLocalLights));
-    setFloat(shader, "uEmissiveBoost", a.emissiveBoost);
-    setFloat(shader, "uShadowStrength", std::clamp(a.shadowStrength, 0.0F, 1.0F));
-    setFloat(shader, "uSnowCover", std::clamp(a.snowCover, 0.0F, 1.0F));
-    setFloat(shader, "uWetness", std::clamp(a.wetness, 0.0F, 1.0F));
+    setInt(shader, toyLocations_.lightCount, static_cast<int>(localLightCount_));
+    SetShaderValueV(shader, toyLocations_.lightPos, lightPos.data(), SHADER_UNIFORM_VEC4,
+                    static_cast<int>(kMaxLocalLights));
+    SetShaderValueV(shader, toyLocations_.lightColor, lightColor.data(), SHADER_UNIFORM_VEC4,
+                    static_cast<int>(kMaxLocalLights));
+    SetShaderValueV(shader, toyLocations_.lightSpot, lightSpot.data(), SHADER_UNIFORM_VEC4,
+                    static_cast<int>(kMaxLocalLights));
+    setFloat(shader, toyLocations_.emissiveBoost, a.emissiveBoost);
+    setFloat(shader, toyLocations_.shadowStrength, std::clamp(a.shadowStrength, 0.0F, 1.0F));
+    setFloat(shader, toyLocations_.snowCover, std::clamp(a.snowCover, 0.0F, 1.0F));
+    setFloat(shader, toyLocations_.wetness, std::clamp(a.wetness, 0.0F, 1.0F));
     const bool shadows = frustum_.has_value();
-    setInt(shader, "uShadowsOn", shadows ? 1 : 0);
+    setInt(shader, toyLocations_.shadowsOn, shadows ? 1 : 0);
     if (shadows) {
-        SetShaderValueMatrix(shader, GetShaderLocation(shader, "uLightVP"),
-                             toMatrix(frustum_->viewProjection));
+        SetShaderValueMatrix(shader, toyLocations_.lightVP, toMatrix(frustum_->viewProjection));
         const float texel = 1.0F / static_cast<float>(shadowTarget_.texture.width);
-        setVec2(shader, "uShadowTexel", texel, texel);
-        setFloat(shader, "uDepthBias",
+        setVec2(shader, toyLocations_.shadowTexel, texel, texel);
+        setFloat(shader, toyLocations_.depthBias,
                  static_cast<float>(depthBiasFor(*frustum_, kWorldDepthBias)));
-        setFloat(shader, "uNormalOffset",
+        setFloat(shader, toyLocations_.normalOffset,
                  static_cast<float>(normalOffsetFor(*frustum_, kMinimumNormalOffset)));
     }
-    setFloat(shader, "uShadowRadius", a.shadowRadiusTexels);
-    setInt(shader, "uPcfSamples", std::clamp(quality_.pcfSamples, 1, kMaxPcfSamples));
+    setFloat(shader, toyLocations_.shadowRadius, a.shadowRadiusTexels);
+    setInt(shader, toyLocations_.pcfSamples, std::clamp(quality_.pcfSamples, 1, kMaxPcfSamples));
     std::array<float, kMaxContactShadows * 4> boxes{};
     std::array<float, kMaxContactShadows * 2> halves{};
     std::array<float, kMaxContactShadows> bases{};
@@ -674,28 +740,28 @@ void ToyPipeline::uploadSceneUniforms() {
         halves[base * 2 + 1] = contact.halfWidth;
         bases[base] = contact.baseY;
     }
-    SetShaderValueV(shader, GetShaderLocation(shader, "uContactBox"), boxes.data(),
-                    SHADER_UNIFORM_VEC4, static_cast<int>(kMaxContactShadows));
-    SetShaderValueV(shader, GetShaderLocation(shader, "uContactHalf"), halves.data(),
-                    SHADER_UNIFORM_VEC2, static_cast<int>(kMaxContactShadows));
-    SetShaderValueV(shader, GetShaderLocation(shader, "uContactBase"), bases.data(),
-                    SHADER_UNIFORM_FLOAT, static_cast<int>(kMaxContactShadows));
-    setInt(shader, "uContactCount", contactCount_);
-    setFloat(shader, "uContactStrength", contactCount_ > 0 ? a.contactStrength : 0.0F);
+    SetShaderValueV(shader, toyLocations_.contactBox, boxes.data(), SHADER_UNIFORM_VEC4,
+                    static_cast<int>(kMaxContactShadows));
+    SetShaderValueV(shader, toyLocations_.contactHalf, halves.data(), SHADER_UNIFORM_VEC2,
+                    static_cast<int>(kMaxContactShadows));
+    SetShaderValueV(shader, toyLocations_.contactBase, bases.data(), SHADER_UNIFORM_FLOAT,
+                    static_cast<int>(kMaxContactShadows));
+    setInt(shader, toyLocations_.contactCount, contactCount_);
+    setFloat(shader, toyLocations_.contactStrength, contactCount_ > 0 ? a.contactStrength : 0.0F);
     int slot = kShadowTextureSlot;
     rlEnableShader(shader.id);
     rlActiveTextureSlot(slot);
     rlEnableTexture(shadows ? shadowTarget_.depth.id : 0U);
     rlActiveTextureSlot(0);
-    rlSetUniform(GetShaderLocation(shader, "uShadowMap"), &slot, SHADER_UNIFORM_INT, 1);
+    rlSetUniform(toyLocations_.shadowMap, &slot, SHADER_UNIFORM_INT, 1);
     // Traces dans la neige : liées sur leur propre unité, lues seulement si la carte existe.
     int trackSlot = kSnowTrackTextureSlot;
     rlActiveTextureSlot(trackSlot);
     rlEnableTexture(snowTracks_);
     rlActiveTextureSlot(0);
-    rlSetUniform(GetShaderLocation(shader, "uSnowTracks"), &trackSlot, SHADER_UNIFORM_INT, 1);
-    setInt(shader, "uTracksOn", snowTracks_ != 0U ? 1 : 0);
-    setFloat(shader, "uTrackHalf", snowTrackHalf_);
+    rlSetUniform(toyLocations_.snowTracks, &trackSlot, SHADER_UNIFORM_INT, 1);
+    setInt(shader, toyLocations_.tracksOn, snowTracks_ != 0U ? 1 : 0);
+    setFloat(shader, toyLocations_.trackHalf, snowTrackHalf_);
 }
 
 /**
@@ -722,18 +788,19 @@ void ToyPipeline::preparePostProcess(float tiltStrength) {
         const RenderTexture2D &target = *targets[pass];
         BeginTextureMode(target);
         BeginShaderMode(tiltShader_);
-        setVec2(tiltShader_, "uDirection", pass == 0 ? 1.0F : 0.0F, pass == 0 ? 0.0F : 1.0F);
-        setVec2(tiltShader_, "uOutSize", static_cast<float>(target.texture.width),
+        setVec2(tiltShader_, tiltLocations_.direction, pass == 0 ? 1.0F : 0.0F,
+                pass == 0 ? 0.0F : 1.0F);
+        setVec2(tiltShader_, tiltLocations_.outSize, static_cast<float>(target.texture.width),
                 static_cast<float>(target.texture.height));
-        setVec2(tiltShader_, "uSourceTexel", 1.0F / static_cast<float>(sources[pass].width),
+        setVec2(tiltShader_, tiltLocations_.sourceTexel,
+                1.0F / static_cast<float>(sources[pass].width),
                 1.0F / static_cast<float>(sources[pass].height));
-        setFloat(tiltShader_, "uFocusCenter", a.focusCenter);
-        setFloat(tiltShader_, "uFocusHalf", a.focusHalfHeight);
-        setFloat(tiltShader_, "uFocusFalloff", a.focusFalloff);
+        setFloat(tiltShader_, tiltLocations_.focusCenter, a.focusCenter);
+        setFloat(tiltShader_, tiltLocations_.focusHalf, a.focusHalfHeight);
+        setFloat(tiltShader_, tiltLocations_.focusFalloff, a.focusFalloff);
         // Rayon en pixels de la source : pleine résolution pour la passe horizontale.
-        setFloat(tiltShader_, "uMaxRadius", pass == 0 ? radius : radius / divisor);
-        SetShaderValueTexture(tiltShader_, GetShaderLocation(tiltShader_, "uSource"),
-                              sources[pass]);
+        setFloat(tiltShader_, tiltLocations_.maxRadius, pass == 0 ? radius : radius / divisor);
+        SetShaderValueTexture(tiltShader_, tiltLocations_.source, sources[pass]);
         DrawRectangle(0, 0, target.texture.width, target.texture.height, WHITE);
         EndShaderMode();
         EndTextureMode();
@@ -753,19 +820,20 @@ void ToyPipeline::composite() {
     const auto &a = ambience_;
     const Shader grade = gradeShader_;
     BeginShaderMode(grade);
-    setVec2(grade, "uOutSize", static_cast<float>(targetWidth_), static_cast<float>(targetHeight_));
-    setFloat(grade, "uFocusCenter", a.focusCenter);
-    setFloat(grade, "uFocusHalf", a.focusHalfHeight);
-    setFloat(grade, "uFocusFalloff", a.focusFalloff);
-    setFloat(grade, "uTiltOn", postTilt_);
-    setColor(grade, "uTint", a.tint);
-    setColor(grade, "uLift", a.lift);
-    setFloat(grade, "uContrast", a.contrast);
-    setFloat(grade, "uSaturation", a.saturation);
-    setFloat(grade, "uVignette", a.vignette);
-    setColor(grade, "uVignetteColor", a.vignetteColor);
-    SetShaderValueTexture(grade, GetShaderLocation(grade, "uSharp"), sceneTarget_.texture);
-    SetShaderValueTexture(grade, GetShaderLocation(grade, "uBlurred"), blurTargetB_.texture);
+    setVec2(grade, gradeLocations_.outSize, static_cast<float>(targetWidth_),
+            static_cast<float>(targetHeight_));
+    setFloat(grade, gradeLocations_.focusCenter, a.focusCenter);
+    setFloat(grade, gradeLocations_.focusHalf, a.focusHalfHeight);
+    setFloat(grade, gradeLocations_.focusFalloff, a.focusFalloff);
+    setFloat(grade, gradeLocations_.tiltOn, postTilt_);
+    setColor(grade, gradeLocations_.tint, a.tint);
+    setColor(grade, gradeLocations_.lift, a.lift);
+    setFloat(grade, gradeLocations_.contrast, a.contrast);
+    setFloat(grade, gradeLocations_.saturation, a.saturation);
+    setFloat(grade, gradeLocations_.vignette, a.vignette);
+    setColor(grade, gradeLocations_.vignetteColor, a.vignetteColor);
+    SetShaderValueTexture(grade, gradeLocations_.sharp, sceneTarget_.texture);
+    SetShaderValueTexture(grade, gradeLocations_.blurred, blurTargetB_.texture);
     // Le rectangle couvre la cible courante, écran ou texture de même taille que les cibles.
     DrawRectangle(0, 0, std::max(GetScreenWidth(), targetWidth_),
                   std::max(GetScreenHeight(), targetHeight_), WHITE);

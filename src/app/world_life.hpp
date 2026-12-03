@@ -265,6 +265,8 @@ private:
     std::vector<rendering::BarrierView> barrierViews_;
     /** @brief Lanternes, lueurs des guirlandes et des feux de l'image (P8.B2). */
     std::vector<rendering::NightLight> lampViews_;
+    /** @brief Positions des éléments du train de l'image, liste réutilisée (N1.1). */
+    std::vector<core::Vec3> vehiclePositions_;
     /** @brief Voitures de l'image, transmises au renderer. */
     std::vector<rendering::CarDraw> carViews_;
     /** @brief Traces des roues dans la neige. */

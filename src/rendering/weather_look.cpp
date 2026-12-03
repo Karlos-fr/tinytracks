@@ -92,15 +92,16 @@ double fallSpeed(const Draws &draw, double speed, bool snow) noexcept {
  * @param area Zone couverte et vent.
  * @param speed Vitesse de chute moyenne, en unités par seconde.
  * @param snow Vrai pour des flocons (flottement, vent amorti), faux pour des gouttes.
- * @return Particules.
+ * @param particles Liste remplie des particules, vidée d'abord ; sa capacité est réutilisée
+ *        d'une image à l'autre (N1.1).
+ * @return Aucun (void).
  */
-std::vector<tinytracks::rendering::WeatherParticle>
-fall(std::size_t count, double seconds, const tinytracks::rendering::FallArea &area, double speed,
-     bool snow) {
+void fall(std::size_t count, double seconds, const tinytracks::rendering::FallArea &area,
+          double speed, bool snow, std::vector<tinytracks::rendering::WeatherParticle> &particles) {
     using tinytracks::rendering::kWeatherCeiling;
-    std::vector<tinytracks::rendering::WeatherParticle> particles;
+    particles.clear();
     if (!tinytracks::rendering::isValidArea(area) || !std::isfinite(seconds)) {
-        return particles;
+        return;
     }
     particles.reserve(count);
     const double width = 2.0 * area.halfWidth;
@@ -139,7 +140,6 @@ fall(std::size_t count, double seconds, const tinytracks::rendering::FallArea &a
                              alpha,
                              static_cast<float>(own)});
     }
-    return particles;
 }
 
 } // namespace
@@ -206,6 +206,21 @@ bool isValidArea(const FallArea &area) noexcept {
 }
 
 /**
+ * @brief Place les gouttes de pluie autour d'un point dans une liste réutilisée.
+ * @param intensity Intensité de la pluie, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes.
+ * @param area Zone couverte et vent.
+ * @param drops Liste remplie des gouttes, vidée d'abord.
+ * @return Aucun (void).
+ */
+void rainDropsInto(double intensity, double seconds, const FallArea &area,
+                   std::vector<WeatherParticle> &drops) {
+    const double share = core::clamp01(intensity);
+    fall(static_cast<std::size_t>(std::lround(share * kMaxRainDrops)), seconds, area, kRainSpeed,
+         false, drops);
+}
+
+/**
  * @brief Place les gouttes de pluie autour d'un point.
  * @param intensity Intensité de la pluie, de 0 à 1.
  * @param seconds Temps d'animation, en secondes.
@@ -213,9 +228,24 @@ bool isValidArea(const FallArea &area) noexcept {
  * @return Gouttes à dessiner.
  */
 std::vector<WeatherParticle> rainDrops(double intensity, double seconds, const FallArea &area) {
+    std::vector<WeatherParticle> drops;
+    rainDropsInto(intensity, seconds, area, drops);
+    return drops;
+}
+
+/**
+ * @brief Place les flocons autour d'un point dans une liste réutilisée.
+ * @param intensity Intensité de la neige, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes.
+ * @param area Zone couverte et vent.
+ * @param flakes Liste remplie des flocons, vidée d'abord.
+ * @return Aucun (void).
+ */
+void snowFlakesInto(double intensity, double seconds, const FallArea &area,
+                    std::vector<WeatherParticle> &flakes) {
     const double share = core::clamp01(intensity);
-    return fall(static_cast<std::size_t>(std::lround(share * kMaxRainDrops)), seconds, area,
-                kRainSpeed, false);
+    fall(static_cast<std::size_t>(std::lround(share * kMaxSnowFlakes)), seconds, area, kSnowSpeed,
+         true, flakes);
 }
 
 /**
@@ -226,23 +256,25 @@ std::vector<WeatherParticle> rainDrops(double intensity, double seconds, const F
  * @return Flocons à dessiner.
  */
 std::vector<WeatherParticle> snowFlakes(double intensity, double seconds, const FallArea &area) {
-    const double share = core::clamp01(intensity);
-    return fall(static_cast<std::size_t>(std::lround(share * kMaxSnowFlakes)), seconds, area,
-                kSnowSpeed, true);
+    std::vector<WeatherParticle> flakes;
+    snowFlakesInto(intensity, seconds, area, flakes);
+    return flakes;
 }
 
 /**
- * @brief Place les clapotis des gouttes arrivées au sol.
+ * @brief Place les clapotis des gouttes arrivées au sol dans une liste réutilisée.
  * @param intensity Intensité de la pluie, de 0 à 1.
  * @param seconds Temps d'animation, en secondes.
  * @param area Zone couverte et vent ; le sol est à la hauteur du centre.
- * @return Clapotis en cours.
+ * @param splashes Liste remplie des clapotis en cours, vidée d'abord.
+ * @return Aucun (void).
  */
-std::vector<RainSplash> rainSplashes(double intensity, double seconds, const FallArea &area) {
-    std::vector<RainSplash> splashes;
+void rainSplashesInto(double intensity, double seconds, const FallArea &area,
+                      std::vector<RainSplash> &splashes) {
+    splashes.clear();
     const double share = core::clamp01(intensity);
     if (!isValidArea(area) || !std::isfinite(seconds)) {
-        return splashes;
+        return;
     }
     const auto count = static_cast<std::size_t>(std::lround(share * kMaxRainDrops));
     const double width = 2.0 * area.halfWidth;
@@ -265,6 +297,18 @@ std::vector<RainSplash> rainSplashes(double intensity, double seconds, const Fal
              static_cast<float>(since / kSplashSeconds),
              static_cast<float>(draw.tone)});
     }
+}
+
+/**
+ * @brief Place les clapotis des gouttes arrivées au sol.
+ * @param intensity Intensité de la pluie, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes.
+ * @param area Zone couverte et vent ; le sol est à la hauteur du centre.
+ * @return Clapotis en cours.
+ */
+std::vector<RainSplash> rainSplashes(double intensity, double seconds, const FallArea &area) {
+    std::vector<RainSplash> splashes;
+    rainSplashesInto(intensity, seconds, area, splashes);
     return splashes;
 }
 

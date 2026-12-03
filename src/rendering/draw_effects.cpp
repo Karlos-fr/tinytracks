@@ -92,25 +92,20 @@ void drawLoadingLocomotive(double seconds, double alpha) {
  * @return Aucun (void).
  */
 void drawNightLights(std::span<const NightLight> lights, float nightGlow) {
-    std::vector<std::pair<const NightLight *, float>> lit;
-    for (const auto &light : lights) {
-        const float level = nightLightLevel(light, nightGlow);
-        if (level > 0.02F && light.radius > 0.0F) {
-            lit.emplace_back(&light, level);
-        }
-    }
-    if (lit.empty()) {
-        return;
-    }
     const auto channel = [](std::uint8_t value, float level) {
         return static_cast<unsigned char>(static_cast<float>(value) * (0.35F + 0.65F * level));
     };
-    for (const auto &[light, level] : lit) {
-        const auto &rgb = light->color;
+    // Sélection et dessin dans la même boucle : aucune liste intermédiaire n'est allouée (N1.1).
+    for (const auto &light : lights) {
+        const float level = nightLightLevel(light, nightGlow);
+        if (level <= 0.02F || light.radius <= 0.0F) {
+            continue;
+        }
+        const auto &rgb = light.color;
         DrawSphereEx(
-            {static_cast<float>(light->position.x), static_cast<float>(light->position.y),
-             static_cast<float>(light->position.z)},
-            light->radius, 6, 8,
+            {static_cast<float>(light.position.x), static_cast<float>(light.position.y),
+             static_cast<float>(light.position.z)},
+            light.radius, 6, 8,
             Color{channel(rgb[0], level), channel(rgb[1], level), channel(rgb[2], level), 255});
     }
 }
@@ -174,10 +169,11 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
  * @param flake Texture de dégradé radial blanc des flocons et des gouttelettes, ou texture vide :
  *        ni neige ni gouttelettes.
  * @param night Part de nuit de l'ambiance, de 0 à 1 : pluie et neige sont plus discrètes la nuit.
+ * @param scratch Listes de travail réutilisées pour les gouttes, clapotis et flocons.
  * @return Aucun (void).
  */
 void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture2D &flake,
-                 float night) {
+                 float night, FrameScratch &scratch) {
     if (frame.rain <= 0.01F && frame.snow <= 0.01F) {
         return;
     }
@@ -191,7 +187,8 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
         // Pluie : traînées fines et inclinées par le vent, plus pâles vers la queue ; chaque goutte
         // a sa vitesse, sa longueur et sa transparence. La nuit, elles se voient moins.
         const float base = std::clamp(170.0F - 80.0F * night, 0.0F, 255.0F);
-        for (const auto &drop : rainDrops(frame.rain, frame.animationSeconds, area)) {
+        rainDropsInto(frame.rain, frame.animationSeconds, area, scratch.drops);
+        for (const auto &drop : scratch.drops) {
             const Vector3 motion = Vector3Normalize({frame.windX, -drop.speed, frame.windZ});
             const Vector3 top{static_cast<float>(drop.position.x),
                               static_cast<float>(drop.position.y),
@@ -204,7 +201,8 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
         }
         // Clapotis : un anneau qui s'élargit et s'efface, et trois gouttelettes qui rejaillissent
         // en cloche, juste au-dessus de la chaussée des routes (0,06) et du marquage.
-        for (const auto &splash : rainSplashes(frame.rain, frame.animationSeconds, area)) {
+        rainSplashesInto(frame.rain, frame.animationSeconds, area, scratch.splashes);
+        for (const auto &splash : scratch.splashes) {
             const float age = std::clamp(splash.age, 0.0F, 1.0F);
             // Anneau discret qui s'estompe vite : on devine l'impact sans voir des bulles.
             const float fade = (1.0F - age) * (1.0F - age);
@@ -231,7 +229,8 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
     if (frame.snow > 0.01F && flake.id != 0) {
         // Neige : flocons doux de tailles variées, les petits plus nombreux, chacun son opacité.
         const float level = 235.0F - 60.0F * night;
-        for (const auto &flakePosition : snowFlakes(frame.snow, frame.animationSeconds, area)) {
+        snowFlakesInto(frame.snow, frame.animationSeconds, area, scratch.flakes);
+        for (const auto &flakePosition : scratch.flakes) {
             DrawBillboard(
                 camera, flake,
                 {static_cast<float>(flakePosition.position.x),
@@ -251,12 +250,15 @@ void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture
  *        guirlandes, feux tricolores et feux de passage à niveau (RenderFrame::lamps).
  * @param frame Image contenant le matériel roulant, les voitures et les lumières posées.
  * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
- * @return Lumières de l'image.
+ * @param scratch Listes de travail réutilisées ; nightLights reçoit le résultat.
+ * @return Lumières de l'image, valables jusqu'au prochain remplissage de scratch.
  */
-std::vector<NightLight>
+std::span<const NightLight>
 collectNightLights(const RenderFrame &frame,
-                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds) {
-    std::vector<VehicleBody> bodies;
+                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds,
+                   FrameScratch &scratch) {
+    auto &bodies = scratch.bodies;
+    bodies.clear();
     for (const auto &part : frame.rollingStock) {
         const auto bounds = bodyBounds.find(part.model);
         if (!isVehicleBody(part.model) || bounds == bodyBounds.end()) {
@@ -268,14 +270,16 @@ collectNightLights(const RenderFrame &frame,
                           {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
                           part.model == simulation::kLocomotiveModelId});
     }
-    auto lights = trainLights(bodies);
-    std::vector<CarLamps> cars;
+    auto &lights = scratch.nightLights;
+    lights.clear();
+    appendTrainLights(bodies, lights);
+    auto &cars = scratch.cars;
+    cars.clear();
     for (const auto &car : frame.cars) {
         cars.push_back(
             {{car.x, car.y, car.z}, car.yaw, car.length, car.tall, car.braking, car.indicator});
     }
-    const auto carLamps = carLights(cars);
-    lights.insert(lights.end(), carLamps.begin(), carLamps.end());
+    appendCarLights(cars, lights);
     lights.insert(lights.end(), frame.lamps.begin(), frame.lamps.end());
     return lights;
 }

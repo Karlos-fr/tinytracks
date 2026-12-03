@@ -116,4 +116,37 @@ struct WeatherParticle {
 [[nodiscard]] std::vector<RainSplash> rainSplashes(double intensity, double seconds,
                                                    const FallArea &area);
 
+/**
+ * @brief Comme rainDrops, mais dans une liste réutilisée d'une image à l'autre (N1.1).
+ * @param intensity Intensité de la pluie, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes.
+ * @param area Zone couverte et vent ; invalide : aucune goutte.
+ * @param drops Liste remplie des gouttes, vidée d'abord ; sa capacité est conservée.
+ * @return Aucun (void).
+ */
+void rainDropsInto(double intensity, double seconds, const FallArea &area,
+                   std::vector<WeatherParticle> &drops);
+
+/**
+ * @brief Comme snowFlakes, mais dans une liste réutilisée d'une image à l'autre (N1.1).
+ * @param intensity Intensité de la neige, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes.
+ * @param area Zone couverte et vent ; invalide : aucun flocon.
+ * @param flakes Liste remplie des flocons, vidée d'abord ; sa capacité est conservée.
+ * @return Aucun (void).
+ */
+void snowFlakesInto(double intensity, double seconds, const FallArea &area,
+                    std::vector<WeatherParticle> &flakes);
+
+/**
+ * @brief Comme rainSplashes, mais dans une liste réutilisée d'une image à l'autre (N1.1).
+ * @param intensity Intensité de la pluie, de 0 à 1.
+ * @param seconds Temps d'animation, en secondes.
+ * @param area Zone couverte et vent ; le sol est à la hauteur du centre.
+ * @param splashes Liste remplie des clapotis, vidée d'abord ; sa capacité est conservée.
+ * @return Aucun (void).
+ */
+void rainSplashesInto(double intensity, double seconds, const FallArea &area,
+                      std::vector<RainSplash> &splashes);
+
 } // namespace tinytracks::rendering

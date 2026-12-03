@@ -110,14 +110,14 @@ void addBeam(tinytracks::rendering::NightLight &light, Vec3 origin, double yaw, 
 namespace tinytracks::rendering {
 
 /**
- * @brief Place les feux du train.
+ * @brief Ajoute les feux du train à une liste.
  * @param bodies Caisses du train, dans l'ordre du convoi.
- * @return Lumières du train.
+ * @param lights Liste complétée, dont le contenu existant est conservé.
+ * @return Aucun (void).
  */
-std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies) {
-    std::vector<NightLight> lights;
+void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLight> &lights) {
     if (bodies.empty()) {
-        return lights;
+        return;
     }
     for (const auto &body : bodies) {
         if (!body.locomotive) {
@@ -141,17 +141,27 @@ std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies) {
             box.maxZ + 0.02, tail);
     castPoint(lights[firstTail], place(last.position, last.yaw, 0.0, tailHeight, box.maxZ + 0.1),
               1.8F, 0.6F);
+}
+
+/**
+ * @brief Place les feux du train.
+ * @param bodies Caisses du train, dans l'ordre du convoi.
+ * @return Lumières du train.
+ */
+std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies) {
+    std::vector<NightLight> lights;
+    appendTrainLights(bodies, lights);
     return lights;
 }
 
 /**
- * @brief Place les feux des voitures.
+ * @brief Ajoute les feux des voitures à une liste.
  * @param cars Voitures positionnées.
- * @return Lumières des voitures.
+ * @param lights Liste complétée, dont le contenu existant est conservé.
+ * @return Aucun (void).
  */
-std::vector<NightLight> carLights(std::span<const CarLamps> cars) {
-    std::vector<NightLight> lights;
-    lights.reserve(cars.size() * 4);
+void appendCarLights(std::span<const CarLamps> cars, std::vector<NightLight> &lights) {
+    lights.reserve(lights.size() + cars.size() * 4);
     for (const auto &car : cars) {
         const double half = car.length / 2.0;
         const double height = car.tall ? 0.37 : 0.30;
@@ -178,6 +188,16 @@ std::vector<NightLight> carLights(std::span<const CarLamps> cars) {
                       1.6F, 0.8F);
         }
     }
+}
+
+/**
+ * @brief Place les feux des voitures.
+ * @param cars Voitures positionnées.
+ * @return Lumières des voitures.
+ */
+std::vector<NightLight> carLights(std::span<const CarLamps> cars) {
+    std::vector<NightLight> lights;
+    appendCarLights(cars, lights);
     return lights;
 }
 
@@ -224,16 +244,20 @@ NightLight lampLight(core::Vec3 lantern) {
 }
 
 /**
- * @brief Choisit les lumières qui éclairent la scène pour l'image.
+ * @brief Choisit les lumières qui éclairent la scène pour l'image, dans des listes réutilisées.
  * @param lights Ampoules de l'image.
  * @param nightGlow Part de nuit de l'ambiance.
  * @param focus Point regardé par la caméra.
  * @param max Nombre maximal de lumières retenues.
- * @return Lumières locales.
+ * @param found Liste de travail du classement, vidée d'abord.
+ * @param result Lumières locales retenues, vidée d'abord.
+ * @return Aucun (void).
  */
-std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights, float nightGlow,
-                                       core::Vec3 focus, std::size_t max) {
-    std::vector<std::pair<double, LocalLight>> found;
+void localLightsInto(std::span<const NightLight> lights, float nightGlow, core::Vec3 focus,
+                     std::size_t max, std::vector<std::pair<double, LocalLight>> &found,
+                     std::vector<LocalLight> &result) {
+    found.clear();
+    result.clear();
     const float ramp = nightRamp(nightGlow);
     for (const auto &light : lights) {
         // Une lumière visible de jour (feu stop, clignotant) n'éclaire la scène que la nuit.
@@ -262,13 +286,27 @@ std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights, float
         found.emplace_back(fx * fx + fz * fz, local);
     }
     std::ranges::stable_sort(found, {}, &std::pair<double, LocalLight>::first);
-    std::vector<LocalLight> result;
     for (const auto &entry : found) {
         if (result.size() == max) {
             break;
         }
         result.push_back(entry.second);
     }
+}
+
+/**
+ * @brief Choisit les lumières qui éclairent la scène pour l'image.
+ * @param lights Ampoules de l'image.
+ * @param nightGlow Part de nuit de l'ambiance.
+ * @param focus Point regardé par la caméra.
+ * @param max Nombre maximal de lumières retenues.
+ * @return Lumières locales.
+ */
+std::vector<LocalLight> localLightsFor(std::span<const NightLight> lights, float nightGlow,
+                                       core::Vec3 focus, std::size_t max) {
+    std::vector<std::pair<double, LocalLight>> found;
+    std::vector<LocalLight> result;
+    localLightsInto(lights, nightGlow, focus, max, found, result);
     return result;
 }
 

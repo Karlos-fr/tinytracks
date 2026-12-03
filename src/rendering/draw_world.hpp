@@ -5,6 +5,7 @@
 #pragma once
 
 #include "railway/bridges.hpp"
+#include "rendering/frame_scratch.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/resource_cache.hpp"
 #include "rendering/toy_pipeline.hpp"
@@ -56,12 +57,14 @@ namespace tinytracks::rendering::drawing {
  * @param frame Image contenant le matériel roulant.
  * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
  * @param target Cible de la caméra, pour choisir les caisses visibles en priorité.
- * @return Au plus kMaxContactShadows empreintes, de la plus proche à la plus lointaine.
+ * @param scratch Listes de travail réutilisées ; contacts reçoit le résultat.
+ * @return Au plus kMaxContactShadows empreintes, de la plus proche à la plus lointaine, valables
+ *         jusqu'au prochain remplissage de scratch.
  */
-[[nodiscard]] std::vector<ContactShadow>
+[[nodiscard]] std::span<const ContactShadow>
 collectContactShadows(const RenderFrame &frame,
                       const std::map<std::string, BoundingBox, std::less<>> &bodyBounds,
-                      Vector3 target);
+                      Vector3 target, FrameScratch &scratch);
 
 /**
  * @brief Dessine le contenu 3D du plateau jouable ou du diorama, sans ouvrir le mode 3D.
@@ -78,11 +81,12 @@ collectContactShadows(const RenderFrame &frame,
  * @param supportElements Modèles des éléments de support du style actif, dans l'ordre de
  *        SupportElement ; vide ou nul si les supports ne sont pas disponibles.
  * @param bridges Modèles du pont du style actif (travées, extrémités et piles).
+ * @param scratch Listes de travail réutilisées d'une image à l'autre.
  * @return Aucun (void).
  */
 void drawWorldContent(const RenderFrame &frame, const Model *prototype, const ResourceCache &models,
                       TurnoutAnimator &animator, ToyPipeline &painter, bool shadowPass,
                       float gridAlpha, std::span<const Model *const> supportElements,
-                      const BridgeModels &bridges);
+                      const BridgeModels &bridges, FrameScratch &scratch);
 
 } // namespace tinytracks::rendering::drawing

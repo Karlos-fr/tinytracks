@@ -190,7 +190,8 @@ void WorldLife::updateWorldLights(const editor::EditorController &editor,
     bulbViews_.clear();
     barrierViews_.clear();
     lampViews_.clear();
-    std::vector<core::Vec3> positions;
+    auto &positions = vehiclePositions_;
+    positions.clear();
     for (const auto &vehicle : vehicles) {
         positions.push_back({vehicle.x, vehicle.y, vehicle.z});
     }

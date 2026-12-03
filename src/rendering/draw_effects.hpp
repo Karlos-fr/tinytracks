@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "rendering/frame_scratch.hpp"
 #include "rendering/loading_screen.hpp"
 #include "rendering/renderer.hpp"
 #include "rendering/vehicle_lights.hpp"
@@ -26,11 +27,13 @@ namespace tinytracks::rendering::drawing {
  *        guirlandes, feux tricolores et feux de passage à niveau (RenderFrame::lamps).
  * @param frame Image contenant le matériel roulant, les voitures et les lumières posées.
  * @param bodyBounds Boîtes englobantes locales des caisses, indexées par identifiant de modèle.
- * @return Lumières de l'image.
+ * @param scratch Listes de travail réutilisées ; nightLights reçoit le résultat.
+ * @return Lumières de l'image, valables jusqu'au prochain remplissage de scratch.
  */
-[[nodiscard]] std::vector<NightLight>
+[[nodiscard]] std::span<const NightLight>
 collectNightLights(const RenderFrame &frame,
-                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds);
+                   const std::map<std::string, BoundingBox, std::less<>> &bodyBounds,
+                   FrameScratch &scratch);
 
 /**
  * @brief Dessine les ampoules des lumières de nuit (P8.B2) : petites sphères colorées ; leur
@@ -67,10 +70,11 @@ void drawGlows(const RenderFrame &frame, std::span<const NightLight> lights, con
  * @param flake Texture de dégradé radial blanc des flocons et des gouttelettes, ou texture vide :
  *        ni neige ni gouttelettes.
  * @param night Part de nuit de l'ambiance, de 0 à 1 : pluie et neige sont plus discrètes la nuit.
+ * @param scratch Listes de travail réutilisées pour les gouttes, clapotis et flocons.
  * @return Aucun (void).
  */
 void drawWeather(const RenderFrame &frame, const Camera3D &camera, const Texture2D &flake,
-                 float night);
+                 float night, FrameScratch &scratch);
 
 /**
  * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,

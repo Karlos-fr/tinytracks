@@ -295,8 +295,8 @@ private:
     };
 
     /**
-     * @brief Emplacements des uniformes de toy.fs modifiés à chaque dessin, lus une fois au
-     *        chargement plutôt qu'à chaque maillage ; -1 si l'uniforme est absent.
+     * @brief Emplacements des uniformes de toy.fs, lus une fois au chargement plutôt qu'à chaque
+     *        image ou à chaque maillage (N1.1) ; -1 si l'uniforme est absent.
      */
     struct ToyLocations {
         /** @brief Métal de la matière (uMetallic), de 0 à 1. */
@@ -307,7 +307,131 @@ private:
         int emissive{-1};
         /** @brief Réception des ombres de contact (uContactReceive) : 1 au sol, 0 véhicules. */
         int contactReceive{-1};
+        /** @brief Direction vers le soleil (uSunDir). */
+        int sunDir{-1};
+        /** @brief Couleur du soleil (uSunColor). */
+        int sunColor{-1};
+        /** @brief Ambiance venant du ciel (uSkyColor). */
+        int skyColor{-1};
+        /** @brief Ambiance venant du sol (uGroundColor). */
+        int groundColor{-1};
+        /** @brief Enveloppement de l'éclairage (uWrap). */
+        int wrap{-1};
+        /** @brief Couleur du liseré (uRimColor). */
+        int rimColor{-1};
+        /** @brief Force du spéculaire (uSpecStrength). */
+        int specStrength{-1};
+        /** @brief Direction vers la caméra (uViewDir). */
+        int viewDir{-1};
+        /** @brief Lumière ajoutée dans l'ombre (uShadowFill). */
+        int shadowFill{-1};
+        /** @brief Nombre de lumières locales (uLightCount). */
+        int lightCount{-1};
+        /** @brief Positions et portées des lumières locales (uLightPos). */
+        int lightPos{-1};
+        /** @brief Couleurs des lumières locales (uLightColor). */
+        int lightColor{-1};
+        /** @brief Axes et cônes des projecteurs (uLightSpot). */
+        int lightSpot{-1};
+        /** @brief Multiplicateur de l'émissif (uEmissiveBoost). */
+        int emissiveBoost{-1};
+        /** @brief Force des ombres projetées (uShadowStrength). */
+        int shadowStrength{-1};
+        /** @brief Neige tenue (uSnowCover). */
+        int snowCover{-1};
+        /** @brief Sol mouillé (uWetness). */
+        int wetness{-1};
+        /** @brief Activation des ombres projetées (uShadowsOn). */
+        int shadowsOn{-1};
+        /** @brief Vue × projection du soleil (uLightVP). */
+        int lightVP{-1};
+        /** @brief Taille d'un texel de la carte d'ombre (uShadowTexel). */
+        int shadowTexel{-1};
+        /** @brief Biais de profondeur (uDepthBias). */
+        int depthBias{-1};
+        /** @brief Décalage le long de la normale (uNormalOffset). */
+        int normalOffset{-1};
+        /** @brief Rayon du filtrage PCF (uShadowRadius). */
+        int shadowRadius{-1};
+        /** @brief Nombre d'échantillons PCF (uPcfSamples). */
+        int pcfSamples{-1};
+        /** @brief Boîtes des ombres de contact (uContactBox). */
+        int contactBox{-1};
+        /** @brief Demi-tailles des ombres de contact (uContactHalf). */
+        int contactHalf{-1};
+        /** @brief Hauteurs de base des ombres de contact (uContactBase). */
+        int contactBase{-1};
+        /** @brief Nombre d'ombres de contact (uContactCount). */
+        int contactCount{-1};
+        /** @brief Force des ombres de contact (uContactStrength). */
+        int contactStrength{-1};
+        /** @brief Échantillonneur de la carte d'ombre (uShadowMap). */
+        int shadowMap{-1};
+        /** @brief Échantillonneur des traces dans la neige (uSnowTracks). */
+        int snowTracks{-1};
+        /** @brief Activation des traces dans la neige (uTracksOn). */
+        int tracksOn{-1};
+        /** @brief Demi-côté couvert par la carte des traces (uTrackHalf). */
+        int trackHalf{-1};
     };
+
+    /** @brief Emplacements des uniformes de tiltshift.fs, lus une fois au chargement (N1.1). */
+    struct TiltLocations {
+        /** @brief Direction de la passe de flou (uDirection). */
+        int direction{-1};
+        /** @brief Taille de la cible, en pixels (uOutSize). */
+        int outSize{-1};
+        /** @brief Taille d'un texel de la source (uSourceTexel). */
+        int sourceTexel{-1};
+        /** @brief Centre de la bande nette (uFocusCenter). */
+        int focusCenter{-1};
+        /** @brief Demi-hauteur de la bande nette (uFocusHalf). */
+        int focusHalf{-1};
+        /** @brief Largeur de la transition (uFocusFalloff). */
+        int focusFalloff{-1};
+        /** @brief Rayon maximal du flou (uMaxRadius). */
+        int maxRadius{-1};
+        /** @brief Texture source (uSource). */
+        int source{-1};
+    };
+
+    /** @brief Emplacements des uniformes de grade.fs, lus une fois au chargement (N1.1). */
+    struct GradeLocations {
+        /** @brief Taille de l'image, en pixels (uOutSize). */
+        int outSize{-1};
+        /** @brief Centre de la bande nette (uFocusCenter). */
+        int focusCenter{-1};
+        /** @brief Demi-hauteur de la bande nette (uFocusHalf). */
+        int focusHalf{-1};
+        /** @brief Largeur de la transition (uFocusFalloff). */
+        int focusFalloff{-1};
+        /** @brief Force du flou de maquette (uTiltOn). */
+        int tiltOn{-1};
+        /** @brief Teinte de l'étalonnage (uTint). */
+        int tint{-1};
+        /** @brief Relèvement des noirs (uLift). */
+        int lift{-1};
+        /** @brief Contraste (uContrast). */
+        int contrast{-1};
+        /** @brief Saturation (uSaturation). */
+        int saturation{-1};
+        /** @brief Force du vignettage (uVignette). */
+        int vignette{-1};
+        /** @brief Couleur du vignettage (uVignetteColor). */
+        int vignetteColor{-1};
+        /** @brief Scène nette (uSharp). */
+        int sharp{-1};
+        /** @brief Scène floutée (uBlurred). */
+        int blurred{-1};
+    };
+
+    /**
+     * @brief Lit une fois les emplacements des uniformes des trois shaders éclairés et
+     *        post-traités (N1.1).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void cacheLocations();
 
     /**
      * @brief Crée la carte d'ombre de la qualité active, ou désactive les ombres.
@@ -392,8 +516,12 @@ private:
     Shader tiltShader_{};
     /** @brief Composition, étalonnage et vignettage. */
     Shader gradeShader_{};
-    /** @brief Emplacements des uniformes de matière de toyShader_. */
+    /** @brief Emplacements des uniformes de toyShader_. */
     ToyLocations toyLocations_{};
+    /** @brief Emplacements des uniformes de tiltShader_. */
+    TiltLocations tiltLocations_{};
+    /** @brief Emplacements des uniformes de gradeShader_. */
+    GradeLocations gradeLocations_{};
     /** @brief Carte d'ombre : framebuffer et texture de profondeur seule (texture.id nul). */
     RenderTexture2D shadowTarget_{};
     /** @brief Vrai si shadowTarget_ est complet et comparable. */
