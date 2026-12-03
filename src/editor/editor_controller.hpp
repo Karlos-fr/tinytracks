@@ -28,9 +28,11 @@
 namespace tinytracks::editor {
 
 /** @brief Ordre stable des types proposés dans la palette ; sert aussi de clés de traduction. */
-inline constexpr std::array<std::string_view, 6> kPalettePieces{
-    "rail.straight",          "rail.ramp",       "rail.curve_r40", "rail.turnout_r40_left",
-    "rail.turnout_r40_right", "rail.crossing_90"};
+inline constexpr std::array<std::string_view, 7> kPalettePieces{
+    "rail.straight",         "rail.ramp",
+    "rail.curve_r40",        "rail.curve_r56",
+    "rail.turnout_r40_left", "rail.turnout_r40_right",
+    "rail.crossing_90"};
 
 /** @brief Rayon autour du pointeur dans lequel les ports libres sont signalés, en unités. */
 inline constexpr double kFreePortHintRadius{3.0};

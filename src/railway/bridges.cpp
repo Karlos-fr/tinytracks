@@ -88,6 +88,8 @@ std::expected<BridgeDeckKind, BridgeError> bridgeEligibility(const CatalogPiece 
         kind = BridgeDeckKind::Straight;
     } else if (piece.id == "rail.curve_r40") {
         kind = BridgeDeckKind::CurveR40;
+    } else if (piece.id == "rail.curve_r56") {
+        kind = BridgeDeckKind::CurveR56;
     }
     if (!kind || piece.ports.size() != 2) {
         return std::unexpected(BridgeError::UnsupportedPiece);

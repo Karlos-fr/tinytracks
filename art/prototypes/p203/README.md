@@ -10,6 +10,7 @@ Modèles originaux dont la **géométrie** suit le système de rails de jouet LE
 |---|---|---|
 | `rail.straight` | 2 unités (16 studs) | `straight.glb` |
 | `rail.curve_r40` | rayon 5, 22,5° (16 courbes par cercle) | `curve_r40.glb` |
+| `rail.curve_r56` (P6.H) | rayon 7, 22,5° (16 courbes par cercle), parallèle à la R40 à 2 unités (16 studs) d'entraxe ; 2 136 triangles | `curve_r56.glb` |
 | `rail.turnout_r40_left` / `_right` | voie directe 4 unités (32 studs) ; branche : approche 0,3, arc R40 de 22,5°, alignement final ; sortie déviée à ±1,1206 unité | `turnout_r40_<sens>.glb`, `_diverging.glb`, `_animated.glb` |
 | `rail.crossing_90` | deux voies de 2 unités se coupant en leur milieu | `crossing_90.glb` |
 

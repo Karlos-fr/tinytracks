@@ -224,6 +224,9 @@ void checkEligibility(const railway::RailCatalog &catalog) {
             "raised straight is eligible");
     require(railway::bridgeEligibility(curve, pose(0, 0, 11, 3)) == BridgeDeckKind::CurveR40,
             "curve at 11 plates is eligible");
+    require(railway::bridgeEligibility(piece(catalog, "rail.curve_r56"), pose(0, 0, 40, 5)) ==
+                BridgeDeckKind::CurveR56,
+            "R56 curve has its own deck");
     const auto low = railway::bridgeEligibility(straight, pose(0, 0, 10, 0));
     require(!low && low.error() == BridgeError::TooLow, "under 11 plates is refused");
     const auto ramp = railway::bridgeEligibility(piece(catalog, "rail.ramp"), pose(0, 0, 40, 0));

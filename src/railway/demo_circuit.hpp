@@ -37,6 +37,11 @@ enum class DemoLayout : std::uint8_t {
      *        manière d'une boucle infinie, réservé au développement.
      */
     InfinityLoop,
+    /**
+     * @brief Ovale R40 au sol entouré d'un ovale R56 concentrique à un étage, dont le
+     *        demi-cercle est est ponté, réservé au développement.
+     */
+    Concentric,
 };
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
@@ -160,5 +165,24 @@ makeBridgeDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeInfinityLoopDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit le circuit de recette de la courbe R56 (P6.H) : deux ovales concentriques,
+ *        R56 à un étage autour de R40 au sol, à 2 unités d'entraxe.
+ *
+ * Réservé au développement (variable TINYTRACKS_DEMO_CIRCUIT=r56). Ovale extérieur, posé en
+ * premier à kStoreyPlates : ligne nord de 6 droits de X = -6 à 6 en Z = -7, cap à l'est ;
+ * demi-cercle est de 8 courbes R56 (rayon 7, centre en X = 6) ; ligne sud de 6 droits en Z = 7 ;
+ * demi-cercle ouest de 8 courbes R56. Ovale intérieur au sol, même centre : lignes en Z = -5 et
+ * Z = 5, demi-cercles de 8 courbes R40 (rayon 5). Les huit courbes du demi-cercle est de l'ovale
+ * extérieur forment une portée pontée, avec une pile de 37 plaques à chaque about (X = 6,
+ * Z = ±7) ; le reste de l'ovale repose sur ses supports automatiques. Soit 56 pièces : 24 droits,
+ * 16 courbes R40 et 16 courbes R56. Le premier rail est le droit nord-ouest de l'ovale
+ * extérieur, où la locomotive est posée.
+ * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40 et rail.curve_r56.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeConcentricDemoCircuit(const RailCatalog &catalog);
 
 } // namespace tinytracks::railway

@@ -1,7 +1,7 @@
 /**
  * @file demo_circuit.cpp
  * @brief Construit pièce par pièce la boucle de démonstration à trois croisements et les
- *        circuits de recette de développement (aiguillages, étage, rampe, pont, huit).
+ *        circuits de recette de développement (aiguillages, étage, rampe, pont, huit, R56).
  */
 #include "railway/demo_circuit.hpp"
 
@@ -477,6 +477,70 @@ makeInfinityLoopDemoCircuit(const RailCatalog &catalog) {
     std::vector<core::InstanceId> bridged;
     for (std::size_t index = 0; index < static_cast<std::size_t>(kHighStraights); ++index) {
         bridged.push_back(all[firstHigh + index].id);
+    }
+    if (!builder.rails.setBridged(bridged, true)) {
+        return std::unexpected(DemoCircuitError::PlacementRejected);
+    }
+    return std::move(builder.rails);
+}
+
+/**
+ * @brief Construit le circuit de recette de la courbe R56 (P6.H) : ovale R56 à un étage autour
+ *        d'un ovale R40 au sol, à 2 unités d'entraxe.
+ * @param catalog Catalogue validé contenant rail.straight, rail.curve_r40 et rail.curve_r56.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError>
+makeConcentricDemoCircuit(const RailCatalog &catalog) {
+    // Droits de chaque ligne droite d'un ovale.
+    constexpr int kSidePieces{6};
+    // Courbes d'un demi-cercle (8 × 22,5 degrés).
+    constexpr int kHalfCircle{8};
+    Builder builder{catalog, {}, {}};
+    std::optional<DemoCircuitError> error;
+    const auto repeat = [&builder, &error](int count, std::string_view type) {
+        for (int index = 0; index < count && !error; ++index) {
+            error = builder.place(type, "entry", "exit");
+        }
+    };
+    // Un ovale part de l'extrémité ouest de sa ligne nord, cap à l'est (8), et doit se refermer
+    // sur l'entrée de son premier droit. Les rayons de 5 et 7 unités placent ses lignes en
+    // Z = ±rayon, autour des mêmes centres X = ±6 : les deux ovales sont concentriques.
+    const auto oval = [&](double radius, Plates altitude, std::string_view curve) {
+        const std::size_t first = builder.rails.size();
+        builder.open = {{-6.0, -radius}, altitude, 8, catalog.gauge};
+        repeat(kSidePieces, "rail.straight");
+        repeat(kHalfCircle, curve);
+        repeat(kSidePieces, "rail.straight");
+        repeat(kHalfCircle, curve);
+        if (error) {
+            return false;
+        }
+        const auto *straight = findPiece(catalog, "rail.straight");
+        const auto start = straight == nullptr ? std::nullopt
+                                               : positionPort(straight->ports.front().geometry,
+                                                              builder.rails.rails()[first].pose);
+        return start && portsMeet(*start, builder.open);
+    };
+    const bool outer = oval(7.0, kStoreyPlates, "rail.curve_r56");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    if (!outer) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    const bool inner = oval(5.0, kMinAltitudePlates, "rail.curve_r40");
+    if (error) {
+        return std::unexpected(*error);
+    }
+    if (!inner) {
+        return std::unexpected(DemoCircuitError::NotClosed);
+    }
+    // Demi-cercle est de l'ovale extérieur : pièces d'index 6 à 13 dans l'ordre de pose.
+    const auto all = builder.rails.rails();
+    std::vector<core::InstanceId> bridged;
+    for (int index = 0; index < kHalfCircle; ++index) {
+        bridged.push_back(all[static_cast<std::size_t>(kSidePieces + index)].id);
     }
     if (!builder.rails.setBridged(bridged, true)) {
         return std::unexpected(DemoCircuitError::PlacementRejected);

@@ -66,7 +66,7 @@ def run(args):
             model = build_dir / 'assets' / 'models' / f'{variant}.glb'
             if not model.is_file() or model.stat().st_size < 1000:
                 raise RuntimeError(f'Ressource GLB non distribuée : {model}')
-        for model_name in ('straight', 'curve_r40', 'crossing_90', 'turnout_r40_left',
+        for model_name in ('straight', 'curve_r40', 'curve_r56', 'crossing_90', 'turnout_r40_left',
                            'turnout_r40_left_diverging', 'turnout_r40_left_animated',
                            'turnout_r40_right', 'turnout_r40_right_diverging',
                            'turnout_r40_right_animated'):

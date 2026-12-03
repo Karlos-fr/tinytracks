@@ -19,6 +19,7 @@
     "ui.bridge.clearance": "A track passes too close above for a bridge.",
     "rail.straight": "Straight",
     "rail.curve_r40": "Curve R40",
+    "rail.curve_r56": "Curve R56",
     "rail.turnout_r40_left": "Left turnout",
     "rail.turnout_r40_right": "Right turnout",
     "rail.crossing_90": "90° crossing",

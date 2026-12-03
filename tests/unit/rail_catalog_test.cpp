@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 6, "expected six kit pieces");
+        require(catalog.pieces.size() == 7, "expected seven kit pieces");
         require(catalog.gauge == 625 && catalog.sleeperWidth == 1.0, "wrong dimensions");
         for (const std::size_t index : {2U, 3U}) {
             const auto &turnout = catalog.pieces[index];
@@ -85,6 +85,20 @@ int main(int argc, char **argv) {
                     ramp.routes.size() == 1 && ramp.routes[0].risePlates == 4 &&
                     ramp.ports[1].geometry.point.z == catalog.pieces[0].ports[1].geometry.point.z,
                 "ramp contract");
+        // Courbe R56 (P6.H) : même angle que la R40, rayon 7 au lieu de 5, d'où une sortie
+        // homothétique de rapport 7/5 et la même tangente.
+        const auto &r40 = catalog.pieces[1];
+        const auto &r56 = catalog.pieces[6];
+        const auto ratioX = static_cast<double>(r56.ports[1].geometry.point.x) /
+                            static_cast<double>(r40.ports[1].geometry.point.x);
+        const auto ratioZ = static_cast<double>(r56.ports[1].geometry.point.z) /
+                            static_cast<double>(r40.ports[1].geometry.point.z);
+        require(r56.id == "rail.curve_r56" && r56.family == "curve" &&
+                    r56.modelPath == "assets/models/curve_r56.glb" && r56.ports.size() == 2 &&
+                    r56.ports[1].geometry.heading == r40.ports[1].geometry.heading &&
+                    ratioX > 1.4 - 1e-6 && ratioX < 1.4 + 1e-6 && ratioZ > 1.4 - 1e-6 &&
+                    ratioZ < 1.4 + 1e-6,
+                "R56 curve contract");
         auto json = nlohmann::json::parse(source);
         json["pieces"][5]["routes"][0]["rise_plates"] = 3;
         mustReject(json, "ramp rise differing from its ports accepted");

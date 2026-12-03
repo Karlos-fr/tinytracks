@@ -2253,7 +2253,7 @@ std::vector<std::string> RaylibRenderer::bridgeModelIds(settings::StructureStyle
     std::vector<std::string> ids;
     const bool truss = style == settings::StructureStyle::TrixBrix;
     const std::string prefix = truss ? "bridge_tb_" : "bridge_";
-    for (const std::string_view span : {"span", "span_curve_r40"}) {
+    for (const std::string_view span : {"span", "span_curve_r40", "span_curve_r56"}) {
         if (!truss) {
             ids.push_back(prefix + std::string(span));
             continue;
@@ -2326,7 +2326,7 @@ BridgeModels RaylibRenderer::bridgeModels(settings::StructureStyle style) const 
     };
     const bool truss = chosen == settings::StructureStyle::TrixBrix;
     const std::string prefix = truss ? "bridge_tb_" : "bridge_";
-    const std::array<std::string_view, 2> spans{"span", "span_curve_r40"};
+    const std::array<std::string_view, 3> spans{"span", "span_curve_r40", "span_curve_r56"};
     for (std::size_t kind = 0; kind < spans.size(); ++kind) {
         for (std::size_t panel = 0; panel < result.decks[kind].size(); ++panel) {
             const auto suffix =

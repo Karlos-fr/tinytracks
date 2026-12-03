@@ -563,6 +563,8 @@ private:
                                 ? railway::makeBridgeDemoCircuit(catalog)
                             : demoLayout_ == railway::DemoLayout::InfinityLoop
                                 ? railway::makeInfinityLoopDemoCircuit(catalog)
+                            : demoLayout_ == railway::DemoLayout::Concentric
+                                ? railway::makeConcentricDemoCircuit(catalog)
                                 : railway::makeDemoCircuit(catalog);
             return showcase && editor_.load(std::move(catalog), std::move(*showcase));
         } catch (const std::exception &) {

@@ -102,6 +102,8 @@ enum class BridgeDeckKind : std::uint8_t {
     Straight,
     /** @brief Courbe R40 de 22,5 degrés (rail.curve_r40). */
     CurveR40,
+    /** @brief Courbe R56 de 22,5 degrés (rail.curve_r56). */
+    CurveR56,
 };
 
 /** @brief Panneau du pont à treillis traversant choisi pour un rail selon ses ports d'about. */

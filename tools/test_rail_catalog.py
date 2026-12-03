@@ -4,6 +4,7 @@
 """
 import copy
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 6
+    assert validate(data) == 7
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -78,10 +79,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 6
+    assert validate(sample) == 7
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 6
+    assert validate(descending) == 7
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -93,7 +94,16 @@ def main():
     flat = [piece for piece in data["pieces"] if piece["id"] != "rail.ramp"]
     assert all(port.get("altitude_plates", 0) == 0 for piece in flat for port in piece["ports"])
     assert all(route.get("rise_plates", 0) == 0 for piece in flat for route in piece["routes"])
-    print(f"Catalogue : 6 définitions valides dont la rampe, rampe de test acceptée, "
+    # La courbe R56 suit la R40 avec un rayon de 7 unités (56 studs) : même angle de 22,5°,
+    # 16 pièces par cercle, et voie parallèle à la R40 à 2 unités d'entraxe.
+    r56 = next(piece for piece in data["pieces"] if piece["id"] == "rail.curve_r56")
+    assert r56["family"] == "curve" and r56["geometry"] == {"radius": 7.0, "angle_steps": 2}
+    exit_port = next(port for port in r56["ports"] if port["id"] == "exit")
+    angle = math.radians(22.5)
+    assert exit_port["heading"] == 2
+    assert math.isclose(exit_port["point"][0], 7.0 * (1.0 - math.cos(angle)), abs_tol=1e-12)
+    assert math.isclose(exit_port["point"][1], -7.0 * math.sin(angle), abs_tol=1e-12)
+    print(f"Catalogue : 7 définitions valides dont la rampe et la courbe R56, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

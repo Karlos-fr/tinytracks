@@ -51,7 +51,7 @@ struct Rect {
 };
 
 /** @brief Nombre de tuiles de pièces, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kPieceTileCount{6};
+inline constexpr std::size_t kPieceTileCount{7};
 /** @brief Index de la tuile « Tourner ». */
 inline constexpr std::size_t kRotateTile{kPieceTileCount};
 /** @brief Index de la tuile « Supprimer ». */

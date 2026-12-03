@@ -8,6 +8,7 @@ Habillage de longueur libre posé sur des rails en hauteur : les rails restent d
 |---|---|---|
 | `assets/models/bridge_span.glb` | travée droite, habille un `rail.straight` (2 unités) | 1 012 |
 | `assets/models/bridge_span_curve_r40.glb` | travée courbe, habille un `rail.curve_r40` (R = 5, 22,5°) | 1 428 |
+| `assets/models/bridge_span_curve_r56.glb` | travée courbe, habille un `rail.curve_r56` (R = 7, 22,5°, P6.H) | 1 428 |
 | `assets/models/bridge_end.glb` | extrémité : montant d'about, capuchon laiton, aile inclinée, sommier | 280 |
 | `assets/models/bridge_pier_foot.glb` | pied de pile, 4 plaques | 132 |
 | `assets/models/bridge_pier_storey.glb` | élément d'étage, 40 plaques (dix assises et un bandeau laiton) | 484 |
@@ -106,6 +107,7 @@ Tous les panneaux se posent **avec la pose du rail habillé** (même repère que
 | `bridge_tb_span_curve_r40_end.glb` | about au port 0 de la courbe | 1 | 1 608 |
 | `bridge_tb_span_curve_r40_exit.glb` | about au port 1 de la courbe | 0 | 1 608 |
 | `bridge_tb_span_curve_r40_single.glb` | pont d'une seule courbe | aucun | 2 236 |
+| `bridge_tb_span_curve_r56.glb`, `_end`, `_exit`, `_single` | mêmes panneaux sur une courbe R56 (P6.H) | comme la R40 | 2 120, 1 740, 1 740, 2 436 |
 | `bridge_tb_pier_foot`, `_storey`, `_element`, `_shim`, `_cap` | piles en assises de briques, inchangées (octet pour octet) | — | 108, 244, 20, 20, 108 |
 
 **Règle de choix** pour chaque rail habillé d'un pont (suite connexe de droits et de courbes R40) : un port du rail est « about » s'il n'est pas raccordé à un autre rail habillé du même pont.
@@ -155,3 +157,7 @@ Sans `--style`, le générateur produit le style bois, octet pour octet identiqu
 - Supports automatiques P6.E : les supprimer sous les raccords internes du pont et sous les deux ports d'extrémité, où les piles les remplacent. Décider du cas des pièces non habillables (aiguillage, croisement, rampe) dans une sélection.
 - Refuser un pont quand A < 11 plaques, et refuser une pile posée sur une voie inférieure (comme les supports).
 - Recette en jeu : lecture sous le flou et l'éclairage du pipeline, et passage des trains en courbe.
+
+## Courbe R56 (P6.H, 3 décembre 2026)
+
+Les courbes habillées sont listées dans `CURVE_PIECES` de `generate.py` (`rail.curve_r40`, puis `rail.curve_r56`) ; rayon et angle sont lus dans le catalogue, comme pour la R40. Chaque style produit ses travées R56 avec les mêmes contrôles : étanchéité, ports, raccords avec le droit, avec la courbe elle-même et avec l'autre rayon, gabarit. Le gabarit balayé, plus étroit sur la R56, laisse une marge de 0,121 (bois) et de 0,122 à 0,126 (treillis), contre 0,059 à 0,065 sur la R40. Après régénération des deux styles, tous les GLB existants sont identiques octet pour octet ; seuls les cinq fichiers R56 sont nouveaux.

@@ -1,7 +1,8 @@
 /**
  * @file demo_circuit_test.cpp
- * @brief Recette sans GPU du circuit de démonstration et du huit avec pont (P6.G) : composition,
- *        fermeture, ouvrages, conflits et tours de train.
+ * @brief Recette sans GPU du circuit de démonstration, du huit avec pont (P6.G) et des ovales
+ *        concentriques R40 et R56 (P6.H) : composition, fermeture, ouvrages, conflits et tours de
+ *        train.
  */
 #include "railway/bridges.hpp"
 #include "railway/demo_circuit.hpp"
@@ -187,6 +188,84 @@ void checkInfinityLoop(const tinytracks::railway::RailCatalog &catalog) {
     require(train.odometer() > 3.0 * lap, "train did not complete three laps");
 }
 
+/**
+ * @brief Vérifie les ovales concentriques R40 et R56 : composition, raccords, entraxe de
+ *        2 unités, portée pontée en courbe R56, absence de conflit et tours de train.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkConcentric(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    const auto rails =
+        requireValue(railway::makeConcentricDemoCircuit(catalog), "concentric circuit");
+    require(rails.size() == 56 && countType(rails, "rail.straight") == 24 &&
+                countType(rails, "rail.curve_r40") == 16 &&
+                countType(rails, "rail.curve_r56") == 16,
+            "unexpected concentric composition");
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    require(network.externalCount() == 56, "concentric circuit has a free end");
+
+    // Les ports de chaque courbe sont sur le cercle de son demi-ovale (centre X = ±6, Z = 0) :
+    // rayon 7 pour une R56, 5 pour une R40, soit 2 unités d'entraxe. L'ovale R56 est à un étage,
+    // l'ovale R40 au sol, et seul le demi-cercle est de l'ovale R56 est ponté.
+    for (const auto &rail : rails.rails()) {
+        const bool r56 = rail.type.value == "rail.curve_r56";
+        if (!r56 && rail.type.value != "rail.curve_r40") {
+            continue;
+        }
+        const auto piece =
+            std::ranges::find(catalog.pieces, rail.type.value, &railway::CatalogPiece::id);
+        require(piece != catalog.pieces.end(), "curve piece missing");
+        double sumX = 0.0;
+        for (const auto &port : piece->ports) {
+            const auto world =
+                requireValue(railway::positionPort(port.geometry, rail.pose), "curve port");
+            const double centerX = world.point.x > 0.0 ? 6.0 : -6.0;
+            require(std::abs(std::hypot(world.point.x - centerX, world.point.z) -
+                             (r56 ? 7.0 : 5.0)) < 1e-5,
+                    "curve not on its concentric circle");
+            sumX += world.point.x;
+        }
+        require(rail.pose.altitude == (r56 ? railway::kStoreyPlates : railway::kMinAltitudePlates),
+                "unexpected oval altitude");
+        require(rail.bridged == (r56 && sumX > 0.0), "only the east R56 half is bridged");
+    }
+
+    // Une portée de huit courbes R56, une pile de 37 plaques à chaque about (X = 6, Z = ±7).
+    const auto layout = railway::computeBridgeLayout(catalog, rails.rails());
+    require(layout.spanCount == 1 && layout.decks.size() == 8 && layout.abutments.size() == 2,
+            "one eight-curve span");
+    for (const auto &deck : layout.decks) {
+        require(deck.kind == railway::BridgeDeckKind::CurveR56, "R56 deck kind");
+    }
+    for (const auto &abutment : layout.abutments) {
+        require(railway::pierHeight(abutment.altitude) == 37 &&
+                    std::abs(abutment.point.x - 6.0) < 1e-5 &&
+                    std::abs(std::abs(abutment.point.z) - 7.0) < 1e-5,
+                "piers at both ends of the R56 half circle");
+    }
+    require(!railway::findSupportConflict(catalog, {}, rails.rails()),
+            "a support or a pier cuts the inner oval");
+
+    // Tours de train à vitesse maximale sur l'ovale R56, pont compris.
+    const double lap = 12 * 2.0 + 16 * 7.0 * std::numbers::pi / 8;
+    auto train = requireValue(
+        simulation::Train::placeOnRail(rails.rails().front().id, catalog, rails, network),
+        "concentric train placement");
+    for (int press = 0; press < 20; ++press) {
+        train.accelerate();
+    }
+    const double dt = 1.0 / 60.0;
+    const int steps = static_cast<int>(2.5 * lap / simulation::kTrainMaxSpeed / dt);
+    for (int step = 0; step < steps; ++step) {
+        require(train.step(dt, catalog, rails, network), "train left the R56 oval");
+        if (step > 240) {
+            require(train.speed() == simulation::kTrainMaxSpeed, "train stopped on the R56 oval");
+        }
+    }
+    require(train.odometer() > 2.0 * lap, "train did not complete two R56 laps");
+}
+
 } // namespace
 
 /**
@@ -233,6 +312,8 @@ int main(int argc, char **argv) {
         std::cout << "Demo circuit: 75 pieces, closed loop, train laps: PASS\n";
         checkInfinityLoop(catalog);
         std::cout << "Infinity loop: 106 pieces, bridged span, train over and under: PASS\n";
+        checkConcentric(catalog);
+        std::cout << "Concentric R40/R56: 56 pieces, R56 bridge, train laps: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

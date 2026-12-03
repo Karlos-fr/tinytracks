@@ -19,6 +19,7 @@
     "ui.bridge.clearance": "Une voie passe trop près au-dessus pour un pont.",
     "rail.straight": "Droit",
     "rail.curve_r40": "Courbe R40",
+    "rail.curve_r56": "Courbe R56",
     "rail.turnout_r40_left": "Aiguillage gauche",
     "rail.turnout_r40_right": "Aiguillage droit",
     "rail.crossing_90": "Croisement 90°",

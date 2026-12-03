@@ -129,6 +129,8 @@ PALETTE = {
 # --- Style tb : pont à treillis traversant gris (poutres plus hautes que le train) ---
 STYLES = ('wood', 'tb')
 """Styles disponibles : `wood` (bois et laiton, `bridge_*`) et `tb` (treillis traversant gris, `bridge_tb_*`)."""
+CURVE_PIECES = ('rail.curve_r40', 'rail.curve_r56')
+"""Courbes du catalogue habillées d'une travée, de la plus serrée à la plus large."""
 TB_MEMBER = .125
 """Largeur d'un profilé tb façon poutre Technic (1 stud) : membrures, montants, diagonales."""
 TB_GIRDER_OUT = .785
@@ -1078,14 +1080,18 @@ def verify_pier(scene, name):
     print(f'{name} {count} triangles', flush=True)
 
 
-def main_tb(args, straight_length, curve_path, curve_length, radius):
-    """Construit, contrôle et exporte le style tb : panneaux de treillis traversant et piles."""
+def main_tb(args, straight_length, curves):
+    """Construit, contrôle et exporte le style tb : panneaux de treillis traversant et piles.
+
+    @param curves Courbes habillées : (nom de travée, tracé, longueur développée, rayon).
+    """
     vehicles = vehicle_boxes(args.vehicles)
     top = vehicle_top(args.vehicles)
+    # Un droit voisin d'une courbe voit le gabarit balayé de la plus serrée.
+    radius = min(curve[3] for curve in curves)
     outputs = []
     pieces = {}
-    for kind, path, length, rad in (('bridge_span', P203.straight, straight_length, 0.),
-                                    ('bridge_span_curve_r40', curve_path, curve_length, radius)):
+    for kind, path, length, rad in [('bridge_span', P203.straight, straight_length, 0.)] + curves:
         for suffix, (entry, exit_) in TB_VARIANTS.items():
             name = kind + suffix
             model = truss_panel(path, length, entry, exit_)
@@ -1134,21 +1140,25 @@ def main():
     catalogue = P203.load_catalog(args.catalog)
     pieces = {p['id']: p for p in catalogue['pieces']}
     straight_length = pieces['rail.straight']['geometry']['length']
-    geometry = pieces['rail.curve_r40']['geometry']
-    radius = geometry['radius']
-    angle = math.radians(geometry['angle_steps'] * 11.25)
-    curve_length = radius * angle
-    curve_path = lambda s: P203.curve(s, radius, angle)
+    # Courbes habillées, de la plus serrée à la plus large : (nom de travée, tracé, longueur, rayon).
+    curves = []
+    for piece_id in CURVE_PIECES:
+        geometry = pieces[piece_id]['geometry']
+        radius = geometry['radius']
+        angle = math.radians(geometry['angle_steps'] * 11.25)
+        path = lambda s, r=radius, a=angle: P203.curve(s, r, a)
+        curves.append(('bridge_span_' + piece_id.split('.')[1], path, radius * angle, radius))
     # Mêmes ports que les rails habillés : la travée suit leur tracé.
-    for piece, path, length in ((pieces['rail.straight'], P203.straight, straight_length),
-                                (pieces['rail.curve_r40'], curve_path, curve_length)):
-        P203.verify_export_ports(piece, [P203.port(path, 0, -1), P203.port(path, length, 1)])
+    P203.verify_export_ports(pieces['rail.straight'],
+                             [P203.port(P203.straight, 0, -1), P203.port(P203.straight, straight_length, 1)])
+    for (_, path, length, _), piece_id in zip(curves, CURVE_PIECES):
+        P203.verify_export_ports(pieces[piece_id], [P203.port(path, 0, -1), P203.port(path, length, 1)])
 
     worst = verify_composition()
     print(f'composition des piles {MIN_PIER_PLATES}..{MAX_PLATES} plaques : OK, '
           f'au plus {worst} éléments', flush=True)
     if args.style == 'tb':
-        main_tb(args, straight_length, curve_path, curve_length, radius)
+        main_tb(args, straight_length, curves)
         return
     vehicles = vehicle_boxes(args.vehicles)
 
@@ -1160,15 +1170,25 @@ def main():
     print(f'bridge_span {count} triangles ; raccord {joint} sommets identiques ; '
           f'poutres à {clear:.3f}, gabarit {envelope:.3f}, marge {margin:.3f}', flush=True)
 
-    curve_model = span(curve_path, curve_length)
-    curve_scene = curve_model.scene()
-    count = verify_span(curve_model, curve_scene, curve_path, curve_length, 'bridge_span_curve_r40')
-    joint = verify_chain(curve_scene, curve_path, curve_length, straight_scene, 'courbe-droit')
-    joint += verify_chain(straight_scene, P203.straight, straight_length, curve_scene, 'droit-courbe')
-    joint += verify_chain(curve_scene, curve_path, curve_length, curve_scene, 'courbe-courbe')
-    clear, envelope, margin = verify_clearance(curve_scene, vehicles, radius)
-    print(f'bridge_span_curve_r40 {count} triangles ; raccords {joint} sommets identiques ; '
-          f'poutres à {clear:.3f}, gabarit en courbe {envelope:.3f}, marge {margin:.3f}', flush=True)
+    outputs = [('bridge_span', straight_scene)]
+    curve_scenes = []
+    for name, curve_path, curve_length, radius in curves:
+        curve_model = span(curve_path, curve_length)
+        curve_scene = curve_model.scene()
+        count = verify_span(curve_model, curve_scene, curve_path, curve_length, name)
+        joint = verify_chain(curve_scene, curve_path, curve_length, straight_scene, 'courbe-droit')
+        joint += verify_chain(straight_scene, P203.straight, straight_length, curve_scene, 'droit-courbe')
+        joint += verify_chain(curve_scene, curve_path, curve_length, curve_scene, 'courbe-courbe')
+        for other_name, other_path, other_length, other_scene in curve_scenes:
+            joint += verify_chain(curve_scene, curve_path, curve_length, other_scene,
+                                  f'{name}-{other_name}')
+            joint += verify_chain(other_scene, other_path, other_length, curve_scene,
+                                  f'{other_name}-{name}')
+        clear, envelope, margin = verify_clearance(curve_scene, vehicles, radius)
+        print(f'{name} {count} triangles ; raccords {joint} sommets identiques ; '
+              f'poutres à {clear:.3f}, gabarit en courbe {envelope:.3f}, marge {margin:.3f}', flush=True)
+        curve_scenes.append((name, curve_path, curve_length, curve_scene))
+        outputs.append((name, curve_scene))
 
     end_scene = bridge_end().scene()
     verify_watertight(end_scene, 'bridge_end')
@@ -1179,8 +1199,7 @@ def main():
     assert count < PART_BUDGET
     print(f'bridge_end {count} triangles', flush=True)
 
-    outputs = [('bridge_span', straight_scene), ('bridge_span_curve_r40', curve_scene),
-               ('bridge_end', end_scene)]
+    outputs.append(('bridge_end', end_scene))
     for name in PIER_PLATES:
         scene = pier_element(name).scene()
         verify_pier(scene, name)

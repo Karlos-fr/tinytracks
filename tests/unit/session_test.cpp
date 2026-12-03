@@ -234,7 +234,8 @@ void checkSession() {
             "toolbar button visible, bar folded");
     require(renderer.last.pieceModels[0] == "rail.straight" &&
                 renderer.last.pieceModels[1] == "rail.ramp" &&
-                renderer.last.pieceModels[5] == "rail.crossing_90",
+                renderer.last.pieceModels[3] == "rail.curve_r56" &&
+                renderer.last.pieceModels[6] == "rail.crossing_90",
             "tiles name their catalogue models");
     const auto layout = renderer.last.toolbar.layout;
     clickAt(session, raw, layout.buttonCenter);

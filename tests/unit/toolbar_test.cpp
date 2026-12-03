@@ -161,15 +161,16 @@ void checkLayout() {
             "tile kinds in bar order");
     const auto tall = makeToolbarLayout({1920.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
-    const auto small = makeToolbarLayout({640.0, 400.0});
+    // Fenêtre basse mais assez large pour les douze tuiles à l'échelle minimale (902 × 0,75).
+    const auto small = makeToolbarLayout({700.0, 400.0});
     require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
     const auto narrow = makeToolbarLayout({400.0, 600.0});
     require(narrow.visible && narrow.scale < 1.0 &&
                 narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
             "narrow window shrinks the bar to fit");
-    // Juste assez large à l'échelle 1 : la barre de dix tuiles tient au pixel près.
+    // Juste assez large à l'échelle 1 : la barre de douze tuiles tient au pixel près.
     const auto snug = makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin, 600.0});
-    require(near(snug.scale, 1.0, 1e-9), "ten tiles fit exactly in their needed width");
+    require(near(snug.scale, 1.0, 1e-9), "twelve tiles fit exactly in their needed width");
     const auto tight =
         makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin - 50.0, 600.0});
     require(tight.scale < 1.0 && tight.panel.x + tight.panel.width <=
