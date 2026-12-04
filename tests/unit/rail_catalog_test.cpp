@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 76;
+        const std::size_t kitPieces = 79;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -116,6 +116,20 @@ int main(int argc, char **argv) {
                                             }),
                     "compact curve contract");
         }
+        // Embranchements (N6.5) : T à deux quarts de cercle (sorties aux caps 24 et 8), puis
+        // double Y à quatre sorties.
+        for (std::size_t index = 76; index < 78; ++index) {
+            const auto &tee = catalog.pieces[index];
+            require(tee.id.starts_with("rail.tee_") && tinytracks::railway::isTurnout(tee) &&
+                        tee.ports.size() == 3 && tee.ports[1].geometry.heading == 24 &&
+                        tee.ports[2].geometry.heading == 8,
+                    "tee contract");
+        }
+        const auto &doubleWye = catalog.pieces[78];
+        require(doubleWye.id == "rail.double_wye_r40_r56" &&
+                    tinytracks::railway::isTurnout(doubleWye) && doubleWye.ports.size() == 5 &&
+                    doubleWye.states.size() == 4,
+                "double wye contract");
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {
             const auto &turnout = catalog.pieces[index];

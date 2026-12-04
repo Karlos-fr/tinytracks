@@ -217,6 +217,44 @@ def compact_curve(hand):
     return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
 
 
+def tee(hand):
+    """Embranchement en T (N6.5) : la voie d'entrée se partage en deux quarts de cercle de rayons
+    différents, l'un à gauche, l'autre à droite, qui repartent à angle droit ; `left` met le R40
+    à gauche et le R56 à droite, `right` l'inverse. Levier à deux positions : branche gauche
+    (`straight`), branche droite (`diverging`)."""
+    small_left = hand == "left"
+    b = Builder()
+    b.route("left", "entry", [line(LEAD), arc(R40 if small_left else R56, 8, -1)], "straight",
+            "left")
+    b.route("right", "entry", [line(LEAD), arc(R56 if small_left else R40, 8, 1)], "diverging",
+            "right")
+    return b, (-LEVER_SIDE, -LEVER_SETBACK)
+
+
+DOUBLE_WYE_LENGTH = 8.0
+"""Longueur du double Y, de l'entrée aux sorties, en unités."""
+INNER_WYE_LEAD = 2.0
+"""Approche du Y intérieur : il se sépare 2 unités après le Y extérieur et reste entre ses
+branches (parti de l'entrée, il croiserait les branches extérieures)."""
+
+
+def double_wye():
+    """Double Y (N6.5) : deux fourches symétriques imbriquées sur la même entrée, un Y R56 de
+    22,5° par côté à l'extérieur et, 2 unités plus loin, un Y R40 de 11,25° par côté entre ses
+    branches ; quatre sorties à z = -8. Levier à quatre positions : intérieure gauche (`straight`), intérieure
+    droite, extérieure gauche, extérieure droite."""
+    b = Builder()
+    for key, radius, steps, turn, state, lead in (
+            ("inner_left", R40, 1, -1, "straight", INNER_WYE_LEAD),
+            ("inner_right", R40, 1, 1, "diverging", INNER_WYE_LEAD),
+            ("outer_left", R56, 2, -1, "diverging_right", LEAD),
+            ("outer_right", R56, 2, 1, "diverging_far", LEAD)):
+        angle = steps * STEP
+        tail = (DOUBLE_WYE_LENGTH - lead - radius * math.sin(angle)) / math.cos(angle)
+        b.route(key, "entry", [line(lead), arc(radius, steps, turn), line(tail)], state, key)
+    return b, (-LEVER_SIDE, -LEVER_SETBACK)
+
+
 def specs(groups):
     """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
     constructeur, levier)."""
@@ -243,6 +281,12 @@ def specs(groups):
         for hand, _ in HANDS:
             b, lever = compact_curve(hand)
             result.append((f"rail.compact_curve_r40_r88_{hand}", "turnout", b, lever))
+    if "forks" in groups:
+        for hand, _ in HANDS:
+            b, lever = tee(hand)
+            result.append((f"rail.tee_r40_r56_{hand}", "turnout", b, lever))
+        b, lever = double_wye()
+        result.append(("rail.double_wye_r40_r56", "turnout", b, lever))
     return result
 
 
