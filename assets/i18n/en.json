@@ -236,5 +236,9 @@
     "ui.stock.derailed": "Derailment! Click a vehicle to put it back on the track, Delete to remove it, Undo to go back.",
     "ui.stock.uncoupled": "Uncoupled: vehicles stopped on the uncoupling section are separated.",
     "ui.stock.no_track": "No free track nearby to put this vehicle back on.",
-    "ui.camera.overview": "Overview: the whole layout from above ({key})"
+    "ui.camera.overview": "Overview: the whole layout from above ({key})",
+    "ui.camera.onboard": "Onboard: click a train or a car, then here; again for the next one (Esc)",
+    "ui.camera.car_chosen": "Car chosen: the onboard camera button takes you to the driver's seat.",
+    "ui.camera.no_vehicle": "No train or car to ride: place a vehicle first.",
+    "ui.camera.lost": "The vehicle is gone: back to the previous view."
 }

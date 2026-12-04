@@ -26,10 +26,12 @@ namespace tinytracks::ui {
 enum class CameraButton : std::uint8_t {
     /** @brief Vue d'ensemble : tout le circuit vu du dessus (N8.1). */
     Overview,
+    /** @brief Caméra embarquée sur le véhicule choisi, ou le suivant (N8.2). */
+    Onboard,
 };
 
 /** @brief Nombre de boutons de la colonne de caméra. */
-inline constexpr std::size_t kCameraButtonCount{1};
+inline constexpr std::size_t kCameraButtonCount{2};
 
 /** @brief Diamètre d'un bouton de caméra, à l'échelle 1, en pixels logiques. */
 inline constexpr double kCameraButtonSize{40.0};

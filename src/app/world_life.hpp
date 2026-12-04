@@ -154,6 +154,15 @@ public:
     [[nodiscard]] double displayHours(settings::Ambience ambience) const noexcept;
 
     /**
+     * @brief Donne la circulation routière, pour la caméra embarquée (N8.2).
+     * @param none Aucun paramètre.
+     * @return Voitures et trajets, valables jusqu'au prochain pas.
+     */
+    [[nodiscard]] const simulation::Traffic &traffic() const noexcept {
+        return traffic_;
+    }
+
+    /**
      * @brief Donne le cycle des saisons (N4.3), pour l'étiquette de l'horloge et l'aspect des
      *        arbres.
      * @param none Aucun paramètre.

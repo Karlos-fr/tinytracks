@@ -1868,6 +1868,98 @@ void checkCameraInSession(const char *catalogPath) {
     require(std::abs(renderer.last.camera.verticalSize - overview.size) > 0.5 &&
                 renderer.last.camera.verticalSize < stopped,
             "wheel during the glide takes the camera back");
+    // Caméra embarquée (N8.2) : sans véhicule choisi, le bouton monte sur la tête du train actif.
+    raw.pressedKey = settings::KeyChord{settings::Key::R, false};
+    raw.recenter = true;
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.recenter = false;
+    raw.pressedKey.reset();
+    idleFrames(session, raw, 90);
+    const auto reference = poseOf(renderer.last.camera);
+    const auto onboard =
+        renderer.last.cameraBar->layout.buttons[ui::cameraButtonIndex(ui::CameraButton::Onboard)];
+    clickAt(session, raw, onboard.center());
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 70);
+    const auto riding = poseOf(renderer.last.camera);
+    require(std::abs(riding.pitch - rendering::kOnboardPitch) < 1e-6 &&
+                std::abs(riding.size - rendering::kOnboardSize) < 1e-6,
+            "onboard camera rides low behind the cab");
+    require(
+        renderer.last.cameraBar->buttons[ui::cameraButtonIndex(ui::CameraButton::Onboard)].active,
+        "onboard button shown active");
+    rendering::CameraController ride;
+    ride.setPose(riding);
+    const auto lead = renderer.last.rollingStock.front();
+    const auto cab = testing::requireValue(
+        ride.projectPoint({lead.x, lead.y + 0.4, lead.z}, {800.0, 600.0}), "cab on screen");
+    require(std::abs(cab.x - 400.0) < 120.0 && cab.y > 250.0 && cab.y < 600.0,
+            "the train is in front of the onboard camera");
+    // Le train roule : la caméra le suit, il reste au même endroit de l'écran.
+    commandFrame(session, raw, raw.pointer, raw.trainAccelerate);
+    commandFrame(session, raw, raw.pointer, raw.trainAccelerate);
+    idleFrames(session, raw, 120);
+    const auto &moved = renderer.last.rollingStock.front();
+    rendering::CameraController follow;
+    follow.setPose(poseOf(renderer.last.camera));
+    const auto still = testing::requireValue(
+        follow.projectPoint({moved.x, moved.y + 0.4, moved.z}, {800.0, 600.0}), "cab still");
+    require(std::hypot(moved.x - lead.x, moved.z - lead.z) > 0.5 &&
+                std::abs(still.x - cab.x) < 2.0 && std::abs(still.y - cab.y) < 2.0,
+            "the onboard camera rides along with the train");
+    commandFrame(session, raw, raw.pointer, raw.trainStop);
+    // Échap : retour en glissant à la vue d'avant, sans ouvrir le menu.
+    escapeFrame(session, raw);
+    require(!session.optionsOpen(), "escape leaves the camera before opening the menu");
+    idleFrames(session, raw, 70);
+    const auto back = poseOf(renderer.last.camera);
+    require(std::abs(back.size - reference.size) < 1e-6 &&
+                std::abs(back.pitch - reference.pitch) < 1e-6,
+            "escape glides back to the previous view");
+    // Un nouvel appui passe au véhicule suivant : après la tête du train, une voiture.
+    clickAt(session, raw, onboard.center());
+    idleFrames(session, raw, 10);
+    clickAt(session, raw, onboard.center());
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 70);
+    require(std::abs(poseOf(renderer.last.camera).pitch - rendering::kOnboardPitch) < 1e-6 &&
+                !renderer.last.cars.empty(),
+            "second press rides a car");
+    // Clic sur une voiture vue d'ensemble : elle est choisie, le bouton y fait monter.
+    keyFrame(session, raw, {settings::Key::Home, false});
+    idleFrames(session, raw, 70);
+    rendering::CameraController above;
+    above.setPose(poseOf(renderer.last.camera));
+    const core::Viewport screen{800.0, 600.0};
+    std::optional<rendering::CarDraw> other;
+    core::Vec2 otherPixel{};
+    for (const auto &car : renderer.last.cars) {
+        const auto pixel = above.projectPoint({car.x, car.y, car.z}, screen);
+        if (pixel && pixel->x > 60.0 && pixel->x < 700.0 && pixel->y > 140.0 && pixel->y < 520.0) {
+            other = car;
+            otherPixel = *pixel;
+            break;
+        }
+    }
+    const auto chosen = testing::requireValue(other, "another car on screen");
+    clickAt(session, raw, otherPixel);
+    require(renderer.last.toast.find("Voiture choisie") != std::string_view::npos,
+            "clicking a car chooses it");
+    clickAt(session, raw, onboard.center());
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 70);
+    rendering::CameraController onChosen;
+    onChosen.setPose(poseOf(renderer.last.camera));
+    bool ahead = false;
+    for (const auto &car : renderer.last.cars) {
+        const auto pixel = onChosen.projectPoint({car.x, car.y + 0.3, car.z}, screen);
+        ahead = ahead || (car.red == chosen.red && car.green == chosen.green &&
+                          car.blue == chosen.blue && pixel && std::abs(pixel->x - 400.0) < 60.0 &&
+                          pixel->y > 260.0 && pixel->y < 600.0);
+    }
+    require(ahead, "the onboard camera rides the chosen car");
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 70);
 }
 
 } // namespace

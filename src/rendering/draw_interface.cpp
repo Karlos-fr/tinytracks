@@ -1335,6 +1335,27 @@ void drawOverviewIcon(Vector2 center, float size, Color color) {
 }
 
 /**
+ * @brief Dessine l'icône Caméra embarquée : un volant (couronne, moyeu et trois branches).
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @return Aucun (void).
+ */
+void drawOnboardIcon(Vector2 center, float size, Color color) {
+    const float bar = 2.6F * size;
+    const float radius = 11.0F * size;
+    DrawRing(center, radius - bar, radius, 0.0F, 360.0F, 32, color);
+    DrawCircleV(center, 3.2F * size, color);
+    // Branches à gauche, à droite et vers le bas, comme un volant vu du siège.
+    for (const float degrees : {180.0F, 0.0F, 90.0F}) {
+        const float radians = degrees * std::numbers::pi_v<float> / 180.0F;
+        const Vector2 tip{center.x + std::cos(radians) * (radius - bar * 0.5F),
+                          center.y + std::sin(radians) * (radius - bar * 0.5F)};
+        drawRoundedLine(center, tip, bar, color);
+    }
+}
+
+/**
  * @brief Dessine l'icône d'un bouton de la colonne de caméra.
  * @param button Bouton dessiné.
  * @param center Centre du bouton.
@@ -1348,6 +1369,9 @@ void drawCameraIcon(ui::CameraButton button, Vector2 center, float size, Color c
     switch (button) {
     case ui::CameraButton::Overview:
         drawOverviewIcon(center, size, color);
+        break;
+    case ui::CameraButton::Onboard:
+        drawOnboardIcon(center, size, color);
         break;
     }
 }

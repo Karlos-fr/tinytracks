@@ -1,7 +1,8 @@
 /**
  * @file camera_rig.hpp
  * @brief Calculs purs des fonctions de caméra (N8) : vue d'ensemble cadrée sur le circuit,
- *        glissement borné et déterministe d'une pose vers une autre. Sans Raylib.
+ *        caméra embarquée sur un véhicule, glissement borné et déterministe d'une pose vers
+ *        une autre. Sans Raylib.
  */
 #pragma once
 
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 #include <optional>
 
@@ -196,5 +198,100 @@ private:
     /** @brief Vrai pendant le glissement. */
     bool active_{};
 };
+
+/** @brief Inclinaison de la caméra embarquée à l'entrée, presque à l'horizontale, en radians. */
+inline constexpr double kOnboardPitch{0.2};
+/** @brief Inclinaison minimale de la caméra embarquée quand le joueur regarde autour. */
+inline constexpr double kOnboardMinPitch{0.08};
+/** @brief Inclinaison maximale de la caméra embarquée quand le joueur regarde autour. */
+inline constexpr double kOnboardMaxPitch{0.8};
+/** @brief Hauteur de projection de la caméra embarquée à l'entrée, en unités du monde. */
+inline constexpr double kOnboardSize{4.5};
+/** @brief Hauteur de projection minimale de la caméra embarquée, en unités du monde. */
+inline constexpr double kOnboardMinSize{2.0};
+/** @brief Hauteur de projection maximale de la caméra embarquée, en unités du monde. */
+inline constexpr double kOnboardMaxSize{12.0};
+
+/** @brief Nature d'un véhicule que la caméra peut accompagner. */
+enum class RideKind {
+    /** @brief Véhicule ferroviaire posé sur la voie (locomotive, wagon, voiture voyageurs). */
+    Rail,
+    /** @brief Voiture de la circulation routière. */
+    Car,
+};
+
+/** @brief Identité stable d'un véhicule accompagné par la caméra. */
+struct RideId {
+    /** @brief Nature du véhicule. */
+    RideKind kind{RideKind::Rail};
+    /** @brief Identifiant du véhicule dans sa flotte (trains ou voitures). */
+    std::uint64_t id{};
+
+    /**
+     * @brief Compare deux identités.
+     * @param other Autre identité.
+     * @return Vrai si la nature et l'identifiant sont égaux.
+     */
+    [[nodiscard]] bool operator==(const RideId &other) const noexcept = default;
+};
+
+/** @brief Véhicule que la caméra peut accompagner, relevé à chaque image par la session. */
+struct RideMark {
+    /** @brief Identité du véhicule. */
+    RideId ride;
+    /** @brief Origine du modèle dans le monde (sol de la voie ou de la chaussée), en unités. */
+    core::Vec3 position{};
+    /** @brief Cap en radians, direction avant (sin yaw, -cos yaw). */
+    double yaw{};
+    /** @brief Vrai pour la locomotive de tête d'un train ou pour une voiture. */
+    bool lead{};
+    /** @brief Vrai pour un véhicule du train actif. */
+    bool active{};
+};
+
+/**
+ * @brief Ramène un point en hauteur sur le sol le long du rayon de visée : la caméra qui vise ce
+ *        point du sol montre le point en hauteur au centre de l'écran.
+ * @param point Point du monde, en unités.
+ * @param yaw Azimut de la caméra, en radians.
+ * @param pitch Inclinaison de la caméra, en radians, strictement positive.
+ * @return Point du sol (Y = 0) aligné avec point dans l'axe de visée.
+ */
+[[nodiscard]] inline core::Vec3 anchorOnGround(core::Vec3 point, double yaw,
+                                               double pitch) noexcept {
+    const double reach = point.y * std::cos(pitch) / std::max(std::sin(pitch), 1e-3);
+    return {point.x - reach * std::sin(yaw), 0.0, point.z - reach * std::cos(yaw)};
+}
+
+/**
+ * @brief Pose de la caméra embarquée (N8.2) : vue basse, juste derrière et au-dessus du poste
+ *        de conduite, tournée vers l'avant du véhicule.
+ *
+ * La caméra est orthographique : il n'y a pas de vraie vue subjective. Le point visé est placé
+ * devant le poste (cabine de la locomotive, place du conducteur de la voiture) à hauteur d'œil,
+ * puis ramené au sol le long de l'axe de visée (anchorOnGround) ; le véhicule apparaît au bas
+ * du centre de l'écran, la voie ou la route file devant lui.
+ * @param mark Véhicule accompagné.
+ * @param lookYaw Décalage d'azimut choisi par le joueur (regard autour), en radians.
+ * @param lookPitch Inclinaison choisie, en radians, bornée à [kOnboardMinPitch, kOnboardMaxPitch].
+ * @param size Hauteur de projection, bornée à [kOnboardMinSize, kOnboardMaxSize].
+ * @return Pose de l'image.
+ */
+[[nodiscard]] inline CameraPose onboardPose(const RideMark &mark, double lookYaw, double lookPitch,
+                                            double size) noexcept {
+    const bool car = mark.ride.kind == RideKind::Car;
+    // Distance devant l'origine du modèle et hauteur d'œil, en unités du monde.
+    const double ahead = car ? 0.9 : 1.6;
+    const double eye = car ? 0.45 : 0.75;
+    const double pitch = std::clamp(std::isfinite(lookPitch) ? lookPitch : kOnboardPitch,
+                                    kOnboardMinPitch, kOnboardMaxPitch);
+    const double yaw = std::remainder(-mark.yaw + (std::isfinite(lookYaw) ? lookYaw : 0.0),
+                                      2.0 * std::numbers::pi);
+    const core::Vec3 point{mark.position.x + std::sin(mark.yaw) * ahead, mark.position.y + eye,
+                           mark.position.z - std::cos(mark.yaw) * ahead};
+    return {
+        anchorOnGround(point, yaw, pitch), yaw, pitch,
+        std::clamp(std::isfinite(size) ? size : kOnboardSize, kOnboardMinSize, kOnboardMaxSize)};
+}
 
 } // namespace tinytracks::rendering

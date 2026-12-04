@@ -236,5 +236,9 @@
     "ui.stock.derailed": "Déraillement ! Cliquez sur un véhicule pour le remettre sur la voie, Suppr pour l'enlever, Annuler pour revenir en arrière.",
     "ui.stock.uncoupled": "Dételé : les véhicules arrêtés sur la section de dételage sont séparés.",
     "ui.stock.no_track": "Aucune voie libre à proximité pour y remettre ce véhicule.",
-    "ui.camera.overview": "Vue d'ensemble : tout le circuit vu du dessus ({key})"
+    "ui.camera.overview": "Vue d'ensemble : tout le circuit vu du dessus ({key})",
+    "ui.camera.onboard": "À bord : cliquez un train ou une voiture, puis ici ; encore pour le suivant (Échap)",
+    "ui.camera.car_chosen": "Voiture choisie : le bouton de caméra embarquée vous met à la place du conducteur.",
+    "ui.camera.no_vehicle": "Aucun train ni voiture à bord duquel monter : posez d'abord un véhicule.",
+    "ui.camera.lost": "Le véhicule a disparu : retour à la vue précédente."
 }

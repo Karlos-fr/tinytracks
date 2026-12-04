@@ -86,6 +86,8 @@ std::string cameraTooltipText(tinytracks::ui::CameraButton button,
     case tinytracks::ui::CameraButton::Overview:
         return tinytracks::settings::formatShortcut(
             "ui.camera.overview", bindings.chords(Action::OverviewCamera), catalogs, glyphs);
+    case tinytracks::ui::CameraButton::Onboard:
+        return std::string{catalogs.text("ui.camera.onboard")};
     }
     return {};
 }
@@ -173,6 +175,7 @@ void GameSession::clearWorldViews() {
     selectedParts_ = {};
     steam_.clear();
     trainMarks_.clear();
+    rideMarks_.clear();
     stock_.reset();
     feedback_.reset();
     world_.forgetCircuit();
@@ -249,6 +252,8 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
     // Colonne de caméra (N8) : un geste commencé sur elle ne va ni à la barre ni au plateau.
     ui::CameraBarContext cameraContext{};
     cameraContext.hidden = options_.isVisible();
+    cameraContext.active[ui::cameraButtonIndex(ui::CameraButton::Onboard)] =
+        cameraModes_.mode() == CameraMode::Onboard;
     const auto cameraControls = cameraBar_.update(cameraContext, actions, viewport, seconds);
     if (cameraControls.consumed) {
         stripPointer(actions);
@@ -262,7 +267,8 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         actions, viewport, seconds);
     if (!modal) {
         if (actions.recenter) {
-            cameraModes_.takeOver();
+            // R quitte aussi les fonctions de caméra : la vue de référence remplace tout.
+            cameraModes_.reset();
             camera_.recenter();
         }
         applyCameraControls(cameraControls, actions, viewport);
@@ -280,12 +286,15 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
     updateSpeedometer(viewport, seconds);
     updateSkyClock(viewport);
     camera_.update(seconds);
-    cameraModes_.update(seconds, camera_);
     if (contemplation_.active()) {
         camera_.setPose(contemplation_.shot(seconds, makeContemplationScene(editor_, trainMarks_)));
     }
     feedback_.update(seconds, editor_, camera_, simulation_.turnouts());
     prepareViews();
+    // Après les vues : la caméra embarquée suit les véhicules tels qu'ils seront dessinés.
+    if (cameraModes_.update(seconds, camera_, rideMarks_)) {
+        toast_.show("ui.camera.lost");
+    }
     draw();
     return true;
 }
@@ -381,6 +390,12 @@ bool GameSession::toolActive() const noexcept {
  */
 void GameSession::routeEscape(platform::InputActions &actions) {
     if (!actions.cancel) {
+        return;
+    }
+    // Sans outil ni menu, Échap quitte d'abord la fonction de caméra en cours (N8.2).
+    if (!options_.isOpen() && !toolActive() && cameraModes_.goBack(camera_)) {
+        actions.cancel = false;
+        actions.key.reset();
         return;
     }
     switch (ui::routeEscape(options_.isOpen(), options_.isCapturing(), toolActive())) {
@@ -682,6 +697,7 @@ void GameSession::updateTrainView() {
     selectedParts_ = {};
     steam_.clear();
     trainMarks_.clear();
+    rideMarks_.clear();
     const auto active = simulation_.activeIndex();
     const auto trains = simulation_.trains();
     const auto wrecks = simulation_.wrecks();
@@ -708,6 +724,15 @@ void GameSession::updateTrainView() {
             if (vehicle.id == stock_.selected()) {
                 selectedParts_ = {offset, offset + count};
             }
+            // Caméra embarquée (N8.2) : chaque véhicule sur la voie peut être accompagné ; les
+            // véhicules déraillés n'en font pas partie, la caméra les quitte.
+            // Le regard suit l'avant du modèle, stable quand le train change de sens.
+            const auto &part = vehicles_[offset];
+            rideMarks_.push_back({{rendering::RideKind::Rail, vehicle.id.value},
+                                  {part.x, part.y, part.z},
+                                  part.yaw,
+                                  lead == rank,
+                                  active == index});
             if (lead == rank) {
                 // Le mode contemplation filme chaque train par sa locomotive de tête.
                 const auto &body = vehicles_[offset];
@@ -722,6 +747,16 @@ void GameSession::updateTrainView() {
             }
             offset += count;
         }
+    }
+    const auto &traffic = world_.traffic();
+    const auto cars = traffic.views();
+    for (std::size_t index = 0; index < cars.size() && index < traffic.cars().size(); ++index) {
+        const auto &car = cars[index];
+        rideMarks_.push_back({{rendering::RideKind::Car, traffic.cars()[index].id},
+                              {car.x, car.y, car.z},
+                              car.yaw,
+                              true,
+                              false});
     }
     // Véhicules déraillés (N3.6) : chacun forme son propre convoi pour les feux de nuit.
     for (std::size_t index = 0; index < wrecks.size(); ++index) {
@@ -848,14 +883,13 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
                              ? leverUnder(actions.pointer, viewport)
                              : std::nullopt);
     if (!controls.consumed) {
-        if (actions.pan.x != 0.0 || actions.pan.y != 0.0 || actions.orbit.x != 0.0 ||
-            actions.orbit.y != 0.0 || actions.zoom != 0.0) {
-            // Le joueur reprend la caméra en main : un glissement en cours s'arrête.
-            cameraModes_.takeOver();
+        // Caméra libre : un geste arrête le glissement en cours et mène la caméra ; caméra
+        // embarquée : les gestes orientent le regard depuis le véhicule.
+        if (!cameraModes_.steer(actions.pan, actions.orbit, actions.zoom)) {
+            camera_.pan(actions.pan, viewport);
+            camera_.orbit(actions.orbit);
+            camera_.zoomAt(actions.zoom, actions.pointer, viewport);
         }
-        camera_.pan(actions.pan, viewport);
-        camera_.orbit(actions.orbit);
-        camera_.zoomAt(actions.zoom, actions.pointer, viewport);
         if (stockClaimed) {
             // Pose, clic ou soulèvement d'un véhicule : l'éditeur ne voit pas ce geste.
         } else if (actions.tap && editor_.pasting()) {
@@ -882,6 +916,9 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
             // Le point touché est relu après le mouvement de caméra de cette image ; le
             // marqueur se pose sur la voie touchée, à sa hauteur, sinon au sol.
             const auto target = camera_.pickRay(actions.pointer, viewport);
+            if (!editor_.activePiece()) {
+                chooseCarAlong(target);
+            }
             selected_ = target ? core::pointAtHeight(*target, 0.0) : std::nullopt;
             if (target && !editor_.activePiece()) {
                 if (const auto hit = editor_.railAlong(*target)) {
@@ -1194,6 +1231,81 @@ void GameSession::applyCameraControls(const ui::CameraBarActions &controls,
     if (controls.clicked == ui::CameraButton::Overview ||
         keyFor(actions, settings::Action::OverviewCamera)) {
         cameraModes_.overview(camera_, circuitBounds(), viewport);
+    }
+    if (controls.clicked == ui::CameraButton::Onboard) {
+        rideVehicle();
+    }
+}
+
+/**
+ * @brief Monte à bord du véhicule choisi (N8.2) : véhicule ferroviaire sélectionné, sinon
+ *        voiture désignée par un clic, sinon le suivant dans l'ordre des trains (tête du train
+ *        actif d'abord) puis des voitures ; un nouvel appui passe au véhicule suivant.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::rideVehicle() {
+    const auto find = [&](const rendering::RideId &ride) {
+        return std::ranges::find(rideMarks_, ride, &rendering::RideMark::ride);
+    };
+    const auto current = cameraModes_.subject();
+    std::optional<rendering::RideId> wanted;
+    if (stock_.selected().valid()) {
+        wanted = rendering::RideId{rendering::RideKind::Rail, stock_.selected().value};
+    } else if (chosenCar_) {
+        wanted = rendering::RideId{rendering::RideKind::Car, *chosenCar_};
+    }
+    // Le véhicule déjà accompagné ne se choisit pas deux fois : l'appui passe au suivant.
+    if (wanted && (wanted == current || find(*wanted) == rideMarks_.end())) {
+        wanted.reset();
+    }
+    if (!wanted) {
+        // Ordre du tour : tête du train actif, autres têtes, puis voitures.
+        std::vector<rendering::RideId> cycle;
+        for (const bool active : {true, false}) {
+            for (const auto &mark : rideMarks_) {
+                if (mark.lead && mark.active == active &&
+                    mark.ride.kind == rendering::RideKind::Rail) {
+                    cycle.push_back(mark.ride);
+                }
+            }
+        }
+        for (const auto &mark : rideMarks_) {
+            if (mark.ride.kind == rendering::RideKind::Car) {
+                cycle.push_back(mark.ride);
+            }
+        }
+        if (cycle.empty()) {
+            toast_.show("ui.camera.no_vehicle");
+            return;
+        }
+        const auto at = current ? std::ranges::find(cycle, *current) : cycle.end();
+        wanted = at == cycle.end() || std::next(at) == cycle.end() ? cycle.front() : *std::next(at);
+    }
+    cameraModes_.ride(camera_, *find(*wanted));
+}
+
+/**
+ * @brief Désigne la voiture touchée par un clic hors du mode voitures (N8.2).
+ * @param ray Rayon du pointeur, ou absence hors du plateau.
+ * @return Aucun (void).
+ */
+void GameSession::chooseCarAlong(const std::optional<core::Ray> &ray) {
+    const auto previous = chosenCar_;
+    chosenCar_.reset();
+    for (const auto &mark : rideMarks_) {
+        if (!ray || mark.ride.kind != rendering::RideKind::Car) {
+            continue;
+        }
+        const auto ground = core::pointAtHeight(*ray, mark.position.y);
+        if (ground && std::hypot(ground->x - mark.position.x, ground->z - mark.position.z) <=
+                          simulation::kCarPickRadius) {
+            chosenCar_ = mark.ride.id;
+            break;
+        }
+    }
+    if (chosenCar_ && chosenCar_ != previous) {
+        toast_.show("ui.camera.car_chosen");
     }
 }
 

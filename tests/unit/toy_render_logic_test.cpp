@@ -4,6 +4,7 @@
  *        carte d'ombre aligné sur les texels, normales plates, facteurs de matière glTF,
  *        mélange des deux poses des aiguillages et calculs des fonctions de caméra (N8).
  */
+#include "app/camera_modes.hpp"
 #include "rendering/camera.hpp"
 #include "rendering/camera_rig.hpp"
 #include "rendering/contemplation.hpp"
@@ -31,6 +32,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -223,6 +225,110 @@ void checkCameraGlide() {
     glide.start(from);
     glide.stop();
     require(!glide.active(), "stopped glide");
+}
+
+/**
+ * @brief Vérifie la caméra embarquée (N8.2) : pose derrière le poste de conduite, véhicule en
+ *        hauteur, regard autour borné, suivi d'un véhicule en mouvement, retour par Échap et
+ *        retour propre quand le véhicule disparaît.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkOnboardCamera() {
+    using namespace tinytracks::rendering;
+    using tinytracks::app::CameraMode;
+    using tinytracks::app::CameraModes;
+    using tinytracks::core::Viewport;
+    const Viewport viewport{800.0, 600.0};
+    constexpr double kPi = std::numbers::pi;
+    // Locomotive sur un pont (1,5 unité), tournée vers +X.
+    RideMark train{{RideKind::Rail, 7}, {3.0, 1.5, -2.0}, kPi / 2.0, true, true};
+    const auto pose = onboardPose(train, 0.0, kOnboardPitch, kOnboardSize);
+    require(near(pose.yaw, -kPi / 2.0) && near(pose.pitch, kOnboardPitch) &&
+                near(pose.size, kOnboardSize) && near(pose.target.y, 0.0),
+            "onboard camera looks forward, low, from the ground anchor");
+    CameraController camera;
+    camera.setPose(pose);
+    const auto body = requireValue(camera.projectPoint({3.0, 1.9, -2.0}, viewport), "cab pixel");
+    const auto ahead =
+        requireValue(camera.projectPoint({9.0, 1.5, -2.0}, viewport), "track ahead pixel");
+    require(near(body.x, 400.0, 1e-6) && body.y > 300.0 && body.y < 600.0,
+            "the vehicle sits just below the centre of the screen");
+    require(near(ahead.x, 400.0, 1e-6) && ahead.y < body.y, "the track runs ahead, upwards");
+    // Voiture : place du conducteur, plus près de l'origine du modèle.
+    const RideMark car{{RideKind::Car, 3}, {0.0, 0.06, 0.0}, 0.0, true, false};
+    const auto carPose = onboardPose(car, 0.0, kOnboardPitch, kOnboardSize);
+    require(near(carPose.yaw, 0.0) && carPose.target.z < 0.0, "car camera looks along -Z");
+    const auto bounded = onboardPose(train, 0.0, 5.0, 1000.0);
+    const auto invalid = onboardPose(train, std::numeric_limits<double>::quiet_NaN(),
+                                     std::numeric_limits<double>::quiet_NaN(),
+                                     std::numeric_limits<double>::infinity());
+    require(near(bounded.pitch, kOnboardMaxPitch) && near(bounded.size, kOnboardMaxSize) &&
+                near(invalid.pitch, kOnboardPitch) && near(invalid.size, kOnboardSize) &&
+                near(invalid.yaw, pose.yaw),
+            "look-around and zoom bounded, invalid values ignored");
+
+    const auto run = [&](CameraModes &modes, CameraController &free, std::vector<RideMark> &marks,
+                         int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            for (auto &mark : marks) {
+                mark.position.x += 0.05;
+            }
+            free.update(1.0 / 60.0);
+            static_cast<void>(modes.update(1.0 / 60.0, free, marks));
+        }
+    };
+    CameraModes modes;
+    CameraController free;
+    const auto before = free.pose();
+    std::vector<RideMark> marks{train};
+    require(!modes.canGoBack() && !modes.goBack(free), "nothing to leave in the free camera");
+    modes.ride(free, marks.front());
+    require(modes.mode() == CameraMode::Onboard && modes.canGoBack() && modes.gliding(),
+            "onboard camera glides in");
+    run(modes, free, marks, 70);
+    const auto riding = onboardPose(marks.front(), 0.0, kOnboardPitch, kOnboardSize);
+    require(!modes.gliding() && near(free.pose().target.x, riding.target.x, 1e-9) &&
+                near(free.displayedPose().yaw, riding.yaw, 1e-9),
+            "camera rides along with the moving vehicle");
+    // Gestes : glisser ne bouge rien, tourner regarde autour, la molette rapproche.
+    require(modes.steer({50.0, 0.0}, {100.0, 0.0}, 1.0), "onboard takes the gestures");
+    run(modes, free, marks, 1);
+    const auto looked = onboardPose(marks.front(), -100.0 * tinytracks::app::kOnboardLookRate,
+                                    kOnboardPitch, kOnboardSize * std::exp(-1.0));
+    require(near(free.pose().yaw, looked.yaw, 1e-9) && near(free.pose().size, looked.size, 1e-9),
+            "look around and zoom on board");
+    // Échap : retour en glissant à la vue d'avant.
+    require(modes.goBack(free) && modes.mode() == CameraMode::Free && modes.gliding(),
+            "escape leaves the vehicle");
+    run(modes, free, marks, 70);
+    require(near(free.pose().size, before.size) && near(free.pose().pitch, before.pitch) &&
+                near(free.pose().target.x, before.target.x),
+            "previous view restored after the glide");
+    // Véhicule disparu (supprimé, déraillé) : retour propre, signalé une fois.
+    modes.ride(free, marks.front());
+    run(modes, free, marks, 10);
+    std::vector<RideMark> none;
+    CameraController lostCamera = free;
+    require(modes.update(1.0 / 60.0, lostCamera, none) && modes.mode() == CameraMode::Free,
+            "lost vehicle reported");
+    require(!modes.update(1.0 / 60.0, lostCamera, none), "lost vehicle reported once");
+    run(modes, lostCamera, none, 70);
+    require(near(lostCamera.pose().size, before.size) && !modes.canGoBack(),
+            "lost vehicle: back to the previous view");
+    // D'un véhicule à l'autre : la vue d'avant reste celle d'avant le premier.
+    modes.ride(lostCamera, train);
+    run(modes, lostCamera, marks, 70);
+    RideMark other = train;
+    other.ride.id = 8;
+    other.position.z += 4.0;
+    marks.push_back(other);
+    modes.ride(lostCamera, other);
+    run(modes, lostCamera, marks, 70);
+    require(modes.subject() && modes.subject()->id == 8, "switch from vehicle to vehicle");
+    static_cast<void>(modes.goBack(lostCamera));
+    run(modes, lostCamera, marks, 70);
+    require(near(lostCamera.pose().size, before.size), "switching keeps the first view");
 }
 
 /**
@@ -1226,6 +1332,7 @@ int main(int argc, char **argv) {
         checkContemplation();
         checkOverviewFraming();
         checkCameraGlide();
+        checkOnboardCamera();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

@@ -190,6 +190,22 @@ private:
     [[nodiscard]] std::optional<rendering::GroundBounds> circuitBounds() const;
 
     /**
+     * @brief Monte à bord du véhicule choisi (N8.2) : véhicule ferroviaire sélectionné, sinon
+     *        voiture désignée par un clic, sinon le suivant dans l'ordre des trains (tête du train
+     *        actif d'abord) puis des voitures ; un nouvel appui passe au véhicule suivant.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void rideVehicle();
+
+    /**
+     * @brief Désigne la voiture touchée par un clic hors du mode voitures (N8.2).
+     * @param ray Rayon du pointeur, ou absence hors du plateau.
+     * @return Aucun (void).
+     */
+    void chooseCarAlong(const std::optional<core::Ray> &ray);
+
+    /**
      * @brief Indique si un outil est en cours : Échap l'annule au lieu d'ouvrir le menu.
      * @param none Aucun paramètre.
      * @return Vrai avec une pièce en main, un collage, un glissement, un rectangle ou une
@@ -479,7 +495,7 @@ private:
     PointerGestures gestures_;
     /** @brief Mode contemplation (P8.B3). */
     ContemplationMode contemplation_;
-    /** @brief Fonctions de caméra du joueur (N8) : vue d'ensemble et glissements. */
+    /** @brief Fonctions de caméra du joueur (N8) : vue d'ensemble, caméra embarquée, retours. */
     CameraModes cameraModes_;
     /** @brief Colonne des boutons de caméra (N8), au bord droit de l'écran. */
     ui::CameraBarController cameraBar_;
@@ -518,6 +534,10 @@ private:
     std::vector<SteamSource> steam_;
     /** @brief Locomotives de tête des trains de l'image, filmées par la contemplation (N3.5). */
     std::vector<rendering::ContemplationTrain> trainMarks_;
+    /** @brief Véhicules que la caméra embarquée peut accompagner à cette image (N8.2). */
+    std::vector<rendering::RideMark> rideMarks_;
+    /** @brief Voiture désignée par le dernier clic, embarquée par le bouton (N8.2). */
+    std::optional<std::uint64_t> chosenCar_;
     /** @brief Locomotive du train de démonstration (développement et tests, N2). */
     simulation::LocomotiveKind demoLocomotive_{simulation::LocomotiveKind::Diesel};
     /** @brief Attend la fin des gestes maintenus pendant la suspension ou une fermeture. */
