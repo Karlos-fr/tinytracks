@@ -152,6 +152,44 @@ def giant(hand):
     return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
 
 
+YARD_LENGTH = 10.0
+"""Longueur de la voie directe du faisceau, en unités (cinq droits)."""
+YARD_DIAGONAL = SPACING / math.sin(2 * STEP)
+"""Longueur de diagonale à 22,5° qui décale de SPACING les voies du faisceau (≈ 5,2263)."""
+
+
+def yard(hand):
+    """Faisceau de voies R40 (N6.3) : voie directe de 10 unités, première voie de faisceau à
+    2 unités d'entraxe et diagonale de faisceau qui continue à 22,5° ; une courbe R40 au bout de
+    la diagonale ouvre la troisième voie (x = 4), un aiguillage de faisceau intercalé en ouvre une
+    quatrième. Levier à trois positions : voie directe, première voie, diagonale."""
+    sign = dict(HANDS)[hand]
+    shift = R40 * (1 - math.cos(2 * STEP))
+    # Première voie : la diagonale commune puis une courbe inverse qui la rend parallèle à x = 2.
+    first = (SPACING - 2 * shift) / math.sin(2 * STEP)
+    tail_z = YARD_LENGTH - LEAD - 2 * R40 * math.sin(2 * STEP) - first * math.cos(2 * STEP)
+    # Diagonale : prolongée jusqu'au point d'où une courbe R40 inverse rejoint x = 4.
+    ladder = (2 * SPACING - 2 * shift) / math.sin(2 * STEP)
+    b = Builder()
+    b.route("main", "entry", [line(YARD_LENGTH)], "straight", "exit")
+    b.route("track", "entry", [line(LEAD), arc(R40, 2, sign), line(first), arc(R40, 2, -sign),
+                               line(tail_z)], "diverging", "track_exit")
+    b.route("ladder", "entry", [line(LEAD), arc(R40, 2, sign), line(ladder)], "diverging_right",
+            "ladder_exit")
+    return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
+def yard_turnout(hand):
+    """Aiguillage de faisceau R40 (N6.3), posé sur la diagonale d'un faisceau du même sens : voie
+    directe de YARD_DIAGONAL dans l'axe de la diagonale, branche qui tourne de 22,5° en sens
+    inverse dès l'entrée (courbe R40 puis 2 unités) pour ouvrir une voie parallèle de plus."""
+    sign = dict(HANDS)[hand]
+    b = Builder()
+    b.route("main", "entry", [line(YARD_DIAGONAL)], "straight", "straight")
+    b.route("branch", "entry", [arc(R40, 2, -sign), line(SPACING)], "diverging", "diverging")
+    return b, (sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
 def specs(groups):
     """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
     constructeur, levier)."""
@@ -167,6 +205,13 @@ def specs(groups):
         for hand, _ in HANDS:
             b, lever = giant(hand)
             result.append((f"rail.crossover_giant_r40_{hand}", "turnout", b, lever))
+    if "yard" in groups:
+        for hand, _ in HANDS:
+            b, lever = yard(hand)
+            result.append((f"rail.yard_r40_{hand}", "turnout", b, lever))
+        for hand, _ in HANDS:
+            b, lever = yard_turnout(hand)
+            result.append((f"rail.yard_turnout_r40_{hand}", "turnout", b, lever))
     return result
 
 

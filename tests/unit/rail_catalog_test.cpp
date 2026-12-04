@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 70;
+        const std::size_t kitPieces = 74;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -89,6 +89,17 @@ int main(int argc, char **argv) {
                         !crossover.divergingRightModelPath.empty() &&
                         !crossover.divergingFarModelPath.empty(),
                     "double and giant crossover contract");
+        }
+        // Faisceaux (N6.3) : trois positions (voie directe, première voie, diagonale) puis les
+        // aiguillages de faisceau à deux positions.
+        for (std::size_t index = 70; index < 74; ++index) {
+            const auto &yard = catalog.pieces[index];
+            const bool ladder = !yard.id.starts_with("rail.yard_turnout");
+            require(yard.id.starts_with("rail.yard_") && tinytracks::railway::isTurnout(yard) &&
+                        yard.ports.size() == (ladder ? 4U : 3U) &&
+                        yard.states.size() == (ladder ? 3U : 2U) &&
+                        yard.divergingRightModelPath.empty() != ladder,
+                    "yard contract");
         }
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {

@@ -421,6 +421,65 @@ void checkPersistence(const railway::RailCatalog &catalog, const railway::Catalo
     }
 }
 
+/**
+ * @brief Vérifie qu'un faisceau se prolonge sur la grille (N6.3) : à 2 unités d'entraxe, sa
+ *        première voie (x = ±2), puis la voie d'un aiguillage de faisceau posé sur la diagonale
+ *        (x = ±4) et celle d'une courbe R40 inverse au bout (x = ±6), toutes parallèles à la voie
+ *        directe et posables sans chevauchement.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkYardLadder(const railway::RailCatalog &catalog) {
+    const auto &curve = piece(catalog, "rail.curve_r40");
+    for (const auto &[hand, sign] : {std::pair<std::string, double>{"left", -1.0},
+                                     std::pair<std::string, double>{"right", 1.0}}) {
+        const auto &yard = piece(catalog, "rail.yard_r40_" + hand);
+        const auto &ladder = piece(catalog, "rail.yard_turnout_r40_" + hand);
+        const auto label = yard.id + ": ";
+        railway::PlacedRailList rails;
+        const auto origin = requireValue(railway::makeRailPose({0.0, 0.0}, 0, 0), "pose");
+        requireValue(rails.add(core::TypeId{yard.id}, origin), "yard");
+        const auto parallel = [&](const railway::RailPort &port, double x) {
+            return port.heading == 0 && std::abs(port.point.x - x) < 1e-3;
+        };
+        const auto first = requireValue(
+            railway::positionPort(railway::findCatalogPort(yard, "track_exit")->geometry, origin),
+            "track");
+        require(parallel(first, 2.0 * sign), label + "first yard track at 2 units");
+        const auto diagonal = requireValue(
+            railway::positionPort(railway::findCatalogPort(yard, "ladder_exit")->geometry, origin),
+            "ladder");
+        const auto at = requireValue(railway::snapRailPose(ladder.ports[0].geometry, diagonal),
+                                     "snap yard turnout");
+        require(railway::preparePlacement(catalog, rails, core::TypeId{ladder.id}, at).has_value(),
+                label + "yard turnout continues the ladder");
+        requireValue(rails.add(core::TypeId{ladder.id}, at), "yard turnout");
+        const auto branch = requireValue(
+            railway::positionPort(railway::findCatalogPort(ladder, "diverging")->geometry, at),
+            "branch");
+        require(parallel(branch, 4.0 * sign), label + "yard turnout track at 4 units");
+        const auto end = requireValue(
+            railway::positionPort(railway::findCatalogPort(ladder, "straight")->geometry, at),
+            "end");
+        bool closed = false;
+        for (std::size_t local = 0; local < 2; ++local) {
+            const auto snapped =
+                requireValue(railway::snapRailPose(curve.ports[local].geometry, end), "snap");
+            const auto far = requireValue(
+                railway::positionPort(curve.ports[1 - local].geometry, snapped), "far");
+            if (far.heading == 0) {
+                require(
+                    parallel(far, 6.0 * sign) &&
+                        railway::preparePlacement(catalog, rails, core::TypeId{curve.id}, snapped)
+                            .has_value(),
+                    label + "closing curve track at 6 units");
+                closed = true;
+            }
+        }
+        require(closed, label + "ladder closed by an R40 curve");
+    }
+}
+
 } // namespace
 
 /**
@@ -446,6 +505,7 @@ int main(int argc, char **argv) {
             checkPersistence(catalog, turnout);
             ++turnouts;
         }
+        checkYardLadder(catalog);
         // Recettes N5 et N6 : chaque aiguillage du catalogue figure dans l'une des deux, avec
         // les croisements de la recette N6 (N6.6 et N6.7).
         const std::size_t crossings = static_cast<std::size_t>(

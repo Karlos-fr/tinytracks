@@ -253,8 +253,9 @@ class Network:
                                  for h in edge)
                     if inside:
                         blade = True
-                        f.ends.append((end, step, edge))
+                        f.ends.append((end, step, edge, []))
                 f.stock[a:b + 1] = not blade
+                self.inner_ends(f, a, b)
         for f in self.files:
             draw = np.ones(len(f.points), dtype=bool)
             for i in np.nonzero(f.covered)[0]:
@@ -265,12 +266,36 @@ class Network:
                 draw[i] = f.index == min(candidates or group)
             f.draw = [(f.track.stations[a], f.track.stations[b]) for a, b in runs(draw)]
 
+    def inner_ends(self, f, a, b):
+        """Lames intérieures à un recouvrement : f quitte une file partenaire tout en restant
+        confondue avec d'autres (faisceau : voie de faisceau et diagonale communes qui quittent
+        ensemble la voie directe). Seule la file d'indice le plus bas du groupe qui reste confondu
+        porte la lame ; ce groupe la commande aussi (riders)."""
+        for i in range(a, b + 1):
+            for step in (1, -1):
+                j = i + step
+                if not a <= j <= b:
+                    continue
+                lost = [h for h, mask in f.coincide.items() if mask[i] and not mask[j]]
+                if not lost:
+                    continue
+                riders = [h for h, mask in f.coincide.items() if mask[i] and h not in lost]
+                if not riders or min(riders) < f.index:
+                    continue
+                gap = self.separation(f, lost)
+                probe = i
+                while 0 < probe < len(f.points) - 1 and gap[probe] < PROBE_GAP:
+                    probe += step
+                point = f.points[probe]
+                if any(abs(self.files[h].track.lateral(point)[0]) < self.g - 0.01 for h in lost):
+                    f.ends.append((i, step, lost, riders))
+
     def find_blades(self):
         """Pose une lame à chaque extrémité de recouvrement classée lame : pointe un peu avant la
         séparation, talon là où la file s'est écartée de HEEL_GAP de sa voisine."""
         self.blades = []
         for f in self.files:
-            for end, step, edge in f.ends:
+            for end, step, edge, riders in f.ends:
                 gap = self.separation(f, edge)
                 stations = f.track.stations
                 tip = stations[end] - step * TOE_BACK
@@ -281,6 +306,7 @@ class Network:
                 tip = min(max(tip, 0.0), f.track.length)
                 self.blades.append({"file": f, "tip": tip, "heel": tip + step * length,
                                     "step": step, "partners": edge,
+                                    "riders": [self.files[k].track for k in riders],
                                     "point": f.at(tip)})
         # Lames qui partent du même point de la même file extérieure : décalées comme N5.
         for blade in self.blades:
@@ -410,7 +436,10 @@ class Network:
                     poly = max(poly.geoms, key=lambda item: item.area)
                 if poly.is_empty or poly.area < (0.25 * full if part == "full" else 1e-4):
                     continue
-                meshes.append(("tie", None, simple.extrude(poly, 0.0, .042)))
+                poly, mesh = solid_tie(poly)
+                if mesh is None:
+                    continue
+                meshes.append(("tie", None, mesh))
                 placed.append(poly)
                 cover = poly.buffer(0.01)
                 for owner, station, piece in carried:
@@ -431,7 +460,7 @@ class Network:
     def selected(self, blade, state):
         """Indique si une lame est appliquée (route de sa voie commandée) dans un état."""
         track = blade["file"].track
-        if state in track.states:
+        if state in track.states or any(state in other.states for other in blade["riders"]):
             return True
         partners = [self.files[h].track for h in blade["partners"]]
         if any(state in other.states for other in partners):
@@ -497,6 +526,23 @@ class Network:
                                    "tangent": [math.sin(t), 0, -math.cos(t)]})
                     break
         return result
+
+
+def solid_tie(poly):
+    """Extrude une traverse coupée en un solide étanche : le contour tel quel, sinon sans trous ni
+    sommets presque confondus ; une découpe trop découpée est ouverte puis refermée de 3 millièmes. Retourne le
+    contour retenu et son maillage, ou (contour, None) si aucun solide propre n'est possible."""
+    cleaned = Polygon(poly.exterior).simplify(0.002)
+    candidates = [poly, cleaned, cleaned.buffer(-0.003, join_style=2).buffer(0.003, join_style=2)
+                  .simplify(0.002)]
+    for candidate in candidates:
+        if candidate.is_empty or candidate.geom_type != "Polygon" or candidate.area < 1e-4:
+            continue
+        try:
+            return candidate, simple.extrude(candidate, 0.0, .042)
+        except AssertionError:
+            continue
+    return poly, None
 
 
 def uncoupler_meshes(length):

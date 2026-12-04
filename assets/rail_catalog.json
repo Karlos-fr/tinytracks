@@ -17995,6 +17995,842 @@
             "diverging_model": "assets/models/crossover_giant_r40_right_diverging.glb",
             "diverging_right_model": "assets/models/crossover_giant_r40_right_diverging_right.glb",
             "diverging_far_model": "assets/models/crossover_giant_r40_right_diverging_far.glb"
+        },
+        {
+            "id": "rail.yard_r40_left",
+            "family": "turnout",
+            "name_key": "rail.yard_r40_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/yard_r40_left.glb",
+            "thumbnail": "assets/thumbnails/yard_r40_left.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            10.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            0.3
+                        ],
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            -1
+                        ],
+                        [
+                            "line",
+                            3.2371281857089254
+                        ],
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            1
+                        ],
+                        [
+                            "line",
+                            2.88244920145723
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            0.3
+                        ],
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            -1
+                        ],
+                        [
+                            "line",
+                            8.463380045214432
+                        ]
+                    ]
+                ],
+                "lever": [
+                    0.49,
+                    -0.46
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.0,
+                        -10.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "track_exit",
+                    "point": [
+                        -1.9999999999999996,
+                        -10.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "ladder_exit",
+                    "point": [
+                        -3.619397662556434,
+                        -10.032560761463511
+                    ],
+                    "heading": 30
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "straight"
+                },
+                {
+                    "id": "track",
+                    "from": "entry",
+                    "to": "track_exit",
+                    "state": "diverging"
+                },
+                {
+                    "id": "ladder",
+                    "from": "entry",
+                    "to": "ladder_exit",
+                    "state": "diverging_right"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging",
+                "diverging_right"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.500603,
+                    -3.809687
+                ],
+                [
+                    -1.159968,
+                    -5.401637
+                ],
+                [
+                    -1.235455,
+                    -5.597453
+                ],
+                [
+                    -1.301447,
+                    -5.795791
+                ],
+                [
+                    -1.358247,
+                    -5.997205
+                ],
+                [
+                    -1.405602,
+                    -6.200798
+                ],
+                [
+                    -1.443412,
+                    -6.406379
+                ],
+                [
+                    -1.46618,
+                    -6.567375
+                ],
+                [
+                    -1.483174,
+                    -6.729241
+                ],
+                [
+                    -1.494286,
+                    -6.891418
+                ],
+                [
+                    -1.49915,
+                    -7.030773
+                ],
+                [
+                    -1.5,
+                    -9.99
+                ],
+                [
+                    -2.5,
+                    -9.99
+                ],
+                [
+                    -2.5,
+                    -8.636659
+                ],
+                [
+                    -3.153631,
+                    -10.214664
+                ],
+                [
+                    -4.077511,
+                    -9.83198
+                ],
+                [
+                    -0.850943,
+                    -2.042358
+                ],
+                [
+                    -0.771078,
+                    -1.838076
+                ],
+                [
+                    -0.69877,
+                    -1.622461
+                ],
+                [
+                    -0.636789,
+                    -1.400932
+                ],
+                [
+                    -0.587752,
+                    -1.184039
+                ],
+                [
+                    -0.548355,
+                    -0.957543
+                ],
+                [
+                    -0.521137,
+                    -0.735328
+                ],
+                [
+                    -0.50575,
+                    -0.526781
+                ],
+                [
+                    -0.500317,
+                    -0.349184
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -9.99
+                ],
+                [
+                    -0.5,
+                    -9.99
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/yard_r40_left_animated.glb",
+            "diverging_model": "assets/models/yard_r40_left_diverging.glb",
+            "diverging_right_model": "assets/models/yard_r40_left_diverging_right.glb"
+        },
+        {
+            "id": "rail.yard_r40_right",
+            "family": "turnout",
+            "name_key": "rail.yard_r40_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/yard_r40_right.glb",
+            "thumbnail": "assets/thumbnails/yard_r40_right.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            10.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            0.3
+                        ],
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            1
+                        ],
+                        [
+                            "line",
+                            3.2371281857089254
+                        ],
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            -1
+                        ],
+                        [
+                            "line",
+                            2.88244920145723
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            0.3
+                        ],
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            1
+                        ],
+                        [
+                            "line",
+                            8.463380045214432
+                        ]
+                    ]
+                ],
+                "lever": [
+                    -0.49,
+                    -0.46
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.0,
+                        -10.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "track_exit",
+                    "point": [
+                        1.9999999999999996,
+                        -10.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "ladder_exit",
+                    "point": [
+                        3.619397662556434,
+                        -10.032560761463511
+                    ],
+                    "heading": 2
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "straight"
+                },
+                {
+                    "id": "track",
+                    "from": "entry",
+                    "to": "track_exit",
+                    "state": "diverging"
+                },
+                {
+                    "id": "ladder",
+                    "from": "entry",
+                    "to": "ladder_exit",
+                    "state": "diverging_right"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging",
+                "diverging_right"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.500016,
+                    -0.297336
+                ],
+                [
+                    0.504367,
+                    -0.496839
+                ],
+                [
+                    0.516874,
+                    -0.688879
+                ],
+                [
+                    0.539811,
+                    -0.896808
+                ],
+                [
+                    0.572372,
+                    -1.103529
+                ],
+                [
+                    0.614355,
+                    -1.307977
+                ],
+                [
+                    0.6614,
+                    -1.494172
+                ],
+                [
+                    0.723393,
+                    -1.700057
+                ],
+                [
+                    0.787782,
+                    -1.883257
+                ],
+                [
+                    0.850943,
+                    -2.042358
+                ],
+                [
+                    4.077511,
+                    -9.83198
+                ],
+                [
+                    3.153631,
+                    -10.214664
+                ],
+                [
+                    2.5,
+                    -8.636659
+                ],
+                [
+                    2.5,
+                    -9.99
+                ],
+                [
+                    1.5,
+                    -9.99
+                ],
+                [
+                    1.49915,
+                    -7.030773
+                ],
+                [
+                    1.494286,
+                    -6.891418
+                ],
+                [
+                    1.483174,
+                    -6.729241
+                ],
+                [
+                    1.46618,
+                    -6.567375
+                ],
+                [
+                    1.443412,
+                    -6.406379
+                ],
+                [
+                    1.405602,
+                    -6.200798
+                ],
+                [
+                    1.358247,
+                    -5.997205
+                ],
+                [
+                    1.301447,
+                    -5.795791
+                ],
+                [
+                    1.235455,
+                    -5.597453
+                ],
+                [
+                    1.159968,
+                    -5.401637
+                ],
+                [
+                    0.5,
+                    -3.808232
+                ],
+                [
+                    0.5,
+                    -9.99
+                ],
+                [
+                    -0.5,
+                    -9.99
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/yard_r40_right_animated.glb",
+            "diverging_model": "assets/models/yard_r40_right_diverging.glb",
+            "diverging_right_model": "assets/models/yard_r40_right_diverging_right.glb"
+        },
+        {
+            "id": "rail.yard_turnout_r40_left",
+            "family": "turnout",
+            "name_key": "rail.yard_turnout_r40_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/yard_turnout_r40_left.glb",
+            "thumbnail": "assets/thumbnails/yard_turnout_r40_left.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            5.226251859505506
+                        ]
+                    ],
+                    [
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            1
+                        ],
+                        [
+                            "line",
+                            2.0
+                        ]
+                    ]
+                ],
+                "lever": [
+                    -0.49,
+                    -0.46
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0.0,
+                        -5.226251859505506
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        1.1459692021737458,
+                        -3.7611762268480224
+                    ],
+                    "heading": 2
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.5,
+                    -5.216252
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.500043,
+                    -0.007546
+                ],
+                [
+                    0.503507,
+                    -0.177394
+                ],
+                [
+                    0.51399,
+                    -0.354407
+                ],
+                [
+                    0.531439,
+                    -0.530869
+                ],
+                [
+                    0.554678,
+                    -0.699192
+                ],
+                [
+                    0.578647,
+                    -0.83753
+                ],
+                [
+                    0.615079,
+                    -1.011069
+                ],
+                [
+                    0.656374,
+                    -1.175894
+                ],
+                [
+                    0.706071,
+                    -1.34611
+                ],
+                [
+                    0.762435,
+                    -1.514236
+                ],
+                [
+                    0.82538,
+                    -1.680011
+                ],
+                [
+                    1.604082,
+                    -3.560596
+                ],
+                [
+                    0.680203,
+                    -3.943279
+                ],
+                [
+                    0.5,
+                    -3.508232
+                ],
+                [
+                    0.5,
+                    -5.216252
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/yard_turnout_r40_left_animated.glb",
+            "diverging_model": "assets/models/yard_turnout_r40_left_diverging.glb"
+        },
+        {
+            "id": "rail.yard_turnout_r40_right",
+            "family": "turnout",
+            "name_key": "rail.yard_turnout_r40_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/yard_turnout_r40_right.glb",
+            "thumbnail": "assets/thumbnails/yard_turnout_r40_right.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            5.226251859505506
+                        ]
+                    ],
+                    [
+                        [
+                            "arc",
+                            5.0,
+                            2,
+                            -1
+                        ],
+                        [
+                            "line",
+                            2.0
+                        ]
+                    ]
+                ],
+                "lever": [
+                    0.49,
+                    -0.46
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0.0,
+                        -5.226251859505506
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -1.1459692021737458,
+                        -3.7611762268480224
+                    ],
+                    "heading": 30
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.5,
+                    -5.216252
+                ],
+                [
+                    -0.5,
+                    -3.508232
+                ],
+                [
+                    -0.680203,
+                    -3.943279
+                ],
+                [
+                    -1.604082,
+                    -3.560596
+                ],
+                [
+                    -0.82538,
+                    -1.680011
+                ],
+                [
+                    -0.762435,
+                    -1.514236
+                ],
+                [
+                    -0.706071,
+                    -1.34611
+                ],
+                [
+                    -0.656374,
+                    -1.175894
+                ],
+                [
+                    -0.615079,
+                    -1.011069
+                ],
+                [
+                    -0.578647,
+                    -0.83753
+                ],
+                [
+                    -0.554678,
+                    -0.699192
+                ],
+                [
+                    -0.531439,
+                    -0.530869
+                ],
+                [
+                    -0.51399,
+                    -0.354407
+                ],
+                [
+                    -0.503507,
+                    -0.177394
+                ],
+                [
+                    -0.500043,
+                    -0.007546
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -5.216252
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/yard_turnout_r40_right_animated.glb",
+            "diverging_model": "assets/models/yard_turnout_r40_right_diverging.glb"
         }
     ]
 }
