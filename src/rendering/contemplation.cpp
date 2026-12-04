@@ -25,7 +25,49 @@ void ContemplationDirector::start(const ContemplationScene &scene, double yaw) {
     yaw_ = std::isfinite(yaw) ? yaw : 0.0;
     landmark_ = 0;
     anchor_ = scene.center;
-    followYaw_ = scene.train ? -scene.trainYaw + 0.6 : yaw_;
+    followed_ = 0;
+    nextTrain(scene);
+    const auto *train = focus(scene);
+    followYaw_ = train != nullptr ? -train->yaw + 0.6 : yaw_;
+}
+
+/**
+ * @brief Passe au train suivant de la flotte.
+ * @param scene Scène de l'image.
+ * @return Aucun (void).
+ */
+void ContemplationDirector::nextTrain(const ContemplationScene &scene) {
+    // Le plus petit identifiant au-delà du train filmé, sinon le plus petit de tous : l'ordre
+    // ne dépend pas des attelages qui renumérotent la flotte.
+    std::uint64_t smallest = 0;
+    std::uint64_t after = 0;
+    for (const auto &train : scene.trains) {
+        if (smallest == 0 || train.id < smallest) {
+            smallest = train.id;
+        }
+        if (train.id > followed_ && (after == 0 || train.id < after)) {
+            after = train.id;
+        }
+    }
+    followed_ = after != 0 ? after : smallest;
+}
+
+/**
+ * @brief Retrouve le train filmé, ou le premier si sa locomotive a disparu.
+ * @param scene Scène de l'image.
+ * @return Train filmé, ou nullptr sans train.
+ */
+const ContemplationTrain *
+ContemplationDirector::focus(const ContemplationScene &scene) const noexcept {
+    if (scene.trains.empty()) {
+        return nullptr;
+    }
+    for (const auto &train : scene.trains) {
+        if (train.id == followed_) {
+            return &train;
+        }
+    }
+    return &scene.trains.front();
 }
 
 /**
@@ -38,7 +80,7 @@ void ContemplationDirector::next(const ContemplationScene &scene) {
     yaw_ += 0.9;
     for (int step = 0; step < 4; ++step) {
         shot_ = static_cast<ShotKind>((static_cast<int>(shot_) + 1) % 4);
-        if (shot_ == ShotKind::FollowTrain && !scene.train) {
+        if (shot_ == ShotKind::FollowTrain && scene.trains.empty()) {
             continue;
         }
         if (shot_ == ShotKind::Landmark && scene.landmarks.empty()) {
@@ -50,9 +92,15 @@ void ContemplationDirector::next(const ContemplationScene &scene) {
         anchor_ = scene.landmarks[landmark_ % scene.landmarks.size()];
         ++landmark_;
     } else if (shot_ == ShotKind::RailLevel) {
-        anchor_ = scene.train.value_or(scene.center);
+        // Chaque plan sur un train filme le suivant de la flotte, à tour de rôle.
+        nextTrain(scene);
+        const auto *train = focus(scene);
+        anchor_ = train != nullptr ? train->position : scene.center;
     } else if (shot_ == ShotKind::FollowTrain) {
-        followYaw_ = -scene.trainYaw + 0.6;
+        nextTrain(scene);
+        if (const auto *train = focus(scene)) {
+            followYaw_ = -train->yaw + 0.6;
+        }
     }
 }
 
@@ -70,7 +118,7 @@ CameraPose ContemplationDirector::update(double seconds, const ContemplationScen
         next(scene);
     }
     // Un plan de suivi dont le train a disparu devient une orbite.
-    if (shot_ == ShotKind::FollowTrain && !scene.train) {
+    if (shot_ == ShotKind::FollowTrain && scene.trains.empty()) {
         shot_ = ShotKind::Orbit;
     }
     return pose(scene, step);
@@ -84,17 +132,18 @@ CameraPose ContemplationDirector::update(double seconds, const ContemplationScen
  */
 CameraPose ContemplationDirector::pose(const ContemplationScene &scene, double seconds) {
     const double extent = std::isfinite(scene.extent) ? std::max(scene.extent, 1.0) : 10.0;
+    const auto *train = focus(scene);
     switch (shot_) {
     case ShotKind::FollowTrain: {
         // De trois quarts arrière : la caméra se place derrière le train et un peu sur le côté,
         // son cap suit celui du train sans à-coups dans les courbes.
-        const double wanted = -scene.trainYaw + 0.6;
+        const double wanted = train != nullptr ? -train->yaw + 0.6 : followYaw_;
         const double turn = std::remainder(wanted - followYaw_, 2.0 * std::numbers::pi);
         followYaw_ += turn * (1.0 - std::exp(-1.5 * seconds));
-        return {scene.train.value_or(scene.center), followYaw_, 0.42, 6.5};
+        return {train != nullptr ? train->position : scene.center, followYaw_, 0.42, 6.5};
     }
     case ShotKind::RailLevel:
-        return {scene.train.value_or(anchor_), yaw_ + 0.05 * time_, 0.14, 4.5};
+        return {train != nullptr ? train->position : anchor_, yaw_ + 0.05 * time_, 0.14, 4.5};
     case ShotKind::Landmark:
         return {anchor_, yaw_ + 0.03 * time_, 0.62, 7.0};
     case ShotKind::Orbit:

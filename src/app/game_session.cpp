@@ -129,6 +129,7 @@ void GameSession::clearWorldViews() {
     activeParts_ = {};
     selectedParts_ = {};
     steam_.clear();
+    trainMarks_.clear();
     stock_.reset();
     feedback_.reset();
     world_.forgetCircuit();
@@ -222,7 +223,7 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
     updateSkyClock(viewport);
     camera_.update(seconds);
     if (contemplation_.active()) {
-        camera_.setPose(contemplation_.shot(seconds, makeContemplationScene(editor_, vehicles())));
+        camera_.setPose(contemplation_.shot(seconds, makeContemplationScene(editor_, trainMarks_)));
     }
     feedback_.update(seconds, editor_, camera_, simulation_.turnouts());
     prepareViews();
@@ -294,7 +295,7 @@ bool GameSession::updateContemplation(const platform::RawInput &raw,
         stock_.cancel(simulation_);
         stock_.release();
         carMode_ = false;
-        contemplation_.enter(camera_.pose(), makeContemplationScene(editor_, vehicles()));
+        contemplation_.enter(camera_.pose(), makeContemplationScene(editor_, trainMarks_));
         return true;
     case ContemplationChange::None:
         break;
@@ -613,6 +614,7 @@ void GameSession::updateTrainView() {
     activeParts_ = {};
     selectedParts_ = {};
     steam_.clear();
+    trainMarks_.clear();
     const auto active = simulation_.activeIndex();
     const auto trains = simulation_.trains();
     for (std::size_t index = 0; index < trains.size(); ++index) {
@@ -620,17 +622,28 @@ void GameSession::updateTrainView() {
         const auto parts = simulation_.parts(index);
         const std::size_t begin = vehicles_.size();
         vehicles_.insert(vehicles_.end(), parts.begin(), parts.end());
+        // Numéro du convoi : les feux de nuit en déduisent l'arrière de chaque train (N3.5).
+        for (std::size_t part = begin; part < vehicles_.size(); ++part) {
+            vehicles_[part].convoy = static_cast<std::uint32_t>(index + 1);
+        }
         if (active == index) {
             activeParts_ = {begin, vehicles_.size()};
         }
+        const auto lead = train.leadLocomotive();
         std::size_t offset = begin;
-        for (const auto &vehicle : train.vehicles()) {
+        for (std::size_t rank = 0; rank < train.vehicles().size(); ++rank) {
+            const auto &vehicle = train.vehicles()[rank];
             const std::size_t count = simulation::vehiclePartCount(vehicle.kind);
             if (offset + count > vehicles_.size()) {
                 break;
             }
             if (vehicle.id == stock_.selected()) {
                 selectedParts_ = {offset, offset + count};
+            }
+            if (lead == rank) {
+                // Le mode contemplation filme chaque train par sa locomotive de tête.
+                const auto &body = vehicles_[offset];
+                trainMarks_.push_back({vehicle.id.value, {body.x, 0.0, body.z}, body.yaw});
             }
             if (vehicle.kind == simulation::VehicleKind::Steam) {
                 // La fumée suit la marche de la locomotive elle-même, retournée ou non.

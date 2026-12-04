@@ -5,7 +5,6 @@
 #include "app/contemplation_mode.hpp"
 
 #include "railway/rail_pose.hpp"
-#include "simulation/train.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,12 +17,12 @@ namespace tinytracks::app {
 /**
  * @brief Décrit la scène au réalisateur du mode contemplation.
  * @param editor Circuit courant.
- * @param vehicles Éléments du train de la dernière image.
+ * @param trains Locomotives de tête des trains de la dernière image.
  * @return Scène de l'image.
  */
 rendering::ContemplationScene
 makeContemplationScene(const editor::EditorController &editor,
-                       std::span<const core::VehicleInstance> vehicles) {
+                       std::span<const rendering::ContemplationTrain> trains) {
     /** @brief Pièces qui attirent les plans : carrefours, ronds-points et passages à niveau. */
     constexpr std::array<std::string_view, 4> kLandmarks{"road.cross_lights", "road.roundabout",
                                                          "rail.level_crossing", "rail.crossing_90"};
@@ -60,13 +59,7 @@ makeContemplationScene(const editor::EditorController &editor,
         scene.center = {(minX + maxX) / 2.0, 0.0, (minZ + maxZ) / 2.0};
         scene.extent = std::max(maxX - minX, maxZ - minZ) / 2.0 + 3.0;
     }
-    const auto locomotive = std::ranges::find_if(vehicles, [](const core::VehicleInstance &part) {
-        return simulation::isLocomotiveModel(part.model);
-    });
-    if (locomotive != vehicles.end()) {
-        scene.train = core::Vec3{locomotive->x, 0.0, locomotive->z};
-        scene.trainYaw = locomotive->yaw;
-    }
+    scene.trains.assign(trains.begin(), trains.end());
     return scene;
 }
 

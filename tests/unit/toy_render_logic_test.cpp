@@ -20,6 +20,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -115,8 +116,7 @@ void checkContemplation() {
     ContemplationScene scene;
     scene.center = {2.0, 0.0, -1.0};
     scene.extent = 20.0;
-    scene.train = tinytracks::core::Vec3{5.0, 0.0, 3.0};
-    scene.trainYaw = 0.5;
+    scene.trains = {{7, {5.0, 0.0, 3.0}, 0.5}};
     scene.landmarks = {{-8.0, 0.0, 4.0}};
     ContemplationDirector director;
     director.start(scene, 1.0);
@@ -162,6 +162,37 @@ void checkContemplation() {
     require(director.shotTime() < 1.0 && director.veil() > 0.5, "fade at the start of a shot");
     director.update(std::nan(""), empty);
     require(director.shotTime() < 1.0, "no time without a finite duration");
+    // Plusieurs trains (N3.5) : chaque plan sur un train filme le suivant, à tour de rôle, dans
+    // l'ordre des identifiants de locomotive, quel que soit l'ordre de la flotte.
+    ContemplationScene fleet;
+    fleet.extent = 20.0;
+    fleet.trains = {
+        {30, {9.0, 0.0, 0.0}, 0.0}, {4, {-6.0, 0.0, 2.0}, 1.0}, {12, {1.0, 0.0, -7.0}, 2.0}};
+    director.start(fleet, 0.0);
+    std::vector<std::uint64_t> filmed;
+    for (int step = 0; step < 80 * 9; ++step) {
+        pose = director.update(0.2, fleet);
+        const bool trainShot =
+            director.shot() == ShotKind::FollowTrain || director.shot() == ShotKind::RailLevel;
+        if (trainShot && (filmed.empty() || filmed.back() != director.followed())) {
+            filmed.push_back(director.followed());
+            const auto found =
+                std::ranges::find(fleet.trains, director.followed(), &ContemplationTrain::id);
+            require(found != fleet.trains.end() && near(pose.target.x, found->position.x) &&
+                        near(pose.target.z, found->position.z),
+                    "the camera looks at the filmed train");
+        }
+    }
+    require(filmed.size() >= 4 && filmed[0] == 12 && filmed[1] == 30 && filmed[2] == 4 &&
+                filmed[3] == 12,
+            "each train shot films the next train of the fleet, in turn");
+    // Le train filmé disparaît : le premier de la flotte le remplace.
+    fleet.trains.erase(
+        std::ranges::find(fleet.trains, director.followed(), &ContemplationTrain::id));
+    pose = director.update(0.0, fleet);
+    require(director.shot() == ShotKind::Orbit || director.shot() == ShotKind::Landmark ||
+                near(pose.target.x, fleet.trains.front().position.x),
+            "a vanished train hands over to the first one");
 }
 
 /**
@@ -190,6 +221,30 @@ void checkNightLights() {
                 train[2].coneCos < -1.0F && !train[3].casts,
             "headlights ahead of the locomotive, tail at the end of the train");
     require(trainLights({}).empty(), "no train, no light");
+    // Plusieurs convois (N3.5) : chaque train a ses phares et ses feux rouges ; des wagons garés
+    // restent éteints.
+    std::array<VehicleBody, 5> fleetBodies{{{{0.0, 0.0, 0.0}, east, box, true},
+                                            {{-4.0, 0.0, 0.0}, east, box, false},
+                                            {{0.0, 0.0, 9.0}, east, box, true},
+                                            {{-4.0, 0.0, 9.0}, east, box, false},
+                                            {{0.0, 0.0, -9.0}, east, box, false}}};
+    const std::array<std::uint32_t, 5> convoys{1, 1, 2, 2, 3};
+    for (std::size_t index = 0; index < fleetBodies.size(); ++index) {
+        fleetBodies[index].convoy = convoys[index];
+    }
+    const auto fleetLights = trainLights(fleetBodies);
+    std::size_t tails = 0;
+    std::size_t heads = 0;
+    for (const auto &light : fleetLights) {
+        tails += light.color == kTaillightColor ? 1U : 0U;
+        heads += light.color == kHeadlightColor ? 1U : 0U;
+        require(light.position.z > -5.0, "no light on the parked wagon");
+    }
+    require(fleetLights.size() == 8 && heads == 4 && tails == 4 &&
+                near(fleetLights[2].position.x, -6.02, 1e-6) &&
+                near(fleetLights[6].position.x, -6.02, 1e-6) &&
+                near(fleetLights[6].position.z, 9.0, 0.5),
+            "each train has its own headlights and tail lights");
     // Vapeur (N2.2, N2.4) : phare unique sur la boîte à fumée et lueur vacillante du foyer.
     VehicleBody steam{{0.0, 0.0, 0.0}, east, box, true};
     steam.headlamp = tinytracks::core::Vec3{0.0, 0.93, -1.36};

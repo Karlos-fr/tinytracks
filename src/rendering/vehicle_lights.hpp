@@ -93,6 +93,11 @@ struct VehicleBody {
     std::optional<core::Vec3> firebox;
     /** @brief Éclat du foyer de 0 à 1, qui vacille (fireboxFlicker). */
     float fireLevel{1.0F};
+    /**
+     * @brief Convoi de la caisse (N3.5) : les caisses consécutives d'un même numéro forment un
+     *        train, dont la dernière porte les feux rouges s'il compte une locomotive.
+     */
+    std::uint32_t convoy{};
 };
 
 /** @brief Couleur de la lueur du foyer, orangé chaud. */
@@ -134,10 +139,11 @@ inline constexpr double kIndicatorPeriod{0.8};
 [[nodiscard]] bool indicatorPhase(double seconds) noexcept;
 
 /**
- * @brief Place les feux du train : deux phares blancs à l'avant de chaque locomotive (ou son
+ * @brief Place les feux des trains : deux phares blancs à l'avant de chaque locomotive (ou son
  *        phare unique, pour la vapeur), qui éclairent la voie devant elle, deux feux rouges à
- *        l'arrière de la dernière caisse, et la lueur du foyer de la vapeur.
- * @param bodies Caisses du train, dans l'ordre du convoi (locomotive en tête).
+ *        l'arrière de la dernière caisse de chaque convoi qui compte une locomotive (N3.5 : des
+ *        wagons garés restent éteints), et la lueur du foyer de la vapeur.
+ * @param bodies Caisses des convois, convoi après convoi, chacun dans son ordre.
  * @return Lumières du train ; vide sans caisse.
  */
 [[nodiscard]] std::vector<NightLight> trainLights(std::span<const VehicleBody> bodies);
@@ -196,7 +202,7 @@ inline constexpr double kIndicatorPeriod{0.8};
 
 /**
  * @brief Comme trainLights, mais ajoute les feux à une liste réutilisée (N1.1).
- * @param bodies Caisses du train, dans l'ordre du convoi (locomotive en tête).
+ * @param bodies Caisses des convois, convoi après convoi, chacun dans son ordre.
  * @param lights Liste complétée ; son contenu existant est conservé.
  * @return Aucun (void).
  */

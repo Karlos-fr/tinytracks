@@ -1,9 +1,11 @@
 /**
  * @file rolling_stock_test.cpp
  * @brief Vérifie sans GPU la pose des véhicules (N3.1), l'attelage, le dételage et les
- *        manœuvres (N3.3), la flotte de plusieurs trains et le train actif (N3.4).
+ *        manœuvres (N3.3), la flotte de plusieurs trains et le train actif (N3.4), le monde
+ *        partagé entre tous les trains (N3.5).
  */
 #include "editor/editor_controller.hpp"
+#include "railway/demo_circuit.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
@@ -20,6 +22,7 @@
 #include <iostream>
 #include <iterator>
 #include <numbers>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -634,6 +637,109 @@ void checkFleet(const railway::RailCatalog &catalog) {
                                track.network)
                     .refusal == simulation::PlacementRefusal::TooMany,
         "the cap accepts up to kMaxRollingStock vehicles");
+}
+
+/**
+ * @brief Pose un groupe de véhicules sur la route Forward d'un rail du circuit, au point le plus
+ *        proche du centre de la pièce.
+ * @param sim Simulation qui reçoit la pose.
+ * @param track Circuit.
+ * @param rail Rail visé.
+ * @param kinds Véhicules de l'avant vers l'arrière.
+ * @return Rang du convoi posé, ou absence si la pose est refusée.
+ */
+std::optional<std::size_t> placeOn(simulation::Simulation &sim, const Track &track,
+                                   core::InstanceId rail,
+                                   std::initializer_list<simulation::VehicleKind> kinds) {
+    std::vector<simulation::Vehicle> group;
+    for (const auto kind : kinds) {
+        group.push_back({{}, kind});
+    }
+    const auto *placed = track.rails.find(rail);
+    require(placed != nullptr, "rail to place on");
+    const double x = static_cast<double>(placed->pose.x) / railway::kPoseScale;
+    const double z = static_cast<double>(placed->pose.z) / railway::kPoseScale;
+    const auto cursor = simulation::nearestCursor(rail, x, z, track.catalog, track.rails);
+    if (!cursor) {
+        return std::nullopt;
+    }
+    const auto index = sim.placeVehicles(group, *cursor, track.catalog, track.rails, track.network);
+    return index ? std::optional<std::size_t>{*index} : std::nullopt;
+}
+
+/**
+ * @brief Vérifie le monde partagé entre tous les trains (N3.5) sur la petite ville : un wagon
+ *        garé sur l'aiguillage le verrouille comme un train, ses rails sont occupés, et deux
+ *        simulations qui reçoivent les mêmes commandes restent identiques pas après pas (ordre
+ *        de traitement explicite de la flotte, pas fixes).
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkSharedWorld(const railway::RailCatalog &catalog) {
+    using simulation::VehicleKind;
+    Track town{catalog, requireValue(railway::makeDemoCircuit(catalog), "demo circuit"), {}};
+    town.network = requireValue(railway::buildRailNetwork(town.catalog, town.rails), "network");
+    const auto turnout = std::ranges::find_if(town.rails.rails(), [&](const auto &rail) {
+        const auto *definition = railway::findCatalogPiece(catalog, rail.type.value);
+        return definition != nullptr && railway::isTurnout(*definition);
+    });
+    require(turnout != town.rails.rails().end(), "turnout of the small town");
+    // Un wagon garé seul sur l'aiguillage : bascule refusée, rail occupé.
+    simulation::Simulation parked;
+    require(placeOn(parked, town, turnout->id, {VehicleKind::TankWagon}).has_value(),
+            "wagon parked on the turnout");
+    require(parked.toggleTurnout(turnout->id, town.catalog, town.rails, town.network).error() ==
+                railway::TurnoutSwitchError::Occupied,
+            "a parked wagon locks the turnout like a train");
+    const auto occupied = parked.occupiedRails(town.catalog, town.rails, town.network);
+    require(std::ranges::find(occupied, turnout->id) != occupied.end(),
+            "the turnout carries the parked wagon");
+    // Deux trains sur la boucle, conduits de la même façon dans deux simulations : mêmes
+    // positions, vitesses et odomètres à chaque pas.
+    const auto build = [&](simulation::Simulation &sim) {
+        const auto lead = std::ranges::find_if(town.rails.rails(), [&](const auto &rail) {
+            const auto *definition = railway::findCatalogPiece(catalog, rail.type.value);
+            return definition != nullptr && definition->family == "straight" &&
+                   placeOn(sim, town, rail.id, {VehicleKind::Diesel, VehicleKind::Coach});
+        });
+        require(lead != town.rails.rails().end(), "first train on the loop");
+        // Le second train, trente unités derrière le premier et dans le même sens.
+        auto behind = sim.trains()[0].cursor();
+        const auto moved = simulation::advanceCursor(behind, -30.0, town.catalog, town.rails,
+                                                     town.network, &sim.turnouts());
+        require(moved && !moved->blocked, "room behind the first train");
+        require(sim.placeVehicles({{{}, VehicleKind::Steam}}, behind, town.catalog, town.rails,
+                                  town.network)
+                    .has_value(),
+                "second train behind the first");
+        require(sim.trains().size() == 2, "two trains on the loop");
+    };
+    simulation::Simulation first;
+    simulation::Simulation second;
+    build(first);
+    build(second);
+    for (int step = 0; step < 1200; ++step) {
+        for (auto *sim : {&first, &second}) {
+            if (step == 0 || step == 400) {
+                sim->activate(0);
+                sim->accelerateTrain();
+                sim->activate(1);
+                sim->accelerateTrain();
+            }
+            sim->step(town.catalog, town.rails, town.network);
+        }
+        require(first.trains().size() == second.trains().size(), "same fleet size");
+        for (std::size_t index = 0; index < first.trains().size(); ++index) {
+            const auto &a = first.trains()[index];
+            const auto &b = second.trains()[index];
+            require(a.cursor().rail == b.cursor().rail && a.cursor().route == b.cursor().route &&
+                        a.cursor().distance == b.cursor().distance && a.speed() == b.speed() &&
+                        a.odometer() == b.odometer(),
+                    "two identical simulations stay identical step after step");
+        }
+    }
+    require(first.trains()[0].odometer() > 10.0 && first.trains()[1].odometer() > 10.0,
+            "both trains ran");
 }
 
 } // namespace

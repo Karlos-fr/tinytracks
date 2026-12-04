@@ -18,6 +18,7 @@
 #include "platform/common/host_services.hpp"
 #include "railway/demo_circuit.hpp"
 #include "rendering/camera.hpp"
+#include "rendering/contemplation.hpp"
 #include "rendering/renderer.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
@@ -478,6 +479,8 @@ private:
     std::pair<std::size_t, std::size_t> selectedParts_{};
     /** @brief Locomotives à vapeur de l'image, qui fument. */
     std::vector<SteamSource> steam_;
+    /** @brief Locomotives de tête des trains de l'image, filmées par la contemplation (N3.5). */
+    std::vector<rendering::ContemplationTrain> trainMarks_;
     /** @brief Locomotive du train de démonstration (développement et tests, N2). */
     simulation::LocomotiveKind demoLocomotive_{simulation::LocomotiveKind::Diesel};
     /** @brief Attend la fin des gestes maintenus pendant la suspension ou une fermeture. */

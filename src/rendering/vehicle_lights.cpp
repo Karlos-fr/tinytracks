@@ -109,20 +109,25 @@ void addBeam(tinytracks::rendering::NightLight &light, Vec3 origin, double yaw, 
 /** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
 
+namespace {
+
 /**
- * @brief Ajoute les feux du train à une liste.
- * @param bodies Caisses du train, dans l'ordre du convoi.
+ * @brief Ajoute les feux d'un seul convoi : phares de ses locomotives, foyer de la vapeur et
+ *        feux rouges de sa dernière caisse s'il compte une locomotive.
+ * @param bodies Caisses du convoi, dans son ordre.
  * @param lights Liste complétée, dont le contenu existant est conservé.
  * @return Aucun (void).
  */
-void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLight> &lights) {
+void appendConvoyLights(std::span<const VehicleBody> bodies, std::vector<NightLight> &lights) {
     if (bodies.empty()) {
         return;
     }
+    bool driven = false;
     for (const auto &body : bodies) {
         if (!body.locomotive) {
             continue;
         }
+        driven = true;
         const auto &box = body.box;
         if (body.firebox) {
             // Lueur du foyer : braise visible par l'arrière ouvert de la cabine, qui éclaire
@@ -151,6 +156,10 @@ void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLig
         addBeam(lights[first], body.position, body.yaw, height, box.minZ - 0.05, 4.0, 10.0F, 30.0,
                 2.2F);
     }
+    if (!driven) {
+        // Des wagons garés n'ont pas de feux rouges.
+        return;
+    }
     const auto &last = bodies.back();
     const auto &box = last.box;
     NightLight tail{{}, kTaillightColor, 0.05F, 0.8F, true};
@@ -160,6 +169,27 @@ void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLig
             box.maxZ + 0.02, tail);
     castPoint(lights[firstTail], place(last.position, last.yaw, 0.0, tailHeight, box.maxZ + 0.1),
               1.8F, 0.6F);
+}
+
+} // namespace
+
+/**
+ * @brief Ajoute les feux des trains à une liste, convoi après convoi.
+ * @param bodies Caisses des convois, convoi après convoi.
+ * @param lights Liste complétée, dont le contenu existant est conservé.
+ * @return Aucun (void).
+ */
+void appendTrainLights(std::span<const VehicleBody> bodies, std::vector<NightLight> &lights) {
+    // Chaque convoi (caisses consécutives de même numéro) reçoit ses phares puis ses feux rouges.
+    std::size_t begin = 0;
+    while (begin < bodies.size()) {
+        std::size_t end = begin + 1;
+        while (end < bodies.size() && bodies[end].convoy == bodies[begin].convoy) {
+            ++end;
+        }
+        appendConvoyLights(bodies.subspan(begin, end - begin), lights);
+        begin = end;
+    }
 }
 
 /**

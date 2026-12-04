@@ -453,6 +453,7 @@ collectNightLights(const RenderFrame &frame,
                          part.yaw,
                          {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
                          simulation::isLocomotiveModel(part.model)};
+        body.convoy = part.convoy;
         if (part.model == simulation::kSteamLocomotiveModelId) {
             // Phare unique de la vapeur, sur la boîte à fumée (N2.2).
             const auto &lamp = simulation::kSteamHeadlamp;

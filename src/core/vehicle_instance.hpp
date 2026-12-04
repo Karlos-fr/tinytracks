@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <cstdint>
 #include <string_view>
 
 /** @brief Types et outils fondamentaux du jeu, sans dépendance au moteur ni aux autres modules. */
@@ -33,6 +34,12 @@ struct VehicleInstance {
      *        l'avant du modèle (-Z local) monte, comme sur une rampe gravie.
      */
     double pitch{};
+    /**
+     * @brief Numéro du convoi qui porte la pièce (N3.5), à partir de 1 dans l'ordre de la
+     *        flotte ; zéro pour une pièce isolée (vignette, fantôme). Les feux de nuit en
+     *        déduisent l'arrière de chaque train.
+     */
+    std::uint32_t convoy{};
 };
 
 } // namespace tinytracks::core

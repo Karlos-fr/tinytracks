@@ -63,8 +63,12 @@ struct ContactShadow {
     float baseY{};
 };
 
-/** @brief Nombre maximal d'ombres de contact transmises au shader toy.fs. */
-inline constexpr std::size_t kMaxContactShadows{4};
+/**
+ * @brief Nombre maximal d'ombres de contact transmises au shader toy.fs : les caisses les plus
+ *        proches de la cible de la caméra, tous trains et wagons confondus (8 depuis N3.5, pour
+ *        que plusieurs trains proches gardent chacun les leurs).
+ */
+inline constexpr std::size_t kMaxContactShadows{8};
 
 /** @brief Possède les shaders et les cibles de la chaîne d'image et dessine les modèles. */
 class ToyPipeline {

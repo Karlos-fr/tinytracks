@@ -62,9 +62,9 @@ uniform float uDepthBias;            // biais constant de profondeur (espace [0,
 uniform float uNormalOffset;         // décalage le long de la normale, en unités du monde
 
 // --- Ombres de contact analytiques (boîtes arrondies sous les véhicules) ---
-uniform vec4 uContactBox[4];  // xy = centre XZ, zw = axe avant XZ normalisé
-uniform vec2 uContactHalf[4]; // demi-longueur, demi-largeur
-uniform float uContactBase[4]; // hauteur monde de la voie sous la caisse
+uniform vec4 uContactBox[8];  // xy = centre XZ, zw = axe avant XZ normalisé
+uniform vec2 uContactHalf[8]; // demi-longueur, demi-largeur
+uniform float uContactBase[8]; // hauteur monde de la voie sous la caisse
 uniform int uContactCount;
 uniform float uContactStrength;
 uniform float uContactReceive; // 1 pour le sol et les rails, 0 pour les véhicules
@@ -128,7 +128,7 @@ float roundedBoxDistance(vec2 p, vec2 halfSize, float radius)
 float contactOcclusion(vec3 worldPos)
 {
     float occlusion = 0.0;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 8; ++i) {
         if (i >= uContactCount) {
             break;
         }

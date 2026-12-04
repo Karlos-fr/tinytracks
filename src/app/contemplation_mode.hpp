@@ -20,14 +20,14 @@ namespace tinytracks::app {
 
 /**
  * @brief Décrit la scène au réalisateur du mode contemplation : centre et étendue du circuit,
- *        locomotive, carrefours, ronds-points et passages à niveau.
+ *        trains de la flotte, carrefours, ronds-points et passages à niveau.
  * @param editor Circuit courant.
- * @param vehicles Éléments du train de la dernière image.
+ * @param trains Locomotives de tête des trains de la dernière image, dans l'ordre de la flotte.
  * @return Scène de l'image.
  */
 [[nodiscard]] rendering::ContemplationScene
 makeContemplationScene(const editor::EditorController &editor,
-                       std::span<const core::VehicleInstance> vehicles);
+                       std::span<const rendering::ContemplationTrain> trains);
 
 /** @brief Changement de mode demandé par les entrées d'une image. */
 enum class ContemplationChange : std::uint8_t {

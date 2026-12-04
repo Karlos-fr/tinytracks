@@ -2,7 +2,8 @@
  * @file contemplation.hpp
  * @brief Déclare le mode contemplation (P8.B3) : un « réalisateur » qui enchaîne des plans de
  *        caméra lents (orbite autour du circuit, suivi du train, vue à hauteur de rail, plan sur
- *        un carrefour ou un passage à niveau) avec un fondu entre deux plans. Sans Raylib.
+ *        un carrefour ou un passage à niveau) avec un fondu entre deux plans ; les plans sur un
+ *        train filment les trains de la flotte à tour de rôle (N3.5). Sans Raylib.
  */
 #pragma once
 
@@ -36,16 +37,28 @@ enum class ShotKind : std::uint8_t {
     Landmark,
 };
 
+/** @brief Train que le réalisateur peut filmer : sa locomotive de tête (N3.5). */
+struct ContemplationTrain {
+    /** @brief Identifiant stable de la locomotive, pour retrouver le même train d'une image à
+     *         l'autre et passer au suivant. */
+    std::uint64_t id{};
+    /** @brief Position de la caisse de la locomotive, au sol. */
+    core::Vec3 position;
+    /** @brief Cap de la locomotive en radians, horaire vu de dessus depuis -Z. */
+    double yaw{};
+};
+
 /** @brief Ce que le réalisateur sait de la scène à chaque image. */
 struct ContemplationScene {
     /** @brief Centre du circuit, au sol. */
     core::Vec3 center;
     /** @brief Demi-étendue du circuit, en unités. */
     double extent{10.0};
-    /** @brief Position de la locomotive, ou absence sans train. */
-    std::optional<core::Vec3> train;
-    /** @brief Cap de la locomotive en radians, horaire vu de dessus depuis -Z. */
-    double trainYaw{};
+    /**
+     * @brief Trains de la flotte, un par locomotive de tête, dans l'ordre de la flotte ; vide
+     *        sans train. Les plans de suivi et à hauteur de rail les filment à tour de rôle.
+     */
+    std::vector<ContemplationTrain> trains;
     /** @brief Lieux remarquables (carrefours, ronds-points, passages à niveau), au sol. */
     std::vector<core::Vec3> landmarks;
 };
@@ -87,6 +100,15 @@ public:
     }
 
     /**
+     * @brief Donne la locomotive du train filmé par les plans de suivi et à hauteur de rail.
+     * @param none Aucun paramètre.
+     * @return Identifiant, nul avant le premier plan sur un train.
+     */
+    [[nodiscard]] std::uint64_t followed() const noexcept {
+        return followed_;
+    }
+
+    /**
      * @brief Donne le temps écoulé dans le plan en cours, pour les tests et l'inspection.
      * @param none Aucun paramètre.
      * @return Secondes depuis le début du plan.
@@ -103,6 +125,20 @@ private:
      * @return Aucun (void).
      */
     void next(const ContemplationScene &scene);
+
+    /**
+     * @brief Passe au train suivant de la flotte (identifiants croissants, en boucle).
+     * @param scene Scène de l'image.
+     * @return Aucun (void).
+     */
+    void nextTrain(const ContemplationScene &scene);
+
+    /**
+     * @brief Retrouve le train filmé, ou le premier si sa locomotive a disparu.
+     * @param scene Scène de l'image.
+     * @return Train filmé, ou nullptr sans train.
+     */
+    [[nodiscard]] const ContemplationTrain *focus(const ContemplationScene &scene) const noexcept;
 
     /**
      * @brief Calcule la pose du plan en cours.
@@ -124,6 +160,8 @@ private:
     std::size_t landmark_{};
     /** @brief Cible figée du plan de lieu ou de la vue rasante sans train. */
     core::Vec3 anchor_;
+    /** @brief Locomotive du train filmé, nulle avant le premier plan sur un train. */
+    std::uint64_t followed_{};
 };
 
 } // namespace tinytracks::rendering
