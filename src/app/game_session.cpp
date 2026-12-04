@@ -282,15 +282,15 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         cameraModes_.mode() == CameraMode::Onboard;
     cameraContext.active[ui::cameraButtonIndex(ui::CameraButton::Chase)] =
         cameraModes_.mode() == CameraMode::Chase;
+    for (std::size_t slot = 0; slot < views_.size(); ++slot) {
+        cameraContext.marked[ui::cameraButtonIndex(ui::CameraButton::View1) + slot] =
+            views_[slot].has_value();
+    }
     const auto cameraControls = cameraBar_.update(cameraContext, actions, viewport, seconds);
     if (cameraControls.consumed) {
         stripPointer(actions);
     }
     const bool hasSelection = !editor_.selection().empty();
-    for (std::size_t slot = 0; slot < views_.size(); ++slot) {
-        cameraContext.marked[ui::cameraButtonIndex(ui::CameraButton::View1) + slot] =
-            views_[slot].has_value();
-    }
     const bool vehicleChosen = stock_.selected().valid();
     const auto controls = toolbar_.update(
         {toolbarChoice(), hasSelection || vehicleChosen, hasSelection, !editor_.clipboard().empty(),
@@ -494,20 +494,20 @@ void GameSession::handleCircuitCommand(ui::CircuitCommand command) {
         break;
     case ui::CircuitCommand::Empty:
         replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt, {}, false);
+        // Les points de vue appartiennent au circuit (N8.5) : un nouveau plateau les oublie.
+        views_ = {};
         options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitEmptied);
         break;
     case ui::CircuitCommand::Demo: {
         auto demo = circuits_.demoRails(editor_.catalog());
         if (demo) {
-        // Les points de vue appartiennent au circuit (N8.5) : un nouveau plateau les oublie.
-        views_ = {};
             replaceCircuit(std::move(*demo), {}, std::nullopt, {}, true);
+            views_ = {};
             options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitDemo);
         }
         break;
     }
     }
-            views_ = {};
 }
 
 /**
@@ -546,12 +546,12 @@ void GameSession::serviceCircuit() {
         auto &restored = *result->restored;
         replaceCircuit(std::move(restored.rails), restored.turnouts, std::move(restored.train),
                        restored.garlands, false, std::move(restored.fleet));
+        restoreViews(restored.views);
     }
     options_.showCircuitNotice(result->notice);
 }
 
 /**
-        restoreViews(restored.views);
  * @brief Remplace le circuit en cours par un circuit déjà validé.
  * @param rails Rails du nouveau circuit.
  * @param turnouts Positions des aiguillages hors voie directe.
@@ -1289,11 +1289,6 @@ void GameSession::applyCameraControls(const ui::CameraBarActions &controls,
     if (controls.clicked == ui::CameraButton::Chase) {
         chaseActiveTrain();
     }
-}
-
-/**
- * @brief Poursuit la locomotive de tête du train actif (N8.3) ; un nouvel appui pendant la
- *        poursuite rend la vue d'avant.
     // Points de vue (N8.5) : clic ou chiffre pour revenir, appui long ou Ctrl+chiffre pour
     // enregistrer. Une combinaison affectée à une commande du joueur garde sa commande.
     const auto chord = actions.key;
@@ -1382,6 +1377,11 @@ void GameSession::restoreViews(std::span<const persistence::SavedView> views) {
         views_[static_cast<std::size_t>(view.slot - 1)] =
             rendering::CameraPose{{view.x, 0.0, view.z}, view.yaw, view.pitch, view.size};
     }
+}
+
+/**
+ * @brief Poursuit la locomotive de tête du train actif (N8.3) ; un nouvel appui pendant la
+ *        poursuite rend la vue d'avant.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
