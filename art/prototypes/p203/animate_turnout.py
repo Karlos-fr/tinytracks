@@ -30,6 +30,8 @@ FROG_Z = LEAD + (RADIUS+G)*math.sin(CROSS_ANGLE)
 TOE, HEEL = .48, 1.98
 FROG_HALF = .32
 MOBILE = ('blade_direct', 'blade_diverging', 'throwbar', 'lever')
+# Aiguillages R40 d'origine : modèles figés, exportés à la finesse d'origine et sans allègement.
+LEGACY = ('rail.turnout_r40_left', 'rail.turnout_r40_right')
 
 
 def configure(piece, defaults):
@@ -77,6 +79,9 @@ def extrude(poly, bottom, top):
     for item in (list(poly.geoms) if poly.geom_type == 'MultiPolygon' else [poly]):
         if item.area < 1e-8:
             continue
+        if rail_generator.DETAIL.outline>0:
+            # Retire les sommets presque alignés (échantillons des cœurs) ; aucun n'est déplacé.
+            item=item.simplify(rail_generator.DETAIL.outline,preserve_topology=True)
         vertices=[]; index={}; faces=[]
         for tri in constrained_delaunay_triangles(item).geoms:
             face=[]
@@ -321,6 +326,32 @@ def animate(base, target, path):
     path.write_bytes(struct.pack('<4sII',b'glTF',2,28+len(js)+len(binary))+struct.pack('<I4s',len(js),b'JSON')+js+struct.pack('<I4s',len(binary),b'BIN\0')+binary)
 
 
+def mobile_scene(scene):
+    """Copie d'une pose réduite à ses nœuds mobiles, pour le GLB animé (le jeu ne le charge pas
+    et interpole lui-même les poses statiques)."""
+    result=tm.Scene()
+    for name in MOBILE:
+        result.add_geometry(scene.geometry[name].copy(),node_name=name,geom_name=name)
+    return result
+
+
+def export_light(poses, paths, animated):
+    """Exporte allégés les GLB d'un aiguillage N5 : poses aux sommets partagés par face plane
+    et indices sur 16 bits, puis GLB animé réduit aux nœuds mobiles, de la première pose à la
+    deuxième. Affiche les triangles et les Ko de chaque GLB écrit.
+
+    poses : scènes des poses, dans l'ordre des chemins paths ; animated : chemin du GLB animé.
+    """
+    mobiles=[mobile_scene(poses[0]),mobile_scene(poses[1])]
+    rail_generator.share_facets(poses)
+    rail_generator.share_facets(mobiles)
+    for scene,path in zip(poses,paths):
+        rail_generator.write_light(scene,path)
+    animate(mobiles[0],mobiles[1],animated)
+    animated.write_bytes(rail_generator.compact(animated.read_bytes()))
+    rail_generator.report(animated)
+
+
 def mirror(scene):
     """Transforme un aiguillage droit en aiguillage gauche par symétrie de l'axe X."""
     matrix=np.diag([-1.,1.,1.,1.])
@@ -340,18 +371,25 @@ def export_turnout(piece, defaults, out):
     """Exporte les deux poses, le GLB animé et la description d'un aiguillage du catalogue."""
     configure(piece,defaults)
     left=piece['geometry']['hand']=='left'
-    a,b=build(0),build(1)
+    light=piece['id'] not in LEGACY
+    with rail_generator.detail(rail_generator.LIGHT if light else rail_generator.Detail()):
+        a,b=build(0),build(1)
     if left:
         a,b=mirror(a),mirror(b)
     for scene in (a,b): assert all(m.is_watertight and m.is_winding_consistent for m in scene.geometry.values())
     for name in a.geometry:
         assert np.array_equal(a.geometry[name].faces,b.geometry[name].faces)
         assert (np.max(np.abs(a.geometry[name].vertices-b.geometry[name].vertices))>1e-8)==(name in MOBILE)
-    # Facettage identique des deux poses : mêmes faces, cibles de morphing cohérentes.
-    a,b=facet(a),facet(b)
-    a.export(out/Path(piece['model']).name,include_normals=True)
-    b.export(out/Path(piece['diverging_model']).name,include_normals=True)
-    animate(a,b,out/Path(piece['animated_model']).name)
+    triangles=sum(len(m.faces) for m in a.geometry.values())
+    if light:
+        export_light([a,b],[out/Path(piece['model']).name,out/Path(piece['diverging_model']).name],
+                     out/Path(piece['animated_model']).name)
+    else:
+        # Facettage identique des deux poses : mêmes faces, cibles de morphing cohérentes.
+        a,b=facet(a),facet(b)
+        a.export(out/Path(piece['model']).name,include_normals=True)
+        b.export(out/Path(piece['diverging_model']).name,include_normals=True)
+        animate(a,b,out/Path(piece['animated_model']).name)
     ports=[port(straight,0,-1),port(straight,LENGTH,1),port(BRANCH,END,1)]
     if left:
         ports=[mirror_port(item) for item in ports]
@@ -359,7 +397,7 @@ def export_turnout(piece, defaults, out):
     desc={'id':piece['id'],'gauge':GAUGE,'sleeper_width':WIDTH,'sleeper_thickness':TIE_THICKNESS,
           'sleeper_spacing':TIE_SPACING,'radius':RADIUS,'angle_deg':math.degrees(ANGLE),
           'hand':piece['geometry']['hand'],'duration_s':.25,'mobile_nodes':list(MOBILE),
-          'ports':ports,'triangles':sum(len(m.faces) for m in a.geometry.values())}
+          'ports':ports,'triangles':triangles}
     stem=Path(piece['model']).stem
     (out/f'{stem}.json').write_text(json.dumps(desc,indent=2)+'\n'); print(stem,desc['triangles'],flush=True)
 

@@ -3,8 +3,11 @@
 @brief Produit les rails droits, rampes, courbes et croisements du kit et leurs aperçus 3D.
 """
 import argparse
+import contextlib
 import json
 import math
+import struct
+from dataclasses import dataclass
 from pathlib import Path
 
 from catalog_source import load_catalog, validator, verify_export_ports
@@ -28,6 +31,47 @@ PALETTE = {
 PROFILE = np.array([[-.033,.040],[.033,.040],[.033,.048],[.013,.053],
     [.013,.074],[.024,.080],[.024,.094],[.018,TOP],[-.018,TOP],
     [-.024,.094],[-.024,.080],[-.013,.074],[-.013,.053],[-.033,.048]])
+
+
+@dataclass(frozen=True)
+class Detail:
+    """Finesse des maillages produits par sweep, Model.chair et animate_turnout.extrude.
+
+    Les valeurs par défaut sont celles des modèles d'origine (droits, courbes, aiguillages R40) :
+    les changer modifierait ces GLB, qui doivent rester identiques octet pour octet.
+    """
+    arc_step: float = math.radians(1.25)
+    """Virage maximal entre deux sections d'une file de rail, en radians."""
+    taper_step: float = .07
+    """Longueur maximale entre deux sections d'une lame effilée, en unités."""
+    adaptive: bool = False
+    """Sections d'un rail placées sur les seuls virages (vrai) ou régulières sur toute la file."""
+    chair_bevel: float = .004
+    """Chanfrein des patins en unités ; 0 donne un simple pavé à six faces."""
+    outline: float = 0.
+    """Tolérance de simplification des contours extrudés (cœurs, traverses découpées), en
+    unités ; 0 garde tous les sommets."""
+
+
+DETAIL = Detail()
+"""Finesse courante ; modifiée uniquement le temps d'un export par le gestionnaire detail."""
+LIGHT = Detail(arc_step=math.radians(2.5), taper_step=.1, adaptive=True, chair_bevel=0.,
+               outline=.0005)
+"""Finesse allégée des aiguillages N5 : une section tous les 2,5° de virage et aucune sur les
+alignements (écart de corde de 0,004 unité au plus sur R120), lames à une section par 0,1 unité,
+patins sans chanfrein, contours simplifiés à 0,0005 unité (0,03 mm)."""
+
+
+@contextlib.contextmanager
+def detail(settings):
+    """Applique une finesse le temps d'un bloc with, puis rétablit la précédente."""
+    global DETAIL
+    previous = DETAIL
+    DETAIL = settings
+    try:
+        yield settings
+    finally:
+        DETAIL = previous
 
 
 def material(role):
@@ -63,11 +107,21 @@ def frame(path, s, offset=0.):
 
 
 def sweep(path, start, end, offset=0., taper=False):
-    """Extrude la section de rail ; le nombre de segments suit la longueur."""
-    steps = max(1, math.ceil(abs(path(end)[2]-path(start)[2]) / math.radians(1.25)),
-                math.ceil((end-start)/.07) if taper else 1)
+    """Extrude la section de rail ; le nombre de segments suit la longueur.
+
+    Les sections sont régulières (lames, ou finesse non adaptative), sinon placées par
+    turn_stations sur les seuls virages : les deux sections extrêmes restent exactement aux
+    stations start et end.
+    """
+    if DETAIL.adaptive and not taper:
+        stations = turn_stations(path, start, end, DETAIL.arc_step)
+    else:
+        steps = max(1, math.ceil(abs(path(end)[2]-path(start)[2]) / DETAIL.arc_step),
+                    math.ceil((end-start)/DETAIL.taper_step) if taper else 1)
+        stations = np.linspace(start,end,steps+1)
+    steps = len(stations)-1
     rings = []
-    for i,s in enumerate(np.linspace(start,end,steps+1)):
+    for i,s in enumerate(stations):
         p,t = frame(path,s,offset)
         n = np.array([math.cos(t),0.,math.sin(t)])
         factor = min(1., .12+5*i/steps) if taper else 1.
@@ -88,6 +142,40 @@ def sweep(path, start, end, offset=0., taper=False):
     return mesh
 
 
+def turn_stations(path, start, end, step):
+    """Stations des sections d'une file : extrémités, débuts et fins de virage, et partage de
+    chaque virage en parts égales d'au plus step radians.
+
+    La trajectoire est sondée tous les 0,005 unité au plus ; un alignement ne reçoit aucune
+    section intermédiaire. Le virage cumulé est la somme des variations absolues du cap, ce qui
+    couvre les contre-courbes. Retourne un tableau croissant de stations.
+    """
+    count = max(64, math.ceil((end-start)/.005))
+    probe = np.linspace(start, end, count+1)
+    heading = np.array([path(s)[2] for s in probe])
+    change = np.abs(np.diff(heading))
+    turning = change > 1e-12
+    stations = {float(start), float(end)}
+    # Bords des virages : passage d'un intervalle droit à un intervalle courbe ou l'inverse.
+    for i in np.nonzero(turning[1:] != turning[:-1])[0]:
+        stations.add(float(probe[i+1]))
+    cumulative = np.concatenate([[0.], np.cumsum(change)])
+    total = cumulative[-1]
+    parts = math.ceil(total/step - 1e-9) if total > 1e-12 else 0
+    for k in range(1, parts):
+        target = total*k/parts
+        i = int(np.searchsorted(cumulative, target))
+        ratio = (target-cumulative[i-1])/(cumulative[i]-cumulative[i-1])
+        stations.add(float(probe[i-1]+ratio*(probe[i]-probe[i-1])))
+    ordered = sorted(stations)
+    kept = [ordered[0]]
+    for s in ordered[1:]:
+        if s-kept[-1] > 1e-6:
+            kept.append(s)
+    kept[-1] = float(end)
+    return np.array(kept)
+
+
 def box(center, size, angle=0., bevel=.008):
     """Construit un parallélépipède chanfreiné, tourné dans le repère du rail."""
     a,b,c=np.array(size)/2; v=min(bevel,a*.45,b*.45,c*.45)
@@ -97,6 +185,14 @@ def box(center, size, angle=0., bevel=.008):
         points.extend([(px,y,pz) for px,pz in [(-x+d,-z),(x-d,-z),(x,-z+d),(x,z-d),
             (x-d,z),(-x+d,z),(-x,z-d),(-x,-z+d)]])
     mesh=tm.convex.convex_hull(points)
+    mesh.apply_transform(tm.transformations.rotation_matrix(-angle,[0,1,0]))
+    mesh.apply_translation(center)
+    return mesh
+
+
+def plain_box(center, size, angle=0.):
+    """Pavé sans chanfrein (8 sommets, 12 triangles), tourné du cap angle autour de Y."""
+    mesh=tm.creation.box(extents=size)
     mesh.apply_transform(tm.transformations.rotation_matrix(-angle,[0,1,0]))
     mesh.apply_translation(center)
     return mesh
@@ -133,7 +229,10 @@ class Model:
         """Ajoute un patin au pied du rail, coupé de moitié au raccord si nécessaire."""
         center,depth=half_station(s,.077,part)
         p,t=frame(path,center,offset); p[1]=.043
-        self.add('chair',box(p,(.105,.018,depth),t,.004))
+        if DETAIL.chair_bevel>0:
+            self.add('chair',box(p,(.105,.018,depth),t,DETAIL.chair_bevel))
+        else:
+            self.add('chair',plain_box(p,(.105,.018,depth),t))
 
     def scene(self):
         """Construit une scène GLB avec les groupes de géométrie nommés."""
@@ -159,6 +258,90 @@ def facet(scene, roles=FACETED_ROLES):
         if mesh.visual.material.name in roles:
             mesh.unmerge_vertices()
     return scene
+
+
+def share_facets(scenes, roles=FACETED_ROLES):
+    """Ombre à plat les matières à arêtes vives de plusieurs poses en partageant les sommets
+    d'une même face plane : même rendu que facet, avec environ deux fois moins de sommets.
+
+    Un sommet n'est fusionné que si position et normale coïncident dans toutes les poses : les
+    poses gardent les mêmes faces et des sommets en correspondance un à un, ce qu'exige
+    l'interpolation du jeu (TurnoutAnimator). À appeler juste avant l'export.
+    """
+    for name in scenes[0].geometry:
+        meshes = [scene.geometry[name] for scene in scenes]
+        if meshes[0].visual.material.name not in roles:
+            continue
+        keys = []
+        for mesh in meshes:
+            mesh.unmerge_vertices()
+            normals = np.repeat(mesh.face_normals, 3, axis=0)
+            keys.append(np.round(np.hstack([mesh.vertices, normals]), 7))
+        _, first, inverse = np.unique(np.hstack(keys), axis=0, return_index=True,
+                                      return_inverse=True)
+        # Ordre stable : celui de la première apparition de chaque sommet dans les faces.
+        order = np.argsort(first, kind='stable')
+        rank = np.empty_like(order)
+        rank[order] = np.arange(len(order))
+        remap = rank[inverse.ravel()]
+        for mesh in meshes:
+            faces = remap[mesh.faces]
+            vertices = mesh.vertices[first[order]]
+            mesh.vertices = vertices
+            mesh.faces = faces
+    return scenes
+
+
+def compact(raw):
+    """Réécrit un GLB avec des indices sur 16 bits lorsque tous tiennent (moins de 65 536
+    sommets par maillage) ; les autres données sont recopiées telles quelles."""
+    size = struct.unpack_from("<I", raw, 12)[0]
+    data = json.loads(raw[20:20 + size])
+    binary = raw[28 + size:]
+    indices = {primitive["indices"] for mesh in data["meshes"] for primitive in mesh["primitives"]
+               if "indices" in primitive}
+    views = {}
+    for number, accessor in enumerate(data["accessors"]):
+        view = data["bufferViews"][accessor["bufferView"]]
+        start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        if number in indices and accessor["componentType"] == 5125:
+            values = np.frombuffer(binary, dtype="<u4", count=accessor["count"], offset=start)
+            if values.max() < 65536:
+                accessor["componentType"] = 5123
+                views[accessor["bufferView"]] = values.astype("<u2").tobytes()
+    payload = bytearray()
+    for number, view in enumerate(data["bufferViews"]):
+        chunk = views.get(number)
+        if chunk is None:
+            start = view.get("byteOffset", 0)
+            chunk = binary[start:start + view["byteLength"]]
+        payload.extend(b"\0" * ((-len(payload)) % 4))
+        view["byteOffset"] = len(payload)
+        view["byteLength"] = len(chunk)
+        payload.extend(chunk)
+    payload.extend(b"\0" * ((-len(payload)) % 4))
+    data["buffers"][0]["byteLength"] = len(payload)
+    text = json.dumps(data, separators=(",", ":")).encode()
+    text += b" " * ((-len(text)) % 4)
+    return (struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(payload)) +
+            struct.pack("<I4s", len(text), b"JSON") + text +
+            struct.pack("<I4s", len(payload), b"BIN\0") + bytes(payload))
+
+
+def report(path):
+    """Affiche les triangles et le poids d'un GLB écrit, lus dans le fichier lui-même."""
+    raw = path.read_bytes()
+    size = struct.unpack_from("<I", raw, 12)[0]
+    data = json.loads(raw[20:20 + size])
+    triangles = sum(data["accessors"][primitive["indices"]]["count"] // 3
+                    for mesh in data["meshes"] for primitive in mesh["primitives"])
+    print(f"  {path.name} : {triangles} triangles, {len(raw) / 1024:.1f} Ko", flush=True)
+
+
+def write_light(scene, path):
+    """Exporte une pose déjà passée par share_facets en GLB à indices 16 bits, puis l'affiche."""
+    path.write_bytes(compact(scene.export(file_type="glb", include_normals=True)))
+    report(path)
 
 
 def half_station(s, depth, part):

@@ -19,7 +19,7 @@ from shapely import LineString, Point, Polygon, unary_union
 import animate_turnout as simple
 import generate as rail_generator
 from catalog_source import load_catalog, validator, verify_export_ports
-from generate import Model, box, facet, frame, half_station, sweep
+from generate import Model, box, frame, half_station, sweep
 
 MOBILE = simple.MOBILE
 """Nœuds mobiles exportés, communs à tous les aiguillages (blade_direct, blade_diverging,
@@ -32,6 +32,8 @@ STAGGER = 0.3
 unités, pour que deux lames ne se superposent pas."""
 SPLIT_MARGIN = 0.05
 """Jeu minimal entre les traverses de deux voies avant qu'elles aient leurs propres traverses."""
+KINDS = ("wye", "curved", "three_way", "crossover")
+"""Variantes N5 produites ici ; les pièces en réseau N6 (kind network) relèvent de network_kit."""
 CLOSED, OPEN = 0.025, 0.052
 """Course latérale d'une lame à la pointe : appliquée fermée, puis ouverte en plus (comme
 animate_turnout.blade)."""
@@ -436,7 +438,8 @@ def export_piece(piece, defaults, out):
     kind = piece["geometry"]["kind"]
     builder = Crossover(piece, defaults) if kind == "crossover" else Kit(piece, defaults)
     states = builder.layout["states"]
-    poses = {state: builder.build(state) for state in states}
+    with rail_generator.detail(rail_generator.LIGHT):
+        poses = {state: builder.build(state) for state in states}
     left = piece["geometry"].get("hand") == "left"
     ports = builder.export_ports()
     if left:
@@ -452,14 +455,16 @@ def export_piece(piece, defaults, out):
             if name not in MOBILE:
                 assert np.max(np.abs(scene.geometry[name].vertices -
                                      straight.geometry[name].vertices)) < 1e-9
-    poses = {state: facet(scene) for state, scene in poses.items()}
+    triangles = sum(len(m.faces) for m in straight.geometry.values())
     files = {"straight": piece["model"], "diverging": piece["diverging_model"]}
     if "diverging_right_model" in piece:
         files["diverging_right"] = piece["diverging_right_model"]
-    for state, scene in poses.items():
-        scene.export(out / Path(files[state]).name, include_normals=True)
-    simple.animate(poses["straight"], poses["diverging"], out / Path(piece["animated_model"]).name)
-    triangles = sum(len(m.faces) for m in straight.geometry.values())
+    # Animation de la voie directe à la voie déviée : ces deux poses d'abord.
+    order = ["straight", "diverging"] + [state for state in states
+                                         if state not in ("straight", "diverging")]
+    simple.export_light([poses[state] for state in order],
+                        [out / Path(files[state]).name for state in order],
+                        out / Path(piece["animated_model"]).name)
     desc = {"id": piece["id"], "kind": kind, "hand": piece["geometry"].get("hand"),
             "states": states, "mobile_nodes": list(MOBILE), "ports": ports,
             "triangles": triangles}
@@ -479,7 +484,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     catalogue = load_catalog(args.catalog)
     pieces = [p for p in catalogue["pieces"] if p["family"] == "turnout" and
-              "kind" in p["geometry"] and args.piece in (None, p["id"])]
+              p["geometry"].get("kind") in KINDS and args.piece in (None, p["id"])]
     assert pieces, "Aucune variante correspondante dans le catalogue"
     for piece in pieces:
         export_piece(piece, catalogue["defaults"], args.output)

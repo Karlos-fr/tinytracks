@@ -14,7 +14,6 @@ indices sur 16 bits, GLB animé réduit aux nœuds mobiles (le jeu ne le charge 
 import argparse
 import json
 import math
-import struct
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +24,7 @@ from shapely import LineString, Point, Polygon, unary_union
 import animate_turnout as simple
 import generate as rail_generator
 from catalog_source import load_catalog, validator, verify_export_ports
-from generate import Model, PROFILE, half_station
+from generate import Model, PROFILE, compact, half_station
 from turnout_kit import route_path, simple_defaults
 
 MOBILE = simple.MOBILE
@@ -574,42 +573,6 @@ def lighten(scene):
             mesh.merge_vertices(merge_tex=True, merge_norm=False)
             assert len(mesh.vertex_normals) <= len(normals)
     return scene
-
-
-def compact(raw):
-    """Réécrit un GLB avec des indices sur 16 bits lorsque tous tiennent (moins de 65 536
-    sommets par maillage) ; les autres données sont recopiées telles quelles."""
-    size = struct.unpack_from("<I", raw, 12)[0]
-    data = json.loads(raw[20:20 + size])
-    binary = raw[28 + size:]
-    indices = {primitive["indices"] for mesh in data["meshes"] for primitive in mesh["primitives"]
-               if "indices" in primitive}
-    views = {}
-    for number, accessor in enumerate(data["accessors"]):
-        view = data["bufferViews"][accessor["bufferView"]]
-        start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-        if number in indices and accessor["componentType"] == 5125:
-            values = np.frombuffer(binary, dtype="<u4", count=accessor["count"], offset=start)
-            if values.max() < 65536:
-                accessor["componentType"] = 5123
-                views[accessor["bufferView"]] = values.astype("<u2").tobytes()
-    payload = bytearray()
-    for number, view in enumerate(data["bufferViews"]):
-        chunk = views.get(number)
-        if chunk is None:
-            start = view.get("byteOffset", 0)
-            chunk = binary[start:start + view["byteLength"]]
-        payload.extend(b"\0" * ((-len(payload)) % 4))
-        view["byteOffset"] = len(payload)
-        view["byteLength"] = len(chunk)
-        payload.extend(chunk)
-    payload.extend(b"\0" * ((-len(payload)) % 4))
-    data["buffers"][0]["byteLength"] = len(payload)
-    text = json.dumps(data, separators=(",", ":")).encode()
-    text += b" " * ((-len(text)) % 4)
-    return (struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(payload)) +
-            struct.pack("<I4s", len(text), b"JSON") + text +
-            struct.pack("<I4s", len(payload), b"BIN\0") + bytes(payload))
 
 
 def write_scene(scene, path):
