@@ -392,8 +392,8 @@ void checkChaseCamera() {
             "rotation and zoom stay free while the train is followed");
     // Glisser : la caméra redevient libre, le train s'éloigne.
     require(!modes.steer(camera, {10.0, 0.0}, {}, 0.0) && modes.mode() == CameraMode::Free &&
-                !modes.canGoBack(),
-            "panning leaves the chase");
+                modes.canGoBack(),
+            "panning leaves the chase, the previous view is kept for escape");
     const auto left = camera.pose().target;
     run(modes, camera, marks, 10);
     require(near(camera.pose().target.x, left.x) && near(camera.pose().target.z, left.z),
@@ -408,6 +408,76 @@ void checkChaseCamera() {
     run(modes, camera, none, 70);
     require(near(camera.pose().size, view.size) && near(camera.pose().target.x, view.target.x),
             "lost train: back to the previous view");
+}
+
+/**
+ * @brief Vérifie le retour en douceur (N8.4) : après une vue d'ensemble, Échap rend la vue
+ *        d'avant par un glissement sans saut, même après des gestes du joueur ; un seul niveau ;
+ *        double-clic reconnu dans le temps et la distance voulus.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkCameraReturn() {
+    using namespace tinytracks::rendering;
+    using tinytracks::app::CameraModes;
+    using tinytracks::app::DoubleTapDetector;
+    const tinytracks::core::Viewport viewport{800.0, 600.0};
+    CameraModes modes;
+    CameraController camera;
+    const CameraPose start{{3.0, 0.0, -2.0}, 0.4, 0.8, 9.0};
+    camera.setPose(start);
+    const std::vector<RideMark> none;
+    const auto run = [&](int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            camera.update(1.0 / 60.0);
+            static_cast<void>(modes.update(1.0 / 60.0, camera, none));
+        }
+    };
+    require(!modes.canGoBack(), "no previous view at start");
+    modes.overview(camera, GroundBounds{-20.0, 20.0, -10.0, 10.0}, viewport);
+    run(70);
+    require(modes.canGoBack() && near(camera.pose().pitch, kOverviewPitch),
+            "overview remembers the view before it");
+    // Un geste du joueur ne fait pas oublier la vue d'avant.
+    require(!modes.steer(camera, {}, {}, 0.4), "free camera takes the wheel");
+    camera.zoomAt(0.4, {200.0, 150.0}, viewport);
+    run(30);
+    require(modes.canGoBack(), "previous view kept after a gesture");
+    const auto from = camera.displayedPose();
+    require(modes.goBack(camera) && !modes.canGoBack(), "escape: back, one level only");
+    // Jamais de coupure : chaque image avance d'un petit pas vers la vue d'avant.
+    CameraPose last = from;
+    const double distance =
+        std::hypot(start.target.x - from.target.x, start.target.z - from.target.z);
+    int frames = 0;
+    while (modes.gliding()) {
+        run(1);
+        const auto shown = camera.displayedPose();
+        require(std::hypot(shown.target.x - last.target.x, shown.target.z - last.target.z) <=
+                        distance * 0.05 + 1e-9 &&
+                    std::abs(std::log(shown.size / last.size)) <=
+                        std::abs(std::log(start.size / from.size)) * 0.05 + 1e-9,
+                "return glides in small steps");
+        last = shown;
+        ++frames;
+        require(frames <= 60, "return bounded in time");
+    }
+    require(near(camera.pose().target.x, start.target.x, 1e-9) &&
+                near(camera.pose().size, start.size, 1e-9) &&
+                near(camera.pose().pitch, start.pitch, 1e-9) &&
+                near(camera.pose().yaw, start.yaw, 1e-9),
+            "previous view restored exactly");
+    require(!modes.goBack(camera), "nothing left to return to");
+    // Double-clic : deux clics proches en moins de kDoubleTapSeconds.
+    DoubleTapDetector taps;
+    require(!taps.tap(1.0, {100.0, 100.0}) && taps.tap(1.3, {110.0, 105.0}), "double click");
+    require(!taps.tap(2.0, {100.0, 100.0}) && !taps.tap(2.5, {100.0, 100.0}) &&
+                taps.tap(2.7, {100.0, 100.0}),
+            "slow clicks are not a double click");
+    require(!taps.tap(3.0, {100.0, 100.0}) && !taps.tap(3.1, {200.0, 100.0}),
+            "distant clicks are not a double click");
+    taps.clear();
+    require(!taps.tap(3.2, {200.0, 100.0}), "cleared after a click on an object");
 }
 
 /**
@@ -1413,6 +1483,7 @@ int main(int argc, char **argv) {
         checkCameraGlide();
         checkOnboardCamera();
         checkChaseCamera();
+        checkCameraReturn();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

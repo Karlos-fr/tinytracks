@@ -1991,6 +1991,36 @@ void checkCameraInSession(const char *catalogPath) {
     idleFrames(session, raw, 70);
     require(std::abs(poseOf(renderer.last.camera).pitch - rendering::kChasePitch) > 0.1,
             "escape leaves the chase");
+    // Retour en douceur (N8.4) : Échap après la vue d'ensemble, puis double-clic dans le vide.
+    raw.pressedKey = settings::KeyChord{settings::Key::R, false};
+    raw.recenter = true;
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.recenter = false;
+    raw.pressedKey.reset();
+    idleFrames(session, raw, 90);
+    keyFrame(session, raw, {settings::Key::Home, false});
+    idleFrames(session, raw, 70);
+    escapeFrame(session, raw);
+    require(!session.optionsOpen(), "escape returns before opening the menu");
+    const double halfway = renderer.last.camera.verticalSize;
+    idleFrames(session, raw, 70);
+    require(std::abs(renderer.last.camera.verticalSize - 12.0) < 1e-6 &&
+                std::abs(halfway - 12.0) > 0.1,
+            "escape glides back to the view before the overview");
+    escapeFrame(session, raw);
+    require(session.optionsOpen(), "second escape opens the menu");
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 40);
+    require(!session.optionsOpen(), "menu closed again");
+    keyFrame(session, raw, {settings::Key::Home, false});
+    idleFrames(session, raw, 70);
+    const core::Vec2 nothing{400.0, 12.0};
+    clickAt(session, raw, nothing);
+    clickAt(session, raw, nothing);
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 70);
+    require(std::abs(renderer.last.camera.verticalSize - 12.0) < 1e-6,
+            "double click in the void glides back to the previous view");
 }
 
 } // namespace

@@ -546,6 +546,10 @@ private:
     std::vector<rendering::RideMark> rideMarks_;
     /** @brief Voiture désignée par le dernier clic, embarquée par le bouton (N8.2). */
     std::optional<std::uint64_t> chosenCar_;
+    /** @brief Double-clic dans le vide, qui rend la vue précédente (N8.4). */
+    DoubleTapDetector voidTaps_;
+    /** @brief Horloge réelle de la session, en secondes, pour les double-clics. */
+    double clock_{};
     /** @brief Locomotive du train de démonstration (développement et tests, N2). */
     simulation::LocomotiveKind demoLocomotive_{simulation::LocomotiveKind::Diesel};
     /** @brief Attend la fin des gestes maintenus pendant la suspension ou une fermeture. */

@@ -239,6 +239,9 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         effective.pointer = raw.pointer;
     }
     auto actions = input_.map(effective);
+    if (std::isfinite(seconds) && seconds > 0.0) {
+        clock_ += seconds;
+    }
     // Mode contemplation (P8.B3) : le premier geste en sort, sans agir sur le jeu.
     if (updateContemplation(effective, actions, seconds)) {
         actions = {};
@@ -396,7 +399,8 @@ void GameSession::routeEscape(platform::InputActions &actions) {
     if (!actions.cancel) {
         return;
     }
-    // Sans outil ni menu, Échap quitte d'abord la fonction de caméra en cours (N8.2).
+    // Sans outil ni menu, Échap quitte d'abord la fonction de caméra en cours (N8.2)
+    // ou revient en glissant à la vue d'avant la vue d'ensemble (N8.4).
     if (!options_.isOpen() && !toolActive() && cameraModes_.goBack(camera_)) {
         actions.cancel = false;
         actions.key.reset();
@@ -924,10 +928,18 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
                 chooseCarAlong(target);
             }
             selected_ = target ? core::pointAtHeight(*target, 0.0) : std::nullopt;
+            bool onObject = editor_.activePiece().has_value() || chosenCar_.has_value();
             if (target && !editor_.activePiece()) {
                 if (const auto hit = editor_.railAlong(*target)) {
                     selected_ = hit->point;
+                    onObject = true;
                 }
+            }
+            // N8.4 : un double-clic (ou double tap) dans le vide rend la vue précédente.
+            if (onObject) {
+                voidTaps_.clear();
+            } else if (voidTaps_.tap(clock_, actions.pointer)) {
+                static_cast<void>(cameraModes_.goBack(camera_));
             }
             stock_.clearSelection();
             const auto magnet = editor_.magnetPort();

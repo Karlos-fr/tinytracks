@@ -32,6 +32,58 @@ enum class CameraMode {
 /** @brief Vitesse du regard autour en caméra embarquée, en radians par pixel. */
 inline constexpr double kOnboardLookRate{0.008};
 
+/** @brief Délai maximal entre les deux clics d'un double-clic dans le vide, en secondes. */
+inline constexpr double kDoubleTapSeconds{0.4};
+/** @brief Écart maximal entre les deux clics d'un double-clic, en pixels logiques. */
+inline constexpr double kDoubleTapPixels{24.0};
+
+/**
+ * @brief Reconnaît un double-clic (ou double tap) dans le vide (N8.4) : deux clics proches dans
+ *        le temps et sur l'écran ; un troisième clic recommence une nouvelle paire.
+ */
+class DoubleTapDetector {
+public:
+    /**
+     * @brief Signale un clic dans le vide.
+     * @param time Horloge de la session, en secondes.
+     * @param pointer Position du clic, en pixels logiques.
+     * @return Vrai si ce clic achève un double-clic.
+     */
+    bool tap(double time, core::Vec2 pointer) noexcept {
+        const bool paired = last_ && time - last_->time <= kDoubleTapSeconds &&
+                            time >= last_->time &&
+                            std::hypot(pointer.x - last_->pointer.x,
+                                       pointer.y - last_->pointer.y) <= kDoubleTapPixels;
+        if (paired) {
+            last_.reset();
+        } else {
+            last_ = Tap{time, pointer};
+        }
+        return paired;
+    }
+
+    /**
+     * @brief Oublie le clic en attente (clic sur un objet, geste d'une autre nature).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void clear() noexcept {
+        last_.reset();
+    }
+
+private:
+    /** @brief Clic en attente de son second. */
+    struct Tap {
+        /** @brief Instant du clic, en secondes. */
+        double time{};
+        /** @brief Position du clic, en pixels logiques. */
+        core::Vec2 pointer{};
+    };
+
+    /** @brief Premier clic d'une paire possible. */
+    std::optional<Tap> last_;
+};
+
 /**
  * @brief Fonctions de caméra du joueur : elles imposent une pose à la caméra libre par des
  *        glissements bornés, accompagnent un véhicule, puis rendent la caméra au joueur.
@@ -51,6 +103,7 @@ public:
      */
     void overview(const rendering::CameraController &camera,
                   const std::optional<rendering::GroundBounds> &bounds, core::Viewport viewport) {
+        rememberView(camera);
         leaveRide();
         glideTo(camera, rendering::overviewPose(bounds, camera.pose().yaw, viewport));
     }
@@ -94,7 +147,9 @@ public:
     }
 
     /**
-     * @brief Revient en glissant à la vue d'avant le mode (Échap, N8.2).
+     * @brief Revient en glissant à la vue précédente (Échap ou double-clic dans le vide, N8.2 et
+     *        N8.4) : celle d'avant la vue d'ensemble, la caméra embarquée, la poursuite ou un
+     *        point de vue rappelé. Un seul niveau : la vue rendue est oubliée.
      * @param camera Caméra du joueur.
      * @return Vrai si un retour a été lancé, faux s'il n'y avait rien à quitter.
      */
@@ -113,10 +168,11 @@ public:
     /**
      * @brief Indique si Échap a une vue à rendre.
      * @param none Aucun paramètre.
-     * @return Vrai en caméra embarquée ou en poursuite.
+     * @return Vrai en caméra embarquée, en poursuite, ou après une vue d'ensemble tant que la
+     *         vue d'avant n'a pas été rendue (les gestes du joueur ne l'effacent pas).
      */
     [[nodiscard]] bool canGoBack() const noexcept {
-        return mode_ != CameraMode::Free;
+        return mode_ != CameraMode::Free || previous_.has_value();
     }
 
     /**
@@ -259,14 +315,13 @@ private:
 
     /**
      * @brief Quitte le véhicule accompagné sans glissement de retour (une autre vue le
-     *        remplace).
+     *        remplace) ; la vue précédente reste mémorisée pour Échap.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void leaveRide() noexcept {
         mode_ = CameraMode::Free;
         subject_.reset();
-        previous_.reset();
     }
 
     /**
