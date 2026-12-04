@@ -227,7 +227,27 @@ bool isReservedKey(Key key) noexcept {
  * @return Vrai si sa touche principale existe et n'est pas réservée.
  */
 bool isAssignableChord(KeyChord chord) noexcept {
+#ifdef __EMSCRIPTEN__
+    // Sous le Web, le navigateur garde ces raccourcis pour lui (N7.2) : les refuser à l'affectation.
+    if (isBrowserReservedChord(chord)) {
+        return false;
+    }
+#endif
     return !isReservedKey(chord.key);
+}
+
+/**
+ * @brief Indique si un navigateur intercepte une combinaison avant la page.
+ * @param chord Combinaison examinée.
+ * @return Vrai pour Ctrl+W (fermer l'onglet), Ctrl+T, Ctrl+N (nouvel onglet ou fenêtre),
+ *         Ctrl+Tab (onglet suivant), F5 (recharger), F11 (plein écran) et F12 (outils).
+ */
+bool isBrowserReservedChord(KeyChord chord) noexcept {
+    if (chord.control) {
+        return chord.key == Key::W || chord.key == Key::T || chord.key == Key::N ||
+               chord.key == Key::Tab;
+    }
+    return chord.key == Key::F5 || chord.key == Key::F11 || chord.key == Key::F12;
 }
 
 /**

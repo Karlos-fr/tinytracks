@@ -287,6 +287,14 @@ struct BindingChange {
 [[nodiscard]] bool isAssignableChord(KeyChord chord) noexcept;
 
 /**
+ * @brief Indique si un navigateur intercepte une combinaison avant la page (N7.2) ; sous le Web,
+ *        isAssignableChord la refuse.
+ * @param chord Combinaison examinée.
+ * @return Vrai pour Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, F5, F11 et F12.
+ */
+[[nodiscard]] bool isBrowserReservedChord(KeyChord chord) noexcept;
+
+/**
  * @brief Donne le nom stable ASCII d'une touche, utilisé dans settings.json.
  * @param key Touche connue.
  * @return Nom snake_case (« e », « 0 », « up », « page_down », « f5 »…), vide si inconnue.

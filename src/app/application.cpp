@@ -204,13 +204,27 @@ void frameWeb(void *data) {
         session.restore = false;
         static_cast<void>(session.game.frame(0.0, {}, {}, {false, false, false}));
         // Même reconstruction de fenêtre que la sonde P0.07 : close libère modèles, textures et
-        // pipeline du contexte perdu, open les recharge tous dans le nouveau contexte.
+        // pipeline du contexte perdu, openWindow puis les tranches de chargement les recréent.
         session.renderer.close();
-        if (!session.renderer.open()) {
+        if (!session.renderer.openWindow()) {
             session.game.shutdown();
             emscripten_cancel_main_loop();
             return;
         }
+    }
+    // Chargement découpé (N7.2) : une tranche par image, le navigateur affiche l'écran de
+    // chargement entre deux tranches.
+    if (session.renderer.loadingPending()) {
+        if (!session.renderer.continueLoading()) {
+            session.game.shutdown();
+            emscripten_cancel_main_loop();
+            return;
+        }
+        if (!session.renderer.loadingPending()) {
+            // Instant de fin du chargement, depuis l'ouverture de la page, lu par la recette.
+            emscripten_run_script("Module['tinytracksLoadedMs'] = performance.now();");
+        }
+        return;
     }
     // Les touches suivent les affectations courantes, éventuellement modifiées à l'image passée.
     session.renderer.setKeyBindings(session.game.settings().bindings);
@@ -247,7 +261,7 @@ int runApplication(rendering::SceneKind scene) {
     session->game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
     session->game.setDemoLayout(preferredDemoLayout());
     session->game.setDemoLocomotive(preferredLocomotive());
-    if (!session->renderer.open() ||
+    if (!session->renderer.openWindow() ||
         !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
     }

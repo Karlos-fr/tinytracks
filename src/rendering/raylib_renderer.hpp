@@ -61,11 +61,35 @@ public:
     RaylibRenderer &operator=(const RaylibRenderer &other) = delete;
 
     /**
-     * @brief Initialise la fenêtre ou le canevas de la plateforme.
+     * @brief Initialise la fenêtre ou le canevas de la plateforme et charge toutes les
+     *        ressources, en présentant l'écran de chargement entre les étapes (bureau, Android).
      * @param none Aucun paramètre.
-     * @return Vrai si Raylib est prêt.
+     * @return Vrai si Raylib est prêt et les ressources indispensables chargées.
      */
     bool open();
+
+    /**
+     * @brief Ouvre la fenêtre et charge la police seulement ; le reste du chargement se fait par
+     *        continueLoading, une tranche par image (Web, N7.2).
+     * @param none Aucun paramètre.
+     * @return Vrai si la fenêtre et la police sont prêtes.
+     */
+    bool openWindow();
+
+    /**
+     * @brief Indique si des étapes du chargement restent à exécuter.
+     * @param none Aucun paramètre.
+     * @return Vrai entre openWindow et la fin du chargement.
+     */
+    [[nodiscard]] bool loadingPending() const noexcept;
+
+    /**
+     * @brief Exécute une tranche du chargement (une étape, ou des modèles de pièces pendant un
+     *        budget de temps) et présente une image de l'écran de chargement.
+     * @param none Aucun paramètre.
+     * @return Faux si une ressource indispensable manque ; la fenêtre est alors fermée.
+     */
+    bool continueLoading();
 
     /**
      * @brief Ferme la fenêtre et libère les ressources Raylib du socle.
@@ -152,12 +176,48 @@ public:
     [[nodiscard]] std::optional<RenderSettings> activeRenderSettings() const override;
 
 private:
+    /** @brief Étapes du chargement des ressources, dans leur ordre d'exécution. */
+    enum class LoadStage {
+        /** @brief Prototype facultatif et lecture du catalogue. */
+        Prototype,
+        /** @brief Modèles des pièces du catalogue, par tranches de temps. */
+        Rails,
+        /** @brief Matériel roulant, vapeur, wagons et voitures. */
+        RollingStock,
+        /** @brief Supports et ponts des deux styles d'ouvrage. */
+        Structures,
+        /** @brief Parties des arbres et résolution des ouvrages. */
+        Trees,
+        /** @brief Vignettes, réglages de rendu et textures des halos. */
+        Thumbnails,
+        /** @brief Shaders de la chaîne « jouet » et palettes. */
+        Pipeline,
+        /** @brief Chargement terminé (ou abandonné). */
+        Done
+    };
+
     /**
-     * @brief Charge les modèles statiques indiqués par le catalogue distribué.
-     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Vrai si chaque pièce du catalogue possède un modèle utilisable.
+     * @brief Lit le catalogue distribué et prépare la liste des pièces à charger par étapes.
+     * @param none Aucun paramètre.
+     * @return Vrai si le catalogue est lisible, valide et non vide.
      */
-    bool loadRailModels(std::string_view applicationDirectory);
+    bool readRailCatalog();
+
+    /**
+     * @brief Charge le modèle d'une pièce du catalogue et, pour un aiguillage, ses autres poses.
+     * @param piece Définition du catalogue.
+     * @return Vrai si la pièce possède un modèle utilisable ; sinon tout le cache ferroviaire
+     *         est libéré.
+     */
+    bool loadRailModel(const railway::CatalogPiece &piece);
+
+    /**
+     * @brief Abandonne le chargement après l'absence d'une ressource indispensable et ferme la
+     *        fenêtre.
+     * @param message Message du journal, sans accents (sortie console).
+     * @return Toujours faux, pour être renvoyé par continueLoading.
+     */
+    bool failLoading(const char *message);
 
     /**
      * @brief Charge la voie déviée d'un aiguillage et prépare l'animation de son mécanisme.
@@ -360,6 +420,14 @@ private:
 
     /** @brief Vrai si ce backend a ouvert la fenêtre. */
     bool open_{};
+    /** @brief Prochaine étape du chargement ; Done hors chargement. */
+    LoadStage loadStage_{LoadStage::Done};
+    /** @brief Pièces du catalogue en cours de chargement, vidée à la fin de l'étape Rails. */
+    std::vector<railway::CatalogPiece> loadingPieces_;
+    /** @brief Index de la prochaine pièce de loadingPieces_ à charger. */
+    std::size_t loadingIndex_{};
+    /** @brief Racine des ressources distribuées (voir assetRoot), fixée à l'ouverture. */
+    std::filesystem::path assetRoot_;
     /** @brief Fabrique concrète des modèles GLB du prototype graphique. */
     RaylibModelLoader modelLoader_{};
     /** @brief Cache de ressources GPU possédé par le renderer. */

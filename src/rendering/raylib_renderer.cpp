@@ -7,6 +7,7 @@
 #include "rendering/raylib_renderer.hpp"
 
 #include "platform/common/keyboard_bindings.hpp"
+#include "rendering/asset_files.hpp"
 #include "rendering/draw_effects.hpp"
 #include "rendering/draw_helpers.hpp"
 #include "rendering/draw_interface.hpp"
@@ -25,8 +26,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -157,42 +156,45 @@ RaylibRenderer::~RaylibRenderer() {
 }
 
 /**
- * @brief Charge les modèles statiques indiqués par le catalogue distribué.
- * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
- * @return Vrai si chaque pièce du catalogue possède un modèle utilisable.
+ * @brief Lit le catalogue distribué et prépare la liste des pièces à charger par étapes.
+ * @param none Aucun paramètre.
+ * @return Vrai si le catalogue est lisible et valide.
  */
-bool RaylibRenderer::loadRailModels(std::string_view applicationDirectory) {
-    const std::filesystem::path root(applicationDirectory);
-    std::ifstream stream(root / "assets/rail_catalog.json", std::ios::binary);
-    if (!stream.good()) {
+bool RaylibRenderer::readRailCatalog() {
+    loadingPieces_.clear();
+    loadingIndex_ = 0;
+    const auto source = readAsset(assetRoot_ / "assets/rail_catalog.json");
+    if (!source) {
         return false;
     }
-    const std::string source(std::istreambuf_iterator<char>{stream}, {});
     try {
-        const auto catalog = railway::parseRailCatalog(source);
-        for (const auto &piece : catalog.pieces) {
-            const auto path = root / piece.modelPath;
-            std::error_code fileError;
-            if (!std::filesystem::is_regular_file(path, fileError) ||
-                !models_.acquire(piece.id, path.string())) {
-                releaseRailModels();
-                return false;
-            }
-            railModelIds_.push_back(piece.id);
-            pieceIds_.push_back(piece.id);
-            presentLoadingStep(0.05 + 0.55 * static_cast<double>(pieceIds_.size()) /
-                                          static_cast<double>(catalog.pieces.size()));
-            if (std::ranges::any_of(piece.routes, [](const railway::CatalogRoute &route) {
-                    return route.risePlates != 0;
-                })) {
-                slopedPieceIds_.push_back(piece.id);
-            }
-            if (!piece.divergingModelPath.empty() && !loadTurnoutPose(piece.id, root, piece)) {
-                releaseRailModels();
-                return false;
-            }
-        }
+        loadingPieces_ = railway::parseRailCatalog(*source).pieces;
     } catch (const std::exception &) {
+        return false;
+    }
+    return !loadingPieces_.empty();
+}
+
+/**
+ * @brief Charge le modèle d'une pièce du catalogue et, pour un aiguillage, ses autres poses.
+ * @param piece Définition du catalogue.
+ * @return Vrai si la pièce possède un modèle utilisable ; sinon tout le cache ferroviaire est
+ *         libéré.
+ */
+bool RaylibRenderer::loadRailModel(const railway::CatalogPiece &piece) {
+    const auto path = assetRoot_ / piece.modelPath;
+    if (!assetExists(path) || !models_.acquire(piece.id, path.string())) {
+        releaseRailModels();
+        return false;
+    }
+    railModelIds_.push_back(piece.id);
+    pieceIds_.push_back(piece.id);
+    if (std::ranges::any_of(piece.routes, [](const railway::CatalogRoute &route) {
+            return route.risePlates != 0;
+        })) {
+        slopedPieceIds_.push_back(piece.id);
+    }
+    if (!piece.divergingModelPath.empty() && !loadTurnoutPose(piece.id, assetRoot_, piece)) {
         releaseRailModels();
         return false;
     }
@@ -211,9 +213,7 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
                                      const railway::CatalogPiece &piece) {
     const auto path = root / piece.divergingModelPath;
     const std::string key = id + std::string(kDivergingModelSuffix);
-    std::error_code fileError;
-    if (!std::filesystem::is_regular_file(path, fileError) ||
-        !models_.acquire(key, path.string())) {
+    if (!assetExists(path) || !models_.acquire(key, path.string())) {
         return false;
     }
     railModelIds_.push_back(key);
@@ -222,8 +222,7 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
     if (!piece.divergingRightModelPath.empty()) {
         const auto rightPath = root / piece.divergingRightModelPath;
         const std::string rightKey = id + std::string(kDivergingRightModelSuffix);
-        if (!std::filesystem::is_regular_file(rightPath, fileError) ||
-            !models_.acquire(rightKey, rightPath.string())) {
+        if (!assetExists(rightPath) || !models_.acquire(rightKey, rightPath.string())) {
             return false;
         }
         railModelIds_.push_back(rightKey);
@@ -237,8 +236,7 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
     if (!piece.divergingFarModelPath.empty()) {
         const auto farPath = root / piece.divergingFarModelPath;
         const std::string farKey = id + std::string(kDivergingFarModelSuffix);
-        if (!std::filesystem::is_regular_file(farPath, fileError) ||
-            !models_.acquire(farKey, farPath.string())) {
+        if (!assetExists(farPath) || !models_.acquire(farKey, farPath.string())) {
             return false;
         }
         railModelIds_.push_back(farKey);
@@ -269,9 +267,7 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
     for (const auto id : {simulation::kLocomotiveModelId, simulation::kWagonModelId,
                           simulation::kBogieModelId, simulation::kWheelsetModelId}) {
         const auto path = root / "assets/models" / (std::string(id) + ".glb");
-        std::error_code fileError;
-        if (!std::filesystem::is_regular_file(path, fileError) ||
-            !models_.acquire(std::string(id), path.string())) {
+        if (!assetExists(path) || !models_.acquire(std::string(id), path.string())) {
             releaseRailModels();
             return false;
         }
@@ -291,9 +287,7 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
     }
     for (const auto id : optional) {
         const auto path = root / "assets/models" / (std::string(id) + ".glb");
-        std::error_code fileError;
-        if (std::filesystem::is_regular_file(path, fileError) &&
-            models_.acquire(std::string(id), path.string())) {
+        if (assetExists(path) && models_.acquire(std::string(id), path.string())) {
             railModelIds_.push_back(std::string(id));
             cacheBodyBounds(std::string(id));
         } else {
@@ -326,9 +320,7 @@ void RaylibRenderer::loadSupportModels(std::string_view applicationDirectory) {
         for (const auto element : railway::kSupportElements) {
             const auto id = prefix + std::string(railway::supportElementName(element));
             const auto path = root / "assets/models" / (id + ".glb");
-            std::error_code fileError;
-            if (!std::filesystem::is_regular_file(path, fileError) ||
-                !models_.acquire(id, path.string())) {
+            if (!assetExists(path) || !models_.acquire(id, path.string())) {
                 complete = false;
                 break;
             }
@@ -414,9 +406,7 @@ void RaylibRenderer::loadBridgeModels(std::string_view applicationDirectory) {
         bool complete = true;
         for (const auto &id : bridgeModelIds(style)) {
             const auto path = root / "assets/models" / (id + ".glb");
-            std::error_code fileError;
-            if (!std::filesystem::is_regular_file(path, fileError) ||
-                !models_.acquire(id, path.string())) {
+            if (!assetExists(path) || !models_.acquire(id, path.string())) {
                 complete = false;
                 TraceLog(LOG_WARNING, "TinyTracks: modele de pont %s.glb indisponible", id.c_str());
                 break;
@@ -480,9 +470,7 @@ void RaylibRenderer::loadTreeModels(std::string_view applicationDirectory) {
     const std::filesystem::path root(applicationDirectory);
     const auto acquire = [this, &root](const std::string &id) -> const Model * {
         const auto path = root / "assets/models" / (id + ".glb");
-        std::error_code fileError;
-        if (!std::filesystem::is_regular_file(path, fileError) ||
-            !models_.acquire(id, path.string())) {
+        if (!assetExists(path) || !models_.acquire(id, path.string())) {
             return nullptr;
         }
         railModelIds_.push_back(id);
@@ -588,8 +576,7 @@ void RaylibRenderer::releaseRailModels() noexcept {
  */
 bool RaylibRenderer::loadFont(std::string_view applicationDirectory) {
     const auto path = std::filesystem::path(applicationDirectory) / "assets/fonts/fredoka.ttf";
-    std::error_code fileError;
-    if (!std::filesystem::is_regular_file(path, fileError)) {
+    if (!assetExists(path)) {
         return false;
     }
     // ASCII, Latin-1 et Latin étendu A, plus la ponctuation typographique française usuelle.
@@ -766,7 +753,7 @@ void RaylibRenderer::releaseInterface() noexcept {
  * @return Aucun (void).
  */
 void RaylibRenderer::readDevelopmentOverrides() {
-#ifndef __EMSCRIPTEN__
+    // Sous le Web, ces variables viennent des paramètres d'URL (platforms/web/game_shell.html).
     if (const auto preset = parseAmbiencePreset(environmentValue("TINYTRACKS_AMBIENCE"))) {
         renderSettings_.ambience = *preset;
     }
@@ -776,7 +763,6 @@ void RaylibRenderer::readDevelopmentOverrides() {
     frameStats_ = environmentValue("TINYTRACKS_FRAME_STATS") == "1";
     // Comparaisons de recette (N1.6) : TINYTRACKS_SHADOW_CACHE=0 redessine la carte à chaque image.
     shadowCaching_ = environmentValue("TINYTRACKS_SHADOW_CACHE") != "0";
-#endif
 }
 
 /**
@@ -797,84 +783,188 @@ void RaylibRenderer::cacheBodyBounds(const std::string &id) {
  * @return Vrai si Raylib est prêt.
  */
 bool RaylibRenderer::open() {
+    if (open_ && !loadingPending()) {
+        return IsWindowReady();
+    }
+    if (!open_ && !openWindow()) {
+        return false;
+    }
+    while (loadingPending()) {
+        if (!continueLoading()) {
+            return false;
+        }
+    }
+    return open_;
+}
+
+/**
+ * @brief Ouvre la fenêtre et charge la police, puis prépare le chargement par étapes.
+ * @param none Aucun paramètre.
+ * @return Vrai si la fenêtre et la police sont prêtes.
+ */
+bool RaylibRenderer::openWindow() {
     if (open_) {
         return IsWindowReady();
     }
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
     SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 #endif
+#ifdef __EMSCRIPTEN__
+    // Sous le Web, chaque ligne du journal passe par la console du navigateur : les milliers de
+    // lignes du chargement des modèles ralentissent le démarrage.
+    SetTraceLogLevel(LOG_WARNING);
+#endif
     InitWindow(960, 600, "TinyTracks");
     open_ = IsWindowReady();
-    if (open_) {
-        SetExitKey(KEY_NULL);
-        // La police d'abord : l'écran de chargement s'affiche pendant tout le reste.
-        if (!loadFont(GetApplicationDirectory())) {
-            TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
-            close();
-            return false;
-        }
-        presentLoadingStep(0.02);
+    if (!open_) {
+        return false;
+    }
+    SetExitKey(KEY_NULL);
+    assetRoot_ = assetRoot();
+    // La police d'abord : l'écran de chargement s'affiche pendant tout le reste.
+    if (!loadFont(assetRoot_.string())) {
+        TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
+        close();
+        return false;
+    }
+#ifndef __EMSCRIPTEN__
+    // La mesure du temps par image exige une boucle non bridée.
+    SetTargetFPS(frameStats_ ? 0 : 60);
+#endif
+    loadStage_ = LoadStage::Prototype;
+    presentLoadingStep(0.02);
+    return true;
+}
+
+/**
+ * @brief Indique si des étapes du chargement restent à exécuter.
+ * @param none Aucun paramètre.
+ * @return Vrai tant que le chargement n'est pas terminé.
+ */
+bool RaylibRenderer::loadingPending() const noexcept {
+    return open_ && loadStage_ != LoadStage::Done;
+}
+
+/**
+ * @brief Abandonne le chargement après l'absence d'une ressource indispensable.
+ * @param message Message du journal, sans accents (sortie console).
+ * @return Toujours faux, pour être renvoyé par continueLoading.
+ */
+bool RaylibRenderer::failLoading(const char *message) {
+    TraceLog(LOG_ERROR, "TinyTracks: %s", message);
+    loadStage_ = LoadStage::Done;
+    close();
+    return false;
+}
+
+/**
+ * @brief Exécute une tranche du chargement et présente une image de l'écran de chargement.
+ *
+ * Les modèles des pièces sont chargés par lots tant que la tranche ne dépasse pas son budget de
+ * temps : sous le Web, chaque tranche rend la main au navigateur, qui affiche l'image (la boucle
+ * bloquante d'avant N7.2 ne montrait rien).
+ * @param none Aucun paramètre.
+ * @return Faux si une ressource indispensable manque ; la fenêtre est alors fermée.
+ */
+bool RaylibRenderer::continueLoading() {
+    // Budget d'une tranche, en secondes : environ deux images à 60 Hz.
+    constexpr double kSliceSeconds = 0.03;
+    switch (loadStage_) {
+    case LoadStage::Prototype: {
         // Le prototype original est facultatif pendant la recette du socle.
-        const std::filesystem::path asset =
-            std::filesystem::path(GetApplicationDirectory()) / "assets/models/pastel.glb";
-        std::error_code fileError;
-        if (std::filesystem::is_regular_file(asset, fileError)) {
+        const auto asset = assetRoot_ / "assets/models/pastel.glb";
+        if (assetExists(asset)) {
             prototypeReady_ = models_.acquire("prototype.pastel", asset.string()).has_value();
             if (!prototypeReady_) {
                 TraceLog(LOG_WARNING, "TinyTracks: impossible de charger le prototype GLB");
             }
         }
-        if (!loadRailModels(GetApplicationDirectory())) {
-            TraceLog(LOG_ERROR, "TinyTracks: catalogue GLB ferroviaire indisponible");
-            close();
-            return false;
+        if (!readRailCatalog()) {
+            return failLoading("catalogue GLB ferroviaire indisponible");
         }
-        if (!loadRollingStockModels(GetApplicationDirectory())) {
-            TraceLog(LOG_ERROR, "TinyTracks: modeles du materiel roulant indisponibles");
-            close();
-            return false;
+        loadStage_ = LoadStage::Rails;
+        presentLoadingStep(0.05);
+        return true;
+    }
+    case LoadStage::Rails: {
+        const double start = GetTime();
+        while (loadingIndex_ < loadingPieces_.size()) {
+            if (!loadRailModel(loadingPieces_[loadingIndex_])) {
+                return failLoading("catalogue GLB ferroviaire indisponible");
+            }
+            ++loadingIndex_;
+            if (GetTime() - start > kSliceSeconds) {
+                break;
+            }
         }
+        const double share = static_cast<double>(loadingIndex_) /
+                             static_cast<double>(std::max<std::size_t>(loadingPieces_.size(), 1));
+        if (loadingIndex_ >= loadingPieces_.size()) {
+            loadingPieces_.clear();
+            loadStage_ = LoadStage::RollingStock;
+        }
+        presentLoadingStep(0.05 + 0.55 * share);
+        return true;
+    }
+    case LoadStage::RollingStock:
+        if (!loadRollingStockModels(assetRoot_.string())) {
+            return failLoading("modeles du materiel roulant indisponibles");
+        }
+        loadStage_ = LoadStage::Structures;
         presentLoadingStep(0.7);
+        return true;
+    case LoadStage::Structures:
         // Les supports ne sont pas indispensables : sans eux, les voies restent jouables.
-        loadSupportModels(GetApplicationDirectory());
-        presentLoadingStep(0.76);
+        loadSupportModels(assetRoot_.string());
         // Le pont non plus : sans ses modèles, les rails pontés restent dessinés nus.
-        loadBridgeModels(GetApplicationDirectory());
+        loadBridgeModels(assetRoot_.string());
+        loadStage_ = LoadStage::Trees;
+        presentLoadingStep(0.76);
+        return true;
+    case LoadStage::Trees:
         // Les arbres non plus : sans leurs parties, chacun est dessiné par son aperçu.
-        loadTreeModels(GetApplicationDirectory());
+        loadTreeModels(assetRoot_.string());
         cacheStructureModels();
+        loadStage_ = LoadStage::Thumbnails;
         presentLoadingStep(0.82);
+        return true;
+    case LoadStage::Thumbnails:
         if (!renderThumbnails()) {
-            TraceLog(LOG_ERROR, "TinyTracks: vignettes des pieces impossibles a creer");
-            close();
-            return false;
+            return failLoading("vignettes des pieces impossibles a creer");
         }
         if (!renderSettingsChosen_) {
             renderSettings_ = defaultRenderSettings(kConstrainedDevice);
         }
         readDevelopmentOverrides();
         createGlowTexture();
+        loadStage_ = LoadStage::Pipeline;
         presentLoadingStep(0.9);
+        return true;
+    case LoadStage::Pipeline:
         // Sans shaders, le jeu reste jouable avec le rendu plat de Raylib.
-        if (!pipeline_.load(std::filesystem::path(GetApplicationDirectory()) / "assets/shaders",
-                            renderSettings_)) {
+        if (!pipeline_.load(assetRoot_ / "assets/shaders", renderSettings_)) {
             TraceLog(LOG_WARNING, "TinyTracks: rendu jouet indisponible, rendu plat de repli");
         } else {
             preparePalettes();
             pipeline_.setShadowCaching(shadowCaching_);
         }
+        loadStage_ = LoadStage::Done;
         presentLoadingStep(1.0);
         // L'écran reste par-dessus les premières images du plateau, puis s'efface en fondu.
         loading_.finish();
+        // Repère stable pour les recettes automatisées (Xvfb, logcat) : fin du chargement.
+        TraceLog(LOG_INFO, "TinyTracks: loading complete (%.2f s)", GetTime());
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
 #ifndef __EMSCRIPTEN__
-        // La mesure du temps par image exige une boucle non bridée.
         SetTargetFPS(frameStats_ ? 0 : 60);
 #endif
+        return true;
+    case LoadStage::Done:
+        return true;
     }
-    return open_;
+    return true;
 }
 
 /**
@@ -988,6 +1078,8 @@ void RaylibRenderer::close() noexcept {
         prototypeReady_ = false;
         CloseWindow();
         open_ = false;
+        loadStage_ = LoadStage::Done;
+        loadingPieces_.clear();
     }
 }
 

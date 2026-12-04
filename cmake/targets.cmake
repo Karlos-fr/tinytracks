@@ -469,6 +469,7 @@ if(TINYTRACKS_BUILD_APP)
     endif()
 
     add_library(tinytracks_render STATIC
+        "${PROJECT_SOURCE_DIR}/src/rendering/asset_files.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/backend_info.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/draw_effects.cpp"
         "${PROJECT_SOURCE_DIR}/src/rendering/draw_interface.cpp"
@@ -632,7 +633,12 @@ if(TINYTRACKS_BUILD_APP)
             "SHELL:--pre-js \"${storageJs}\""
             "SHELL:--js-library \"${storageLibrary}\""
             "SHELL:--embed-file \"${PROJECT_SOURCE_DIR}/assets@/assets\""
-            -lidbfs.js -sFORCE_FILESYSTEM=1)
+            -lidbfs.js -sFORCE_FILESYSTEM=1
+            # Plus de 300 modèles GLB : le tas dépasse vite la mémoire initiale (OOM constaté en
+            # N7.2 sans croissance).
+            -sALLOW_MEMORY_GROWTH=1
+            # ENV exporté : le gabarit HTML y recopie les paramètres d'URL TINYTRACKS_*.
+            -sEXPORTED_RUNTIME_METHODS=ENV)
     elseif(NOT ANDROID)
         set_property(TARGET tinytracks APPEND PROPERTY LINK_DEPENDS ${tinytracksAssets})
         add_custom_command(TARGET tinytracks POST_BUILD

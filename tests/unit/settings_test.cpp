@@ -63,6 +63,19 @@ void testDefaults() {
     require(bindings.chords(Action::Copy)[0] == chord(Key::C, true), "copy Ctrl+C");
     require(bindings.chords(Action::Paste)[0] == chord(Key::V, true), "paste Ctrl+V");
     require(!KeyBindings::hasConflict(bindings.table()), "defaults without conflict");
+    // Raccourcis gardés par le navigateur (N7.2) : reconnus partout, refusés seulement sous le Web.
+    using tinytracks::settings::isBrowserReservedChord;
+    require(isBrowserReservedChord(chord(Key::W, true)) &&
+                isBrowserReservedChord(chord(Key::Tab, true)) &&
+                isBrowserReservedChord(chord(Key::F11)),
+            "browser shortcuts detected");
+    require(!isBrowserReservedChord(chord(Key::W)) && !isBrowserReservedChord(chord(Key::Z, true)),
+            "plain W and Ctrl+Z stay free");
+    for (const auto action : tinytracks::settings::allActions()) {
+        for (const auto &bound : bindings.chords(action)) {
+            require(!bound || !isBrowserReservedChord(*bound), "defaults avoid browser shortcuts");
+        }
+    }
     require(bindings.actionFor(chord(Key::C, true)) == Action::Copy, "Ctrl+C triggers copy");
     require(!bindings.actionFor(chord(Key::C)), "C alone triggers nothing");
     require(!bindings.actionFor(chord(Key::E, true)), "Ctrl+E is not rotate");

@@ -27,7 +27,21 @@
 <body>
     <canvas id="canvas" width="960" height="600" aria-label="TinyTracks"></canvas>
     <script>
-        var Module = { canvas: document.getElementById("canvas") };
+        // Les paramètres d'URL TINYTRACKS_* deviennent des variables d'environnement de
+        // développement, comme sur le bureau (recette N7.2, ex. ?TINYTRACKS_AMBIENCE=night).
+        var Module = {
+            canvas: document.getElementById("canvas"),
+            preRun: [function () {
+                // ENV est exporté sur Module si l'option de liaison est prise en compte, sinon il
+                // reste une variable globale du script Emscripten (sortie non modularisée).
+                var environment = Module.ENV || window.ENV;
+                new URLSearchParams(window.location.search).forEach(function (value, key) {
+                    if (environment && key.indexOf("TINYTRACKS_") === 0) {
+                        environment[key] = value;
+                    }
+                });
+            }]
+        };
     </script>
     {{{ SCRIPT }}}
 </body>
