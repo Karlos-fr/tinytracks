@@ -1,14 +1,16 @@
 /**
  * @file turnout_family_test.cpp
- * @brief Recette sans GPU de chaque aiguillage du catalogue (N5) : ports et routes, prolongement
- *        par les courbes du même rayon, passage d'un train sur chaque route dans les deux sens,
- *        bascule par le levier et refus sous le train.
+ * @brief Recette sans GPU de chaque aiguillage du catalogue (N5, N6) et des croisements N6 :
+ *        ports et routes, prolongement par les courbes du même rayon (ou les droits), passage d'un
+ *        train sur chaque route dans les deux sens, bascule par le levier et refus sous le train,
+ *        collision au cœur des croisements.
  */
 #include "core/frame_clock.hpp"
 #include "persistence/circuit_file.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
+#include "railway/route_geometry.hpp"
 #include "railway/turnout_board.hpp"
 #include "require_value.hpp"
 #include "simulation/simulation.hpp"
@@ -120,10 +122,35 @@ const railway::CatalogPiece &curveOfRadius(const railway::RailCatalog &catalog, 
 }
 
 /**
- * @brief Vérifie que chaque port de sortie se prolonge par la courbe du même rayon, dans les deux
- *        sens, sans chevaucher l'aiguillage : le port est un raccord valide du kit.
+ * @brief Indique si une pièce ne comporte aucun arc (croisement droit).
+ * @param turnout Pièce du catalogue.
+ * @return Vrai si toutes ses routes sont faites de lignes droites.
+ */
+bool straightOnly(const railway::CatalogPiece &turnout) {
+    return std::ranges::none_of(turnout.routes, [](const railway::CatalogRoute &route) {
+        return std::ranges::any_of(route.segments, [](const railway::RouteSegment &segment) {
+            return segment.kind == railway::RouteSegmentKind::Arc;
+        });
+    });
+}
+
+/**
+ * @brief Indique si une pièce relève de la recette N6 d'après les préfixes du circuit réseau.
+ * @param candidate Pièce du catalogue.
+ * @return Vrai si son identifiant commence par l'un des préfixes N6.
+ */
+bool isNetworkPiece(const railway::CatalogPiece &candidate) {
+    return std::ranges::any_of(railway::kNetworkPrefixes, [&](std::string_view prefix) {
+        return candidate.id.starts_with(prefix);
+    });
+}
+
+/**
+ * @brief Vérifie que chaque port de sortie se prolonge par la courbe du même rayon (par un droit
+ *        pour un croisement sans arc), dans les deux sens, sans chevaucher la pièce : le port est
+ *        un raccord valide du kit.
  * @param catalog Catalogue réel.
- * @param turnout Aiguillage contrôlé.
+ * @param turnout Aiguillage ou croisement contrôlé.
  * @return Aucun (void).
  */
 void checkContinuation(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
@@ -135,7 +162,9 @@ void checkContinuation(const railway::RailCatalog &catalog, const railway::Catal
             continue;
         }
         const auto target = requireValue(railway::positionPort(port.geometry, pose), "port");
-        const auto &curve = curveOfRadius(catalog, continuationRadius(turnout, port.id));
+        const auto &curve = straightOnly(turnout)
+                                ? piece(catalog, "rail.straight")
+                                : curveOfRadius(catalog, continuationRadius(turnout, port.id));
         // Courbe accrochée par son entrée (même sens) puis par sa sortie (sens contraire).
         for (std::size_t local = 0; local < 2; ++local) {
             const auto snapped =
@@ -244,7 +273,8 @@ void wait(simulation::Simulation &simulation, const railway::RailCatalog &catalo
 }
 
 /**
- * @brief Commande un état de l'aiguillage par des clics successifs sur son levier.
+ * @brief Commande un état de l'aiguillage par des clics successifs sur son levier ; sans effet
+ *        sur un croisement, dont toutes les routes sont ouvertes.
  * @param simulation Simulation testée.
  * @param catalog Catalogue réel.
  * @param star Circuit.
@@ -254,6 +284,9 @@ void wait(simulation::Simulation &simulation, const railway::RailCatalog &catalo
  */
 void command(simulation::Simulation &simulation, const railway::RailCatalog &catalog,
              const Star &star, const railway::CatalogPiece &turnout, std::string_view state) {
+    if (!railway::isTurnout(turnout)) {
+        return; // Croisement : routes toujours ouvertes, pas de levier.
+    }
     for (std::size_t click = 0; click <= turnout.states.size(); ++click) {
         if (simulation.turnouts().routeState(star.turnout, turnout) == state) {
             return;
@@ -298,9 +331,10 @@ std::vector<std::size_t> drive(simulation::Simulation &simulation,
 
 /**
  * @brief Fait passer un train sur chaque route de l'aiguillage, en pointe puis en talon (ou dans
- *        l'autre sens), après avoir commandé l'état de la route au levier.
+ *        l'autre sens), après avoir commandé l'état de la route au levier ; pour un croisement,
+ *        sur chaque route sans levier.
  * @param catalog Catalogue réel.
- * @param turnout Aiguillage contrôlé.
+ * @param turnout Aiguillage ou croisement contrôlé.
  * @return Nombre de passages réussis.
  */
 std::size_t checkRoutes(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
@@ -330,9 +364,11 @@ std::size_t checkRoutes(const railway::RailCatalog &catalog, const railway::Cata
             require(routes == std::vector<std::size_t>{index}, label + ": follows the route");
             require(simulation.train()->cursor().rail == (forward ? to.back() : from.back()),
                     label + ": reaches the far end of the branch");
-            require(refused, label + ": lever refused under the train");
-            require(simulation.turnouts().routeState(star.turnout, turnout) == route.state,
-                    label + ": state unchanged by the train");
+            if (railway::isTurnout(turnout)) {
+                require(refused, label + ": lever refused under the train");
+                require(simulation.turnouts().routeState(star.turnout, turnout) == route.state,
+                        label + ": state unchanged by the train");
+            }
             ++passages;
         }
     }
@@ -422,6 +458,53 @@ void checkPersistence(const railway::RailCatalog &catalog, const railway::Catalo
 }
 
 /**
+ * @brief Vérifie la collision au cœur d'un croisement : pour chaque route autre que la première,
+ *        une voiture garée au milieu de cette route est percutée par un train lancé sur la
+ *        première route ; les deux déraillent.
+ * @param catalog Catalogue réel.
+ * @param crossing Croisement contrôlé.
+ * @return Nombre de collisions constatées.
+ */
+std::size_t checkCrossingCollisions(const railway::RailCatalog &catalog,
+                                    const railway::CatalogPiece &crossing) {
+    std::size_t collisions = 0;
+    const auto &main = crossing.routes.front();
+    for (std::size_t index = 1; index < crossing.routes.size(); ++index) {
+        const auto star = makeStar(catalog, crossing);
+        simulation::Simulation simulation;
+        const auto &route = crossing.routes[index];
+        const std::string label = crossing.id + " route " + route.id;
+        require(simulation
+                    .placeVehicles({{{}, simulation::VehicleKind::Coach}},
+                                   {star.turnout, index, railway::TravelDirection::Forward,
+                                    railway::routeLength(route) / 2.0},
+                                   catalog, star.rails, star.network)
+                    .has_value(),
+                label + ": coach parked across the crossing");
+        require(simulation
+                    .placeVehicles(
+                        {{{}, simulation::VehicleKind::Diesel}},
+                        {star.arms.at(main.from)[1], 0, railway::TravelDirection::Forward, 1.0},
+                        catalog, star.rails, star.network)
+                    .has_value(),
+                label + ": diesel on the main route");
+        for (int notch = 0; notch < 4; ++notch) {
+            simulation.accelerateTrain();
+        }
+        static_cast<void>(simulation.takeEvents());
+        bool derailed = false;
+        for (int step = 0; step < kMaxSteps && !derailed; ++step) {
+            simulation.step(catalog, star.rails, star.network);
+            derailed = std::ranges::count(simulation.takeEvents(),
+                                          simulation::SimulationEvent::Derailed) > 0;
+        }
+        require(derailed && simulation.trains().empty(), label + ": collision derails both");
+        ++collisions;
+    }
+    return collisions;
+}
+
+/**
  * @brief Vérifie qu'un faisceau se prolonge sur la grille (N6.3) : à 2 unités d'entraxe, sa
  *        première voie (x = ±2), puis la voie d'un aiguillage de faisceau posé sur la diagonale
  *        (x = ±4) et celle d'une courbe R40 inverse au bout (x = ±6), toutes parallèles à la voie
@@ -494,6 +577,8 @@ int main(int argc, char **argv) {
         const auto catalog = loadCatalog(argv[1]);
         std::size_t turnouts = 0;
         std::size_t passages = 0;
+        std::size_t crossed = 0;
+        std::size_t collisions = 0;
         for (const auto &turnout : catalog.pieces) {
             if (turnout.family != "turnout") {
                 continue;
@@ -505,22 +590,26 @@ int main(int argc, char **argv) {
             checkPersistence(catalog, turnout);
             ++turnouts;
         }
+        // Croisements N6 (N6.6, N6.7) : prolongement, passages sur chaque route, collisions.
+        for (const auto &crossing : catalog.pieces) {
+            if (crossing.family != "crossing" || !isNetworkPiece(crossing)) {
+                continue;
+            }
+            checkContinuation(catalog, crossing);
+            passages += checkRoutes(catalog, crossing);
+            collisions += checkCrossingCollisions(catalog, crossing);
+            ++crossed;
+        }
         checkYardLadder(catalog);
         // Recettes N5 et N6 : chaque aiguillage du catalogue figure dans l'une des deux, avec
         // les croisements de la recette N6 (N6.6 et N6.7).
-        const std::size_t crossings = static_cast<std::size_t>(
-            std::ranges::count_if(catalog.pieces, [](const railway::CatalogPiece &candidate) {
-                return candidate.family == "crossing" &&
-                       std::ranges::any_of(railway::kNetworkPrefixes, [&](std::string_view prefix) {
-                           return candidate.id.starts_with(prefix);
-                       });
-            }));
         require(checkRecipeCircuit(catalog, railway::DemoLayout::TurnoutFamily) +
                         checkRecipeCircuit(catalog, railway::DemoLayout::Network) ==
-                    turnouts + crossings,
+                    turnouts + crossed,
                 "recipe circuits N5 and N6 hold every turnout");
-        std::cout << "Turnout family: " << turnouts << " turnouts, " << passages
-                  << " train passages, continuation by same-radius curves, lever cycle, saved "
+        std::cout << "Turnout family: " << turnouts << " turnouts, " << crossed << " crossings, "
+                  << passages << " train passages, " << collisions
+                  << " crossing collisions, continuation by same-radius curves, lever cycle, saved "
                      "positions, recipe circuit: PASS\n";
         return 0;
     } catch (const std::exception &error) {

@@ -20642,6 +20642,618 @@
             "diverging_model": "assets/models/double_wye_r40_r56_diverging.glb",
             "diverging_right_model": "assets/models/double_wye_r40_r56_diverging_right.glb",
             "diverging_far_model": "assets/models/double_wye_r40_r56_diverging_far.glb"
+        },
+        {
+            "id": "rail.crossing_45",
+            "family": "crossing",
+            "name_key": "rail.crossing_45",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossing_45.glb",
+            "thumbnail": "assets/thumbnails/crossing_45.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ]
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.0,
+                        -4.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "cross_entry",
+                    "point": [
+                        -1.4142135623730951,
+                        -0.5857864376269049
+                    ],
+                    "heading": 20
+                },
+                {
+                    "id": "cross_exit",
+                    "point": [
+                        1.4142135623730951,
+                        -3.414213562373095
+                    ],
+                    "heading": 4
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                },
+                {
+                    "id": "cross",
+                    "from": "cross_entry",
+                    "to": "cross_exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    -0.5,
+                    -3.99
+                ],
+                [
+                    -0.5,
+                    -2.207107
+                ],
+                [
+                    -1.760696,
+                    -0.946411
+                ],
+                [
+                    -1.053589,
+                    -0.239304
+                ],
+                [
+                    -0.5,
+                    -0.792893
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -1.792893
+                ],
+                [
+                    1.760696,
+                    -3.053589
+                ],
+                [
+                    1.053589,
+                    -3.760696
+                ],
+                [
+                    0.5,
+                    -3.207107
+                ],
+                [
+                    0.5,
+                    -3.99
+                ]
+            ],
+            "mobile_nodes": []
+        },
+        {
+            "id": "rail.crossing_22",
+            "family": "crossing",
+            "name_key": "rail.crossing_22",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossing_22.glb",
+            "thumbnail": "assets/thumbnails/crossing_22.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            6.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            6.0
+                        ]
+                    ]
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.0,
+                        -6.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "cross_entry",
+                    "point": [
+                        -1.1480502970952693,
+                        -0.22836140246614
+                    ],
+                    "heading": 18
+                },
+                {
+                    "id": "cross_exit",
+                    "point": [
+                        1.1480502970952693,
+                        -5.77163859753386
+                    ],
+                    "heading": 2
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                },
+                {
+                    "id": "cross",
+                    "from": "cross_entry",
+                    "to": "cross_exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    -0.5,
+                    -5.99
+                ],
+                [
+                    -0.5,
+                    -3.099456
+                ],
+                [
+                    -1.606163,
+                    -0.428942
+                ],
+                [
+                    -0.682284,
+                    -0.046258
+                ],
+                [
+                    -0.5,
+                    -0.48633
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -2.900544
+                ],
+                [
+                    1.606163,
+                    -5.571058
+                ],
+                [
+                    0.682284,
+                    -5.953742
+                ],
+                [
+                    0.5,
+                    -5.51367
+                ],
+                [
+                    0.5,
+                    -5.99
+                ]
+            ],
+            "mobile_nodes": []
+        },
+        {
+            "id": "rail.crossing_long_90",
+            "family": "crossing",
+            "name_key": "rail.crossing_long_90",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossing_long_90.glb",
+            "thumbnail": "assets/thumbnails/crossing_long_90.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ]
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.0,
+                        -4.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "cross_entry",
+                    "point": [
+                        -2.0,
+                        -1.9999999999999998
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "cross_exit",
+                    "point": [
+                        2.0,
+                        -2.0
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                },
+                {
+                    "id": "cross",
+                    "from": "cross_entry",
+                    "to": "cross_exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    1.99,
+                    -1.5
+                ],
+                [
+                    1.99,
+                    -2.5
+                ],
+                [
+                    0.5,
+                    -2.5
+                ],
+                [
+                    0.5,
+                    -3.99
+                ],
+                [
+                    -0.5,
+                    -3.99
+                ],
+                [
+                    -0.5,
+                    -2.5
+                ],
+                [
+                    -1.99,
+                    -2.5
+                ],
+                [
+                    -1.99,
+                    -1.5
+                ],
+                [
+                    -0.5,
+                    -1.5
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -1.5
+                ]
+            ],
+            "mobile_nodes": []
+        },
+        {
+            "id": "rail.crossing_star",
+            "family": "crossing",
+            "name_key": "rail.crossing_star",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossing_star.glb",
+            "thumbnail": "assets/thumbnails/crossing_star.png",
+            "geometry": {
+                "kind": "network",
+                "paths": [
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ],
+                    [
+                        [
+                            "line",
+                            4.0
+                        ]
+                    ]
+                ]
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0.0,
+                        -4.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "diagonal_entry",
+                    "point": [
+                        -1.4142135623730951,
+                        -0.5857864376269049
+                    ],
+                    "heading": 20
+                },
+                {
+                    "id": "diagonal_exit",
+                    "point": [
+                        1.4142135623730951,
+                        -3.414213562373095
+                    ],
+                    "heading": 4
+                },
+                {
+                    "id": "cross_entry",
+                    "point": [
+                        -2.0,
+                        -1.9999999999999998
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "cross_exit",
+                    "point": [
+                        2.0,
+                        -2.0
+                    ],
+                    "heading": 8
+                },
+                {
+                    "id": "anti_diagonal_entry",
+                    "point": [
+                        -1.4142135623730951,
+                        -3.414213562373095
+                    ],
+                    "heading": 28
+                },
+                {
+                    "id": "anti_diagonal_exit",
+                    "point": [
+                        1.4142135623730951,
+                        -0.5857864376269051
+                    ],
+                    "heading": 12
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                },
+                {
+                    "id": "diagonal",
+                    "from": "diagonal_entry",
+                    "to": "diagonal_exit",
+                    "state": "always"
+                },
+                {
+                    "id": "cross",
+                    "from": "cross_entry",
+                    "to": "cross_exit",
+                    "state": "always"
+                },
+                {
+                    "id": "anti_diagonal",
+                    "from": "anti_diagonal_entry",
+                    "to": "anti_diagonal_exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    -1.760696,
+                    -3.053589
+                ],
+                [
+                    -1.207107,
+                    -2.5
+                ],
+                [
+                    -1.99,
+                    -2.5
+                ],
+                [
+                    -1.99,
+                    -1.5
+                ],
+                [
+                    -1.207107,
+                    -1.5
+                ],
+                [
+                    -1.760696,
+                    -0.946411
+                ],
+                [
+                    -1.053589,
+                    -0.239304
+                ],
+                [
+                    -0.5,
+                    -0.792893
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.792893
+                ],
+                [
+                    1.053589,
+                    -0.239304
+                ],
+                [
+                    1.760696,
+                    -0.946411
+                ],
+                [
+                    1.207107,
+                    -1.5
+                ],
+                [
+                    1.99,
+                    -1.5
+                ],
+                [
+                    1.99,
+                    -2.5
+                ],
+                [
+                    1.207107,
+                    -2.5
+                ],
+                [
+                    1.760696,
+                    -3.053589
+                ],
+                [
+                    1.053589,
+                    -3.760696
+                ],
+                [
+                    0.5,
+                    -3.207107
+                ],
+                [
+                    0.5,
+                    -3.99
+                ],
+                [
+                    -0.5,
+                    -3.99
+                ],
+                [
+                    -0.5,
+                    -3.207107
+                ],
+                [
+                    -1.053589,
+                    -3.760696
+                ]
+            ],
+            "mobile_nodes": []
         }
     ]
 }

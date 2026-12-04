@@ -255,6 +255,35 @@ def double_wye():
     return b, (-LEVER_SIDE, -LEVER_SETBACK)
 
 
+def through(b, key, steps, length, center):
+    """Ajoute à b une voie droite de length unités, au cap de steps pas (horaire depuis -Z),
+    dont le milieu est center ; ses ports s'appellent <key>_entry et <key>_exit."""
+    angle = steps * STEP
+    x = center[0] - length / 2 * math.sin(angle)
+    z = center[1] + length / 2 * math.cos(angle)
+    b.port(f"{key}_entry", x, z, steps)
+    b.route(key, f"{key}_entry", [line(length)], "always", f"{key}_exit")
+
+
+def crossing(steps, length):
+    """Croisement droit (N6.6) : voie d'entrée de length unités, croisée en son milieu par une
+    seconde voie de même longueur tournée de steps pas ; deux routes permanentes."""
+    b = Builder()
+    b.route("main", "entry", [line(length)], "always", "exit")
+    through(b, "cross", steps, length, (0.0, -length / 2))
+    return b, None
+
+
+def star_crossing():
+    """Croisement en étoile (N6.6) : quatre voies droites de 4 unités qui se croisent en leur
+    milieu, tous les 45° ; huit ports, quatre routes permanentes."""
+    b = Builder()
+    b.route("main", "entry", [line(4.0)], "always", "exit")
+    for key, steps in (("diagonal", 4), ("cross", 8), ("anti_diagonal", 12)):
+        through(b, key, steps, 4.0, (0.0, -2.0))
+    return b, None
+
+
 def specs(groups):
     """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
     constructeur, levier)."""
@@ -287,6 +316,14 @@ def specs(groups):
             result.append((f"rail.tee_r40_r56_{hand}", "turnout", b, lever))
         b, lever = double_wye()
         result.append(("rail.double_wye_r40_r56", "turnout", b, lever))
+    if "crossings" in groups:
+        for identifier, steps, length in (("rail.crossing_45", 4, 4.0),
+                                          ("rail.crossing_22", 2, 6.0),
+                                          ("rail.crossing_long_90", 8, 4.0)):
+            b, lever = crossing(steps, length)
+            result.append((identifier, "crossing", b, lever))
+        b, lever = star_crossing()
+        result.append(("rail.crossing_star", "crossing", b, lever))
     return result
 
 

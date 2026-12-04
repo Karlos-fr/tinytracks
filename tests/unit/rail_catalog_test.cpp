@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 79;
+        const std::size_t kitPieces = 83;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -130,6 +130,21 @@ int main(int argc, char **argv) {
                     tinytracks::railway::isTurnout(doubleWye) && doubleWye.ports.size() == 5 &&
                     doubleWye.states.size() == 4,
                 "double wye contract");
+        // Croisements N6.6 : routes toujours ouvertes, sans levier ni pose déviée ; deux routes
+        // (45°, 22,5°, 90° long) ou quatre (étoile).
+        for (std::size_t index = 79; index < 83; ++index) {
+            const auto &crossing = catalog.pieces[index];
+            const bool star = crossing.id == "rail.crossing_star";
+            require(
+                crossing.id.starts_with("rail.crossing_") && crossing.family == "crossing" &&
+                    !tinytracks::railway::isTurnout(crossing) &&
+                    crossing.ports.size() == (star ? 8U : 4U) &&
+                    crossing.routes.size() == (star ? 4U : 2U) &&
+                    crossing.divergingModelPath.empty() &&
+                    std::ranges::all_of(crossing.routes,
+                                        [](const auto &route) { return route.state == "always"; }),
+                "N6 crossing contract");
+        }
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {
             const auto &turnout = catalog.pieces[index];

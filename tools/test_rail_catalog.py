@@ -10,7 +10,7 @@ from pathlib import Path
 
 from validate_rail_catalog import validate
 
-PIECES = 79
+PIECES = 83
 """Nombre de définitions du catalogue livré (N6 compris)."""
 
 
@@ -270,6 +270,13 @@ def main():
         # Embranchements N6.5 : branche du T au mauvais rayon, sortie du double Y déplacée.
         lambda d: road(d, "rail.tee_r40_r56_left")["geometry"]["paths"][0][1].__setitem__(1, 7.0),
         lambda d: road(d, "rail.double_wye_r40_r56")["ports"][1]["point"].__setitem__(0, 1.0),
+        # Croisements N6.6 : route commandée sans levier, branche raccourcie, port orphelin,
+        # pose déviée sur un croisement.
+        lambda d: road(d, "rail.crossing_45")["routes"][1].update(state="diverging"),
+        lambda d: road(d, "rail.crossing_22")["geometry"]["paths"][1][0].__setitem__(1, 5.0),
+        lambda d: road(d, "rail.crossing_star")["ports"].append(
+            dict(road(d, "rail.crossing_star")["ports"][0], id="spare")),
+        lambda d: road(d, "rail.crossing_long_90").update(diverging_model="assets/models/x.glb"),
     ]
     for index, mutate in enumerate(turnout_cases):
         sample = copy.deepcopy(data)
