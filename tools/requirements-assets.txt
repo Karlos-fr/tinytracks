@@ -1,0 +1,6 @@
+# @file requirements-assets.txt
+# @brief Dépendances épinglées des générateurs de modèles GLB (art/prototypes), contrôle de reproductibilité sous Windows.
+numpy==2.3.5
+scipy==1.17.0
+trimesh==4.11.1
+shapely==2.1.2

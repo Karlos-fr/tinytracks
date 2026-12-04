@@ -6,7 +6,7 @@
 |---|---|
 | Identifiant | `decor.xmas_tree` (famille `decor` du catalogue `assets/rail_catalog.json`) |
 | Fichier | `assets/models/decor_xmas_tree.glb` (1 912 triangles ; matières `pot`, `gold`, `trunk`, `leaf`, `leaf_dark`, `star` émissive, `wire`, `switch`, `button`) |
-| Origine | modèle original TinyTracks produit par `generate.py` (trimesh, numpy, versions épinglées de `tools/requirements-linux-assets.txt`) ; aucune géométrie externe |
+| Origine | modèle original TinyTracks produit par `generate.py` (trimesh, numpy, versions épinglées de `tools/requirements-assets.txt`) ; aucune géométrie externe |
 | Paramètres | constantes en tête de `generate.py` : pot de 0,36 de haut, quatre étages de feuillage (`TIERS`), étoile à 2,48, spirale de guirlande de 0,62 à 2,18 sur 3,25 tours, 40 ampoules, boîtier en (1,2 ; 0) |
 | Licence | modèle 3D original : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; le script générateur relève de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
 
@@ -42,7 +42,7 @@ Six essences et un buisson, originaux, au style jouet : chêne rond, bouleau él
 |---|---|
 | Identifiants des modèles | `tree_<essence>_<variante>_<partie>` (essences `oak`, `birch`, `poplar`, `fruit`, `fir`, `umbrella_pine`, `bush` ; variantes `a`, `b`, `c` ; parties `wood`, `leaves`, `blossom`, `fruit`, `snow`), `tree_leaf_carpet`, aperçus `decor_tree_<essence>` et `decor_tree_random` |
 | Fichiers | `assets/models/*.glb` : 75 parties (fleurs et fruits pour le fruitier et le buisson seulement), 7 aperçus, le bosquet de la tuile « au hasard », le tapis de feuilles |
-| Origine | modèles originaux TinyTracks produits par `trees.py` (trimesh, numpy, versions épinglées de `tools/requirements-linux-assets.txt`) ; il réutilise `frustum` de `generate.py` |
+| Origine | modèles originaux TinyTracks produits par `trees.py` (trimesh, numpy, versions épinglées de `tools/requirements-assets.txt`) ; il réutilise `frustum` de `generate.py` |
 | Paramètres | constantes en tête de `trees.py` (`SHAPE_SEED` = 20261204, essences, variantes, parties, budget, hauteur maximale) et cotes de chaque fonction d'essence ; les tirages de forme (déformation des boules, angles, positions des fleurs et des fruits) viennent de `numpy.random.default_rng` initialisé par `SHAPE_SEED + 101 × essence + variante` : deux exécutions écrivent des fichiers identiques octet pour octet |
 | Licence | modèles 3D originaux hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; le script relève de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
 

@@ -136,7 +136,7 @@ Les types de pièces viennent de la gamme TrixBrix (traversées-jonctions, commu
 
 ## Reproduction
 
-Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` :
+Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-assets.txt` :
 
 ```sh
 python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catalog.json --no-render

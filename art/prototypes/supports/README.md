@@ -6,7 +6,7 @@ Les GLB sont versionnés dans `assets/models/`. Le script n'est relancé que si 
 
 ## Reproduction
 
-Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` (numpy 2.3.5, trimesh 4.11.1, scipy 1.17.0, shapely 2.1.2 ; ni VTK ni Pillow) :
+Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-assets.txt` (numpy 2.3.5, trimesh 4.11.1, scipy 1.17.0, shapely 2.1.2 ; ni VTK ni Pillow) :
 
 ```sh
 python art/prototypes/supports/generate.py assets/models

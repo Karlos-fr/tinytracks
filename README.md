@@ -43,7 +43,7 @@ Installer les dépendances Python puis exécuter la recette locale (GCC/Clang, C
 
 ```sh
 python3 -m pip install -r tools/requirements-dev.txt
-python3 -m pip install -r tools/requirements-linux-assets.txt
+python3 -m pip install -r tools/requirements-assets.txt
 python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 python3 tools/recipe_linux.py
 ```

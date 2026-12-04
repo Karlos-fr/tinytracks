@@ -65,7 +65,7 @@ Les poutres sont à 0,66 de l'axe au-dessus du haut des rails. Pour la vérifica
 
 ## Reproduction
 
-Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` (numpy, scipy, trimesh, shapely) :
+Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-assets.txt` (numpy, scipy, trimesh, shapely) :
 
 ```sh
 python art/prototypes/bridge/generate.py assets/models

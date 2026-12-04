@@ -6,7 +6,7 @@
 
 Les modèles 3D sont des fichiers du dépôt dans `assets/models/` (kit de rails R40 décrit dans `art/prototypes/p203/README.md`, dioramas Pastel/Twilight). Chaque build les distribue avec le reste de `assets/` : copie à côté de l'exécutable sous Windows et Linux, assets de l'APK sous Android, `--embed-file` sous le Web. Aucune dépendance Python de génération n'est nécessaire pour compiler.
 
-Les générateurs de `art/prototypes/` (p008, p203) sont des outils d'atelier, à relancer uniquement lorsqu'un modèle ou le catalogue change, avec les versions épinglées de `tools/requirements-linux-assets.txt` :
+Les générateurs de `art/prototypes/` (p008, p203) sont des outils d'atelier, à relancer uniquement lorsqu'un modèle ou le catalogue change, avec les versions épinglées de `tools/requirements-assets.txt` :
 
 ```sh
 python art/prototypes/p203/generate.py assets/models --catalog assets/rail_catalog.json --no-render
@@ -14,7 +14,7 @@ python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rai
 python art/prototypes/p008/prototype.py assets/models --glb-only
 ```
 
-Sous Linux natif, lorsque ces dépendances sont installées, CTest régénère les modèles dans le dossier de build et `tinytracks_rail_models` / `tinytracks_p008_models` échouent si les fichiers versionnés ne correspondent plus octet pour octet à leurs sources.
+Windows est la plateforme de référence de la génération des modèles (décision du propriétaire du 4 décembre 2026). Sous Windows, ces dépendances sont donc requises pour configurer le build : installer une fois `python -m pip install -r tools/requirements-assets.txt` sur le Python de la machine. CTest régénère alors les modèles dans le dossier de build et `tinytracks_rail_models` / `tinytracks_p008_models` échouent si les fichiers versionnés ne correspondent plus octet pour octet à leurs sources. Sous Linux, les mêmes versions produisent des écarts au dernier chiffre des flottants et un autre ordre de sommets dans les triangles, sans effet visuel : ce contrôle y est désactivé par défaut (`-DTINYTRACKS_RAIL_ASSETS=ON` et `-DTINYTRACKS_P008_ASSETS=ON` le réactivent pour un diagnostic). Les plateformes autres que Windows utilisent les GLB versionnés sans les régénérer.
 
 ## Prérequis communs
 
@@ -39,7 +39,7 @@ Versions retrouvées ou installées le 4 décembre 2026 sur la machine de dével
 
 | Plateforme | Outils | Emplacement |
 |---|---|---|
-| Linux | Ubuntu 24.04 (chroot `debootstrap` depuis archive.ubuntu.com, noble + noble-updates + noble-security), GCC 14.2.0, Clang/clang-format/clang-tidy 20.1.2, CMake 3.28.3, Ninja 1.11.1, Xvfb, Node 18.19.1, Python 3.12.3 et venv `/opt/tinytracks-venv` (exigences épinglées de `tools/requirements-dev.txt` et `tools/requirements-linux-assets.txt`, Pillow 12.3.0, python-xlib 0.33) | `/srv/noble` dans la distribution WSL2 `Ubuntu-22.04` (2,2 Go) |
+| Linux | Ubuntu 24.04 (chroot `debootstrap` depuis archive.ubuntu.com, noble + noble-updates + noble-security), GCC 14.2.0, Clang/clang-format/clang-tidy 20.1.2, CMake 3.28.3, Ninja 1.11.1, Xvfb, Node 18.19.1, Python 3.12.3 et venv `/opt/tinytracks-venv` (exigences épinglées de `tools/requirements-dev.txt` et `tools/requirements-assets.txt`, Pillow 12.3.0, python-xlib 0.33) | `/srv/noble` dans la distribution WSL2 `Ubuntu-22.04` (2,2 Go) |
 | Web | emsdk 7.0.0 (Node 24.19.0 fourni), Chrome 158 local pour la recette | `D:\emsdk` |
 | Android | JDK 25.0.2, Gradle 9.8.2 (wrapper), SDK `android-37.0`, build-tools 36.0.0, NDK 30.0.16248370, CMake 4.1.2, émulateur et image `android-37.0/google_apis_playstore/x86_64`, AVD `Medium_Phone_API_37.0` | `%LOCALAPPDATA%\Android\Sdk` |
 
@@ -247,7 +247,7 @@ Les autres plateformes sont différées. Sous Linux, installer GCC 14+ ou Clang 
 
 ```sh
 python3 -m pip install -r tools/requirements-dev.txt
-python3 -m pip install -r tools/requirements-linux-assets.txt
+python3 -m pip install -r tools/requirements-assets.txt
 python3 -m pip install Pillow==12.3.0 python-xlib==0.33
 ```
 

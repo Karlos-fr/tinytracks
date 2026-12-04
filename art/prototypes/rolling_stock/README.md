@@ -1,6 +1,6 @@
 # Matériel roulant TinyTracks — générateur
 
-Modèles originaux au style « jouet en briques », générés par `generate.py` (trimesh, numpy, versions épinglées de `tools/requirements-linux-assets.txt`). Les GLB produits sont versionnés dans `assets/models/` ; le script n'est relancé que lorsqu'un modèle change.
+Modèles originaux au style « jouet en briques », générés par `generate.py` (trimesh, numpy, versions épinglées de `tools/requirements-assets.txt`). Les GLB produits sont versionnés dans `assets/models/` ; le script n'est relancé que lorsqu'un modèle change.
 
 ```sh
 python art/prototypes/rolling_stock/generate.py assets/models

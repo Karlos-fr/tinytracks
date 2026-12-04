@@ -540,11 +540,14 @@ if(TINYTRACKS_BUILD_APP)
         # Raylib ES3 appelle glVertexAttribDivisor, exporté uniquement par libGLESv3.
         target_link_libraries(tinytracks PRIVATE GLESv3)
     endif()
-    # Les GLB sont versionnés dans assets/models et distribués avec assets/ sur toutes les
-    # plateformes. Sous Linux natif, les générateurs de art/ sont rejoués dans le dossier de build
-    # uniquement pour vérifier que les fichiers versionnés correspondent toujours à leurs sources.
+    # Les GLB sont versionnés dans assets/models et distribués tels quels avec assets/ sur toutes
+    # les plateformes. Windows est la plateforme de référence de leur génération (décision du
+    # propriétaire du 4 décembre 2026) : les générateurs de art/ y sont rejoués dans le dossier de
+    # build uniquement pour vérifier que les fichiers versionnés correspondent toujours octet pour
+    # octet à leurs sources. Sous Linux, les bibliothèques mathématiques donnent des écarts au
+    # dernier chiffre et un autre ordre de sommets : le contrôle y est désactivé par défaut.
     # Prototype P0.08 : contrôle de reproductibilité des GLB Pastel et Twilight.
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
         option(TINYTRACKS_P008_ASSETS "Vérifier les GLB P0.08 contre une génération fraîche" ON)
     else()
         option(TINYTRACKS_P008_ASSETS "Vérifier les GLB P0.08 contre une génération fraîche" OFF)
@@ -556,7 +559,7 @@ if(TINYTRACKS_BUILD_APP)
         )
         if(NOT tinytracksP008Dependencies EQUAL 0)
             message(FATAL_ERROR
-                "Modèles P0.08 : installer les versions épinglées de tools/requirements-linux-assets.txt.")
+                "Modèles P0.08 : installer les versions épinglées de tools/requirements-assets.txt.")
         endif()
         set(tinytracksP008Output "${CMAKE_CURRENT_BINARY_DIR}/generated/p008")
         add_custom_command(
@@ -571,7 +574,7 @@ if(TINYTRACKS_BUILD_APP)
             DEPENDS "${tinytracksP008Output}/pastel.glb" "${tinytracksP008Output}/twilight.glb")
     endif()
     # Petit catalogue P2.B : contrôle de reproductibilité des GLB V4 depuis le catalogue partagé.
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+    if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
         option(TINYTRACKS_RAIL_ASSETS "Vérifier les GLB ferroviaires V4 contre une génération fraîche" ON)
     else()
         option(TINYTRACKS_RAIL_ASSETS "Vérifier les GLB ferroviaires V4 contre une génération fraîche" OFF)
@@ -583,7 +586,7 @@ if(TINYTRACKS_BUILD_APP)
         )
         if(NOT tinytracksRailDependencies EQUAL 0)
             message(FATAL_ERROR
-                "Modèles ferroviaires : installer les versions épinglées de tools/requirements-linux-assets.txt.")
+                "Modèles ferroviaires : installer les versions épinglées de tools/requirements-assets.txt.")
         endif()
         set(tinytracksRailOutput "${CMAKE_CURRENT_BINARY_DIR}/generated/rails")
         # Tous les GLB ferroviaires du catalogue : kit (generate.py), aiguillages simples
