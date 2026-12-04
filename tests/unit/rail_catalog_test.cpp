@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <fstream>
 #include <iostream>
@@ -61,7 +62,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 87;
+        const std::size_t kitPieces = 92;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -144,6 +145,34 @@ int main(int argc, char **argv) {
                     std::ranges::all_of(crossing.routes,
                                         [](const auto &route) { return route.state == "always"; }),
                 "N6 crossing contract");
+        }
+        // Croisements traversants N6.7 : une voie droite ou un arc coupé à angle droit en son
+        // milieu par un arc du même rayon sur 45°, routes toujours ouvertes.
+        for (std::size_t index = 83; index < 87; ++index) {
+            const auto &crossing = catalog.pieces[index];
+            const auto &cross = crossing.routes.back().segments;
+            require((crossing.id.starts_with("rail.crossing_curve_r") ||
+                     crossing.id.starts_with("rail.crossing_arcs_r")) &&
+                        crossing.family == "crossing" &&
+                        !tinytracks::railway::isTurnout(crossing) && crossing.ports.size() == 4U &&
+                        crossing.routes.size() == 2U && cross.size() == 1U &&
+                        cross.front().kind == tinytracks::railway::RouteSegmentKind::Arc &&
+                        crossing.routes.front().state == "always",
+                    "N6 through crossing contract");
+        }
+        // Entraxe réduit N6.8 : sorties parallèles à la voie directe, sur elle ou à 1,25 unité.
+        for (std::size_t index = 87; index < 92; ++index) {
+            const auto &close = catalog.pieces[index];
+            const bool parallel = std::ranges::all_of(
+                close.ports.begin() + 1, close.ports.end(), [](const auto &port) {
+                    const double offset = std::abs(port.geometry.point.x);
+                    return port.geometry.heading % 16 == 0 &&
+                           (offset < 1e-9 || std::abs(offset - 1.25) < 1e-9);
+                });
+            require(close.id.starts_with("rail.close_") && tinytracks::railway::isTurnout(close) &&
+                        parallel &&
+                        close.states.size() == (close.id == "rail.close_three_way_r40" ? 3U : 2U),
+                    "close spacing contract");
         }
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {

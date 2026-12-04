@@ -613,9 +613,12 @@ def compact(raw):
 
 
 def write_scene(scene, path):
-    """Exporte une scène allégée en GLB à indices 16 bits."""
-    raw = lighten(scene).export(file_type="glb", include_normals=True)
-    path.write_bytes(compact(raw))
+    """Exporte une scène allégée en GLB à indices 16 bits et affiche son poids et ses triangles,
+    à comparer au budget de 200 à 400 Ko par pose d'une pièce à deux voies."""
+    triangles = sum(len(m.faces) for m in scene.geometry.values())
+    data = compact(lighten(scene).export(file_type="glb", include_normals=True))
+    path.write_bytes(data)
+    print(f"  {path.name} : {triangles} triangles, {len(data) / 1024:.1f} Ko", flush=True)
 
 
 def export_piece(piece, defaults, out):

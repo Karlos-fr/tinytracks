@@ -386,14 +386,17 @@ if(TINYTRACKS_BUILD_TESTS)
     add_test(NAME tinytracks_turnout_tests COMMAND tinytracks_turnout_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
-    # Famille des aiguillages (N5) : chaque aiguillage du catalogue, prolongement par les courbes
-    # du même rayon, passage d'un train sur chaque route et tour du levier.
+    # Famille des aiguillages (N5) et pièces complexes (N6) : chaque aiguillage et croisement du
+    # catalogue, prolongement par les courbes du même rayon, passage d'un train sur chaque route,
+    # tour du levier ; deux tests (n5, n6) pour rester sous le délai de CTest en Debug.
     add_executable(tinytracks_turnout_family_tests
         "${PROJECT_SOURCE_DIR}/tests/unit/turnout_family_test.cpp")
     target_link_libraries(tinytracks_turnout_family_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_turnout_family_tests)
     add_test(NAME tinytracks_turnout_family_tests COMMAND tinytracks_turnout_family_tests
-        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json" n5)
+    add_test(NAME tinytracks_network_pieces_tests COMMAND tinytracks_turnout_family_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json" n6)
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"

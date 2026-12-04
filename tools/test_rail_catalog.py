@@ -10,7 +10,7 @@ from pathlib import Path
 
 from validate_rail_catalog import validate
 
-PIECES = 87
+PIECES = 92
 """Nombre de définitions du catalogue livré (N6 compris)."""
 
 
@@ -281,6 +281,10 @@ def main():
         lambda d: road(d, "rail.crossing_curve_r40")["geometry"]["paths"][1][0].__setitem__(2, 3),
         lambda d: road(d, "rail.crossing_arcs_r56")["geometry"]["paths"][0][0].__setitem__(1, 5.0),
         lambda d: road(d, "rail.crossing_arcs_r40")["geometry"]["paths"].__setitem__(1, [["line", 3.0]]),
+        # Entraxe réduit N6.8 : branche qui manque sa sortie, voie parallèle décalée, état absent.
+        lambda d: road(d, "rail.close_turnout_r40_left")["geometry"]["paths"][1][4].__setitem__(1, 0.9),
+        lambda d: road(d, "rail.close_crossover_r40_right")["ports"][2]["point"].__setitem__(0, 2.0),
+        lambda d: road(d, "rail.close_three_way_r40").update(states=["straight", "diverging"]),
     ]
     for index, mutate in enumerate(turnout_cases):
         sample = copy.deepcopy(data)

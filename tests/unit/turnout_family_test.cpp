@@ -505,6 +505,62 @@ std::size_t checkCrossingCollisions(const railway::RailCatalog &catalog,
 }
 
 /**
+ * @brief Vérifie l'entraxe réduit (N6.8) : une voiture garée juste au-delà de chaque sortie
+ *        parallèle d'un aiguillage à entraxe réduit ne gêne pas un train qui passe sur la voie
+ *        directe (aucun déraillement, le train va jusqu'au bout de son bras).
+ * @param catalog Catalogue réel.
+ * @return Nombre de croisements de trains vérifiés.
+ */
+std::size_t checkCloseSpacing(const railway::RailCatalog &catalog) {
+    std::size_t passes = 0;
+    for (const auto &close : catalog.pieces) {
+        if (!close.id.starts_with("rail.close_")) {
+            continue;
+        }
+        for (const auto &port : close.ports) {
+            if (port.id == "entry" || port.id == "straight" || port.id == "parallel_entry") {
+                continue;
+            }
+            const auto star = makeStar(catalog, close);
+            simulation::Simulation simulation;
+            const std::string label = close.id + " beside " + port.id;
+            require(simulation
+                        .placeVehicles(
+                            {{{}, simulation::VehicleKind::Coach}},
+                            {star.arms.at(port.id)[0], 0, railway::TravelDirection::Forward, 1.0},
+                            catalog, star.rails, star.network)
+                        .has_value(),
+                    label + ": coach parked on the close track");
+            require(simulation
+                        .placeVehicles(
+                            {{{}, simulation::VehicleKind::Diesel}},
+                            {star.arms.at("entry")[1], 0, railway::TravelDirection::Forward, 1.0},
+                            catalog, star.rails, star.network)
+                        .has_value(),
+                    label + ": diesel on the main track");
+            for (int notch = 0; notch < 4; ++notch) {
+                simulation.accelerateTrain();
+            }
+            static_cast<void>(simulation.takeEvents());
+            bool stopped = false;
+            for (int step = 0; step < kMaxSteps && !stopped; ++step) {
+                simulation.step(catalog, star.rails, star.network);
+                require(std::ranges::count(simulation.takeEvents(),
+                                           simulation::SimulationEvent::Derailed) == 0,
+                        label + ": no collision between close tracks");
+                const auto *train = simulation.train();
+                stopped = train != nullptr && train->speed() == 0.0 && step > 0;
+            }
+            require(stopped && simulation.trains().size() == 2 &&
+                        simulation.train()->cursor().rail == star.arms.at("straight").back(),
+                    label + ": the train passes the parked coach");
+            ++passes;
+        }
+    }
+    return passes;
+}
+
+/**
  * @brief Vérifie qu'un faisceau se prolonge sur la grille (N6.3) : à 2 unités d'entraxe, sa
  *        première voie (x = ±2), puis la voie d'un aiguillage de faisceau posé sur la diagonale
  *        (x = ±4) et celle d'une courbe R40 inverse au bout (x = ±6), toutes parallèles à la voie
@@ -566,21 +622,28 @@ void checkYardLadder(const railway::RailCatalog &catalog) {
 } // namespace
 
 /**
- * @brief Exécute la recette de tous les aiguillages du catalogue.
+ * @brief Exécute la recette des aiguillages et croisements du catalogue, en entier ou par
+ *        partie : « n5 » (aiguillages N5) ou « n6 » (pièces complexes N6), pour que CTest les
+ *        exécute en parallèle sous son délai.
  * @param argc Nombre d'arguments.
- * @param argv Chemin du catalogue ferroviaire réel en premier argument.
+ * @param argv Chemin du catalogue ferroviaire réel, puis partie facultative (n5 ou n6).
  * @return Zéro si toutes les vérifications réussissent.
  */
 int main(int argc, char **argv) {
     try {
-        require(argc == 2, "catalog path missing");
+        require(argc == 2 || argc == 3, "usage: catalog path [n5|n6]");
+        const std::string_view part = argc == 3 ? argv[2] : "";
+        require(part.empty() || part == "n5" || part == "n6", "part must be n5 or n6");
+        const bool n5 = part != "n6";
+        const bool n6 = part != "n5";
         const auto catalog = loadCatalog(argv[1]);
         std::size_t turnouts = 0;
         std::size_t passages = 0;
         std::size_t crossed = 0;
         std::size_t collisions = 0;
+        std::size_t closePasses = 0;
         for (const auto &turnout : catalog.pieces) {
-            if (turnout.family != "turnout") {
+            if (turnout.family != "turnout" || (isNetworkPiece(turnout) ? !n6 : !n5)) {
                 continue;
             }
             require(railway::isTurnout(turnout), turnout.id + ": commandable turnout");
@@ -590,27 +653,34 @@ int main(int argc, char **argv) {
             checkPersistence(catalog, turnout);
             ++turnouts;
         }
-        // Croisements N6 (N6.6, N6.7) : prolongement, passages sur chaque route, collisions.
-        for (const auto &crossing : catalog.pieces) {
-            if (crossing.family != "crossing" || !isNetworkPiece(crossing)) {
-                continue;
-            }
-            checkContinuation(catalog, crossing);
-            passages += checkRoutes(catalog, crossing);
-            collisions += checkCrossingCollisions(catalog, crossing);
-            ++crossed;
+        std::size_t recipe = 0;
+        if (n5) {
+            recipe += checkRecipeCircuit(catalog, railway::DemoLayout::TurnoutFamily);
         }
-        checkYardLadder(catalog);
-        // Recettes N5 et N6 : chaque aiguillage du catalogue figure dans l'une des deux, avec
-        // les croisements de la recette N6 (N6.6 et N6.7).
-        require(checkRecipeCircuit(catalog, railway::DemoLayout::TurnoutFamily) +
-                        checkRecipeCircuit(catalog, railway::DemoLayout::Network) ==
-                    turnouts + crossed,
-                "recipe circuits N5 and N6 hold every turnout");
-        std::cout << "Turnout family: " << turnouts << " turnouts, " << crossed << " crossings, "
-                  << passages << " train passages, " << collisions
-                  << " crossing collisions, continuation by same-radius curves, lever cycle, saved "
-                     "positions, recipe circuit: PASS\n";
+        if (n6) {
+            // Croisements N6 (N6.6, N6.7) : prolongement, passages sur chaque route, collisions.
+            for (const auto &crossing : catalog.pieces) {
+                if (crossing.family != "crossing" || !isNetworkPiece(crossing)) {
+                    continue;
+                }
+                checkContinuation(catalog, crossing);
+                passages += checkRoutes(catalog, crossing);
+                collisions += checkCrossingCollisions(catalog, crossing);
+                ++crossed;
+            }
+            checkYardLadder(catalog);
+            closePasses = checkCloseSpacing(catalog);
+            require(closePasses == 6, "close spacing: every parallel exit checked");
+            recipe += checkRecipeCircuit(catalog, railway::DemoLayout::Network);
+        }
+        // Recettes N5 et N6 : chaque aiguillage retenu figure dans la sienne, avec les croisements
+        // de la recette N6 (N6.6 et N6.7).
+        require(recipe == turnouts + crossed, "recipe circuits hold every turnout");
+        std::cout << "Turnout family " << (part.empty() ? "n5+n6" : part) << ": " << turnouts
+                  << " turnouts, " << crossed << " crossings, " << passages << " train passages, "
+                  << collisions << " crossing collisions, " << closePasses
+                  << " passes beside close tracks, continuation, lever cycle, saved positions, "
+                     "recipe circuit: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

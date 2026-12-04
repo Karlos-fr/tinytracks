@@ -314,6 +314,54 @@ def arcs_crossing(radius):
     return b, None
 
 
+CLOSE_LENGTH = 6.0
+"""Longueur des pièces à entraxe réduit (N6.8), en unités : la branche rejoint son entraxe de
+1,25 avant la sortie, la voie directe reste droite."""
+
+
+def close_branch(sign):
+    """Branche d'un aiguillage à entraxe réduit : approche, arc R40 de 22,5°, droite, arc
+    inverse puis droite finale, qui sort parallèle à la voie directe à CLOSE_SPACING unités."""
+    diagonal_length = (CLOSE_SPACING - 2 * R40 * (1 - math.cos(2 * STEP))) / math.sin(2 * STEP)
+    rest = (CLOSE_LENGTH - LEAD - 2 * R40 * math.sin(2 * STEP)
+            - diagonal_length * math.cos(2 * STEP))
+    assert diagonal_length > 0 and rest > 0
+    return [line(LEAD), arc(R40, 2, sign), line(diagonal_length), arc(R40, 2, -sign), line(rest)]
+
+
+def close_turnout(hand):
+    """Aiguillage à entraxe réduit (N6.8) : voie directe de CLOSE_LENGTH, branche qui sort
+    parallèle à 1,25 unité (gare serrée) ; levier à deux positions."""
+    sign = dict(HANDS)[hand]
+    b = Builder()
+    b.route("main", "entry", [line(CLOSE_LENGTH)], "straight", "straight")
+    b.route("branch", "entry", close_branch(sign), "diverging", "diverging")
+    return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
+def close_three_way():
+    """Aiguillage triple à entraxe réduit (N6.8) : voie directe et deux branches parallèles à
+    ±1,25 unité ; levier à trois positions (directe, gauche, droite)."""
+    b = Builder()
+    b.route("main", "entry", [line(CLOSE_LENGTH)], "straight", "straight")
+    b.route("left", "entry", close_branch(-1), "diverging", "left")
+    b.route("right", "entry", close_branch(1), "diverging_right", "right")
+    return b, (-LEVER_SIDE, -LEVER_SETBACK)
+
+
+def close_crossover(hand):
+    """Communication à entraxe réduit (N6.8) : deux voies parallèles à 1,25 unité sur
+    CLOSE_LENGTH, reliées par une diagonale ; levier à deux positions."""
+    sign = dict(HANDS)[hand]
+    b = Builder()
+    b.port("parallel_entry", sign * CLOSE_SPACING, 0.0, 0)
+    b.route("main", "entry", [line(CLOSE_LENGTH)], "straight", "straight")
+    b.route("parallel", "parallel_entry", [line(CLOSE_LENGTH)], "straight", "parallel_exit")
+    b.route("cross", "entry", diagonal(sign, CLOSE_SPACING, CLOSE_LENGTH), "diverging",
+            "parallel_exit")
+    return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
 def specs(groups):
     """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
     constructeur, levier)."""
@@ -361,6 +409,15 @@ def specs(groups):
         for name, radius in (("r40", R40), ("r56", R56)):
             b, lever = arcs_crossing(radius)
             result.append((f"rail.crossing_arcs_{name}", "crossing", b, lever))
+    if "close" in groups:
+        for hand, _ in HANDS:
+            b, lever = close_turnout(hand)
+            result.append((f"rail.close_turnout_r40_{hand}", "turnout", b, lever))
+        b, lever = close_three_way()
+        result.append(("rail.close_three_way_r40", "turnout", b, lever))
+        for hand, _ in HANDS:
+            b, lever = close_crossover(hand)
+            result.append((f"rail.close_crossover_r40_{hand}", "turnout", b, lever))
     return result
 
 
