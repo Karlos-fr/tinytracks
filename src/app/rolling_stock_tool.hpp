@@ -182,13 +182,13 @@ private:
         /** @brief Position écran de l'appui, en pixels logiques. */
         core::Vec2 start{};
         /** @brief Point de voie visé à l'appui (pose glissée), absent hors voie. */
-        std::optional<simulation::TrackCursor> cursor;
+        std::optional<simulation::TrackCursor> cursor{};
         /** @brief Point du monde visé à l'appui, à la hauteur de la voie. */
-        std::optional<core::Vec3> point;
+        std::optional<core::Vec3> point{};
         /** @brief Véhicule visé à l'appui, sans rien en main. */
-        std::optional<simulation::VehiclePick> pick;
+        std::optional<simulation::VehiclePick> pick{};
         /** @brief Véhicule déraillé visé à l'appui (N3.6), sans rien en main ni véhicule visé. */
-        std::optional<core::InstanceId> wreck;
+        std::optional<core::InstanceId> wreck{};
         /** @brief Vrai une fois le seuil de glissement franchi. */
         bool dragging{};
     };

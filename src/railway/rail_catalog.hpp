@@ -66,15 +66,15 @@ enum class VerticalProfile : std::uint8_t {
 /** @brief Route interne entre deux ports nommés. */
 struct CatalogRoute {
     /** @brief Identifiant stable de la route. */
-    std::string id;
+    std::string id{};
     /** @brief Identifiant du port de départ. */
-    std::string from;
+    std::string from{};
     /** @brief Identifiant du port d'arrivée. */
-    std::string to;
+    std::string to{};
     /** @brief État de l'aiguillage requis, ou always. */
-    std::string state;
+    std::string state{};
     /** @brief Position locale du port de départ. */
-    RailPoint start;
+    RailPoint start{};
     /** @brief Cap de déplacement au départ : cap sortant du port from, plus un demi-tour. */
     unsigned startHeading{};
     /** @brief Altitude locale du port de départ, en plaques relatives à l'entrée de la pièce. */
@@ -87,7 +87,7 @@ struct CatalogRoute {
     /** @brief Forme du profil vertical entre le départ et l'arrivée. */
     VerticalProfile profile{VerticalProfile::Linear};
     /** @brief Tronçons successifs, de from vers to, dont la somme finit sur le port to. */
-    std::vector<RouteSegment> segments;
+    std::vector<RouteSegment> segments{};
 };
 
 /** @brief Port local de pièce et son identifiant. */

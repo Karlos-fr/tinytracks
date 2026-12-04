@@ -128,7 +128,7 @@ struct SupportLayer {
 /** @brief Support automatique sous un raccord (ou un port libre) en hauteur. */
 struct SupportSite {
     /** @brief Point du raccord, centre du support au sol, en unités du monde. */
-    RailPoint point;
+    RailPoint point{};
     /**
      * @brief Hauteur du dessus de la traverse porteuse, en plaques : altitude du port, donc
      *        dessous des traverses de la voie (y = altitude × kPlateHeight).
@@ -137,17 +137,17 @@ struct SupportSite {
     /** @brief Cap de la voie au raccord (pas de 11,25 degrés) ; Z local du support le suit. */
     unsigned heading{};
     /** @brief Ports qui reposent sur ce support (un pour un port libre, deux pour un raccord). */
-    std::vector<PortReference> ports;
+    std::vector<PortReference> ports{};
     /**
      * @brief Index, dans la liste donnée à computeSupports, des pièces propriétaires de ces
      *        ports, sans doublon ; ces pièces ne sont jamais en conflit avec leur support.
      */
-    std::vector<std::size_t> owners;
+    std::vector<std::size_t> owners{};
     /**
      * @brief Index de la pièce propriétaire de chaque port, aligné sur ports (deux pièces d'un
      *        collage peuvent porter le même identifiant provisoire qu'une pièce posée).
      */
-    std::vector<std::size_t> portOwners;
+    std::vector<std::size_t> portOwners{};
 };
 
 /**

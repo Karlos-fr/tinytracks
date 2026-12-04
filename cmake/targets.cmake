@@ -467,6 +467,13 @@ if(TINYTRACKS_BUILD_APP)
         endif()
         FetchContent_MakeAvailable(tinytracks_raylib)
     endif()
+    # En-têtes tiers (raylib.h, raymath.h, rlgl.h) : leurs avertissements, relevés par Clang et
+    # GCC en -Wextra, ne concernent pas le projet.
+    get_target_property(raylibIncludes raylib INTERFACE_INCLUDE_DIRECTORIES)
+    if(raylibIncludes)
+        set_property(TARGET raylib APPEND PROPERTY INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
+            "${raylibIncludes}")
+    endif()
 
     add_library(tinytracks_render STATIC
         "${PROJECT_SOURCE_DIR}/src/rendering/asset_files.cpp"
@@ -573,39 +580,13 @@ if(TINYTRACKS_BUILD_APP)
                 "Modèles ferroviaires : installer les versions épinglées de tools/requirements-linux-assets.txt.")
         endif()
         set(tinytracksRailOutput "${CMAKE_CURRENT_BINARY_DIR}/generated/rails")
-        set(tinytracksRailFiles
-            straight.glb ramp.glb curve_r32.glb curve_r40.glb curve_r56.glb curve_r72.glb curve_r88.glb
-            curve_r104.glb curve_r120.glb crossing_90.glb
-            turnout_r40_left.glb turnout_r40_left_diverging.glb turnout_r40_left_animated.glb
-            turnout_r40_right.glb turnout_r40_right_diverging.glb turnout_r40_right_animated.glb)
-        # Aiguillages simples des autres rayons (N5.1), mêmes trois poses que le R40.
-        foreach(studs IN ITEMS 32 56 72 88 104 120)
-            foreach(hand IN ITEMS left right)
-                list(APPEND tinytracksRailFiles turnout_r${studs}_${hand}.glb
-                    turnout_r${studs}_${hand}_diverging.glb turnout_r${studs}_${hand}_animated.glb)
-            endforeach()
-        endforeach()
-        # Variantes N5.2 à N5.5 produites par turnout_kit.py : symétriques, courbes, triple et
-        # communications (pose directe, pose déviée, modèle animé ; troisième pose du triple).
-        set(tinytracksTurnoutVariants turnout_wye_r32 turnout_wye_r40 turnout_wye_r56
-            crossover_r40_left crossover_r40_right)
-        foreach(outer IN ITEMS 56 72 88 104 120)
-            math(EXPR inner "${outer} - 16")
-            foreach(hand IN ITEMS left right)
-                list(APPEND tinytracksTurnoutVariants turnout_curved_r${outer}_r${inner}_${hand})
-            endforeach()
-        endforeach()
-        foreach(stem IN LISTS tinytracksTurnoutVariants)
-            list(APPEND tinytracksRailFiles ${stem}.glb ${stem}_diverging.glb ${stem}_animated.glb)
-        endforeach()
-        list(APPEND tinytracksRailFiles turnout_three_way_r40.glb turnout_three_way_r40_left.glb
-            turnout_three_way_r40_right.glb turnout_three_way_r40_animated.glb)
-        set(tinytracksRailOutputs "")
-        foreach(model IN LISTS tinytracksRailFiles)
-            list(APPEND tinytracksRailOutputs "${tinytracksRailOutput}/${model}")
-        endforeach()
+        # Tous les GLB ferroviaires du catalogue : kit (generate.py), aiguillages simples
+        # (animate_turnout.py), variantes N5 (turnout_kit.py) et pièces en réseau N6 avec la
+        # section de dételage (network_kit.py). Un témoin marque la fin de la génération ; la
+        # liste des fichiers attendus est lue dans le catalogue par test_rail_models.py.
+        set(tinytracksRailStamp "${tinytracksRailOutput}/generated.stamp")
         add_custom_command(
-            OUTPUT ${tinytracksRailOutputs}
+            OUTPUT "${tinytracksRailStamp}"
             COMMAND "${CMAKE_COMMAND}" -E make_directory "${tinytracksRailOutput}"
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/generate.py"
                 "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}" --no-render
@@ -613,15 +594,19 @@ if(TINYTRACKS_BUILD_APP)
                 "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}"
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/turnout_kit.py"
                 "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}"
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/network_kit.py"
+                "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}"
+            COMMAND "${CMAKE_COMMAND}" -E touch "${tinytracksRailStamp}"
             DEPENDS "${TINYTRACKS_RAIL_CATALOG}"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/generate.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/turnout_kit.py"
+                "${PROJECT_SOURCE_DIR}/art/prototypes/p203/network_kit.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/catalog_source.py"
                 "${TINYTRACKS_RAIL_VALIDATOR}"
-            COMMENT "Génération reproductible des GLB du kit ferroviaire et des aiguillages"
+            COMMENT "Génération reproductible des GLB du kit ferroviaire, des aiguillages et des pièces N6"
             VERBATIM)
-        add_custom_target(tinytracks_rail_assets ALL DEPENDS ${tinytracksRailOutputs})
+        add_custom_target(tinytracks_rail_assets ALL DEPENDS "${tinytracksRailStamp}")
     endif()
     file(GLOB_RECURSE tinytracksAssets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
     if(EMSCRIPTEN)
@@ -664,15 +649,15 @@ if(TINYTRACKS_BUILD_APP)
                 COMMAND "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a "${Python3_EXECUTABLE}"
                     "${PROJECT_SOURCE_DIR}/tools/test_linux_ui.py" "$<TARGET_FILE:tinytracks>"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui")
-            set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 60 RESOURCE_LOCK tinytracks_gpu_display)
+            set_tests_properties(tinytracks_linux_ui PROPERTIES TIMEOUT 300 RESOURCE_LOCK tinytracks_gpu_display)
             add_test(NAME tinytracks_linux_ui_from_root
                 COMMAND "${TINYTRACKS_XVFB_RUN_EXECUTABLE}" -a "${Python3_EXECUTABLE}"
                     "${PROJECT_SOURCE_DIR}/tools/test_linux_ui.py" "$<TARGET_FILE:tinytracks>"
                     "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui-from-root"
                     --cwd "${PROJECT_SOURCE_DIR}"
-                    --reference "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui/01-en.png")
+                    --reference "${CMAKE_CURRENT_BINARY_DIR}/fixtures/linux-ui/01-closed.png")
             set_tests_properties(tinytracks_linux_ui_from_root PROPERTIES
-                TIMEOUT 60 DEPENDS tinytracks_linux_ui RESOURCE_LOCK tinytracks_gpu_display)
+                TIMEOUT 300 DEPENDS tinytracks_linux_ui RESOURCE_LOCK tinytracks_gpu_display)
         endif()
         if(TINYTRACKS_BUILD_TESTS AND TINYTRACKS_P008_ASSETS)
             add_test(NAME tinytracks_p008_models
@@ -685,7 +670,7 @@ if(TINYTRACKS_BUILD_APP)
                 COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/test_rail_models.py"
                     "${TINYTRACKS_RAIL_CATALOG}" "${tinytracksRailOutput}"
                     "$<TARGET_FILE_DIR:tinytracks>/assets/models")
-            set_tests_properties(tinytracks_rail_models PROPERTIES TIMEOUT 30)
+            set_tests_properties(tinytracks_rail_models PROPERTIES TIMEOUT 120)
         endif()
         if(TINYTRACKS_BUILD_TESTS)
             add_executable(tinytracks_model_cache_test

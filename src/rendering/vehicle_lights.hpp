@@ -30,7 +30,7 @@ inline constexpr std::array<std::uint8_t, 3> kLampColor{255, 206, 130};
 /** @brief Ampoule à dessiner, et la lumière qu'elle projette éventuellement sur la scène. */
 struct NightLight {
     /** @brief Centre de l'ampoule, en unités du monde. */
-    core::Vec3 position;
+    core::Vec3 position{};
     /** @brief Couleur pleine de la lumière. */
     std::array<std::uint8_t, 3> color{};
     /** @brief Rayon de l'ampoule, en unités du monde. */
@@ -42,9 +42,9 @@ struct NightLight {
     /** @brief Vrai si l'ampoule éclaire la scène (phares, lanternes). */
     bool casts{};
     /** @brief Source de la lumière projetée (milieu d'une paire de phares). */
-    core::Vec3 castFrom;
+    core::Vec3 castFrom{};
     /** @brief Point visé par un projecteur ; égal à castFrom pour une lumière ponctuelle. */
-    core::Vec3 aim;
+    core::Vec3 aim{};
     /** @brief Portée de la lumière projetée, en unités. */
     float range{};
     /** @brief Cosinus du demi-angle du faisceau ; inférieur à -1 pour une lumière ponctuelle. */
@@ -75,23 +75,23 @@ struct BodyBox {
 /** @brief Caisse du train positionnée, pour placer ses feux. */
 struct VehicleBody {
     /** @brief Origine monde du modèle. */
-    core::Vec3 position;
+    core::Vec3 position{};
     /** @brief Cap en radians, horaire vu de dessus depuis -Z. */
     double yaw{};
     /** @brief Boîte locale de la caisse. */
-    BodyBox box;
+    BodyBox box{};
     /** @brief Vrai pour la locomotive. */
     bool locomotive{};
     /**
      * @brief Phare unique d'une locomotive, en coordonnées locales du modèle (X droite, Y haut,
      *        avant vers -Z) ; absent : paire de phares placée d'après la boîte (diesel).
      */
-    std::optional<core::Vec3> headlamp;
+    std::optional<core::Vec3> headlamp{};
     /**
      * @brief Porte du foyer d'une locomotive à vapeur, en coordonnées locales du modèle ; sa
      *        lueur orangée éclaire doucement la cabine la nuit (N2.4).
      */
-    std::optional<core::Vec3> firebox;
+    std::optional<core::Vec3> firebox{};
     /** @brief Éclat du foyer de 0 à 1, qui vacille (fireboxFlicker). */
     float fireLevel{1.0F};
     /**
@@ -105,7 +105,7 @@ struct VehicleBody {
      */
     bool derailed{};
     /** @brief Orientation complète d'une caisse déraillée ; ignorée sur la voie. */
-    core::Orientation tilt;
+    core::Orientation tilt{};
 };
 
 /** @brief Couleur de la lueur du foyer, orangé chaud. */

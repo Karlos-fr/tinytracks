@@ -162,7 +162,6 @@ public:
      */
     [[nodiscard]] unsigned int takeError() const noexcept;
 
-
 private:
     /** @brief Pointeurs typés des fonctions OpenGL, définis dans gl_extensions.cpp. */
     std::unique_ptr<GlFunctionTable> functions_;

@@ -594,6 +594,9 @@ def main():
         if family not in ('straight','curve','crossing'):
             continue
         geometry=piece['geometry']
+        # Pièces en réseau (croisements N6) et section de dételage : produites par network_kit.py.
+        if geometry.get('kind')=='network' or geometry.get('uncoupler'):
+            continue
         rise=ramp_rise(piece) if family=='straight' else 0.
         if family=='crossing':
             model,desc=crossing(piece['id'],geometry['length'])

@@ -190,7 +190,7 @@ void checkSites(const railway::RailCatalog &catalog) {
                 std::abs(rising[1].point.z + 4.0) < 1e-9,
             "ramp joints carried at their own height");
     // Empreinte : 1,55 en travers de la voie, 0,30 le long, tournée avec le cap.
-    railway::SupportSite east{{3.0, 1.0}, 40, 8, {}, {}};
+    railway::SupportSite east{{3.0, 1.0}, 40, 8, {}, {}, {}};
     const auto corners = railway::supportFootprint(east);
     double minX = 1e9;
     double maxX = -1e9;

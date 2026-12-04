@@ -35,18 +35,6 @@ std::vector<bool> activeBridges(const tinytracks::railway::RailCatalog &catalog,
     return active;
 }
 
-/**
- * @brief Indique si un support porte au moins un port de rail ponté actif.
- * @param site Support calculé sur la liste.
- * @param active État « pont actif » de chaque pièce de la liste.
- * @return Vrai si le support doit céder la place au pont.
- */
-bool carriesBridge(const tinytracks::railway::SupportSite &site, const std::vector<bool> &active) {
-    return std::ranges::any_of(site.portOwners, [&active](std::size_t owner) {
-        return owner < active.size() && active[owner];
-    });
-}
-
 } // namespace
 
 /** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */

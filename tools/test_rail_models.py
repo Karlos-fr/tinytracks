@@ -31,7 +31,8 @@ def inspect(path, animated):
         raise ValueError(f'{path}: ressource externe interdite')
     animations = model.get('animations', [])
     if animated:
-        if [clip.get('name') for clip in animations] != ['diverge', 'straight']:
+        # Deux clips (aller, retour) au moins ; les pièces à trois ou quatre positions en ont plus.
+        if len(animations) < 2:
             raise ValueError(f'{path}: clips attendus absents')
     elif animations:
         raise ValueError(f'{path}: animation inattendue sur une pose statique')
@@ -42,30 +43,35 @@ def inspect(path, animated):
 
 
 def verify(catalog_path, generated, distributed):
-    """Compare toutes les sorties du catalogue aux ressources distribuées.
+    """Compare chaque GLB ferroviaire du catalogue, régénéré, à la ressource distribuée.
     @param catalog_path Catalogue JSON partagé avec les générateurs et le jeu.
-    @param generated Dossier des sorties originales du build.
-    @param distributed Dossier des assets copiés auprès du binaire.
-    @return Aucun (None) en cas de conformité.
+    @param generated Dossier des sorties fraîches des générateurs de art/prototypes/p203.
+    @param distributed Dossier des assets copiés auprès du binaire (copie de assets/models).
+    @return Aucun (None) en cas de conformité ; lève ValueError au premier écart.
     """
     catalog = json.loads(catalog_path.read_text(encoding='utf-8'))
-    expected = []
-    static_count = 0
+    expected = {}
     for piece in catalog['pieces']:
-        expected.append((Path(piece['model']).name, False))
-        static_count += 1
-        if piece['family'] == 'turnout':
-            expected.append((Path(piece['diverging_model']).name, False))
-            expected.append((Path(piece['animated_model']).name, True))
-    if static_count != 6 or len(expected) != 10:
-        raise ValueError('Le petit catalogue doit produire six poses statiques et dix GLB')
-    for filename, animated in expected:
+        # Voies produites par generate.py, animate_turnout.py, turnout_kit.py et network_kit.py ;
+        # routes, décor et passage à niveau ont leurs propres générateurs, hors de ce contrôle.
+        if piece['family'] not in ('straight', 'curve', 'crossing', 'turnout'):
+            continue
+        for key in ('model', 'diverging_model', 'diverging_right_model', 'diverging_far_model'):
+            if piece.get(key):
+                expected[Path(piece[key]).name] = False
+        if piece.get('animated_model'):
+            expected[Path(piece['animated_model']).name] = True
+    differences = []
+    for filename, animated in sorted(expected.items()):
         source_hash = inspect(generated / filename, animated)
         copied_hash = inspect(distributed / filename, animated)
         if source_hash != copied_hash:
-            raise ValueError(f'{filename}: copie distribuée différente')
-        print(f'{filename}: sha256={source_hash}')
-    print('PASS: six références V4 et dix GLB générés puis distribués')
+            differences.append(filename)
+    if differences:
+        raise ValueError('GLB versionnés différents de la génération fraîche : ' +
+                         ', '.join(differences))
+    print(f'PASS: {len(expected)} GLB ferroviaires régénérés identiques octet pour octet aux '
+          'fichiers distribués')
 
 
 def main():
