@@ -581,6 +581,21 @@ if(TINYTRACKS_BUILD_APP)
                     turnout_r${studs}_${hand}_diverging.glb turnout_r${studs}_${hand}_animated.glb)
             endforeach()
         endforeach()
+        # Variantes N5.2 à N5.5 produites par turnout_kit.py : symétriques, courbes, triple et
+        # communications (pose directe, pose déviée, modèle animé ; troisième pose du triple).
+        set(tinytracksTurnoutVariants turnout_wye_r32 turnout_wye_r40 turnout_wye_r56
+            crossover_r40_left crossover_r40_right)
+        foreach(outer IN ITEMS 56 72 88 104 120)
+            math(EXPR inner "${outer} - 16")
+            foreach(hand IN ITEMS left right)
+                list(APPEND tinytracksTurnoutVariants turnout_curved_r${outer}_r${inner}_${hand})
+            endforeach()
+        endforeach()
+        foreach(stem IN LISTS tinytracksTurnoutVariants)
+            list(APPEND tinytracksRailFiles ${stem}.glb ${stem}_diverging.glb ${stem}_animated.glb)
+        endforeach()
+        list(APPEND tinytracksRailFiles turnout_three_way_r40.glb turnout_three_way_r40_left.glb
+            turnout_three_way_r40_right.glb turnout_three_way_r40_animated.glb)
         set(tinytracksRailOutputs "")
         foreach(model IN LISTS tinytracksRailFiles)
             list(APPEND tinytracksRailOutputs "${tinytracksRailOutput}/${model}")
@@ -592,9 +607,12 @@ if(TINYTRACKS_BUILD_APP)
                 "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}" --no-render
             COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
                 "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}"
+            COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/art/prototypes/p203/turnout_kit.py"
+                "${tinytracksRailOutput}" --catalog "${TINYTRACKS_RAIL_CATALOG}"
             DEPENDS "${TINYTRACKS_RAIL_CATALOG}"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/generate.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
+                "${PROJECT_SOURCE_DIR}/art/prototypes/p203/turnout_kit.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/catalog_source.py"
                 "${TINYTRACKS_RAIL_VALIDATOR}"
             COMMENT "Génération reproductible des GLB du kit ferroviaire et des aiguillages"

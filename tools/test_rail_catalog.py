@@ -31,7 +31,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 47
+    assert validate(data) == 63
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -153,10 +153,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 47
+    assert validate(sample) == 63
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 47
+    assert validate(descending) == 63
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -232,6 +232,16 @@ def main():
         lambda d: road(d, "rail.turnout_r120_right")["geometry"].update(kind="spiral"),
         lambda d: road(d, "rail.turnout_r32_right")["routes"][1].update(state="left"),
         lambda d: road(d, "rail.turnout_r32_right").update(diverging_right_model="assets/models/x.glb"),
+        # Variantes N5.2 à N5.5 : sens interdit au symétrique, état inconnu, troisième pose
+        # absente du triple, rayon intérieur hors entraxe, diagonale qui manque la voie parallèle.
+        lambda d: road(d, "rail.turnout_wye_r40")["geometry"].update(hand="left"),
+        lambda d: road(d, "rail.turnout_wye_r32")["routes"][0].update(state="left"),
+        lambda d: road(d, "rail.turnout_three_way_r40").pop("diverging_right_model"),
+        lambda d: road(d, "rail.turnout_three_way_r40").update(states=["straight", "diverging", "diverging_right"]),
+        lambda d: road(d, "rail.turnout_curved_r72_r56_left")["geometry"].update(inner_radius=8.0),
+        lambda d: road(d, "rail.turnout_curved_r88_r72_right")["geometry"].update(angle_steps=4),
+        lambda d: road(d, "rail.crossover_r40_right")["geometry"].update(spacing=2.5),
+        lambda d: road(d, "rail.crossover_r40_left")["ports"][2]["point"].__setitem__(0, 2.0),
     ]
     for index, mutate in enumerate(turnout_cases):
         sample = copy.deepcopy(data)
@@ -242,7 +252,7 @@ def main():
             continue
         raise AssertionError(f"Mutation d'aiguillage {index} acceptée à tort")
     cases.extend(turnout_cases)
-    print(f"Catalogue : 47 définitions valides dont les aiguillages simples R32 à R120, la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
+    print(f"Catalogue : 63 définitions valides dont les aiguillages simples R32 à R120 et leurs variantes (symétriques, courbes, triple, communications), la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

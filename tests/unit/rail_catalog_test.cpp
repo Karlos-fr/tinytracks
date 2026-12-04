@@ -1,8 +1,9 @@
 /**
  * @file rail_catalog_test.cpp
- * @brief Recette du chargement métier des définitions ferroviaires partagées.
+ * @brief Recette du chargement mÃ©tier des dÃ©finitions ferroviaires partagÃ©es.
  */
 #include "railway/rail_catalog.hpp"
+#include "railway/turnout_board.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -17,9 +18,9 @@
 namespace {
 
 /**
- * @brief Exige une propriété du catalogue.
- * @param condition Résultat du contrôle.
- * @param message Message en cas d'échec.
+ * @brief Exige une propriÃ©tÃ© du catalogue.
+ * @param condition RÃ©sultat du contrÃ´le.
+ * @param message Message en cas d'Ã©chec.
  * @return Aucun (void).
  */
 void require(bool condition, const char *message) {
@@ -29,7 +30,7 @@ void require(bool condition, const char *message) {
 }
 
 /**
- * @brief Vérifie que le parseur refuse une mutation invalide.
+ * @brief VÃ©rifie que le parseur refuse une mutation invalide.
  * @param document Copie du catalogue JSON.
  * @param message Diagnostic attendu en cas d'acceptation.
  * @return Aucun (void).
@@ -45,10 +46,10 @@ void mustReject(const nlohmann::json &document, const char *message) {
 } // namespace
 
 /**
- * @brief Charge le vrai catalogue et vérifie les erreurs de contrat sans GPU.
+ * @brief Charge le vrai catalogue et vÃ©rifie les erreurs de contrat sans GPU.
  * @param argc Nombre d'arguments.
  * @param argv Chemin du catalogue en premier argument.
- * @return Zéro si les tests réussissent.
+ * @return ZÃ©ro si les tests rÃ©ussissent.
  */
 int main(int argc, char **argv) {
     try {
@@ -57,8 +58,8 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 47, "expected forty-seven kit pieces");
-        // Aiguillages simples des autres rayons (N5.1) après les arbres : trois ports, deux états.
+        require(catalog.pieces.size() == 63, "expected sixty-three kit pieces");
+        // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {
             const auto &turnout = catalog.pieces[index];
             require(turnout.family == "turnout" && turnout.ports.size() == 3 &&
@@ -66,7 +67,19 @@ int main(int argc, char **argv) {
                         !turnout.divergingModelPath.empty(),
                     "simple turnout contract");
         }
-        // Arbres (N4) : sept essences puis la tuile « au hasard », décors sans port ni lumière.
+        // Variantes (N5.2 Ã  N5.5) : trois symÃ©triques, dix courbes, le triple puis deux communications.
+        for (std::size_t index = 47; index < 63; ++index) {
+            const auto &turnout = catalog.pieces[index];
+            const bool threeWay = turnout.id == "rail.turnout_three_way_r40";
+            const bool crossover = turnout.id.starts_with("rail.crossover_");
+            require(tinytracks::railway::isTurnout(turnout) &&
+                        turnout.states.size() == (threeWay ? 3U : 2U) &&
+                        turnout.ports.size() == (threeWay || crossover ? 4U : 3U) &&
+                        turnout.routes.size() == (threeWay || crossover ? 3U : 2U) &&
+                        turnout.divergingRightModelPath.empty() != threeWay,
+                    "turnout variant contract");
+        }
+        // Arbres (N4) : sept essences puis la tuile Â« au hasard Â», dÃ©cors sans port ni lumiÃ¨re.
         for (std::size_t index = 27; index < 35; ++index) {
             const auto &tree = catalog.pieces[index];
             require(tree.id.starts_with("decor.tree_") && tinytracks::railway::isDecor(tree) &&
@@ -74,14 +87,14 @@ int main(int argc, char **argv) {
                         tree.nightLights.empty() && tree.footprint.size() >= 3,
                     "tree decor contract");
         }
-        // Lampadaire (P8.B2) : décor sans guirlande, une lanterne allumée la nuit.
+        // Lampadaire (P8.B2) : dÃ©cor sans guirlande, une lanterne allumÃ©e la nuit.
         const auto &lamp = catalog.pieces[26];
         require(lamp.id == "decor.street_lamp" && tinytracks::railway::isDecor(lamp) &&
                     lamp.bulbs.empty() && lamp.nightLights.size() == 1 &&
                     lamp.nightLights[0][1] > 2.0,
                 "street lamp decor contract");
-        // Routes (P8.A2) : douze pièces en fin de catalogue, ports réservés aux routes, puis le
-        // passage à niveau.
+        // Routes (P8.A2) : douze piÃ¨ces en fin de catalogue, ports rÃ©servÃ©s aux routes, puis le
+        // passage Ã  niveau.
         require(tinytracks::railway::isLevelCrossing(catalog.pieces[25]), "level crossing last");
         for (std::size_t index = 13; index < 25; ++index) {
             const auto &road = catalog.pieces[index];
@@ -89,7 +102,7 @@ int main(int argc, char **argv) {
                         road.ports.front().geometry.gauge == tinytracks::railway::kRoadGauge,
                     "road contract");
         }
-        // Sapin de Noël (P8.A1) : décor sans port ni route, ampoules et boîtier de guirlande.
+        // Sapin de NoÃ«l (P8.A1) : dÃ©cor sans port ni route, ampoules et boÃ®tier de guirlande.
         const auto &tree = catalog.pieces[12];
         require(tree.id == "decor.xmas_tree" && tinytracks::railway::isDecor(tree) &&
                     tree.ports.empty() && tree.routes.empty() && tree.bulbs.size() == 40 &&
@@ -106,7 +119,7 @@ int main(int argc, char **argv) {
                         turnout.divergingModelPath.ends_with("_diverging.glb"),
                     "turnout asset separation");
         }
-        // Les deux aiguillages sont symétriques par rapport à la voie directe.
+        // Les deux aiguillages sont symÃ©triques par rapport Ã  la voie directe.
         const auto &left = catalog.pieces[2].ports[2].geometry;
         const auto &right = catalog.pieces[3].ports[2].geometry;
         require(left.point.x < 0 && left.point.x == -right.point.x &&
@@ -116,7 +129,7 @@ int main(int argc, char **argv) {
         require(crossing.family == "crossing" && crossing.ports.size() == 4 &&
                     crossing.routes.size() == 2 && crossing.mobileNodes.empty(),
                 "crossing contract");
-        // Rampe P6.D : droit de 2 unités dont la sortie est 4 plaques plus haut (10 %).
+        // Rampe P6.D : droit de 2 unitÃ©s dont la sortie est 4 plaques plus haut (10 %).
         const auto &ramp = catalog.pieces[5];
         require(ramp.id == "rail.ramp" && ramp.family == "straight" &&
                     ramp.modelPath == "assets/models/ramp.glb" && ramp.ports.size() == 2 &&
@@ -124,8 +137,8 @@ int main(int argc, char **argv) {
                     ramp.routes.size() == 1 && ramp.routes[0].risePlates == 4 &&
                     ramp.ports[1].geometry.point.z == catalog.pieces[0].ports[1].geometry.point.z,
                 "ramp contract");
-        // Courbe R56 (P6.H) : même angle que la R40, rayon 7 au lieu de 5, d'où une sortie
-        // homothétique de rapport 7/5 et la même tangente.
+        // Courbe R56 (P6.H) : mÃªme angle que la R40, rayon 7 au lieu de 5, d'oÃ¹ une sortie
+        // homothÃ©tique de rapport 7/5 et la mÃªme tangente.
         const auto &r40 = catalog.pieces[1];
         const auto &r56 = catalog.pieces[6];
         const auto ratioX = static_cast<double>(r56.ports[1].geometry.point.x) /

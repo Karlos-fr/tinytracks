@@ -11883,6 +11883,3821 @@
             ],
             "animated_model": "assets/models/turnout_r120_right_animated.glb",
             "diverging_model": "assets/models/turnout_r120_right_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_wye_r32",
+            "family": "turnout",
+            "name_key": "rail.turnout_wye_r32",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_wye_r32.glb",
+            "thumbnail": "assets/thumbnails/turnout_wye_r32.png",
+            "geometry": {
+                "kind": "wye",
+                "radius": 4.0,
+                "angle_steps": 1,
+                "lead": 0.3,
+                "tail": 2.9768378158521465,
+                "toe": 0.4,
+                "heel": 1.4,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "left",
+                    "point": [
+                        -0.6576111264714614,
+                        -4.0
+                    ],
+                    "heading": 31
+                },
+                {
+                    "id": "right",
+                    "point": [
+                        0.6576111264714614,
+                        -4.0
+                    ],
+                    "heading": 1
+                }
+            ],
+            "routes": [
+                {
+                    "id": "left",
+                    "from": "entry",
+                    "to": "left",
+                    "state": "straight"
+                },
+                {
+                    "id": "right",
+                    "from": "entry",
+                    "to": "right",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.0,
+                    -3.256881
+                ],
+                [
+                    -0.165268,
+                    -4.087737
+                ],
+                [
+                    -1.146053,
+                    -3.892647
+                ],
+                [
+                    -0.568528,
+                    -0.989232
+                ],
+                [
+                    -0.544636,
+                    -0.857088
+                ],
+                [
+                    -0.521032,
+                    -0.68288
+                ],
+                [
+                    -0.504187,
+                    -0.470845
+                ],
+                [
+                    -0.500249,
+                    -0.339048
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.500249,
+                    -0.339048
+                ],
+                [
+                    0.504187,
+                    -0.470845
+                ],
+                [
+                    0.521032,
+                    -0.68288
+                ],
+                [
+                    0.544636,
+                    -0.857088
+                ],
+                [
+                    0.568528,
+                    -0.989232
+                ],
+                [
+                    1.146053,
+                    -3.892647
+                ],
+                [
+                    0.165268,
+                    -4.087737
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_wye_r32_animated.glb",
+            "diverging_model": "assets/models/turnout_wye_r32_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_wye_r40",
+            "family": "turnout",
+            "name_key": "rail.turnout_wye_r40",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_wye_r40.glb",
+            "thumbnail": "assets/thumbnails/turnout_wye_r40.png",
+            "geometry": {
+                "kind": "wye",
+                "radius": 5.0,
+                "angle_steps": 1,
+                "lead": 0.3,
+                "tail": 2.7779254484724882,
+                "toe": 0.4,
+                "heel": 1.4,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "left",
+                    "point": [
+                        -0.638019968263143,
+                        -4.0
+                    ],
+                    "heading": 31
+                },
+                {
+                    "id": "right",
+                    "point": [
+                        0.638019968263143,
+                        -4.0
+                    ],
+                    "heading": 1
+                }
+            ],
+            "routes": [
+                {
+                    "id": "left",
+                    "from": "entry",
+                    "to": "left",
+                    "state": "straight"
+                },
+                {
+                    "id": "right",
+                    "from": "entry",
+                    "to": "right",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.0,
+                    -3.355372
+                ],
+                [
+                    -0.145676,
+                    -4.087737
+                ],
+                [
+                    -1.126462,
+                    -3.892647
+                ],
+                [
+                    -0.586835,
+                    -1.179758
+                ],
+                [
+                    -0.556045,
+                    -1.007851
+                ],
+                [
+                    -0.526078,
+                    -0.783645
+                ],
+                [
+                    -0.50787,
+                    -0.565847
+                ],
+                [
+                    -0.500271,
+                    -0.347421
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.500271,
+                    -0.347421
+                ],
+                [
+                    0.50787,
+                    -0.565847
+                ],
+                [
+                    0.526078,
+                    -0.783645
+                ],
+                [
+                    0.556045,
+                    -1.007851
+                ],
+                [
+                    0.586835,
+                    -1.179758
+                ],
+                [
+                    1.126462,
+                    -3.892647
+                ],
+                [
+                    0.145676,
+                    -4.087737
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_wye_r40_animated.glb",
+            "diverging_model": "assets/models/turnout_wye_r40_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_wye_r56",
+            "family": "turnout",
+            "name_key": "rail.turnout_wye_r56",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_wye_r56.glb",
+            "thumbnail": "assets/thumbnails/turnout_wye_r56.png",
+            "geometry": {
+                "kind": "wye",
+                "radius": 7.0,
+                "angle_steps": 1,
+                "lead": 0.3,
+                "tail": 2.3801007137131722,
+                "toe": 0.4,
+                "heel": 1.4,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "left",
+                    "point": [
+                        -0.5988376518465064,
+                        -4.0
+                    ],
+                    "heading": 31
+                },
+                {
+                    "id": "right",
+                    "point": [
+                        0.5988376518465064,
+                        -4.0
+                    ],
+                    "heading": 1
+                }
+            ],
+            "routes": [
+                {
+                    "id": "left",
+                    "from": "entry",
+                    "to": "left",
+                    "state": "straight"
+                },
+                {
+                    "id": "right",
+                    "from": "entry",
+                    "to": "right",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.000236,
+                    -3.553539
+                ],
+                [
+                    -0.106494,
+                    -4.087737
+                ],
+                [
+                    -1.087279,
+                    -3.892647
+                ],
+                [
+                    -0.625033,
+                    -1.568773
+                ],
+                [
+                    -0.570415,
+                    -1.25414
+                ],
+                [
+                    -0.535293,
+                    -0.976221
+                ],
+                [
+                    -0.510385,
+                    -0.667076
+                ],
+                [
+                    -0.500718,
+                    -0.395449
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.500718,
+                    -0.395449
+                ],
+                [
+                    0.510385,
+                    -0.667076
+                ],
+                [
+                    0.535293,
+                    -0.976221
+                ],
+                [
+                    0.570415,
+                    -1.25414
+                ],
+                [
+                    0.625033,
+                    -1.568773
+                ],
+                [
+                    1.087279,
+                    -3.892647
+                ],
+                [
+                    0.106494,
+                    -4.087737
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_wye_r56_animated.glb",
+            "diverging_model": "assets/models/turnout_wye_r56_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r56_r40_left",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r56_r40_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r56_r40_left.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r56_r40_left.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "left",
+                "radius": 7.0,
+                "inner_radius": 5.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 1.6,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        -7.0,
+                        -7.0
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -7.0,
+                        -5.0
+                    ],
+                    "heading": 24
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.499961,
+                    -0.011785
+                ],
+                [
+                    0.459916,
+                    -0.773942
+                ],
+                [
+                    0.348706,
+                    -1.498691
+                ],
+                [
+                    0.166924,
+                    -2.2102
+                ],
+                [
+                    -0.073519,
+                    -2.876386
+                ],
+                [
+                    -0.386962,
+                    -3.537983
+                ],
+                [
+                    -0.765404,
+                    -4.168831
+                ],
+                [
+                    -1.203809,
+                    -4.759583
+                ],
+                [
+                    -1.697964,
+                    -5.304561
+                ],
+                [
+                    -2.240417,
+                    -5.796191
+                ],
+                [
+                    -2.831169,
+                    -6.234596
+                ],
+                [
+                    -3.462017,
+                    -6.613038
+                ],
+                [
+                    -4.123614,
+                    -6.926481
+                ],
+                [
+                    -4.816043,
+                    -7.174936
+                ],
+                [
+                    -5.529475,
+                    -7.354383
+                ],
+                [
+                    -6.257054,
+                    -7.463097
+                ],
+                [
+                    -6.988215,
+                    -7.499961
+                ],
+                [
+                    -6.991785,
+                    -6.499967
+                ],
+                [
+                    -6.45638,
+                    -6.477191
+                ],
+                [
+                    -5.900495,
+                    -6.406302
+                ],
+                [
+                    -5.377307,
+                    -6.294152
+                ],
+                [
+                    -4.865408,
+                    -6.139481
+                ],
+                [
+                    -4.367678,
+                    -5.943091
+                ],
+                [
+                    -3.888046,
+                    -5.706623
+                ],
+                [
+                    -3.429241,
+                    -5.431308
+                ],
+                [
+                    -2.999915,
+                    -5.123377
+                ],
+                [
+                    -3.372101,
+                    -5.253522
+                ],
+                [
+                    -3.737681,
+                    -5.35313
+                ],
+                [
+                    -4.109252,
+                    -5.427333
+                ],
+                [
+                    -4.485048,
+                    -5.475779
+                ],
+                [
+                    -4.946802,
+                    -5.499733
+                ],
+                [
+                    -6.99,
+                    -5.5
+                ],
+                [
+                    -6.99,
+                    -4.5
+                ],
+                [
+                    -4.910263,
+                    -4.499098
+                ],
+                [
+                    -4.337384,
+                    -4.450916
+                ],
+                [
+                    -3.903586,
+                    -4.364339
+                ],
+                [
+                    -3.501247,
+                    -4.243044
+                ],
+                [
+                    -3.091886,
+                    -4.075409
+                ],
+                [
+                    -2.700972,
+                    -3.868372
+                ],
+                [
+                    -2.226548,
+                    -3.543668
+                ],
+                [
+                    -2.005871,
+                    -3.359284
+                ],
+                [
+                    -1.781889,
+                    -3.145385
+                ],
+                [
+                    -1.407107,
+                    -2.709437
+                ],
+                [
+                    -1.091007,
+                    -2.229236
+                ],
+                [
+                    -0.946939,
+                    -1.955073
+                ],
+                [
+                    -0.830342,
+                    -1.692203
+                ],
+                [
+                    -0.6486,
+                    -1.146785
+                ],
+                [
+                    -0.537897,
+                    -0.582642
+                ],
+                [
+                    -0.500044,
+                    -0.007514
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r56_r40_left_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r56_r40_left_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r56_r40_right",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r56_r40_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r56_r40_right.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r56_r40_right.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "right",
+                "radius": 7.0,
+                "inner_radius": 5.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 1.6,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        7.0,
+                        -7.0
+                    ],
+                    "heading": 8
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        7.0,
+                        -5.0
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    2.999915,
+                    -5.123377
+                ],
+                [
+                    3.450687,
+                    -5.445379
+                ],
+                [
+                    3.910325,
+                    -5.718686
+                ],
+                [
+                    4.391147,
+                    -5.95345
+                ],
+                [
+                    4.88936,
+                    -6.147738
+                ],
+                [
+                    5.402159,
+                    -6.300516
+                ],
+                [
+                    5.925475,
+                    -6.410534
+                ],
+                [
+                    6.45638,
+                    -6.477191
+                ],
+                [
+                    6.991785,
+                    -6.499967
+                ],
+                [
+                    6.988215,
+                    -7.499961
+                ],
+                [
+                    6.257054,
+                    -7.463097
+                ],
+                [
+                    5.529475,
+                    -7.354383
+                ],
+                [
+                    4.816043,
+                    -7.174936
+                ],
+                [
+                    4.123614,
+                    -6.926481
+                ],
+                [
+                    3.462017,
+                    -6.613038
+                ],
+                [
+                    2.831169,
+                    -6.234596
+                ],
+                [
+                    2.240417,
+                    -5.796191
+                ],
+                [
+                    1.697964,
+                    -5.304561
+                ],
+                [
+                    1.203809,
+                    -4.759583
+                ],
+                [
+                    0.765404,
+                    -4.168831
+                ],
+                [
+                    0.386962,
+                    -3.537983
+                ],
+                [
+                    0.073519,
+                    -2.876386
+                ],
+                [
+                    -0.174936,
+                    -2.183957
+                ],
+                [
+                    -0.354383,
+                    -1.470525
+                ],
+                [
+                    -0.463097,
+                    -0.742946
+                ],
+                [
+                    -0.499961,
+                    -0.011785
+                ],
+                [
+                    0.500044,
+                    -0.007514
+                ],
+                [
+                    0.537897,
+                    -0.582642
+                ],
+                [
+                    0.6486,
+                    -1.146785
+                ],
+                [
+                    0.830342,
+                    -1.692203
+                ],
+                [
+                    0.946939,
+                    -1.955073
+                ],
+                [
+                    1.091007,
+                    -2.229236
+                ],
+                [
+                    1.407107,
+                    -2.709437
+                ],
+                [
+                    1.781889,
+                    -3.145385
+                ],
+                [
+                    2.005871,
+                    -3.359284
+                ],
+                [
+                    2.226548,
+                    -3.543668
+                ],
+                [
+                    2.700972,
+                    -3.868372
+                ],
+                [
+                    3.091886,
+                    -4.075409
+                ],
+                [
+                    3.501247,
+                    -4.243044
+                ],
+                [
+                    3.903586,
+                    -4.364339
+                ],
+                [
+                    4.337384,
+                    -4.450916
+                ],
+                [
+                    4.910263,
+                    -4.499098
+                ],
+                [
+                    6.99,
+                    -4.5
+                ],
+                [
+                    6.99,
+                    -5.5
+                ],
+                [
+                    4.946802,
+                    -5.499733
+                ],
+                [
+                    4.510226,
+                    -5.478129
+                ],
+                [
+                    4.134964,
+                    -5.431514
+                ],
+                [
+                    3.766465,
+                    -5.359842
+                ],
+                [
+                    3.374957,
+                    -5.254406
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r56_r40_right_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r56_r40_right_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r72_r56_left",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r72_r56_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r72_r56_left.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r72_r56_left.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "left",
+                "radius": 9.0,
+                "inner_radius": 7.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 2.0,
+                "frog_half": 0.351
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        -9.0,
+                        -9.0
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -9.0,
+                        -7.0
+                    ],
+                    "heading": 24
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.49997,
+                    -0.011388
+                ],
+                [
+                    0.449626,
+                    -0.976686
+                ],
+                [
+                    0.308369,
+                    -1.898364
+                ],
+                [
+                    0.078416,
+                    -2.798588
+                ],
+                [
+                    -0.239252,
+                    -3.674049
+                ],
+                [
+                    -0.641646,
+                    -4.515247
+                ],
+                [
+                    -1.122692,
+                    -5.310153
+                ],
+                [
+                    -1.680474,
+                    -6.055896
+                ],
+                [
+                    -2.30808,
+                    -6.742978
+                ],
+                [
+                    -3.000301,
+                    -7.365683
+                ],
+                [
+                    -3.720887,
+                    -7.898136
+                ],
+                [
+                    -4.51896,
+                    -8.37673
+                ],
+                [
+                    -5.360536,
+                    -8.77519
+                ],
+                [
+                    -6.23516,
+                    -9.088743
+                ],
+                [
+                    -7.139652,
+                    -9.316031
+                ],
+                [
+                    -8.060649,
+                    -9.453427
+                ],
+                [
+                    -8.988612,
+                    -9.49997
+                ],
+                [
+                    -8.991388,
+                    -8.499974
+                ],
+                [
+                    -8.324432,
+                    -8.473079
+                ],
+                [
+                    -7.662805,
+                    -8.394124
+                ],
+                [
+                    -7.009396,
+                    -8.26359
+                ],
+                [
+                    -6.368192,
+                    -8.082271
+                ],
+                [
+                    -5.742948,
+                    -7.851197
+                ],
+                [
+                    -5.137732,
+                    -7.571843
+                ],
+                [
+                    -4.556278,
+                    -7.245901
+                ],
+                [
+                    -3.999934,
+                    -6.873779
+                ],
+                [
+                    -4.490536,
+                    -7.067684
+                ],
+                [
+                    -5.019307,
+                    -7.233685
+                ],
+                [
+                    -5.559624,
+                    -7.36038
+                ],
+                [
+                    -6.075266,
+                    -7.442735
+                ],
+                [
+                    -6.840008,
+                    -7.498287
+                ],
+                [
+                    -8.99,
+                    -7.5
+                ],
+                [
+                    -8.99,
+                    -6.5
+                ],
+                [
+                    -6.769527,
+                    -6.495904
+                ],
+                [
+                    -6.258993,
+                    -6.457621
+                ],
+                [
+                    -5.753058,
+                    -6.379265
+                ],
+                [
+                    -5.110077,
+                    -6.219138
+                ],
+                [
+                    -4.515017,
+                    -6.006222
+                ],
+                [
+                    -3.916449,
+                    -5.722001
+                ],
+                [
+                    -3.350267,
+                    -5.378556
+                ],
+                [
+                    -3.033077,
+                    -5.149112
+                ],
+                [
+                    -2.707537,
+                    -4.881052
+                ],
+                [
+                    -2.152049,
+                    -4.329796
+                ],
+                [
+                    -1.666841,
+                    -3.715777
+                ],
+                [
+                    -1.258939,
+                    -3.047899
+                ],
+                [
+                    -1.085677,
+                    -2.696399
+                ],
+                [
+                    -0.923291,
+                    -2.307217
+                ],
+                [
+                    -0.690036,
+                    -1.560196
+                ],
+                [
+                    -0.548269,
+                    -0.790552
+                ],
+                [
+                    -0.500033,
+                    -0.008215
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r72_r56_left_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r72_r56_left_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r72_r56_right",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r72_r56_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r72_r56_right.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r72_r56_right.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "right",
+                "radius": 9.0,
+                "inner_radius": 7.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 2.0,
+                "frog_half": 0.351
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        9.0,
+                        -9.0
+                    ],
+                    "heading": 8
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        9.0,
+                        -7.0
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    4.002155,
+                    -6.875398
+                ],
+                [
+                    4.556278,
+                    -7.245901
+                ],
+                [
+                    5.137732,
+                    -7.571843
+                ],
+                [
+                    5.742948,
+                    -7.851197
+                ],
+                [
+                    6.368192,
+                    -8.082271
+                ],
+                [
+                    7.009396,
+                    -8.26359
+                ],
+                [
+                    7.662805,
+                    -8.394124
+                ],
+                [
+                    8.324432,
+                    -8.473079
+                ],
+                [
+                    8.991388,
+                    -8.499974
+                ],
+                [
+                    8.988612,
+                    -9.49997
+                ],
+                [
+                    8.060649,
+                    -9.453427
+                ],
+                [
+                    7.139652,
+                    -9.316031
+                ],
+                [
+                    6.23516,
+                    -9.088743
+                ],
+                [
+                    5.360536,
+                    -8.77519
+                ],
+                [
+                    4.51896,
+                    -8.37673
+                ],
+                [
+                    3.719151,
+                    -7.896976
+                ],
+                [
+                    2.97298,
+                    -7.343341
+                ],
+                [
+                    2.283084,
+                    -6.718063
+                ],
+                [
+                    1.656659,
+                    -6.02702
+                ],
+                [
+                    1.103024,
+                    -5.280849
+                ],
+                [
+                    0.62327,
+                    -4.48104
+                ],
+                [
+                    0.22481,
+                    -3.639464
+                ],
+                [
+                    -0.088743,
+                    -2.76484
+                ],
+                [
+                    -0.316031,
+                    -1.860348
+                ],
+                [
+                    -0.453427,
+                    -0.939351
+                ],
+                [
+                    -0.49997,
+                    -0.011388
+                ],
+                [
+                    0.500033,
+                    -0.008215
+                ],
+                [
+                    0.541209,
+                    -0.730478
+                ],
+                [
+                    0.668959,
+                    -1.472368
+                ],
+                [
+                    0.871479,
+                    -2.165793
+                ],
+                [
+                    1.149832,
+                    -2.832879
+                ],
+                [
+                    1.500223,
+                    -3.464388
+                ],
+                [
+                    1.93765,
+                    -4.077069
+                ],
+                [
+                    2.42144,
+                    -4.613697
+                ],
+                [
+                    2.961917,
+                    -5.093488
+                ],
+                [
+                    3.551909,
+                    -5.510005
+                ],
+                [
+                    4.185194,
+                    -5.858873
+                ],
+                [
+                    4.852531,
+                    -6.134986
+                ],
+                [
+                    5.517322,
+                    -6.328605
+                ],
+                [
+                    6.079838,
+                    -6.434521
+                ],
+                [
+                    6.679287,
+                    -6.492067
+                ],
+                [
+                    8.99,
+                    -6.5
+                ],
+                [
+                    8.99,
+                    -7.5
+                ],
+                [
+                    6.840008,
+                    -7.498287
+                ],
+                [
+                    6.075266,
+                    -7.442735
+                ],
+                [
+                    5.559624,
+                    -7.36038
+                ],
+                [
+                    5.019307,
+                    -7.233685
+                ],
+                [
+                    4.521127,
+                    -7.078475
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r72_r56_right_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r72_r56_right_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r88_r72_left",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r88_r72_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r88_r72_left.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r88_r72_left.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "left",
+                "radius": 11.0,
+                "inner_radius": 9.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 2.5,
+                "frog_half": 0.44
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        -11.0,
+                        -11.0
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -11.0,
+                        -9.0
+                    ],
+                    "heading": 24
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.499976,
+                    -0.011304
+                ],
+                [
+                    0.439245,
+                    -1.180283
+                ],
+                [
+                    0.268385,
+                    -2.296296
+                ],
+                [
+                    -0.010058,
+                    -3.386864
+                ],
+                [
+                    -0.394402,
+                    -4.446416
+                ],
+                [
+                    -0.880588,
+                    -5.46327
+                ],
+                [
+                    -1.440159,
+                    -6.392104
+                ],
+                [
+                    -2.111815,
+                    -7.297227
+                ],
+                [
+                    -2.869075,
+                    -8.13253
+                ],
+                [
+                    -3.704252,
+                    -8.889399
+                ],
+                [
+                    -4.609486,
+                    -9.560904
+                ],
+                [
+                    -5.57474,
+                    -10.139829
+                ],
+                [
+                    -6.595173,
+                    -10.62294
+                ],
+                [
+                    -7.654389,
+                    -11.002584
+                ],
+                [
+                    -8.747874,
+                    -11.277291
+                ],
+                [
+                    -9.864546,
+                    -11.443789
+                ],
+                [
+                    -10.988696,
+                    -11.499976
+                ],
+                [
+                    -10.991304,
+                    -10.499979
+                ],
+                [
+                    -10.208721,
+                    -10.470114
+                ],
+                [
+                    -9.431264,
+                    -10.382147
+                ],
+                [
+                    -8.622425,
+                    -10.227248
+                ],
+                [
+                    -7.867671,
+                    -10.021877
+                ],
+                [
+                    -7.091815,
+                    -9.745565
+                ],
+                [
+                    -6.377027,
+                    -9.427487
+                ],
+                [
+                    -5.688034,
+                    -9.05719
+                ],
+                [
+                    -4.999944,
+                    -8.616774
+                ],
+                [
+                    -5.644173,
+                    -8.887539
+                ],
+                [
+                    -6.28912,
+                    -9.10499
+                ],
+                [
+                    -6.947926,
+                    -9.275696
+                ],
+                [
+                    -7.616994,
+                    -9.398762
+                ],
+                [
+                    -8.167844,
+                    -9.463462
+                ],
+                [
+                    -8.717898,
+                    -9.495779
+                ],
+                [
+                    -10.99,
+                    -9.5
+                ],
+                [
+                    -10.99,
+                    -8.5
+                ],
+                [
+                    -8.444551,
+                    -8.481808
+                ],
+                [
+                    -7.650706,
+                    -8.392194
+                ],
+                [
+                    -6.83184,
+                    -8.218788
+                ],
+                [
+                    -5.963136,
+                    -7.938961
+                ],
+                [
+                    -5.12893,
+                    -7.567327
+                ],
+                [
+                    -4.33992,
+                    -7.10866
+                ],
+                [
+                    -3.604498,
+                    -6.567977
+                ],
+                [
+                    -2.904548,
+                    -5.924128
+                ],
+                [
+                    -2.304422,
+                    -5.236281
+                ],
+                [
+                    -1.781607,
+                    -4.48825
+                ],
+                [
+                    -1.325403,
+                    -3.653822
+                ],
+                [
+                    -0.965273,
+                    -2.773608
+                ],
+                [
+                    -0.705766,
+                    -1.858813
+                ],
+                [
+                    -0.550068,
+                    -0.920897
+                ],
+                [
+                    -0.500026,
+                    -0.008589
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r88_r72_left_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r88_r72_left_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r88_r72_right",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r88_r72_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r88_r72_right.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r88_r72_right.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "right",
+                "radius": 11.0,
+                "inner_radius": 9.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 2.5,
+                "frog_half": 0.44
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        11.0,
+                        -11.0
+                    ],
+                    "heading": 8
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        11.0,
+                        -9.0
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    4.999944,
+                    -8.616774
+                ],
+                [
+                    5.688034,
+                    -9.05719
+                ],
+                [
+                    6.377027,
+                    -9.427487
+                ],
+                [
+                    7.091815,
+                    -9.745565
+                ],
+                [
+                    7.867671,
+                    -10.021877
+                ],
+                [
+                    8.622425,
+                    -10.227248
+                ],
+                [
+                    9.431264,
+                    -10.382147
+                ],
+                [
+                    10.208721,
+                    -10.470114
+                ],
+                [
+                    10.991304,
+                    -10.499979
+                ],
+                [
+                    10.988696,
+                    -11.499976
+                ],
+                [
+                    9.864546,
+                    -11.443789
+                ],
+                [
+                    8.747874,
+                    -11.277291
+                ],
+                [
+                    7.654389,
+                    -11.002584
+                ],
+                [
+                    6.595173,
+                    -10.62294
+                ],
+                [
+                    5.57474,
+                    -10.139829
+                ],
+                [
+                    4.609486,
+                    -9.560904
+                ],
+                [
+                    3.704252,
+                    -8.889399
+                ],
+                [
+                    2.869075,
+                    -8.13253
+                ],
+                [
+                    2.111815,
+                    -7.297227
+                ],
+                [
+                    1.439096,
+                    -6.390514
+                ],
+                [
+                    0.860171,
+                    -5.42526
+                ],
+                [
+                    0.377793,
+                    -4.406594
+                ],
+                [
+                    -0.002584,
+                    -3.345611
+                ],
+                [
+                    -0.277291,
+                    -2.252126
+                ],
+                [
+                    -0.443789,
+                    -1.135454
+                ],
+                [
+                    -0.499976,
+                    -0.011304
+                ],
+                [
+                    0.500026,
+                    -0.008589
+                ],
+                [
+                    0.550068,
+                    -0.920897
+                ],
+                [
+                    0.705766,
+                    -1.858813
+                ],
+                [
+                    0.965273,
+                    -2.773608
+                ],
+                [
+                    1.325403,
+                    -3.653822
+                ],
+                [
+                    1.781607,
+                    -4.48825
+                ],
+                [
+                    2.304422,
+                    -5.236281
+                ],
+                [
+                    2.904548,
+                    -5.924128
+                ],
+                [
+                    3.604498,
+                    -6.567977
+                ],
+                [
+                    4.33992,
+                    -7.10866
+                ],
+                [
+                    5.12893,
+                    -7.567327
+                ],
+                [
+                    5.963136,
+                    -7.938961
+                ],
+                [
+                    6.83184,
+                    -8.218788
+                ],
+                [
+                    7.650706,
+                    -8.392194
+                ],
+                [
+                    8.444551,
+                    -8.481808
+                ],
+                [
+                    10.99,
+                    -8.5
+                ],
+                [
+                    10.99,
+                    -9.5
+                ],
+                [
+                    8.717898,
+                    -9.495779
+                ],
+                [
+                    8.167844,
+                    -9.463462
+                ],
+                [
+                    7.619081,
+                    -9.399068
+                ],
+                [
+                    6.949986,
+                    -9.276151
+                ],
+                [
+                    6.33005,
+                    -9.11706
+                ],
+                [
+                    5.646704,
+                    -8.888493
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r88_r72_right_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r88_r72_right_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r104_r88_left",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r104_r88_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r104_r88_left.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r104_r88_left.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "left",
+                "radius": 13.0,
+                "inner_radius": 11.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 3.0,
+                "frog_half": 0.529
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        -13.0,
+                        -13.0
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -13.0,
+                        -11.0
+                    ],
+                    "heading": 24
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.499979,
+                    -0.011377
+                ],
+                [
+                    0.428652,
+                    -1.38593
+                ],
+                [
+                    0.228789,
+                    -2.692319
+                ],
+                [
+                    -0.09841,
+                    -3.974744
+                ],
+                [
+                    -0.549641,
+                    -5.218998
+                ],
+                [
+                    -1.120505,
+                    -6.413061
+                ],
+                [
+                    -1.805596,
+                    -7.545505
+                ],
+                [
+                    -2.59823,
+                    -8.605412
+                ],
+                [
+                    -3.490903,
+                    -9.582609
+                ],
+                [
+                    -4.474948,
+                    -10.467728
+                ],
+                [
+                    -5.540925,
+                    -11.25218
+                ],
+                [
+                    -6.633593,
+                    -11.904561
+                ],
+                [
+                    -7.829886,
+                    -12.470738
+                ],
+                [
+                    -9.075901,
+                    -12.917083
+                ],
+                [
+                    -10.359599,
+                    -13.23925
+                ],
+                [
+                    -11.666762,
+                    -13.433985
+                ],
+                [
+                    -12.988623,
+                    -13.499979
+                ],
+                [
+                    -12.991377,
+                    -12.499983
+                ],
+                [
+                    -12.059525,
+                    -12.464546
+                ],
+                [
+                    -11.133909,
+                    -12.359921
+                ],
+                [
+                    -10.218631,
+                    -12.186606
+                ],
+                [
+                    -9.31879,
+                    -11.945641
+                ],
+                [
+                    -8.439435,
+                    -11.638332
+                ],
+                [
+                    -7.58537,
+                    -11.266375
+                ],
+                [
+                    -6.761403,
+                    -10.831886
+                ],
+                [
+                    -6.000225,
+                    -10.356255
+                ],
+                [
+                    -6.742425,
+                    -10.682808
+                ],
+                [
+                    -7.546312,
+                    -10.969122
+                ],
+                [
+                    -8.324417,
+                    -11.184397
+                ],
+                [
+                    -9.161147,
+                    -11.352004
+                ],
+                [
+                    -9.859746,
+                    -11.443316
+                ],
+                [
+                    -10.562712,
+                    -11.491656
+                ],
+                [
+                    -12.99,
+                    -11.5
+                ],
+                [
+                    -12.99,
+                    -10.5
+                ],
+                [
+                    -10.877386,
+                    -10.499255
+                ],
+                [
+                    -10.142999,
+                    -10.464966
+                ],
+                [
+                    -9.140792,
+                    -10.334066
+                ],
+                [
+                    -8.155855,
+                    -10.107435
+                ],
+                [
+                    -7.111732,
+                    -9.7535
+                ],
+                [
+                    -6.069848,
+                    -9.270547
+                ],
+                [
+                    -5.12497,
+                    -8.702507
+                ],
+                [
+                    -4.209739,
+                    -8.008878
+                ],
+                [
+                    -3.375694,
+                    -7.219413
+                ],
+                [
+                    -2.63288,
+                    -6.343583
+                ],
+                [
+                    -1.990174,
+                    -5.391902
+                ],
+                [
+                    -1.474485,
+                    -4.417465
+                ],
+                [
+                    -1.049045,
+                    -3.350803
+                ],
+                [
+                    -0.742633,
+                    -2.244062
+                ],
+                [
+                    -0.558914,
+                    -1.110477
+                ],
+                [
+                    -0.50002,
+                    -0.008478
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r104_r88_left_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r104_r88_left_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r104_r88_right",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r104_r88_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r104_r88_right.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r104_r88_right.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "right",
+                "radius": 13.0,
+                "inner_radius": 11.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 3.0,
+                "frog_half": 0.529
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        13.0,
+                        -13.0
+                    ],
+                    "heading": 8
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        13.0,
+                        -11.0
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    6.012673,
+                    -10.364683
+                ],
+                [
+                    6.803946,
+                    -10.856279
+                ],
+                [
+                    7.629612,
+                    -11.287531
+                ],
+                [
+                    8.485129,
+                    -11.656136
+                ],
+                [
+                    9.365684,
+                    -11.95999
+                ],
+                [
+                    10.266463,
+                    -12.197425
+                ],
+                [
+                    11.182393,
+                    -12.367145
+                ],
+                [
+                    12.108433,
+                    -12.46814
+                ],
+                [
+                    12.991377,
+                    -12.499983
+                ],
+                [
+                    12.988623,
+                    -13.499979
+                ],
+                [
+                    11.666762,
+                    -13.433985
+                ],
+                [
+                    10.359599,
+                    -13.23925
+                ],
+                [
+                    9.075901,
+                    -12.917083
+                ],
+                [
+                    7.829886,
+                    -12.470738
+                ],
+                [
+                    6.633593,
+                    -11.904561
+                ],
+                [
+                    5.498469,
+                    -11.22392
+                ],
+                [
+                    4.435462,
+                    -10.435448
+                ],
+                [
+                    3.454769,
+                    -9.546617
+                ],
+                [
+                    2.565796,
+                    -8.566053
+                ],
+                [
+                    1.77717,
+                    -7.503161
+                ],
+                [
+                    1.096363,
+                    -6.368136
+                ],
+                [
+                    0.530013,
+                    -5.171925
+                ],
+                [
+                    0.083487,
+                    -3.925975
+                ],
+                [
+                    -0.238866,
+                    -2.642324
+                ],
+                [
+                    -0.433985,
+                    -1.333238
+                ],
+                [
+                    -0.499979,
+                    -0.011377
+                ],
+                [
+                    0.50002,
+                    -0.008478
+                ],
+                [
+                    0.558914,
+                    -1.110477
+                ],
+                [
+                    0.742633,
+                    -2.244062
+                ],
+                [
+                    1.049045,
+                    -3.350803
+                ],
+                [
+                    1.474485,
+                    -4.417465
+                ],
+                [
+                    1.990174,
+                    -5.391902
+                ],
+                [
+                    2.63288,
+                    -6.343583
+                ],
+                [
+                    3.375694,
+                    -7.219413
+                ],
+                [
+                    4.209739,
+                    -8.008878
+                ],
+                [
+                    5.12497,
+                    -8.702507
+                ],
+                [
+                    6.069848,
+                    -9.270547
+                ],
+                [
+                    7.111732,
+                    -9.7535
+                ],
+                [
+                    8.155855,
+                    -10.107435
+                ],
+                [
+                    9.140792,
+                    -10.334066
+                ],
+                [
+                    10.142999,
+                    -10.464966
+                ],
+                [
+                    10.877386,
+                    -10.499255
+                ],
+                [
+                    12.99,
+                    -10.5
+                ],
+                [
+                    12.99,
+                    -11.5
+                ],
+                [
+                    10.562712,
+                    -11.491656
+                ],
+                [
+                    9.859746,
+                    -11.443316
+                ],
+                [
+                    9.161147,
+                    -11.352004
+                ],
+                [
+                    8.371266,
+                    -11.195503
+                ],
+                [
+                    7.548396,
+                    -10.969778
+                ],
+                [
+                    6.787188,
+                    -10.70054
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r104_r88_right_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r104_r88_right_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r120_r104_left",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r120_r104_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r120_r104_left.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r120_r104_left.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "left",
+                "radius": 15.0,
+                "inner_radius": 13.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 3.5,
+                "frog_half": 0.618
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        -14.999999999999998,
+                        -15.0
+                    ],
+                    "heading": 24
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        -15.0,
+                        -13.0
+                    ],
+                    "heading": 24
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    0.499981,
+                    -0.011367
+                ],
+                [
+                    0.418455,
+                    -1.587729
+                ],
+                [
+                    0.200442,
+                    -3.032525
+                ],
+                [
+                    -0.16959,
+                    -4.506473
+                ],
+                [
+                    -0.682259,
+                    -5.937341
+                ],
+                [
+                    -1.332509,
+                    -7.310885
+                ],
+                [
+                    -2.114256,
+                    -8.614375
+                ],
+                [
+                    -3.019778,
+                    -9.834816
+                ],
+                [
+                    -4.040613,
+                    -10.960921
+                ],
+                [
+                    -5.166665,
+                    -11.981438
+                ],
+                [
+                    -6.38737,
+                    -12.88691
+                ],
+                [
+                    -7.690805,
+                    -13.668395
+                ],
+                [
+                    -9.064532,
+                    -14.318518
+                ],
+                [
+                    -10.493527,
+                    -14.83041
+                ],
+                [
+                    -11.255442,
+                    -15.040868
+                ],
+                [
+                    -11.969394,
+                    -15.200825
+                ],
+                [
+                    -13.470829,
+                    -15.424365
+                ],
+                [
+                    -14.988633,
+                    -15.499981
+                ],
+                [
+                    -14.991367,
+                    -14.499985
+                ],
+                [
+                    -13.967155,
+                    -14.463147
+                ],
+                [
+                    -12.892702,
+                    -14.346042
+                ],
+                [
+                    -11.885693,
+                    -14.161601
+                ],
+                [
+                    -10.839579,
+                    -13.890294
+                ],
+                [
+                    -9.816498,
+                    -13.541823
+                ],
+                [
+                    -8.873902,
+                    -13.142326
+                ],
+                [
+                    -7.912057,
+                    -12.649523
+                ],
+                [
+                    -6.999865,
+                    -12.09326
+                ],
+                [
+                    -7.872181,
+                    -12.488186
+                ],
+                [
+                    -8.797605,
+                    -12.829233
+                ],
+                [
+                    -9.747524,
+                    -13.10232
+                ],
+                [
+                    -10.659706,
+                    -13.295577
+                ],
+                [
+                    -11.521025,
+                    -13.418717
+                ],
+                [
+                    -12.334675,
+                    -13.483582
+                ],
+                [
+                    -14.99,
+                    -13.5
+                ],
+                [
+                    -14.99,
+                    -12.5
+                ],
+                [
+                    -12.759603,
+                    -12.497686
+                ],
+                [
+                    -11.84588,
+                    -12.446598
+                ],
+                [
+                    -10.620242,
+                    -12.271367
+                ],
+                [
+                    -9.418116,
+                    -11.97579
+                ],
+                [
+                    -8.15163,
+                    -11.521406
+                ],
+                [
+                    -6.9885,
+                    -10.959529
+                ],
+                [
+                    -5.845324,
+                    -10.249881
+                ],
+                [
+                    -4.825731,
+                    -9.456782
+                ],
+                [
+                    -3.85661,
+                    -8.52337
+                ],
+                [
+                    -2.993433,
+                    -7.491199
+                ],
+                [
+                    -2.2462,
+                    -6.372227
+                ],
+                [
+                    -1.623571,
+                    -5.179421
+                ],
+                [
+                    -1.13276,
+                    -3.926601
+                ],
+                [
+                    -0.779453,
+                    -2.628283
+                ],
+                [
+                    -0.567744,
+                    -1.299512
+                ],
+                [
+                    -0.500017,
+                    -0.008489
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r120_r104_left_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r120_r104_left_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_curved_r120_r104_right",
+            "family": "turnout",
+            "name_key": "rail.turnout_curved_r120_r104_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_curved_r120_r104_right.glb",
+            "thumbnail": "assets/thumbnails/turnout_curved_r120_r104_right.png",
+            "geometry": {
+                "kind": "curved",
+                "hand": "right",
+                "radius": 15.0,
+                "inner_radius": 13.0,
+                "angle_steps": 8,
+                "toe": 0.4,
+                "heel": 3.5,
+                "frog_half": 0.618
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        14.999999999999998,
+                        -15.0
+                    ],
+                    "heading": 8
+                },
+                {
+                    "id": "diverging",
+                    "point": [
+                        15.0,
+                        -13.0
+                    ],
+                    "heading": 8
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "branch",
+                    "from": "entry",
+                    "to": "diverging",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    6.999865,
+                    -12.09326
+                ],
+                [
+                    7.961782,
+                    -12.677262
+                ],
+                [
+                    8.873902,
+                    -13.142326
+                ],
+                [
+                    9.816498,
+                    -13.541823
+                ],
+                [
+                    10.839579,
+                    -13.890294
+                ],
+                [
+                    11.885693,
+                    -14.161601
+                ],
+                [
+                    12.892702,
+                    -14.346042
+                ],
+                [
+                    13.967155,
+                    -14.463147
+                ],
+                [
+                    14.991367,
+                    -14.499985
+                ],
+                [
+                    14.988633,
+                    -15.499981
+                ],
+                [
+                    13.470829,
+                    -15.424365
+                ],
+                [
+                    11.969394,
+                    -15.200825
+                ],
+                [
+                    11.255442,
+                    -15.040868
+                ],
+                [
+                    10.493527,
+                    -14.83041
+                ],
+                [
+                    9.064532,
+                    -14.318518
+                ],
+                [
+                    7.690805,
+                    -13.668395
+                ],
+                [
+                    6.38737,
+                    -12.88691
+                ],
+                [
+                    5.788721,
+                    -12.46603
+                ],
+                [
+                    5.165184,
+                    -11.980222
+                ],
+                [
+                    4.039079,
+                    -10.959387
+                ],
+                [
+                    3.018562,
+                    -9.833335
+                ],
+                [
+                    2.11309,
+                    -8.61263
+                ],
+                [
+                    1.331605,
+                    -7.309195
+                ],
+                [
+                    0.681482,
+                    -5.935468
+                ],
+                [
+                    0.16959,
+                    -4.506473
+                ],
+                [
+                    -0.040868,
+                    -3.744558
+                ],
+                [
+                    -0.200825,
+                    -3.030606
+                ],
+                [
+                    -0.424365,
+                    -1.529171
+                ],
+                [
+                    -0.499981,
+                    -0.011367
+                ],
+                [
+                    0.500017,
+                    -0.008489
+                ],
+                [
+                    0.567744,
+                    -1.299512
+                ],
+                [
+                    0.779453,
+                    -2.628283
+                ],
+                [
+                    1.13276,
+                    -3.926601
+                ],
+                [
+                    1.623571,
+                    -5.179421
+                ],
+                [
+                    2.218832,
+                    -6.325825
+                ],
+                [
+                    2.961236,
+                    -7.448006
+                ],
+                [
+                    3.819958,
+                    -8.483888
+                ],
+                [
+                    4.785048,
+                    -9.421467
+                ],
+                [
+                    5.801213,
+                    -10.218955
+                ],
+                [
+                    6.941321,
+                    -10.933523
+                ],
+                [
+                    8.102018,
+                    -11.500409
+                ],
+                [
+                    9.366535,
+                    -11.960247
+                ],
+                [
+                    10.567474,
+                    -12.261027
+                ],
+                [
+                    11.792288,
+                    -12.441504
+                ],
+                [
+                    12.759603,
+                    -12.497686
+                ],
+                [
+                    14.99,
+                    -12.5
+                ],
+                [
+                    14.99,
+                    -13.5
+                ],
+                [
+                    12.390614,
+                    -13.48622
+                ],
+                [
+                    11.523141,
+                    -13.41895
+                ],
+                [
+                    10.714878,
+                    -13.305175
+                ],
+                [
+                    9.80397,
+                    -13.116209
+                ],
+                [
+                    8.852884,
+                    -12.847213
+                ],
+                [
+                    7.924028,
+                    -12.509352
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_curved_r120_r104_right_animated.glb",
+            "diverging_model": "assets/models/turnout_curved_r120_r104_right_diverging.glb"
+        },
+        {
+            "id": "rail.turnout_three_way_r40",
+            "family": "turnout",
+            "name_key": "rail.turnout_three_way_r40",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/turnout_three_way_r40.glb",
+            "thumbnail": "assets/thumbnails/turnout_three_way_r40.png",
+            "geometry": {
+                "kind": "three_way",
+                "radius": 5.0,
+                "angle_steps": 2,
+                "lead": 0.3,
+                "tail": 1.9337833292163826,
+                "main_length": 4.0,
+                "toe": 0.4,
+                "heel": 1.4,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "left",
+                    "point": [
+                        -1.120629179318482,
+                        -4.0
+                    ],
+                    "heading": 30
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0.0,
+                        -4.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "right",
+                    "point": [
+                        1.120629179318482,
+                        -4.0
+                    ],
+                    "heading": 2
+                }
+            ],
+            "routes": [
+                {
+                    "id": "left",
+                    "from": "entry",
+                    "to": "left",
+                    "state": "diverging"
+                },
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "right",
+                    "from": "entry",
+                    "to": "right",
+                    "state": "diverging_right"
+                }
+            ],
+            "states": [
+                "diverging",
+                "straight",
+                "diverging_right"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.5,
+                    -3.808232
+                ],
+                [
+                    -0.654863,
+                    -4.182103
+                ],
+                [
+                    -1.578742,
+                    -3.799419
+                ],
+                [
+                    -0.825591,
+                    -1.980542
+                ],
+                [
+                    -0.746874,
+                    -1.769925
+                ],
+                [
+                    -0.670323,
+                    -1.526235
+                ],
+                [
+                    -0.625142,
+                    -1.353768
+                ],
+                [
+                    -0.58529,
+                    -1.171808
+                ],
+                [
+                    -0.549589,
+                    -0.966008
+                ],
+                [
+                    -0.526694,
+                    -0.789197
+                ],
+                [
+                    -0.510821,
+                    -0.611619
+                ],
+                [
+                    -0.501993,
+                    -0.43355
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.501993,
+                    -0.43355
+                ],
+                [
+                    0.510821,
+                    -0.611619
+                ],
+                [
+                    0.526694,
+                    -0.789197
+                ],
+                [
+                    0.549589,
+                    -0.966008
+                ],
+                [
+                    0.58529,
+                    -1.171808
+                ],
+                [
+                    0.625142,
+                    -1.353768
+                ],
+                [
+                    0.670323,
+                    -1.526235
+                ],
+                [
+                    0.746874,
+                    -1.769925
+                ],
+                [
+                    0.825591,
+                    -1.980542
+                ],
+                [
+                    1.578742,
+                    -3.799419
+                ],
+                [
+                    0.654863,
+                    -4.182103
+                ],
+                [
+                    0.5,
+                    -3.808232
+                ],
+                [
+                    0.5,
+                    -3.99
+                ],
+                [
+                    -0.5,
+                    -3.99
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/turnout_three_way_r40_animated.glb",
+            "diverging_model": "assets/models/turnout_three_way_r40_left.glb",
+            "diverging_right_model": "assets/models/turnout_three_way_r40_right.glb"
+        },
+        {
+            "id": "rail.crossover_r40_left",
+            "family": "turnout",
+            "name_key": "rail.crossover_r40_left",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossover_r40_left.glb",
+            "thumbnail": "assets/thumbnails/crossover_r40_left.png",
+            "geometry": {
+                "kind": "crossover",
+                "hand": "left",
+                "radius": 5.0,
+                "angle_steps": 2,
+                "lead": 0.5912246007286153,
+                "tail": 1.6185640928544627,
+                "main_length": 8.0,
+                "spacing": 2.0,
+                "toe": 0.7,
+                "heel": 1.9,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0.0,
+                        -8.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "parallel_entry",
+                    "point": [
+                        -2.0,
+                        0.0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "parallel_exit",
+                    "point": [
+                        -2.0,
+                        -8.0
+                    ],
+                    "heading": 0
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "parallel",
+                    "from": "parallel_entry",
+                    "to": "parallel_exit",
+                    "state": "straight"
+                },
+                {
+                    "id": "cross",
+                    "from": "entry",
+                    "to": "parallel_exit",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -2.5,
+                    -7.99
+                ],
+                [
+                    -2.5,
+                    -0.01
+                ],
+                [
+                    -1.5,
+                    -0.01
+                ],
+                [
+                    -1.5,
+                    -3.900544
+                ],
+                [
+                    -0.812727,
+                    -2.23937
+                ],
+                [
+                    -0.760281,
+                    -2.099345
+                ],
+                [
+                    -0.718123,
+                    -1.975138
+                ],
+                [
+                    -0.644754,
+                    -1.723304
+                ],
+                [
+                    -0.597451,
+                    -1.522441
+                ],
+                [
+                    -0.562506,
+                    -1.338611
+                ],
+                [
+                    -0.537633,
+                    -1.17169
+                ],
+                [
+                    -0.517339,
+                    -0.985672
+                ],
+                [
+                    -0.505712,
+                    -0.817309
+                ],
+                [
+                    -0.500701,
+                    -0.667868
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -7.99
+                ],
+                [
+                    -0.5,
+                    -7.99
+                ],
+                [
+                    -0.5,
+                    -4.099456
+                ],
+                [
+                    -1.187273,
+                    -5.76063
+                ],
+                [
+                    -1.239719,
+                    -5.900655
+                ],
+                [
+                    -1.281877,
+                    -6.024862
+                ],
+                [
+                    -1.355246,
+                    -6.276696
+                ],
+                [
+                    -1.402549,
+                    -6.477559
+                ],
+                [
+                    -1.437494,
+                    -6.661389
+                ],
+                [
+                    -1.462367,
+                    -6.82831
+                ],
+                [
+                    -1.482661,
+                    -7.014328
+                ],
+                [
+                    -1.494288,
+                    -7.182691
+                ],
+                [
+                    -1.499299,
+                    -7.332132
+                ],
+                [
+                    -1.5,
+                    -7.99
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/crossover_r40_left_animated.glb",
+            "diverging_model": "assets/models/crossover_r40_left_diverging.glb"
+        },
+        {
+            "id": "rail.crossover_r40_right",
+            "family": "turnout",
+            "name_key": "rail.crossover_r40_right",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/crossover_r40_right.glb",
+            "thumbnail": "assets/thumbnails/crossover_r40_right.png",
+            "geometry": {
+                "kind": "crossover",
+                "hand": "right",
+                "radius": 5.0,
+                "angle_steps": 2,
+                "lead": 0.5912246007286153,
+                "tail": 1.6185640928544627,
+                "main_length": 8.0,
+                "spacing": 2.0,
+                "toe": 0.7,
+                "heel": 1.9,
+                "frog_half": 0.3
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "straight",
+                    "point": [
+                        0.0,
+                        -8.0
+                    ],
+                    "heading": 0
+                },
+                {
+                    "id": "parallel_entry",
+                    "point": [
+                        2.0,
+                        0.0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "parallel_exit",
+                    "point": [
+                        2.0,
+                        -8.0
+                    ],
+                    "heading": 0
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "straight",
+                    "state": "straight"
+                },
+                {
+                    "id": "parallel",
+                    "from": "parallel_entry",
+                    "to": "parallel_exit",
+                    "state": "straight"
+                },
+                {
+                    "id": "cross",
+                    "from": "entry",
+                    "to": "parallel_exit",
+                    "state": "diverging"
+                }
+            ],
+            "states": [
+                "straight",
+                "diverging"
+            ],
+            "initial_state": "straight",
+            "footprint": [
+                [
+                    -0.5,
+                    -7.99
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ],
+                [
+                    0.500701,
+                    -0.667868
+                ],
+                [
+                    0.505712,
+                    -0.817309
+                ],
+                [
+                    0.517339,
+                    -0.985672
+                ],
+                [
+                    0.537633,
+                    -1.17169
+                ],
+                [
+                    0.562506,
+                    -1.338611
+                ],
+                [
+                    0.597451,
+                    -1.522441
+                ],
+                [
+                    0.644754,
+                    -1.723304
+                ],
+                [
+                    0.718123,
+                    -1.975138
+                ],
+                [
+                    0.760281,
+                    -2.099345
+                ],
+                [
+                    0.812727,
+                    -2.23937
+                ],
+                [
+                    1.5,
+                    -3.900544
+                ],
+                [
+                    1.5,
+                    -0.01
+                ],
+                [
+                    2.5,
+                    -0.01
+                ],
+                [
+                    2.5,
+                    -7.99
+                ],
+                [
+                    1.5,
+                    -7.99
+                ],
+                [
+                    1.499299,
+                    -7.332132
+                ],
+                [
+                    1.494288,
+                    -7.182691
+                ],
+                [
+                    1.482661,
+                    -7.014328
+                ],
+                [
+                    1.462367,
+                    -6.82831
+                ],
+                [
+                    1.437494,
+                    -6.661389
+                ],
+                [
+                    1.402549,
+                    -6.477559
+                ],
+                [
+                    1.355246,
+                    -6.276696
+                ],
+                [
+                    1.281877,
+                    -6.024862
+                ],
+                [
+                    1.239719,
+                    -5.900655
+                ],
+                [
+                    1.187273,
+                    -5.76063
+                ],
+                [
+                    0.5,
+                    -4.099456
+                ],
+                [
+                    0.5,
+                    -7.99
+                ]
+            ],
+            "mobile_nodes": [
+                "blade_direct",
+                "blade_diverging",
+                "lever",
+                "throwbar"
+            ],
+            "animated_model": "assets/models/crossover_r40_right_animated.glb",
+            "diverging_model": "assets/models/crossover_r40_right_diverging.glb"
         }
     ]
 }

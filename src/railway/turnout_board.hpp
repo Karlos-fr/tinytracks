@@ -24,8 +24,10 @@ namespace tinytracks::railway {
 enum class TurnoutPosition : std::uint8_t {
     /** @brief Voie directe : route d'état « straight ». */
     Straight,
-    /** @brief Voie déviée : route d'état « diverging ». */
+    /** @brief Voie déviée : route d'état « diverging » (branche gauche d'un aiguillage triple). */
     Diverging,
+    /** @brief Branche droite d'un aiguillage triple : route d'état « diverging_right ». */
+    DivergingRight,
 };
 
 /** @brief Motifs de refus d'une bascule demandée par le joueur. */
@@ -70,12 +72,14 @@ struct TurnoutState {
     TurnoutPosition position{TurnoutPosition::Straight};
     /** @brief Avancement de la transition vers position, dans [0, 1] ; 1 au repos. */
     double progress{1.0};
+    /** @brief Position quittée par la transition en cours, pour mélanger trois poses. */
+    TurnoutPosition from{TurnoutPosition::Straight};
 };
 
 /**
  * @brief Retourne le nom d'état du catalogue correspondant à une position.
  * @param position Position commandée.
- * @return « straight » ou « diverging », chaînes statiques.
+ * @return « straight », « diverging » ou « diverging_right », chaînes statiques.
  */
 [[nodiscard]] std::string_view turnoutStateName(TurnoutPosition position) noexcept;
 
@@ -161,11 +165,20 @@ public:
     [[nodiscard]] bool moving(core::InstanceId rail) const noexcept;
 
     /**
-     * @brief Retourne la pose affichée du mécanisme, mélange des deux modèles statiques.
+     * @brief Retourne le poids de la pose déviée (diverging_model) dans le mécanisme affiché.
      * @param rail Instance posée.
      * @return 0 pour la voie directe, 1 pour la voie déviée, entre les deux en transition.
      */
     [[nodiscard]] double blend(core::InstanceId rail) const noexcept;
+
+    /**
+     * @brief Retourne le poids de la troisième pose (diverging_right_model) d'un aiguillage
+     *        triple dans le mécanisme affiché.
+     * @param rail Instance posée.
+     * @return 1 en position droite, 0 ailleurs, entre les deux en transition ; toujours 0 pour
+     *         un aiguillage à deux positions.
+     */
+    [[nodiscard]] double blendRight(core::InstanceId rail) const noexcept;
 
     /**
      * @brief Bascule un aiguillage à la demande du joueur.

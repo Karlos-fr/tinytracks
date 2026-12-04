@@ -21,6 +21,8 @@ namespace tinytracks::rendering {
 
 /** @brief Suffixe de la clé de cache du modèle en voie déviée d'un aiguillage. */
 inline constexpr std::string_view kDivergingModelSuffix{"@diverging"};
+/** @brief Suffixe de la clé de cache de la troisième pose d'un aiguillage triple. */
+inline constexpr std::string_view kDivergingRightModelSuffix{"@diverging_right"};
 
 /**
  * @brief Copie de travail d'un modèle d'aiguillage par type, posée entre voie directe et voie
@@ -68,18 +70,22 @@ public:
      * @param straight Modèle statique en voie directe, déjà chargé.
      * @param diverging Modèle statique en voie déviée, déjà chargé.
      * @param straightPath Chemin du GLB en voie directe, rechargé comme copie de travail.
-     * @return Vrai si les deux poses sont compatibles et la copie de travail chargée.
+     * @param right Troisième pose d'un aiguillage triple (position droite), déjà chargée ;
+     *        nullptr pour un aiguillage à deux positions. Non possédé.
+     * @return Vrai si les poses sont compatibles et la copie de travail chargée.
      */
     bool add(const std::string &id, const Model &straight, const Model &diverging,
-             const std::string &straightPath);
+             const std::string &straightPath, const Model *right = nullptr);
 
     /**
      * @brief Pose la copie de travail d'un type et la retourne pour un dessin immédiat.
      * @param id Identifiant du type.
-     * @param blend Mélange des deux poses, de 0 (voie directe) à 1 (voie déviée).
+     * @param blend Poids de la voie déviée, de 0 (voie directe) à 1 (voie déviée).
+     * @param right Poids de la troisième pose d'un aiguillage triple, 0 sinon ; blend + right
+     *        reste dans [0, 1].
      * @return Modèle valable jusqu'au prochain appel, ou nullptr si le type n'est pas animé.
      */
-    [[nodiscard]] const Model *pose(std::string_view id, double blend);
+    [[nodiscard]] const Model *pose(std::string_view id, double blend, double right = 0.0);
 
     /**
      * @brief Libère toutes les copies de travail ; à appeler avant CloseWindow.
@@ -101,6 +107,10 @@ private:
         std::vector<float> fromNormals;
         /** @brief Normales XYZ en voie déviée. */
         std::vector<float> toNormals;
+        /** @brief Positions XYZ de la troisième pose, vide pour deux positions. */
+        std::vector<float> rightPositions;
+        /** @brief Normales XYZ de la troisième pose, vide pour deux positions. */
+        std::vector<float> rightNormals;
     };
 
     /** @brief Copie de travail d'un type et ses maillages mobiles. */
@@ -111,6 +121,8 @@ private:
         std::vector<MovingMesh> meshes;
         /** @brief Dernier mélange envoyé au GPU, négatif avant le premier. */
         double applied{-1.0};
+        /** @brief Dernier poids de la troisième pose envoyé au GPU. */
+        double appliedRight{};
     };
 
     /** @brief Copies de travail indexées par identifiant de type. */

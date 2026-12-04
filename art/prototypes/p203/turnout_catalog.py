@@ -66,8 +66,10 @@ def curved_geometry(outer, hand):
     # Écart latéral des deux voies près du cœur ~ s² (1/inner - 1/radius) / 2 : plus l'écart des
     # courbures est faible, plus le croisement est rasant et plus le cœur doit être long.
     crossing = math.sqrt(2 * 0.625 * (1 / inner - 1 / radius))
+    # Talon des lames là où les deux files voisines sont écartées d'au moins 0,06 unité.
+    heel = max(1.6, math.ceil(math.sqrt(0.12 / (1 / inner - 1 / radius)) * 10) / 10)
     return {"kind": "curved", "hand": hand, "radius": radius, "inner_radius": inner,
-            "angle_steps": 8, "toe": TOE, "heel": 1.6,
+            "angle_steps": 8, "toe": TOE, "heel": heel,
             "frog_half": round(max(0.3, 0.07 / crossing), 3)}
 
 

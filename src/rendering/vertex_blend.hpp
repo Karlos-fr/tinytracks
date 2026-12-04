@@ -44,4 +44,17 @@ bool blendPositions(std::span<const float> from, std::span<const float> to, doub
 bool blendNormals(std::span<const float> from, std::span<const float> to, double amount,
                   std::span<float> out) noexcept;
 
+/**
+ * @brief Ajoute à une pose déjà mélangée l'écart d'une troisième pose (aiguillage triple) :
+ *        out += amount × (third − from), puis renormalise chaque triplet si demandé.
+ * @param from Valeurs XYZ de la pose de départ (voie directe).
+ * @param third Valeurs XYZ de la troisième pose, même taille.
+ * @param amount Poids de la troisième pose, borné à [0, 1].
+ * @param normalize Vrai pour des normales, renormalisées après l'ajout.
+ * @param out Pose mélangée à compléter, même taille ; non modifiée si les tailles diffèrent.
+ * @return Vrai si out a été écrit.
+ */
+bool addThirdPose(std::span<const float> from, std::span<const float> third, double amount,
+                  bool normalize, std::span<float> out) noexcept;
+
 } // namespace tinytracks::rendering

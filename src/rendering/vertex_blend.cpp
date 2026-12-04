@@ -99,4 +99,43 @@ bool blendNormals(std::span<const float> from, std::span<const float> to, double
     return true;
 }
 
+/**
+ * @brief Ajoute à une pose déjà mélangée l'écart d'une troisième pose (aiguillage triple).
+ * @param from Valeurs XYZ de la pose de départ (voie directe).
+ * @param third Valeurs XYZ de la troisième pose, même taille.
+ * @param amount Poids de la troisième pose, borné à [0, 1].
+ * @param normalize Vrai pour des normales, renormalisées après l'ajout.
+ * @param out Pose mélangée à compléter, même taille ; non modifiée si les tailles diffèrent.
+ * @return Vrai si out a été écrit.
+ */
+bool addThirdPose(std::span<const float> from, std::span<const float> third, double amount,
+                  bool normalize, std::span<float> out) noexcept {
+    if (from.size() != third.size() || out.size() != from.size() || from.size() % 3 != 0) {
+        return false;
+    }
+    const float t = clampAmount(amount);
+    for (std::size_t index = 0; index < from.size(); index += 3) {
+        float x = out[index] + t * (third[index] - from[index]);
+        float y = out[index + 1] + t * (third[index + 1] - from[index + 1]);
+        float z = out[index + 2] + t * (third[index + 2] - from[index + 2]);
+        if (normalize) {
+            const float length = std::sqrt(x * x + y * y + z * z);
+            if (length < 1e-6F) {
+                // Normale dégénérée : celle de la troisième pose, la plus récente du mélange.
+                x = third[index];
+                y = third[index + 1];
+                z = third[index + 2];
+            } else {
+                x /= length;
+                y /= length;
+                z /= length;
+            }
+        }
+        out[index] = x;
+        out[index + 1] = y;
+        out[index + 2] = z;
+    }
+    return true;
+}
+
 } // namespace tinytracks::rendering

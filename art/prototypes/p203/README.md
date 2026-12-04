@@ -57,6 +57,22 @@ Les empreintes des courbes R32, R56 et R72 à R120 sont des bandes de 1 unité d
 - **Catalogue** : `turnout_catalog.py` calcule les entrées (ports, routes, empreinte en bandes de 1 unité autour de chaque route, raccourcies de 0,01 aux raccords) et les fait valider par `tools/validate_rail_catalog.py` avant d'écrire `assets/rail_catalog.json` ; les longueurs de voie directe garantissent un écart d'au moins 1,1 unité entre les deux sorties.
 - **Reproduction** : `python art/prototypes/p203/turnout_catalog.py --kinds simple` puis `python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json`. Régénération du 4 décembre 2026 : les six GLB R40 sont identiques octet pour octet à ceux du dépôt.
 
+## Variantes d'aiguillages N5.2 à N5.5 (4 décembre 2026)
+
+| Ressource | Valeur |
+|---|---|
+| Identifiants | symétriques `rail.turnout_wye_r32`, `_r40`, `_r56` ; courbes `rail.turnout_curved_r56_r40_<sens>`, `_r72_r56_`, `_r88_r72_`, `_r104_r88_`, `_r120_r104_` (gauche et droit) ; triple `rail.turnout_three_way_r40` ; communications `rail.crossover_r40_left` / `_right` |
+| Fichiers | `assets/models/<stem>.glb` (pose de repos, état `straight`), `_diverging.glb`, `_animated.glb` ; pour le triple `turnout_three_way_r40.glb` (tout droit), `_left.glb` (`diverging`), `_right.glb` (`diverging_right`) et `_animated.glb` (tout droit → gauche) ; 49 GLB, 42,8 Mo au total |
+| Origine | modèles originaux TinyTracks produits par le nouveau `turnout_kit.py` ; la communication assemble deux aiguillages R40 de `animate_turnout.py` (le second tourné d'un demi-tour au milieu de la diagonale) et deux droits ; aucune géométrie externe |
+| Paramètres | entrées du catalogue écrites par `turnout_catalog.py --kinds wye,curved,three_way,crossover` ; routes et ports donnés par `turnout_layout` de `tools/validate_rail_catalog.py`. Symétrique : chaque branche tourne d'un pas (11,25°) au rayon de la courbe, sorties à z = -4. Courbe : quart de cercle extérieur (rayon de la courbe) et quart de cercle intérieur du rayon voisin (2 unités de moins) suivi d'un droit de 2 unités, sorties concentriques ; talon des lames reculé là où les deux files sont écartées de 0,06 unité (1,6 à 3,5). Triple : branches de l'aiguillage R40 de part et d'autre d'une voie directe de 4 unités. Communication : entraxe 2, longueur 8, diagonale de deux arcs R40 de 22,5° |
+| Triangles | par pose : 4 640 / 4 628 / 4 724 (symétriques), 16 100 à 24 540 (courbes), 8 588 (triple), 14 404 (communications) |
+| Licence | modèles 3D originaux : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; les scripts générateurs relèvent de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
+
+- **Construction** (`turnout_kit.py`) : les deux files extérieures sont continues ; les autres files commencent par une lame (pointe `toe`, talon `heel`) appliquée contre la file extérieure quand sa route est commandée et écartée sinon ; sur le triple, la seconde lame d'un même côté est décalée de 0,3 unité. Là où deux files intérieures se croisent, la seconde est interrompue de 0,07 unité de part et d'autre de la première et une semelle de cœur les porte. Les traverses sont communes (perpendiculaires à l'axe d'entrée, ou à la voie extérieure pour l'aiguillage courbe) tant que les voies se touchent, puis propres à chaque route, avec des demi-traverses aux ports. Tringle, boîtier et levier sont ceux de l'aiguillage simple ; le levier du triple prend trois angles.
+- **Simplifications** : pas de contre-rails ni de champignon de cœur taillé sur les variantes ; les files d'un cœur très rasant (aiguillages courbes) se rejoignent sur une longue semelle.
+- **Sens gauche** : symétrie exacte du sens droit (`mirror` de `animate_turnout.py`).
+- **Reproduction** : `python art/prototypes/p203/turnout_catalog.py --kinds wye,curved,three_way,crossover` puis `python art/prototypes/p203/turnout_kit.py assets/models --catalog assets/rail_catalog.json` ; `animate_turnout.py` ne produit plus que les aiguillages simples (sans `geometry.kind`).
+
 ## Reproduction
 
 Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` :

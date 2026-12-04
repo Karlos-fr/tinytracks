@@ -177,6 +177,11 @@ struct CatalogPiece {
     std::string animatedModelPath;
     /** @brief GLB statique d'un aiguillage en voie déviée (champ JSON diverging_model). */
     std::string divergingModelPath;
+    /**
+     * @brief GLB statique de la troisième pose d'un aiguillage triple, position droite (champ
+     *        JSON diverging_right_model) ; vide pour les aiguillages à deux positions.
+     */
+    std::string divergingRightModelPath;
     /** @brief Chemin relatif de la vignette PNG (champ JSON thumbnail), sous assets/thumbnails/. */
     std::string thumbnailPath;
     /** @brief Ports nommés dans leur ordre stable. */

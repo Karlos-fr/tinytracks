@@ -1177,7 +1177,11 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
         const auto id = ids.at(turnout.rail);
         const auto *rail = restored.rails.find(id);
         const auto *piece = railway::findCatalogPiece(catalog, rail->type.value);
-        if (!railway::isTurnout(*piece)) {
+        // La position enregistrée doit être l'une de celles de la pièce (diverging_right est
+        // réservée à l'aiguillage triple).
+        if (!railway::isTurnout(*piece) ||
+            std::ranges::find(piece->states, railway::turnoutStateName(turnout.position)) ==
+                piece->states.end()) {
             return fail(CircuitErrorCode::NotATurnout, idText(turnout.rail));
         }
         restored.turnouts.emplace_back(id, turnout.position);

@@ -397,6 +397,186 @@ void validateCrossing(const CatalogPiece &piece, const nlohmann::json &geometry)
     }
 }
 
+/** @brief Ports, routes, états et levier d'un aiguillage déduits de sa géométrie. */
+struct TurnoutLayout {
+    /** @brief Ports attendus dans l'ordre du catalogue, sans altitude. */
+    std::vector<CatalogPort> ports;
+    /** @brief Routes attendues, tronçons compris ; départ et cap remplis par completeRoutes. */
+    std::vector<CatalogRoute> routes;
+    /** @brief États du levier dans l'ordre de son tour. */
+    std::vector<std::string> states;
+    /** @brief Centre local du boîtier de manœuvre, au sol. */
+    RailPoint lever;
+    /** @brief Vrai pour l'aiguillage triple, dont la troisième pose a son propre modèle. */
+    bool threePoses{};
+};
+
+/**
+ * @brief Décrit un aiguillage à partir de sa géométrie, avec les mêmes règles que turnout_layout
+ *        de tools/validate_rail_catalog.py (simple, wye, three_way, curved, crossover).
+ * @param geometry Objet JSON « geometry » de l'aiguillage.
+ * @param gauge Écartement commun du catalogue, recopié dans les ports.
+ * @return Ports, routes, états et levier attendus.
+ * @throws std::invalid_argument Si un paramètre manque, sort de son domaine ou si une route ne
+ *         tombe pas sur un cap valide.
+ */
+TurnoutLayout turnoutLayout(const nlohmann::json &geometry, std::uint32_t gauge) {
+    const auto fail = [](const char *reason) { throw std::invalid_argument(reason); };
+    const auto number = [&](const char *key, double low) {
+        const double value = geometry.at(key).get<double>();
+        if (!std::isfinite(value) || value < low || value > 64.0) {
+            fail("Invalid turnout parameter");
+        }
+        return value;
+    };
+    const std::string kind = geometry.value("kind", std::string{"simple"});
+    const double radius = number("radius", 1e-9);
+    const double toe = number("toe", 1e-9);
+    if (number("heel", 1e-9) <= toe || number("frog_half", 1e-9) <= 0.0) {
+        fail("Invalid turnout blades");
+    }
+    const auto steps = geometry.at("angle_steps").get<unsigned>();
+    if (steps == 0 || steps > 8) {
+        fail("Invalid turnout angle");
+    }
+    const bool symmetric = kind == "wye" || kind == "three_way";
+    int sign = 1;
+    if (symmetric) {
+        if (geometry.contains("hand")) {
+            fail("Symmetric turnout with a hand");
+        }
+    } else {
+        const auto hand = geometry.at("hand").get<std::string>();
+        if (hand != "left" && hand != "right") {
+            fail("Invalid turnout hand");
+        }
+        sign = hand == "right" ? 1 : -1;
+    }
+    const double step = std::numbers::pi / 16.0;
+    const auto line = [](double length) {
+        return RouteSegment{RouteSegmentKind::Line, length, 0.0, 0};
+    };
+    const auto arc = [&](double arcRadius, int turn) {
+        return RouteSegment{RouteSegmentKind::Arc, arcRadius * steps * step, arcRadius, turn};
+    };
+    const auto branch = [&](int turn) {
+        std::vector<RouteSegment> parts;
+        const double lead = number("lead", 0.0);
+        const double tail = number("tail", 0.0);
+        if (lead > 0) {
+            parts.push_back(line(lead));
+        }
+        parts.push_back(arc(radius, turn));
+        if (tail > 0) {
+            parts.push_back(line(tail));
+        }
+        return parts;
+    };
+    const auto exitPort = [&](std::string id, const std::vector<RouteSegment> &segments,
+                              RailPoint start) {
+        RouteFrame frame{start, 0.0};
+        for (const auto &segment : segments) {
+            frame = advanceFrame(frame, segment, segment.length);
+        }
+        const double raw = frame.angle / step;
+        if (std::abs(raw - std::round(raw)) > 1e-9) {
+            fail("Turnout route off the heading grid");
+        }
+        const auto heading = static_cast<unsigned>(
+            (static_cast<long long>(std::llround(raw)) % kHeadingCount + kHeadingCount) %
+            kHeadingCount);
+        return CatalogPort{std::move(id), {frame.point, 0, heading, gauge}};
+    };
+    const auto route = [](std::string id, std::string from, std::string to, std::string state,
+                          std::vector<RouteSegment> segments) {
+        CatalogRoute result{std::move(id), std::move(from), std::move(to), std::move(state)};
+        result.segments = std::move(segments);
+        return result;
+    };
+    TurnoutLayout layout;
+    layout.lever = {-sign * kTurnoutLeverSide, -(toe + kTurnoutLeverSetback)};
+    const CatalogPort entry{"entry", {{0.0, 0.0}, 0, 16, gauge}};
+    if (kind == "simple") {
+        const std::vector direct{line(number("main_length", 1e-9))};
+        const auto diverging = branch(sign);
+        layout.ports = {entry, exitPort("straight", direct, {}),
+                        exitPort("diverging", diverging, {})};
+        layout.routes = {route("main", "entry", "straight", "straight", direct),
+                         route("branch", "entry", "diverging", "diverging", diverging)};
+        layout.states = {"straight", "diverging"};
+        if (direct.front().length + 1e-8 < -layout.ports[2].geometry.point.z) {
+            fail("Turnout straight route too short");
+        }
+    } else if (kind == "wye") {
+        const auto left = branch(-1);
+        const auto right = branch(1);
+        layout.ports = {entry, exitPort("left", left, {}), exitPort("right", right, {})};
+        // L'état de repos « straight » mène à gauche, « diverging » à droite.
+        layout.routes = {route("left", "entry", "left", "straight", left),
+                         route("right", "entry", "right", "diverging", right)};
+        layout.states = {"straight", "diverging"};
+    } else if (kind == "three_way") {
+        const std::vector direct{line(number("main_length", 1e-9))};
+        const auto left = branch(-1);
+        const auto right = branch(1);
+        layout.ports = {entry, exitPort("left", left, {}), exitPort("straight", direct, {}),
+                        exitPort("right", right, {})};
+        layout.routes = {route("left", "entry", "left", "diverging", left),
+                         route("main", "entry", "straight", "straight", direct),
+                         route("right", "entry", "right", "diverging_right", right)};
+        layout.states = {"diverging", "straight", "diverging_right"};
+        layout.threePoses = true;
+        if (direct.front().length + 1e-8 < -layout.ports[1].geometry.point.z) {
+            fail("Turnout straight route too short");
+        }
+    } else if (kind == "curved") {
+        const double inner = number("inner_radius", 1e-9);
+        if (inner >= radius || steps != 8) {
+            fail("Invalid curved turnout");
+        }
+        const std::vector outer{arc(radius, sign)};
+        const std::vector inside{arc(inner, sign), line(radius - inner)};
+        layout.ports = {entry, exitPort("straight", outer, {}), exitPort("diverging", inside, {})};
+        layout.routes = {route("main", "entry", "straight", "straight", outer),
+                         route("branch", "entry", "diverging", "diverging", inside)};
+        layout.states = {"straight", "diverging"};
+    } else if (kind == "crossover") {
+        const double main = number("main_length", 1e-9);
+        const double spacing = number("spacing", 1e-9);
+        const double lead = number("lead", 0.0);
+        const double tail = number("tail", 0.0);
+        const std::vector direct{line(main)};
+        std::vector<RouteSegment> cross;
+        if (lead > 0) {
+            cross.push_back(line(lead));
+        }
+        cross.push_back(arc(radius, sign));
+        if (tail > 0) {
+            cross.push_back(line(2.0 * tail));
+        }
+        cross.push_back(arc(radius, -sign));
+        if (lead > 0) {
+            cross.push_back(line(lead));
+        }
+        const RailPoint side{sign * spacing, 0.0};
+        layout.ports = {entry, exitPort("straight", direct, {}),
+                        CatalogPort{"parallel_entry", {side, 0, 16, gauge}},
+                        exitPort("parallel_exit", direct, side)};
+        layout.routes = {route("main", "entry", "straight", "straight", direct),
+                         route("parallel", "parallel_entry", "parallel_exit", "straight", direct),
+                         route("cross", "entry", "parallel_exit", "diverging", cross)};
+        layout.states = {"straight", "diverging"};
+        const auto end = exitPort("cross", cross, {});
+        if (std::hypot(end.geometry.point.x - side.x, end.geometry.point.z + main) > 1e-8 ||
+            end.geometry.heading != 0) {
+            fail("Crossover diagonal misses the parallel track");
+        }
+    } else {
+        fail("Unknown turnout kind");
+    }
+    return layout;
+}
+
 /**
  * @brief Remplit les tronçons de chaque route depuis « geometry » et vérifie leur arrivée.
  * @param piece Pièce dont les ports et routes ont déjà été lus et validés.
@@ -419,7 +599,6 @@ void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) {
         if (std::int64_t(to->geometry.altitude) - from->geometry.altitude != route.risePlates) {
             fail("Route rise differs from its port altitudes");
         }
-        route.segments.clear();
         const auto line = [](double length) {
             return RouteSegment{RouteSegmentKind::Line, length, 0.0, 0};
         };
@@ -429,26 +608,20 @@ void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) {
             return RouteSegment{RouteSegmentKind::Arc, radius * steps * step, radius,
                                 static_cast<int>(turn)};
         };
-        if (piece.family == "straight" || piece.family == "crossing" ||
-            piece.family == "level_crossing") {
+        if (piece.family == "turnout") {
+            // Tronçons déjà posés par turnoutLayout, comparés ci-dessous à leurs ports.
+            if (route.segments.empty()) {
+                fail("Turnout route without segments");
+            }
+        } else if (piece.family == "straight" || piece.family == "crossing" ||
+                   piece.family == "level_crossing") {
+            route.segments.clear();
             route.segments.push_back(line(geometry.at("length").get<double>()));
         } else if (route.from != "entry") {
             fail("Route must start at the entry port");
-        } else if (piece.family == "curve") {
-            route.segments.push_back(arc(1.0));
-        } else if (route.state == "straight") {
-            route.segments.push_back(line(geometry.at("main_length").get<double>()));
         } else {
-            const double turn = geometry.at("hand").get<std::string>() == "right" ? 1.0 : -1.0;
-            const double lead = geometry.at("lead").get<double>();
-            const double tail = geometry.at("tail").get<double>();
-            if (lead > 0) {
-                route.segments.push_back(line(lead));
-            }
-            route.segments.push_back(arc(turn));
-            if (tail > 0) {
-                route.segments.push_back(line(tail));
-            }
+            route.segments.clear();
+            route.segments.push_back(arc(1.0));
         }
         RouteFrame frame{route.start, route.startHeading * step};
         double horizontal = 0.0;
@@ -592,10 +765,27 @@ RailCatalog parseRailCatalog(std::string_view text) {
         piece.nameKey = source.at("name_key").get<std::string>();
         piece.modelPath = source.at("model").get<std::string>();
         piece.thumbnailPath = source.at("thumbnail").get<std::string>();
+        std::optional<TurnoutLayout> layout;
         if (piece.family == "turnout") {
             piece.animatedModelPath = source.at("animated_model").get<std::string>();
             piece.divergingModelPath = source.at("diverging_model").get<std::string>();
-        } else if (source.contains("animated_model") || source.contains("diverging_model")) {
+            layout = turnoutLayout(source.at("geometry"), gauge);
+            // Troisième pose (aiguillage triple seulement) : modèle de la position droite.
+            if (layout->threePoses != source.contains("diverging_right_model")) {
+                fail("Invalid turnout pose models");
+            }
+            if (layout->threePoses) {
+                piece.divergingRightModelPath =
+                    source.at("diverging_right_model").get<std::string>();
+                if (!validCatalogPath(piece.divergingRightModelPath, CatalogAssetKind::Model) ||
+                    piece.divergingRightModelPath == piece.modelPath ||
+                    piece.divergingRightModelPath == piece.animatedModelPath ||
+                    piece.divergingRightModelPath == piece.divergingModelPath) {
+                    fail("Invalid turnout pose models");
+                }
+            }
+        } else if (source.contains("animated_model") || source.contains("diverging_model") ||
+                   source.contains("diverging_right_model")) {
             fail("Unexpected animation assets for fixed rail");
         }
         const bool turnout = piece.family == "turnout";
@@ -720,7 +910,7 @@ RailCatalog parseRailCatalog(std::string_view text) {
             fail("Lights are reserved to decors");
         }
         const auto &rawPorts = source.at("ports");
-        const std::size_t portCount = turnout ? 3U : (crossing ? 4U : 2U);
+        const std::size_t portCount = turnout ? layout->ports.size() : (crossing ? 4U : 2U);
         if (!rawPorts.is_array() || rawPorts.size() != portCount) {
             fail("Invalid port count");
         }
@@ -744,6 +934,19 @@ RailCatalog parseRailCatalog(std::string_view text) {
             }
             piece.ports.push_back({id, {point, *altitude, heading, gauge}});
         }
+        if (turnout) {
+            // Les ports d'un aiguillage sont exactement ceux que décrit sa géométrie.
+            for (std::size_t index = 0; index < piece.ports.size(); ++index) {
+                const auto &expected = layout->ports[index];
+                const auto &actual = piece.ports[index];
+                if (actual.id != expected.id ||
+                    actual.geometry.heading != expected.geometry.heading ||
+                    std::hypot(actual.geometry.point.x - expected.geometry.point.x,
+                               actual.geometry.point.z - expected.geometry.point.z) > 1e-8) {
+                    fail("Catalog port differs from analytical geometry");
+                }
+            }
+        }
         if (piece.ports.front().id != "entry" || piece.ports.front().geometry.point.x != 0 ||
             piece.ports.front().geometry.point.z != 0 ||
             piece.ports.front().geometry.heading != 16 ||
@@ -764,8 +967,8 @@ RailCatalog parseRailCatalog(std::string_view text) {
         piece.initialState = source.value("initial_state", std::string{});
         piece.mobileNodes = source.at("mobile_nodes").get<std::vector<std::string>>();
         if (piece.family == "turnout") {
-            if (piece.states != std::vector<std::string>{"straight", "diverging"} ||
-                piece.initialState != "straight" || piece.mobileNodes.size() != 4) {
+            if (piece.states != layout->states || piece.initialState != "straight" ||
+                piece.mobileNodes.size() != 4) {
                 fail("Invalid turnout states");
             }
         } else if (!piece.states.empty() || !piece.initialState.empty() ||
@@ -773,7 +976,8 @@ RailCatalog parseRailCatalog(std::string_view text) {
             fail("Unexpected states for fixed rail");
         }
         const auto &rawRoutes = source.at("routes");
-        if (!rawRoutes.is_array() || rawRoutes.size() != (turnout || crossing ? 2U : 1U)) {
+        const std::size_t routeCount = turnout ? layout->routes.size() : (crossing ? 2U : 1U);
+        if (!rawRoutes.is_array() || rawRoutes.size() != routeCount) {
             fail("Invalid route count");
         }
         for (const auto &raw : rawRoutes) {
@@ -787,14 +991,24 @@ RailCatalog parseRailCatalog(std::string_view text) {
             if (route.id.empty() || route.from == route.to ||
                 findCatalogPort(piece, route.from) == nullptr ||
                 findCatalogPort(piece, route.to) == nullptr ||
-                (piece.family == "turnout"
-                     ? (route.state != "straight" && route.state != "diverging")
-                     : route.state != "always")) {
+                (!turnout && route.state != "always")) {
                 fail("Invalid route");
             }
+            if (turnout) {
+                // Route décrite par la géométrie : même départ et même état, dans le même ordre ;
+                // une arrivée erronée est refusée par completeRoutes (fin de route hors du port).
+                const auto &expected = layout->routes[piece.routes.size()];
+                if (route.id != expected.id || route.from != expected.from ||
+                    route.state != expected.state || route.risePlates != 0) {
+                    fail("Invalid route");
+                }
+                route.segments = expected.segments;
+            }
             for (const auto &previous : piece.routes) {
-                // Les deux routes permanentes d'un croisement partagent l'état always.
-                if (previous.id == route.id || (!crossing && previous.state == route.state)) {
+                // Les deux routes permanentes d'un croisement partagent l'état always, les deux
+                // voies directes d'une communication l'état straight.
+                if (previous.id == route.id ||
+                    (!crossing && !turnout && previous.state == route.state)) {
                     fail("Duplicate route");
                 }
             }
@@ -808,12 +1022,16 @@ RailCatalog parseRailCatalog(std::string_view text) {
             catalog.pieces.push_back(std::move(piece));
             continue;
         }
+        if (turnout) {
+            piece.lever = layout->lever;
+            completeRoutes(piece, geometry);
+            catalog.pieces.push_back(std::move(piece));
+            continue;
+        }
         const auto &output = piece.ports.back().geometry;
         double expectedX = 0;
         double expectedZ = 0;
         unsigned expectedHeading = 0;
-        // +1 pour une déviation vers +X (aiguillage droit), -1 pour un aiguillage gauche.
-        double handSign = 1.0;
         if (piece.family == "straight") {
             const double length = geometry.at("length").get<double>();
             if (!std::isfinite(length) || length <= 0 || length > kLocalLimit ||
@@ -831,42 +1049,12 @@ RailCatalog parseRailCatalog(std::string_view text) {
             expectedX = radius * (1.0 - std::cos(angle));
             expectedZ = -radius * std::sin(angle);
             expectedHeading = steps;
-            if (turnout) {
-                const auto hand = geometry.at("hand").get<std::string>();
-                if (hand != "left" && hand != "right") {
-                    fail("Invalid turnout hand");
-                }
-                handSign = hand == "right" ? 1.0 : -1.0;
-                if (hand == "left") {
-                    expectedHeading = kHeadingCount - steps;
-                }
-                const double lead = geometry.at("lead").get<double>();
-                const double tail = geometry.at("tail").get<double>();
-                const double length = geometry.at("main_length").get<double>();
-                if (!std::isfinite(lead) || !std::isfinite(tail) || !std::isfinite(length) ||
-                    lead < 0 || tail < 0 || length <= 0 || piece.ports[1].id != "straight" ||
-                    piece.ports[1].geometry.heading != 0 ||
-                    std::abs(piece.ports[1].geometry.point.x) > 1e-8 ||
-                    std::abs(piece.ports[1].geometry.point.z + length) > 1e-8) {
-                    fail("Invalid turnout straight route");
-                }
-                expectedX += tail * std::sin(angle);
-                expectedZ -= lead + tail * std::cos(angle);
-                if (length + expectedZ < -1e-8 || piece.ports.back().id != "diverging") {
-                    fail("Invalid turnout diverging route");
-                }
-                const double toe = geometry.at("toe").get<double>();
-                if (!std::isfinite(toe) || toe <= 0 || toe >= length) {
-                    fail("Invalid turnout toe");
-                }
-                // Le boîtier est du côté opposé à la déviation, juste après la pointe des lames.
-                piece.lever = {-handSign * kTurnoutLeverSide, -(toe + kTurnoutLeverSetback)};
-            } else if (piece.ports.back().id != "exit") {
+            if (piece.ports.back().id != "exit") {
                 fail("Invalid curve exit");
             }
         }
         if (output.heading != expectedHeading ||
-            std::hypot(output.point.x - handSign * expectedX, output.point.z - expectedZ) > 1e-8) {
+            std::hypot(output.point.x - expectedX, output.point.z - expectedZ) > 1e-8) {
             fail("Catalog port differs from analytical geometry");
         }
         completeRoutes(piece, geometry);

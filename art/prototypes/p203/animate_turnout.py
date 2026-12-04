@@ -374,7 +374,9 @@ def main():
     out=args.output
     out.mkdir(parents=True,exist_ok=True)
     catalogue=load_catalog(args.catalog)
-    turnouts=[p for p in catalogue['pieces'] if p['family']=='turnout' and args.piece in (None,p['id'])]
+    # Les variantes (geometry.kind : wye, three_way, curved, crossover) sont produites par
+    # turnout_kit.py ; ce script garde les aiguillages simples.
+    turnouts=[p for p in catalogue['pieces'] if p['family']=='turnout' and 'kind' not in p['geometry'] and args.piece in (None,p['id'])]
     assert turnouts, 'Aucun aiguillage correspondant dans le catalogue'
     for piece in turnouts:
         export_turnout(piece,catalogue['defaults'],out)

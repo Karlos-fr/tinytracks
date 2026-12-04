@@ -50,11 +50,13 @@ namespace tinytracks::rendering {
  * @param straight Modèle statique en voie directe, déjà chargé.
  * @param diverging Modèle statique en voie déviée, déjà chargé.
  * @param straightPath Chemin du GLB en voie directe, rechargé comme copie de travail.
- * @return Vrai si les deux poses sont compatibles et la copie de travail chargée.
+ * @param right Troisième pose d'un aiguillage triple, déjà chargée ; nullptr sinon.
+ * @return Vrai si les poses sont compatibles et la copie de travail chargée.
  */
 bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Model &diverging,
-                          const std::string &straightPath) {
-    if (straight.meshCount <= 0 || straight.meshCount != diverging.meshCount) {
+                          const std::string &straightPath, const Model *right) {
+    if (straight.meshCount <= 0 || straight.meshCount != diverging.meshCount ||
+        (right != nullptr && right->meshCount != straight.meshCount)) {
         return false;
     }
     Entry entry;
@@ -67,7 +69,20 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
             fromPositions.empty() || toPositions.empty()) {
             return false;
         }
-        if (!posesDiffer(fromPositions, toPositions)) {
+        std::span<float> thirdPositions;
+        std::span<float> thirdNormals;
+        if (right != nullptr) {
+            const Mesh &third = right->meshes[index];
+            thirdPositions = positionsOf(third);
+            thirdNormals = normalsOf(third);
+            if (third.vertexCount != from.vertexCount ||
+                third.triangleCount != from.triangleCount || thirdPositions.empty() ||
+                thirdNormals.empty()) {
+                return false;
+            }
+        }
+        if (!posesDiffer(fromPositions, toPositions) &&
+            (right == nullptr || !posesDiffer(fromPositions, thirdPositions))) {
             continue;
         }
         const auto fromNormals = normalsOf(from);
@@ -79,7 +94,9 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
                                 {fromPositions.begin(), fromPositions.end()},
                                 {toPositions.begin(), toPositions.end()},
                                 {fromNormals.begin(), fromNormals.end()},
-                                {toNormals.begin(), toNormals.end()}});
+                                {toNormals.begin(), toNormals.end()},
+                                {thirdPositions.begin(), thirdPositions.end()},
+                                {thirdNormals.begin(), thirdNormals.end()}});
     }
     if (entry.meshes.empty()) {
         return false;
@@ -106,23 +123,32 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
 /**
  * @brief Pose la copie de travail d'un type et la retourne pour un dessin immédiat.
  * @param id Identifiant du type.
- * @param blend Mélange des deux poses, de 0 (voie directe) à 1 (voie déviée).
+ * @param blend Poids de la voie déviée, de 0 (voie directe) à 1 (voie déviée).
+ * @param right Poids de la troisième pose d'un aiguillage triple, 0 sinon.
  * @return Modèle valable jusqu'au prochain appel, ou nullptr si le type n'est pas animé.
  */
-const Model *TurnoutAnimator::pose(std::string_view id, double blend) {
+const Model *TurnoutAnimator::pose(std::string_view id, double blend, double right) {
     const auto found = entries_.find(id);
-    if (found == entries_.end() || !found->second.work || !std::isfinite(blend)) {
+    if (found == entries_.end() || !found->second.work || !std::isfinite(blend) ||
+        !std::isfinite(right)) {
         return nullptr;
     }
     Entry &entry = found->second;
     Model &work = entry.work->editableModel();
-    if (std::abs(entry.applied - blend) > kBlendEpsilon) {
+    if (std::abs(entry.applied - blend) > kBlendEpsilon ||
+        std::abs(entry.appliedRight - right) > kBlendEpsilon) {
         for (const auto &moving : entry.meshes) {
             Mesh &mesh = work.meshes[moving.index];
             const auto positions = positionsOf(mesh);
             const auto normals = normalsOf(mesh);
             if (!blendPositions(moving.fromPositions, moving.toPositions, blend, positions) ||
                 !blendNormals(moving.fromNormals, moving.toNormals, blend, normals)) {
+                return nullptr;
+            }
+            if (!moving.rightPositions.empty() &&
+                (!addThirdPose(moving.fromPositions, moving.rightPositions, right, false,
+                               positions) ||
+                 !addThirdPose(moving.fromNormals, moving.rightNormals, right, true, normals))) {
                 return nullptr;
             }
             // Tampons 0 (positions) et 2 (normales) de Raylib : mise à jour immédiate, avant le
@@ -132,6 +158,7 @@ const Model *TurnoutAnimator::pose(std::string_view id, double blend) {
             UpdateMeshBuffer(mesh, 2, mesh.normals, bytes, 0);
         }
         entry.applied = blend;
+        entry.appliedRight = right;
     }
     return &work;
 }

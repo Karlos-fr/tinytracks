@@ -5,6 +5,7 @@
  *        bascule par le levier et refus sous le train.
  */
 #include "core/frame_clock.hpp"
+#include "persistence/circuit_file.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
@@ -371,6 +372,45 @@ void checkCycle(const railway::RailCatalog &catalog, const railway::CatalogPiece
             turnout.id + ": lever beside the blade tips");
 }
 
+/**
+ * @brief Vérifie que chaque position du levier survit à l'enregistrement puis au chargement, et
+ *        qu'une position étrangère à la pièce (diverging_right hors aiguillage triple) est
+ *        refusée.
+ * @param catalog Catalogue réel.
+ * @param turnout Aiguillage contrôlé.
+ * @return Aucun (void).
+ */
+void checkPersistence(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
+    const auto star = makeStar(catalog, turnout);
+    for (const auto &state : turnout.states) {
+        const auto position = railway::parseTurnoutState(state);
+        require(position.has_value(), turnout.id + ": known state");
+        railway::TurnoutBoard board;
+        board.restore(star.turnout, *position);
+        const auto text =
+            persistence::serializeCircuit(persistence::captureCircuit(star.rails, board, nullptr));
+        const auto file = requireValue(persistence::parseCircuit(text), "parse");
+        const auto restored = persistence::restoreCircuit(file, catalog);
+        require(restored.has_value(), turnout.id + ": saved circuit restored");
+        const auto saved = std::ranges::find_if(restored->turnouts, [&](const auto &entry) {
+            const auto *rail = restored->rails.find(entry.first);
+            return rail != nullptr && rail->type.value == turnout.id;
+        });
+        const auto loaded =
+            saved == restored->turnouts.end() ? railway::TurnoutPosition::Straight : saved->second;
+        require(loaded == *position, turnout.id + ": lever position saved as " + state);
+    }
+    if (turnout.states.size() == 2) {
+        railway::TurnoutBoard board;
+        board.restore(star.turnout, railway::TurnoutPosition::DivergingRight);
+        const auto text =
+            persistence::serializeCircuit(persistence::captureCircuit(star.rails, board, nullptr));
+        const auto file = requireValue(persistence::parseCircuit(text), "parse");
+        require(!persistence::restoreCircuit(file, catalog).has_value(),
+                turnout.id + ": third position refused on a two-way turnout");
+    }
+}
+
 } // namespace
 
 /**
@@ -393,12 +433,13 @@ int main(int argc, char **argv) {
             checkContinuation(catalog, turnout);
             checkCycle(catalog, turnout);
             passages += checkRoutes(catalog, turnout);
+            checkPersistence(catalog, turnout);
             ++turnouts;
         }
         checkRecipeCircuit(catalog, turnouts);
         std::cout << "Turnout family: " << turnouts << " turnouts, " << passages
-                  << " train passages, continuation by same-radius curves, lever cycle, recipe "
-                     "circuit: PASS\n";
+                  << " train passages, continuation by same-radius curves, lever cycle, saved "
+                     "positions, recipe circuit: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

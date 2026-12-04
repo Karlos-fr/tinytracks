@@ -125,6 +125,11 @@ struct TurnoutView {
     double refusal{};
     /** @brief Hauteur monde de l'altitude de l'aiguillage, base du boîtier, en unités. */
     double leverY{};
+    /**
+     * @brief Poids de la troisième pose (position droite d'un aiguillage triple), de 0 à 1 ;
+     *        toujours 0 pour un aiguillage à deux positions. blend + right reste dans [0, 1].
+     */
+    double right{};
 };
 
 /** @brief Rayon d'une ampoule de guirlande, en unités du monde. */

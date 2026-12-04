@@ -217,10 +217,25 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
         return false;
     }
     railModelIds_.push_back(key);
+    // Troisième pose de l'aiguillage triple (position droite), chargée de la même façon.
+    const Model *right = nullptr;
+    if (!piece.divergingRightModelPath.empty()) {
+        const auto rightPath = root / piece.divergingRightModelPath;
+        const std::string rightKey = id + std::string(kDivergingRightModelSuffix);
+        if (!std::filesystem::is_regular_file(rightPath, fileError) ||
+            !models_.acquire(rightKey, rightPath.string())) {
+            return false;
+        }
+        railModelIds_.push_back(rightKey);
+        right = drawing::findModel(models_, rightKey);
+        if (right == nullptr) {
+            return false;
+        }
+    }
     const Model *straight = drawing::findModel(models_, id);
     const Model *diverging = drawing::findModel(models_, key);
     if (straight == nullptr || diverging == nullptr ||
-        !turnouts_.add(id, *straight, *diverging, (root / piece.modelPath).string())) {
+        !turnouts_.add(id, *straight, *diverging, (root / piece.modelPath).string(), right)) {
         TraceLog(LOG_WARNING, "TinyTracks: animation de l'aiguillage %s indisponible", id.c_str());
     }
     return true;

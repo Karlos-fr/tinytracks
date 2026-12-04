@@ -657,7 +657,8 @@ void EditFeedback::updateLeverCues(double seconds, const editor::EditorControlle
                                     lever->z,
                                     0.0,
                                     0.0,
-                                    railway::plateHeight(rail.pose.altitude)};
+                                    railway::plateHeight(rail.pose.altitude),
+                                    turnouts.blendRight(rail.id)};
         const auto cue = std::ranges::find(leverCues_, rail.id, &LeverCue::rail);
         if (cue != leverCues_.end()) {
             view.hover = cue->hover;
@@ -671,8 +672,13 @@ void EditFeedback::updateLeverCues(double seconds, const editor::EditorControlle
                         ui::theme::kLeverWiggleAmount * (1.0 - progress) *
                         std::abs(
                             std::sin(std::numbers::pi * ui::theme::kLeverWiggleCycles * progress));
-                    view.blend = std::clamp(
-                        view.blend < 0.5 ? view.blend + wiggle : view.blend - wiggle, 0.0, 1.0);
+                    if (view.right >= 0.5) {
+                        // Position droite d'un aiguillage triple : à-coups vers le centre.
+                        view.right = std::clamp(view.right - wiggle, 0.0, 1.0);
+                    } else {
+                        view.blend = std::clamp(
+                            view.blend < 0.5 ? view.blend + wiggle : view.blend - wiggle, 0.0, 1.0);
+                    }
                 }
             }
         }

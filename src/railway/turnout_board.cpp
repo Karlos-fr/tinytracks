@@ -7,19 +7,39 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 
 namespace {
 
 /**
- * @brief Retourne la position opposée.
- * @param position Position commandée.
- * @return L'autre position.
+ * @brief Retourne la position suivante dans le tour du levier, l'ordre des états du catalogue :
+ *        l'autre position pour deux états, gauche → droit → droite pour l'aiguillage triple.
+ * @param piece Aiguillage validé.
+ * @param position Position commandée actuelle.
+ * @return Position suivante ; voie directe si l'état actuel est inconnu de la pièce.
  */
-tinytracks::railway::TurnoutPosition opposite(tinytracks::railway::TurnoutPosition position) {
-    using tinytracks::railway::TurnoutPosition;
-    return position == TurnoutPosition::Straight ? TurnoutPosition::Diverging
-                                                 : TurnoutPosition::Straight;
+tinytracks::railway::TurnoutPosition nextPosition(const tinytracks::railway::CatalogPiece &piece,
+                                                  tinytracks::railway::TurnoutPosition position) {
+    using namespace tinytracks::railway;
+    const auto found = std::ranges::find(piece.states, turnoutStateName(position));
+    if (found == piece.states.end()) {
+        return TurnoutPosition::Straight;
+    }
+    const auto index = static_cast<std::size_t>(found - piece.states.begin());
+    return parseTurnoutState(piece.states[(index + 1) % piece.states.size()])
+        .value_or(TurnoutPosition::Straight);
+}
+
+/**
+ * @brief Poids d'une pose statique pour une position au repos.
+ * @param position Position au repos.
+ * @param target Pose dont on veut le poids (Diverging ou DivergingRight).
+ * @return 1 si la position montre cette pose, 0 sinon.
+ */
+double poseWeight(tinytracks::railway::TurnoutPosition position,
+                  tinytracks::railway::TurnoutPosition target) {
+    return position == target ? 1.0 : 0.0;
 }
 
 } // namespace
@@ -30,10 +50,18 @@ namespace tinytracks::railway {
 /**
  * @brief Retourne le nom d'état du catalogue correspondant à une position.
  * @param position Position commandée.
- * @return « straight » ou « diverging », chaînes statiques.
+ * @return « straight », « diverging » ou « diverging_right », chaînes statiques.
  */
 std::string_view turnoutStateName(TurnoutPosition position) noexcept {
-    return position == TurnoutPosition::Straight ? "straight" : "diverging";
+    switch (position) {
+    case TurnoutPosition::Straight:
+        return "straight";
+    case TurnoutPosition::Diverging:
+        return "diverging";
+    case TurnoutPosition::DivergingRight:
+        return "diverging_right";
+    }
+    return "straight";
 }
 
 /**
@@ -48,16 +76,19 @@ std::optional<TurnoutPosition> parseTurnoutState(std::string_view name) noexcept
     if (name == "diverging") {
         return TurnoutPosition::Diverging;
     }
+    if (name == "diverging_right") {
+        return TurnoutPosition::DivergingRight;
+    }
     return std::nullopt;
 }
 
 /**
  * @brief Indique si une pièce du catalogue est un aiguillage commandable.
  * @param piece Définition validée.
- * @return Vrai pour la famille turnout à deux états.
+ * @return Vrai pour la famille turnout à deux ou trois états.
  */
 bool isTurnout(const CatalogPiece &piece) noexcept {
-    return piece.family == "turnout" && piece.states.size() == 2;
+    return piece.family == "turnout" && piece.states.size() >= 2;
 }
 
 /**
@@ -188,7 +219,23 @@ double TurnoutBoard::blend(core::InstanceId rail) const noexcept {
         return 0.0;
     }
     const double travel = turnoutTravel(state->progress);
-    return state->position == TurnoutPosition::Diverging ? travel : 1.0 - travel;
+    const double from = poseWeight(state->from, TurnoutPosition::Diverging);
+    return from + (poseWeight(state->position, TurnoutPosition::Diverging) - from) * travel;
+}
+
+/**
+ * @brief Retourne le poids de la troisième pose (position droite d'un aiguillage triple).
+ * @param rail Instance posée.
+ * @return 1 en position droite, 0 ailleurs, entre les deux en transition.
+ */
+double TurnoutBoard::blendRight(core::InstanceId rail) const noexcept {
+    const auto *state = find(rail);
+    if (state == nullptr) {
+        return 0.0;
+    }
+    const double travel = turnoutTravel(state->progress);
+    const double from = poseWeight(state->from, TurnoutPosition::DivergingRight);
+    return from + (poseWeight(state->position, TurnoutPosition::DivergingRight) - from) * travel;
 }
 
 /**
@@ -218,7 +265,7 @@ TurnoutBoard::toggle(core::InstanceId rail, const RailCatalog &catalog, const Pl
     if (std::ranges::find(occupied, rail) != occupied.end()) {
         return std::unexpected(TurnoutSwitchError::Occupied);
     }
-    const auto next = opposite(position(rail));
+    const auto next = nextPosition(*piece, position(rail));
     command(rail, next);
     return next;
 }
@@ -268,7 +315,7 @@ std::span<const TurnoutState> TurnoutBoard::states() const noexcept {
 void TurnoutBoard::restore(core::InstanceId rail, TurnoutPosition position) {
     std::erase_if(states_, [rail](const TurnoutState &state) { return state.rail == rail; });
     if (position != TurnoutPosition::Straight) {
-        states_.push_back({rail, position, 1.0});
+        states_.push_back({rail, position, 1.0, position});
     }
 }
 
@@ -300,9 +347,10 @@ const TurnoutState *TurnoutBoard::find(core::InstanceId rail) const noexcept {
 void TurnoutBoard::command(core::InstanceId rail, TurnoutPosition position) {
     const auto found = std::ranges::find(states_, rail, &TurnoutState::rail);
     if (found == states_.end()) {
-        states_.push_back({rail, position, 0.0});
+        states_.push_back({rail, position, 0.0, TurnoutPosition::Straight});
         return;
     }
+    found->from = found->position;
     found->position = position;
     found->progress = 0.0;
 }

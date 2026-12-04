@@ -187,9 +187,10 @@ def turnout_layout(g):
     elif kind == "wye":
         left, right = branch(-1), branch(1)
         ports = [entry, exit_port("left", left), exit_port("right", right)]
-        routes = [("left", "entry", "left", "left", left),
-                  ("right", "entry", "right", "right", right)]
-        states = ["left", "right"]
+        # Deux positions : l'état « straight » (repos) mène à gauche, « diverging » à droite.
+        routes = [("left", "entry", "left", "straight", left),
+                  ("right", "entry", "right", "diverging", right)]
+        states = ["straight", "diverging"]
         lever = (-TURNOUT_LEVER_SIDE, lever[1])
     elif kind == "three_way":
         main = length("main_length")
@@ -197,10 +198,12 @@ def turnout_layout(g):
         left, right = branch(-1), branch(1)
         ports = [entry, exit_port("left", left), exit_port("straight", direct),
                  exit_port("right", right)]
-        routes = [("left", "entry", "left", "left", left),
+        # Trois positions dans l'ordre du levier : un clic passe à la suivante, soit le tour
+        # gauche (diverging) → tout droit (straight) → droite (diverging_right).
+        routes = [("left", "entry", "left", "diverging", left),
                   ("main", "entry", "straight", "straight", direct),
-                  ("right", "entry", "right", "right", right)]
-        states = ["left", "straight", "right"]
+                  ("right", "entry", "right", "diverging_right", right)]
+        states = ["diverging", "straight", "diverging_right"]
         require(main + 1e-8 >= -ports[1][2], "voie directe trop courte")
         lever = (-TURNOUT_LEVER_SIDE, lever[1])
     elif kind == "curved":
@@ -234,7 +237,7 @@ def turnout_layout(g):
         end = exit_port("cross", cross)
         require(math.dist(end[1:3], ports[3][1:3]) < 1e-8 and end[3] == 0,
                 "la diagonale n'atteint pas la voie parallèle")
-    initial = "straight" if "straight" in states else states[0]
+    initial = "straight"
     return {"kind": kind, "ports": ports, "routes": routes, "states": states,
             "initial": initial, "lever": lever}
 
