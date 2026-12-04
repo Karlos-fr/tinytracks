@@ -26,6 +26,37 @@ python -m pip install -r tools/requirements-dev.txt
 
 Le téléchargement initial FetchContent nécessite un accès aux dépôts GitHub de Raylib, nlohmann/json et Catch2. Les révisions sont épinglées dans cmake/targets.cmake. Aucun contrôle obligatoire ne doit être désactivé.
 
+## Environnements des quatre plateformes (N7.0)
+
+Vérifier les chaînes avant toute compilation ; le script ne télécharge rien et liste ce qui manque (code de retour non nul) :
+
+```sh
+python tools/check_toolchains.py --emsdk D:\emsdk          # linux, web et android
+python tools/check_toolchains.py android                     # une seule plateforme
+```
+
+Versions retrouvées ou installées le 4 décembre 2026 sur la machine de développement (Windows 11) :
+
+| Plateforme | Outils | Emplacement |
+|---|---|---|
+| Linux | Ubuntu 24.04 (chroot `debootstrap` depuis archive.ubuntu.com, noble + noble-updates + noble-security), GCC 14.2.0, Clang/clang-format/clang-tidy 20.1.2, CMake 3.28.3, Ninja 1.11.1, Xvfb, Node 18.19.1, Python 3.12.3 et venv `/opt/tinytracks-venv` (exigences épinglées de `tools/requirements-dev.txt` et `tools/requirements-linux-assets.txt`, Pillow 12.3.0, python-xlib 0.33) | `/srv/noble` dans la distribution WSL2 `Ubuntu-22.04` (2,2 Go) |
+| Web | emsdk 7.0.0 (Node 24.19.0 fourni), Chrome 158 local pour la recette | `D:\emsdk` |
+| Android | JDK 25.0.2, Gradle 9.8.2 (wrapper), SDK `android-37.0`, build-tools 36.0.0, NDK 30.0.16248370, CMake 4.1.2, émulateur et image `android-37.0/google_apis_playstore/x86_64`, AVD `Medium_Phone_API_37.0` | `%LOCALAPPDATA%\Android\Sdk` |
+
+Création du chroot Linux (une fois, en root dans la distribution WSL) :
+
+```sh
+apt-get install debootstrap
+debootstrap --variant=minbase --components=main,universe noble /srv/noble \
+    http://archive.ubuntu.com/ubuntu /usr/share/debootstrap/scripts/gutsy
+sh tools/linux_chroot.sh apt-get install gcc-14 g++-14 clang-20 clang-format-20 clang-tidy-20 \
+    libclang-rt-20-dev cmake ninja-build git python3-venv xvfb xauth nodejs \
+    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+sh tools/linux_chroot.sh python3 -m venv /opt/tinytracks-venv
+```
+
+`tools/linux_chroot.sh` monte `/proc`, `/sys`, `/dev`, `/tmp` et les disques `/mnt/<lettre>` dans le chroot (Raylib localise ses assets par `/proc/self/exe`), puis exécute la commande avec le venv en tête du `PATH`. Depuis Windows : `wsl -d Ubuntu-22.04 -u root -- sh /mnt/d/VibeCoding/tinytracks/tools/linux_chroot.sh <commande>`.
+
 ## Windows et Linux
 
 Sous Windows, ouvrir un terminal développeur Visual Studio avec MSVC x64. Sous Linux, disposer de GCC ou Clang et des dépendances de développement X11/OpenGL requises par Raylib.
