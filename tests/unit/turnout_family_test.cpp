@@ -458,11 +458,12 @@ void checkPersistence(const railway::RailCatalog &catalog, const railway::Catalo
 }
 
 /**
- * @brief Vérifie la collision au cœur d'un croisement : pour chaque route autre que la première,
- *        une voiture garée au milieu de cette route est percutée par un train lancé sur la
- *        première route ; les deux déraillent.
+ * @brief Vérifie la collision au cœur d'un croisement : pour chaque route retenue, une voiture
+ *        garée au milieu de cette route est percutée par un train lancé sur la première route ;
+ *        les deux déraillent.
  * @param catalog Catalogue réel.
- * @param crossing Croisement contrôlé.
+ * @param crossing Croisement (toutes ses routes après la première) ou traversée-jonction (sa
+ *        seule route « cross », ouverte en même temps que la voie directe).
  * @return Nombre de collisions constatées.
  */
 std::size_t checkCrossingCollisions(const railway::RailCatalog &catalog,
@@ -470,6 +471,10 @@ std::size_t checkCrossingCollisions(const railway::RailCatalog &catalog,
     std::size_t collisions = 0;
     const auto &main = crossing.routes.front();
     for (std::size_t index = 1; index < crossing.routes.size(); ++index) {
+        if (railway::isTurnout(crossing) &&
+            (crossing.routes[index].id != "cross" || crossing.routes[index].state != main.state)) {
+            continue;
+        }
         const auto star = makeStar(catalog, crossing);
         simulation::Simulation simulation;
         const auto &route = crossing.routes[index];
@@ -502,6 +507,36 @@ std::size_t checkCrossingCollisions(const railway::RailCatalog &catalog,
         ++collisions;
     }
     return collisions;
+}
+
+/**
+ * @brief Vérifie qu'un circuit enregistré puis rechargé garde toutes ses pièces, dans l'ordre,
+ *        avec leurs types et leurs poses (pièces complexes N6 et sections de dételage).
+ * @param catalog Catalogue réel.
+ * @param rails Circuit enregistré.
+ * @param label Nom du circuit pour le diagnostic.
+ * @return Nombre de pièces rechargées.
+ */
+std::size_t checkSaveReload(const railway::RailCatalog &catalog,
+                            const railway::PlacedRailList &rails, const std::string &label) {
+    railway::TurnoutBoard board;
+    const auto text =
+        persistence::serializeCircuit(persistence::captureCircuit(rails, board, nullptr));
+    const auto file = requireValue(persistence::parseCircuit(text), "parse");
+    const auto restored = persistence::restoreCircuit(file, catalog);
+    require(restored.has_value(), label + ": saved circuit restored");
+    const auto before = rails.rails();
+    const auto after = restored->rails.rails();
+    require(before.size() == after.size(), label + ": every piece reloaded");
+    for (std::size_t index = 0; index < before.size(); ++index) {
+        require(before[index].type.value == after[index].type.value &&
+                    before[index].pose.x == after[index].pose.x &&
+                    before[index].pose.z == after[index].pose.z &&
+                    before[index].pose.heading == after[index].pose.heading,
+                label + ": piece reloaded in place: " + before[index].type.value);
+    }
+    requireValue(railway::buildRailNetwork(catalog, restored->rails), "reloaded network");
+    return after.size();
 }
 
 /**
@@ -642,6 +677,7 @@ int main(int argc, char **argv) {
         std::size_t crossed = 0;
         std::size_t collisions = 0;
         std::size_t closePasses = 0;
+        std::size_t saved = 0;
         for (const auto &turnout : catalog.pieces) {
             if (turnout.family != "turnout" || (isNetworkPiece(turnout) ? !n6 : !n5)) {
                 continue;
@@ -651,6 +687,10 @@ int main(int argc, char **argv) {
             checkCycle(catalog, turnout);
             passages += checkRoutes(catalog, turnout);
             checkPersistence(catalog, turnout);
+            // Traversées-jonctions : la voie croisée, ouverte avec la voie directe, la coupe.
+            if (isNetworkPiece(turnout)) {
+                collisions += checkCrossingCollisions(catalog, turnout);
+            }
             ++turnouts;
         }
         std::size_t recipe = 0;
@@ -672,6 +712,16 @@ int main(int argc, char **argv) {
             closePasses = checkCloseSpacing(catalog);
             require(closePasses == 6, "close spacing: every parallel exit checked");
             recipe += checkRecipeCircuit(catalog, railway::DemoLayout::Network);
+            // Enregistrement et chargement du circuit de recette N6 et de l'ovale à dételeurs.
+            saved += checkSaveReload(catalog,
+                                     requireValue(railway::makeTurnoutFamilyDemoCircuit(
+                                                      catalog, railway::turnoutFamilyPrefixes(
+                                                                   railway::DemoLayout::Network)),
+                                                  "recipe"),
+                                     "n6");
+            saved += checkSaveReload(
+                catalog, requireValue(railway::makeUncouplerDemoCircuit(catalog), "uncoupler"),
+                "n6_uncoupler");
         }
         // Recettes N5 et N6 : chaque aiguillage retenu figure dans la sienne, avec les croisements
         // de la recette N6 (N6.6 et N6.7).
@@ -679,7 +729,8 @@ int main(int argc, char **argv) {
         std::cout << "Turnout family " << (part.empty() ? "n5+n6" : part) << ": " << turnouts
                   << " turnouts, " << crossed << " crossings, " << passages << " train passages, "
                   << collisions << " crossing collisions, " << closePasses
-                  << " passes beside close tracks, continuation, lever cycle, saved positions, "
+                  << " passes beside close tracks, " << saved
+                  << " pieces saved and reloaded, continuation, lever cycle, saved positions, "
                      "recipe circuit: PASS\n";
         return 0;
     } catch (const std::exception &error) {

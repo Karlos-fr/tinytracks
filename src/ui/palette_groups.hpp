@@ -14,7 +14,7 @@
 namespace tinytracks::ui {
 
 /** @brief Nombre de pièces de voie, routes et décors, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kRailPaletteSize{63};
+inline constexpr std::size_t kRailPaletteSize{93};
 /**
  * @brief Nombre de véhicules du groupe « Matériel roulant » (N3.1), dans l'ordre de
  *        simulation::kVehicleKinds, placés après les pièces dans la palette de la barre.
@@ -23,7 +23,7 @@ inline constexpr std::size_t kStockPaletteSize{6};
 /** @brief Nombre d'éléments de la palette de la barre : pièces puis véhicules. */
 inline constexpr std::size_t kPaletteSize{kRailPaletteSize + kStockPaletteSize};
 /** @brief Nombre de tuiles de pièces de la barre, une par groupe de la palette. */
-inline constexpr std::size_t kPieceTileCount{10};
+inline constexpr std::size_t kPieceTileCount{11};
 /** @brief Plus grand nombre de variantes d'un groupe, donc de tuiles d'un menu déroulant. */
 inline constexpr std::size_t kMaxFlyoutItems{30};
 /** @brief Plus grand nombre de colonnes d'une fenêtre de choix en grille. */
@@ -64,15 +64,23 @@ struct PieceGroup {
  *        buisson), les routes (P8.A2 : droite montrée
  *        par défaut, carrefour à feux, intersection en T avec stop, rond-point, passage à
  *        niveau), puis les virages de route aux rayons des courbes ferroviaires (R32 à R120) et
- *        à 90 degrés, montré par défaut ; enfin le matériel roulant (N3.1) : diesel montrée par
+ *        à 90 degrés, montré par défaut ; les trente pièces complexes N6 (N6.10, fenêtre en cinq
+ *        colonnes, traversée-jonction double gauche montrée par défaut) ; enfin le matériel
+ *        roulant (N3.1) : diesel montrée par
  *        défaut, vapeur, wagon porte-conteneur, wagon-citerne, tombereau et voiture.
  */
 inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
-    PieceGroup{0, 1},     PieceGroup{1, 1},
-    PieceGroup{2, 7, 1},  PieceGroup{9, 30, 1, {7, 7, 5, 5, 6}},
-    PieceGroup{39, 1},    PieceGroup{40, 2},
-    PieceGroup{42, 8},    PieceGroup{50, 5},
-    PieceGroup{55, 8, 7}, PieceGroup{kRailPaletteSize, kStockPaletteSize}};
+    PieceGroup{0, 1},
+    PieceGroup{1, 1},
+    PieceGroup{2, 7, 1},
+    PieceGroup{9, 30, 1, {7, 7, 5, 5, 6}},
+    PieceGroup{39, 1},
+    PieceGroup{40, 2},
+    PieceGroup{42, 8},
+    PieceGroup{50, 5},
+    PieceGroup{55, 8, 7},
+    PieceGroup{63, 30, 0, {7, 6, 6, 6, 5}},
+    PieceGroup{kRailPaletteSize, kStockPaletteSize}};
 
 /**
  * @brief Vérifie que les groupes couvrent la palette, dans l'ordre et sans trou.

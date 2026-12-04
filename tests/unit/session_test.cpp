@@ -241,6 +241,9 @@ void checkSession() {
                 renderer.last.pieceModels[10] == "rail.turnout_r40_left" &&
                 renderer.last.pieceModels[36] == "rail.turnout_three_way_r40" &&
                 renderer.last.pieceModels[39] == "rail.crossing_90" &&
+                renderer.last.pieceModels[63] == "rail.slip_double_r40_left" &&
+                renderer.last.pieceModels[84] == "rail.uncoupler" &&
+                renderer.last.pieceModels[92] == "rail.crossing_arcs_r56" &&
                 renderer.last.pieceBadges[3] == "R40" && renderer.last.pieceBadges[0].empty() &&
                 renderer.last.pieceBadges[22] == "R120" && renderer.last.pieceBadges[36].empty(),
             "tiles name their catalogue models");

@@ -36,9 +36,12 @@ namespace tinytracks::editor {
  *        Les arbres (N4.5) suivent les décors : « au hasard » puis les sept essences. Les trente
  *        aiguillages (N5.6) se suivent colonne par colonne de leur fenêtre de choix : simples
  *        gauches puis droits (R32 à R120), courbes gauches puis droits, enfin symétriques,
- *        triple et communications.
+ *        triple et communications. Les trente pièces complexes (N6.10) ferment la palette, colonne
+ *        par colonne de leur fenêtre : traversées-jonctions et communications ; faisceaux et
+ *        virages compacts ; embranchements et entraxe réduit ; communications serrées, section de
+ *        dételage et croisements droits ; croisements en étoile et traversants.
  */
-inline constexpr std::array<std::string_view, 63> kPalettePieces{
+inline constexpr std::array<std::string_view, 93> kPalettePieces{
     "rail.straight",
     "rail.ramp",
     "rail.curve_r32",
@@ -101,7 +104,37 @@ inline constexpr std::array<std::string_view, 63> kPalettePieces{
     "road.curve_r88",
     "road.curve_r104",
     "road.curve_r120",
-    "road.curve"};
+    "road.curve",
+    "rail.slip_double_r40_left",
+    "rail.slip_double_r40_right",
+    "rail.slip_single_r40_left",
+    "rail.slip_single_r40_right",
+    "rail.crossover_double_r40",
+    "rail.crossover_giant_r40_left",
+    "rail.crossover_giant_r40_right",
+    "rail.yard_r40_left",
+    "rail.yard_r40_right",
+    "rail.yard_turnout_r40_left",
+    "rail.yard_turnout_r40_right",
+    "rail.compact_curve_r40_r88_left",
+    "rail.compact_curve_r40_r88_right",
+    "rail.tee_r40_r56_left",
+    "rail.tee_r40_r56_right",
+    "rail.double_wye_r40_r56",
+    "rail.close_turnout_r40_left",
+    "rail.close_turnout_r40_right",
+    "rail.close_three_way_r40",
+    "rail.close_crossover_r40_left",
+    "rail.close_crossover_r40_right",
+    "rail.uncoupler",
+    "rail.crossing_45",
+    "rail.crossing_22",
+    "rail.crossing_long_90",
+    "rail.crossing_star",
+    "rail.crossing_curve_r40",
+    "rail.crossing_curve_r56",
+    "rail.crossing_arcs_r40",
+    "rail.crossing_arcs_r56"};
 
 /** @brief Rayon du pinceau à forêt autour du pointeur, en unités du monde (N4.5). */
 inline constexpr double kTreeBrushRadius{1.8};

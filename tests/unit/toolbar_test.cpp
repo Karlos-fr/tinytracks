@@ -488,6 +488,16 @@ void checkFlyout() {
                 grid.panel.y + grid.panel.height <= kViewport.height &&
                 grid.panel.x + grid.panel.width > grid.items[29].x + grid.items[29].width,
             "turnout grid by type, radius and side fits the window");
+    // Pièces complexes N6 (N6.10) : tuile 9, trente variantes (63 à 92) en cinq colonnes (7, 6,
+    // 6, 6 et 5), fenêtre qui tient dans la fenêtre du jeu.
+    const auto network = makeFlyoutLayout(makeToolbarLayout(kViewport), 9);
+    require(pieceTileOf(63) == 9U && pieceTileOf(92) == 9U && pieceTileOf(93) == 10U &&
+                network.count == 30 && near(network.items[7].y, network.items[0].y) &&
+                near(network.items[25].y, network.items[0].y) &&
+                network.items[25].x > network.items[19].x &&
+                network.panel.x + network.panel.width <= kViewport.width &&
+                network.panel.y + network.panel.height <= kViewport.height,
+            "network pieces grid fits the window");
     Bench bench;
     static_cast<void>(bench.step());
     static_cast<void>(bench.open());
