@@ -63,8 +63,11 @@ enum class RailPlacementError : std::uint8_t {
 /** @brief Liste linéaire des pièces posées (rails, routes, décors), dans leur ordre de pose. */
 class PlacedRailList {
 public:
-    /** @brief Nombre maximal de pièces posées sur le plateau, toutes familles confondues. */
-    static constexpr std::size_t kCapacity{512};
+    /**
+     * @brief Nombre maximal de pièces posées sur le plateau, toutes familles confondues : porté
+     *        de 512 à 2 048 en N4.5 pour les forêts du pinceau (un arbre est une pièce).
+     */
+    static constexpr std::size_t kCapacity{2048};
 
     /**
      * @brief Ajoute un rail après validation du type, de la pose et des limites.

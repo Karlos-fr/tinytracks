@@ -51,6 +51,7 @@
     "decor.tree_fir": "Sapin",
     "decor.tree_umbrella_pine": "Pin parasol",
     "decor.tree_bush": "Buisson",
+    "ui.trees.brush_hint": "Glissez pour planter une forêt, Maj + glisser pour gommer",
     "road.straight": "Route droite",
     "road.cross_lights": "Carrefour à feux tricolores",
     "road.tee_stop": "Intersection en T avec stop",

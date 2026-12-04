@@ -350,6 +350,8 @@ private:
     std::vector<world::FallingLeaf> fallingLeaves_;
     /** @brief Feuilles et pétales à dessiner (N4.4), transmis au renderer. */
     std::vector<rendering::LeafView> leafViews_;
+    /** @brief Arbre de l'aperçu de pose (N4.5), absent si la pièce en main n'est pas un arbre. */
+    std::optional<rendering::TreeView> previewTree_;
     /** @brief Traces des roues dans la neige. */
     rendering::SnowTrackMap snowTracks_{core::FlatBoard::kHalfExtent};
     /** @brief Roues arrière de chaque voiture à l'image précédente (x, z gauche puis droite). */

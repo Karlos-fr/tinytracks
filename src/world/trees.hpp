@@ -333,4 +333,11 @@ void appendFallingLeaves(const FallingSource &source, double seconds, double win
  */
 [[nodiscard]] std::uint32_t nextTreeSeed(std::uint64_t &state) noexcept;
 
+/**
+ * @brief Choisit l'essence posée par la tuile « au hasard » pour une graine, à parts égales.
+ * @param seed Graine de l'arbre qui sera posé.
+ * @return Essence tirée, indépendante de la variété que la même graine donne ensuite.
+ */
+[[nodiscard]] TreeSpecies randomTreeSpecies(std::uint32_t seed) noexcept;
+
 } // namespace tinytracks::world

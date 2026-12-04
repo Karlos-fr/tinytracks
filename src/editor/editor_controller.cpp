@@ -5,11 +5,14 @@
 #include "editor_controller.hpp"
 
 #include "core/flat_board.hpp"
+#include "core/math_utils.hpp"
 #include "railway/rail_pose.hpp"
+#include "world/trees.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <utility>
 
@@ -58,6 +61,12 @@ void EditorController::clear() noexcept {
     placementHeading_ = 0;
     // Le presse-papiers dépend du catalogue : il est vidé avec lui.
     clipboard_.clear();
+    // Une nouvelle session repart de la même suite de graines d'arbres.
+    treeSeeds_ = kTreeSeedStart;
+    pendingSeed_.reset();
+    brushBefore_.reset();
+    brushLast_.reset();
+    brushEdits_ = 0;
     // Un nouveau catalogue ou une nouvelle session repart sans historique.
     undo_.clear();
     redo_.clear();
@@ -178,6 +187,11 @@ HistoryStep EditorController::travel(std::vector<HistoryEntry> &from, std::vecto
     preview_.reset();
     candidate_.reset();
     resetMagnet();
+    // Un coup de pinceau interrompu par Annuler : ses arbres font partie du circuit courant,
+    // empilé dans l'autre pile ; il ne doit pas enregistrer une seconde étape à sa fin.
+    brushBefore_.reset();
+    brushLast_.reset();
+    brushEdits_ = 0;
     auto entry = std::move(from.back());
     from.pop_back();
     // Une flotte enregistrée est échangée avec la flotte courante : l'autre pile reçoit celle
@@ -395,6 +409,12 @@ void EditorController::aimPreview(std::optional<core::Ray> pointer) {
         return;
     }
     core::TypeId type{std::string(kPalettePieces[*activePiece_])};
+    // Arbre (N4.5) : l'aperçu montre l'arbre exact du prochain tap, essence et graine comprises.
+    std::uint32_t seed = 0;
+    if (const auto tree = pendingTree()) {
+        type = tree->first;
+        seed = tree->second;
+    }
     nearbyPorts_ =
         railway::findFreePortsAlong(catalog_, rails_, network_, *pointer, kFreePortHintRadius);
     if (applyMagnet(type, *pointer)) {
@@ -403,6 +423,7 @@ void EditorController::aimPreview(std::optional<core::Ray> pointer) {
     // Pose libre au plateau, avec l'aimantation fine de repli de preparePlacement. Un aperçu
     // refusé reste affiché à la pose demandée pour que le joueur voie le conflit.
     preview_ = railway::PlacedRail{{}, std::move(type), *desired, false};
+    preview_->seed = seed;
     const auto prepared = railway::preparePlacement(catalog_, rails_, preview_->type, *desired);
     if (prepared) {
         preview_->pose = prepared->pose;
@@ -449,9 +470,13 @@ bool EditorController::tapAlong(std::optional<core::Ray> pointer, bool toggle) {
         return true;
     }
     auto before = rails_;
-    const auto added = rails_.add(preview_->type, candidate_->pose);
+    const auto added = rails_.add(preview_->type, candidate_->pose, preview_->seed);
     if (!added) {
         return true;
+    }
+    if (world::isTreePiece(preview_->type.value)) {
+        // Arbre posé : le suivant reçoit une nouvelle graine (et, au hasard, une autre essence).
+        pendingSeed_.reset();
     }
     if (refreshNetwork()) {
         selection_.assign(1, *added);
@@ -1052,6 +1077,148 @@ std::size_t EditorController::magnetVariant() const noexcept {
  */
 std::span<const railway::FreePort> EditorController::nearbyFreePorts() const noexcept {
     return nearbyPorts_;
+}
+
+/**
+ * @brief Indique si la pièce en main est un arbre ou la tuile « au hasard » (N4.5).
+ * @param none Aucun paramètre.
+ * @return Vrai si un glissement doit peindre une forêt.
+ */
+bool EditorController::treeInHand() const noexcept {
+    return activePiece_ && world::isTreePiece(kPalettePieces[*activePiece_]);
+}
+
+/**
+ * @brief Donne le type d'arbre et la graine du prochain arbre de la pièce en main.
+ * @param none Aucun paramètre.
+ * @return Type concret et graine, ou absence si la pièce en main n'est pas un arbre.
+ */
+std::optional<std::pair<core::TypeId, std::uint32_t>> EditorController::pendingTree() {
+    if (!treeInHand()) {
+        return std::nullopt;
+    }
+    if (!pendingSeed_) {
+        pendingSeed_ = world::nextTreeSeed(treeSeeds_);
+    }
+    const auto chosen = world::treeSpeciesOf(kPalettePieces[*activePiece_]);
+    const auto species = chosen ? *chosen : world::randomTreeSpecies(*pendingSeed_);
+    return std::pair{core::TypeId{std::string(world::treeTraits(species).pieceId)}, *pendingSeed_};
+}
+
+/**
+ * @brief Commence un coup de pinceau à forêt (ou de gomme).
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void EditorController::beginTreeBrush() {
+    cancelMove();
+    selection_.clear();
+    brushBefore_ = rails_;
+    brushLast_.reset();
+    brushEdits_ = 0;
+}
+
+/**
+ * @brief Fait avancer le pinceau sous le pointeur : sème ou, en gomme, retire des arbres.
+ * @param pointer Rayon de visée du pointeur.
+ * @param erase Vrai pour la gomme à arbres.
+ * @return Nombre d'arbres semés ou retirés par cet appel.
+ */
+std::size_t EditorController::brushTreesAlong(const core::Ray &pointer, bool erase) {
+    const auto ground = core::pointAtHeight(pointer, 0.0);
+    if (!brushBefore_ || !treeInHand() || !ground || !core::FlatBoard::contains(*ground)) {
+        return 0;
+    }
+    const auto origin = [](const railway::PlacedRail &rail) {
+        return railway::RailPoint{
+            static_cast<double>(rail.pose.x) / static_cast<double>(railway::kPoseScale),
+            static_cast<double>(rail.pose.z) / static_cast<double>(railway::kPoseScale)};
+    };
+    std::size_t edits = 0;
+    if (erase) {
+        // Gomme : seuls les arbres posés disparaissent, jamais les autres décors ni les voies.
+        std::vector<core::InstanceId> doomed;
+        for (const auto &rail : rails_.rails()) {
+            const auto at = origin(rail);
+            if (world::treeSpeciesOf(rail.type.value) &&
+                std::hypot(at.x - ground->x, at.z - ground->z) <= kTreeEraserRadius) {
+                doomed.push_back(rail.id);
+            }
+        }
+        for (const auto id : doomed) {
+            edits += rails_.remove(id).has_value() ? 1U : 0U;
+        }
+        brushEdits_ += edits;
+        return edits;
+    }
+    // Un semis tous les kTreeBrushStep de chemin : un pointeur immobile ne remplit pas tout.
+    const railway::RailPoint here{ground->x, ground->z};
+    if (brushLast_ && std::hypot(here.x - brushLast_->x, here.z - brushLast_->z) < kTreeBrushStep) {
+        return 0;
+    }
+    brushLast_ = here;
+    const auto chosen = world::treeSpeciesOf(kPalettePieces[*activePiece_]);
+    constexpr std::uint64_t kSpotSalt{0x5EED5B0F7A11ULL};
+    for (std::size_t attempt = 0; attempt < kTreeBrushTries; ++attempt) {
+        const auto seed = world::nextTreeSeed(treeSeeds_);
+        const auto species = chosen ? *chosen : world::randomTreeSpecies(seed);
+        // Place tirée de la graine dans le disque du pinceau, uniformément en surface.
+        const std::uint64_t spot = core::splitMix64(static_cast<std::uint64_t>(seed) ^ kSpotSalt);
+        const double angle = 2.0 * std::numbers::pi * core::hash01(spot);
+        const double radius = kTreeBrushRadius * std::sqrt(core::hash01(spot + 1U));
+        const core::Vec3 point{here.x + radius * std::cos(angle), 0.0,
+                               here.z + radius * std::sin(angle)};
+        if (!core::FlatBoard::contains(point)) {
+            continue;
+        }
+        const auto pose = railway::makeRailPose(
+            {point.x, point.z}, 0, static_cast<unsigned>(seed % railway::kHeadingCount));
+        if (!pose) {
+            continue;
+        }
+        const core::TypeId type{std::string(world::treeTraits(species).pieceId)};
+        // Les empreintes refusent les voies, routes et autres décors : les arbres s'espacent
+        // naturellement et laissent la place libre autour des pièces posées.
+        const auto prepared = railway::preparePlacement(catalog_, rails_, type, *pose);
+        if (prepared && rails_.add(type, prepared->pose, seed)) {
+            ++edits;
+        }
+    }
+    brushEdits_ += edits;
+    return edits;
+}
+
+/**
+ * @brief Termine le coup de pinceau : enregistre l'étape d'historique s'il a changé le circuit.
+ * @param none Aucun paramètre.
+ * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
+ */
+bool EditorController::endTreeBrush() {
+    if (!brushBefore_) {
+        return true;
+    }
+    auto before = std::move(*brushBefore_);
+    brushBefore_.reset();
+    brushLast_.reset();
+    const std::size_t edits = std::exchange(brushEdits_, 0);
+    if (edits == 0) {
+        return true;
+    }
+    if (!refreshNetwork()) {
+        rails_.restoreSnapshot(before);
+        return refreshNetwork();
+    }
+    remember(std::move(before), false);
+    return true;
+}
+
+/**
+ * @brief Indique si un coup de pinceau à forêt est en cours.
+ * @param none Aucun paramètre.
+ * @return Vrai entre beginTreeBrush et endTreeBrush.
+ */
+bool EditorController::brushing() const noexcept {
+    return brushBefore_.has_value();
 }
 
 /**

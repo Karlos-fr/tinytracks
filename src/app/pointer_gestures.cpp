@@ -35,6 +35,7 @@ namespace tinytracks::app {
 void PointerGestures::reset() noexcept {
     gesture_ = PointerGesture::None;
     selectionBox_.reset();
+    brush_ = false;
 }
 
 /**
@@ -54,18 +55,30 @@ bool PointerGestures::apply(bool consumed, const platform::InputActions &actions
                             const rendering::CameraController &camera, EditFeedback &feedback) {
     // Au toucher, glisser un doigt déplace la caméra : rectangle et glissement sont réservés
     // à la souris tant que l'interface tactile n'a pas de geste dédié.
-    if (actions.pressed && !consumed && !editor.activePiece() && !editor.pasting() &&
+    if (actions.pressed && !consumed && editor.treeInHand() && !editor.pasting() &&
         !actions.touch) {
+        // Arbre en main (N4.5) : un tap pose un arbre, un glissement peint une forêt ; avec
+        // Maj à l'appui, il gomme les arbres.
         gesture_ = PointerGesture::Pending;
         start_ = actions.pointer;
         additive_ = actions.fine;
+        brush_ = true;
+    } else if (actions.pressed && !consumed && !editor.activePiece() && !editor.pasting() &&
+               !actions.touch) {
+        gesture_ = PointerGesture::Pending;
+        start_ = actions.pointer;
+        additive_ = actions.fine;
+        brush_ = false;
         // L'appui vise la pièce la plus proche de la caméra le long du rayon, même en hauteur.
         ray_ = camera.pickRay(actions.pointer, viewport);
         onRail_ = ray_ && editor.railAlong(*ray_).has_value();
     }
     if (gesture_ == PointerGesture::Pending && actions.down &&
         std::hypot(actions.pointer.x - start_.x, actions.pointer.y - start_.y) > kDragThreshold) {
-        if (onRail_ && ray_) {
+        if (brush_) {
+            editor.beginTreeBrush();
+            gesture_ = PointerGesture::Brush;
+        } else if (onRail_ && ray_) {
             const auto started = editor.beginMoveAlong(*ray_, lockedRails(editor, simulation));
             if (started) {
                 gesture_ = PointerGesture::Move;
@@ -87,6 +100,12 @@ bool PointerGestures::apply(bool consumed, const platform::InputActions &actions
             editor.updateMoveAlong(*ray);
         }
     }
+    if (gesture_ == PointerGesture::Brush && actions.down) {
+        const auto ray = camera.pickRay(actions.pointer, viewport);
+        if (ray) {
+            static_cast<void>(editor.brushTreesAlong(*ray, additive_));
+        }
+    }
     if (gesture_ == PointerGesture::Box) {
         selectionBox_ = ui::Rect{
             std::min(start_.x, actions.pointer.x), std::min(start_.y, actions.pointer.y),
@@ -99,6 +118,9 @@ bool PointerGestures::apply(bool consumed, const platform::InputActions &actions
     bool coherent = true;
     if (gesture_ == PointerGesture::Move) {
         coherent = finishMove(editor, simulation, feedback);
+    } else if (gesture_ == PointerGesture::Brush) {
+        // Tout le coup de pinceau tient en une seule étape d'historique.
+        coherent = editor.endTreeBrush();
     } else if (gesture_ == PointerGesture::Box && selectionBox_) {
         selectInBox(*selectionBox_, viewport, editor, camera);
     }
@@ -184,6 +206,10 @@ void PointerGestures::abort(editor::EditorController &editor, EditFeedback &feed
         editor.cancelMove();
         feedback.returnLift();
     }
+    if (gesture_ == PointerGesture::Brush) {
+        // Les arbres déjà semés restent : le coup interrompu devient une étape annulable.
+        static_cast<void>(editor.endTreeBrush());
+    }
     reset();
 }
 
@@ -205,10 +231,11 @@ bool PointerGestures::cancel(editor::EditorController &editor, EditFeedback &fee
 /**
  * @brief Indique si un glissement ou un rectangle est en cours.
  * @param none Aucun paramètre.
- * @return Vrai pendant Move ou Box.
+ * @return Vrai pendant Move, Box ou Brush.
  */
 bool PointerGestures::dragging() const noexcept {
-    return gesture_ == PointerGesture::Move || gesture_ == PointerGesture::Box;
+    return gesture_ == PointerGesture::Move || gesture_ == PointerGesture::Box ||
+           gesture_ == PointerGesture::Brush;
 }
 
 /**

@@ -1038,7 +1038,7 @@ void checkPasteRefusals(const tinytracks::railway::RailCatalog &catalog) {
     railway::PlacedRailList crowded;
     for (std::size_t index = 0; index + 1 < railway::PlacedRailList::kCapacity; ++index) {
         (void)requireValue(crowded.add(core::TypeId{"rail.straight"},
-                                       poseAt(-25.0 + 0.1 * static_cast<double>(index), 0.0, 0)),
+                                       poseAt(-25.0 + 0.02 * static_cast<double>(index), 0.0, 0)),
                            "crowded rail");
     }
     editor::EditorController full;

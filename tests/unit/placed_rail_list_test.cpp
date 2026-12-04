@@ -93,7 +93,9 @@ void checkCapacity() {
         require(id.value == index + 1, "non-monotone identifier");
     }
     require(rails.size() == railway::PlacedRailList::kCapacity, "wrong capacity");
-    require(rails.add(core::TypeId{"rail.straight"}, {1000000, 0, 0, 0}).error() ==
+    const railway::RailPose beyond{
+        static_cast<std::int64_t>(railway::PlacedRailList::kCapacity) * 1000, 0, 0, 0};
+    require(rails.add(core::TypeId{"rail.straight"}, beyond).error() ==
                 railway::RailPlacementError::CapacityReached,
             "capacity overflow accepted");
 }

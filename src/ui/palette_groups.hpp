@@ -13,7 +13,7 @@
 namespace tinytracks::ui {
 
 /** @brief Nombre de pièces de voie, routes et décors, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kRailPaletteSize{27};
+inline constexpr std::size_t kRailPaletteSize{35};
 /**
  * @brief Nombre de véhicules du groupe « Matériel roulant » (N3.1), dans l'ordre de
  *        simulation::kVehicleKinds, placés après les pièces dans la palette de la barre.
@@ -22,7 +22,7 @@ inline constexpr std::size_t kStockPaletteSize{6};
 /** @brief Nombre d'éléments de la palette de la barre : pièces puis véhicules. */
 inline constexpr std::size_t kPaletteSize{kRailPaletteSize + kStockPaletteSize};
 /** @brief Nombre de tuiles de pièces de la barre, une par groupe de la palette. */
-inline constexpr std::size_t kPieceTileCount{10};
+inline constexpr std::size_t kPieceTileCount{11};
 /** @brief Plus grand nombre de variantes d'un groupe, donc de tuiles d'un menu déroulant. */
 inline constexpr std::size_t kMaxFlyoutItems{8};
 
@@ -49,18 +49,26 @@ struct PieceGroup {
  * @brief Groupes des tuiles de pièces, dans l'ordre de la barre : droit, rampe, courbes par rayon
  *        croissant (R32, R40, R56, R72, R88, R104, R120 ; R40, la courbe standard, est montrée
  *        par défaut), aiguillages gauche et droit, croisement, les décors (sapin de Noël,
- *        P8.A1, montré par défaut, puis lampadaire, P8.B2), les routes (P8.A2 : droite montrée
+ *        P8.A1, montré par défaut, puis lampadaire, P8.B2), les arbres (N4.5 : « au hasard »
+ *        montré par défaut, puis chêne, bouleau, peuplier, fruitier, sapin, pin parasol et
+ *        buisson), les routes (P8.A2 : droite montrée
  *        par défaut, carrefour à feux, intersection en T avec stop, rond-point, passage à
  *        niveau), puis les virages de route aux rayons des courbes ferroviaires (R32 à R120) et
  *        à 90 degrés, montré par défaut ; enfin le matériel roulant (N3.1) : diesel montrée par
  *        défaut, vapeur, wagon porte-conteneur, wagon-citerne, tombereau et voiture.
  */
 inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
-    PieceGroup{0, 1},     PieceGroup{1, 1},
-    PieceGroup{2, 7, 1},  PieceGroup{9, 1},
-    PieceGroup{10, 1},    PieceGroup{11, 1},
-    PieceGroup{12, 2},    PieceGroup{14, 5},
-    PieceGroup{19, 8, 7}, PieceGroup{kRailPaletteSize, kStockPaletteSize}};
+    PieceGroup{0, 1},
+    PieceGroup{1, 1},
+    PieceGroup{2, 7, 1},
+    PieceGroup{9, 1},
+    PieceGroup{10, 1},
+    PieceGroup{11, 1},
+    PieceGroup{12, 2},
+    PieceGroup{14, 8},
+    PieceGroup{22, 5},
+    PieceGroup{27, 8, 7},
+    PieceGroup{kRailPaletteSize, kStockPaletteSize}};
 
 /**
  * @brief Vérifie que les groupes couvrent la palette, dans l'ordre et sans trou.

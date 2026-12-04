@@ -534,4 +534,17 @@ std::uint32_t nextTreeSeed(std::uint64_t &state) noexcept {
     return static_cast<std::uint32_t>(core::splitMix64(state) >> 32U);
 }
 
+/**
+ * @brief Choisit l'essence posée par la tuile « au hasard » pour une graine, à parts égales.
+ * @param seed Graine de l'arbre qui sera posé.
+ * @return Essence tirée, indépendante de la variété que la même graine donne ensuite.
+ */
+TreeSpecies randomTreeSpecies(std::uint32_t seed) noexcept {
+    constexpr std::uint64_t kRandomSalt{0xD1B54A32D192ED03ULL};
+    const auto index = static_cast<std::size_t>(
+        core::hash01(core::splitMix64(static_cast<std::uint64_t>(seed) ^ kRandomSalt)) *
+        static_cast<double>(kTreeSpeciesCount));
+    return kSpecies[std::min(index, kTreeSpeciesCount - 1)];
+}
+
 } // namespace tinytracks::world

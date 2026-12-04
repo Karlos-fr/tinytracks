@@ -51,6 +51,7 @@
     "decor.tree_fir": "Fir",
     "decor.tree_umbrella_pine": "Umbrella pine",
     "decor.tree_bush": "Bush",
+    "ui.trees.brush_hint": "Drag to plant a forest, Shift + drag to erase",
     "road.straight": "Straight road",
     "road.cross_lights": "Crossroads with traffic lights",
     "road.tee_stop": "T-junction with stop sign",

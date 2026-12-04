@@ -370,7 +370,8 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
         drawRail(*frame.preview, nullptr, previewTint(frame.previewAllowed),
                  raylibYawDegrees(frame.previewAngle), frame.previewX, frame.previewZ,
                  frame.previewScale, frame.previewX + frame.previewCenterOffsetX,
-                 frame.previewZ + frame.previewCenterOffsetZ, DrawStyle::LitNoCast, false);
+                 frame.previewZ + frame.previewCenterOffsetZ, DrawStyle::LitNoCast, false,
+                 frame.previewTree);
     }
 }
 

@@ -455,6 +455,11 @@ struct RenderFrame {
     /** @brief Feuilles d'automne et pétales de printemps qui tombent des arbres (N4.4). */
     std::span<const LeafView> fallingLeaves;
     /**
+     * @brief Arbre de l'aperçu de pose (N4.5) : variante, variété et saison du prochain arbre ;
+     *        nullptr si la pièce en main n'est pas un arbre. Son index de pièce est ignoré.
+     */
+    const TreeView *previewTree{};
+    /**
      * @brief Ambiance de l'image (cycle jour/nuit, P8.B1) ; absente, le renderer garde celle de
      *        ses réglages.
      */

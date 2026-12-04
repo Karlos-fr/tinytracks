@@ -19,7 +19,7 @@
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
 
-/** @brief Phase du geste principal en mode sélection (aucune pièce en main). */
+/** @brief Phase du geste principal en mode sélection (aucune pièce en main) ou d'un arbre. */
 enum class PointerGesture : std::uint8_t {
     /** @brief Aucun geste en cours. */
     None,
@@ -29,6 +29,8 @@ enum class PointerGesture : std::uint8_t {
     Box,
     /** @brief Groupe soulevé qui suit le pointeur. */
     Move,
+    /** @brief Pinceau à forêt ou gomme à arbres, un arbre en main (N4.5). */
+    Brush,
     /** @brief Geste refusé ou annulé : ignoré jusqu'au relâchement. */
     Ignored,
 };
@@ -89,7 +91,7 @@ public:
     /**
      * @brief Indique si un glissement ou un rectangle est en cours.
      * @param none Aucun paramètre.
-     * @return Vrai pendant Move ou Box.
+     * @return Vrai pendant Move, Box ou Brush (pinceau à forêt, N4.5).
      */
     [[nodiscard]] bool dragging() const noexcept;
 
@@ -141,6 +143,8 @@ private:
     bool onRail_{};
     /** @brief Vrai si Maj était maintenu à l'appui : le rectangle ajoute à la sélection. */
     bool additive_{};
+    /** @brief Vrai si l'appui en attente a commencé avec un arbre en main (pinceau). */
+    bool brush_{};
     /** @brief Rectangle de sélection en cours, en pixels logiques. */
     std::optional<ui::Rect> selectionBox_;
 };

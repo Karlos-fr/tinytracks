@@ -1,8 +1,8 @@
 /**
  * @file editor_controller.hpp
  * @brief Déclare le contrôleur d'édition du circuit : palette, aperçu, pose, sélection
- *        multiple, déplacement de groupes, copier-coller, pont ou viaduc et historique
- *        annuler / rétablir.
+ *        multiple, déplacement de groupes, copier-coller, pont ou viaduc, arbres et pinceau à
+ *        forêt, historique annuler / rétablir.
  */
 #pragma once
 
@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 /** @brief Commandes d'édition du circuit, indépendantes du rendu et des entrées brutes. */
@@ -32,8 +33,9 @@ namespace tinytracks::editor {
 /**
  * @brief Ordre stable des types proposés dans la palette ; sert aussi de clés de traduction. Les
  *        courbes se suivent par rayon croissant : la barre d'outils les réunit sous une tuile.
+ *        Les arbres (N4.5) suivent les décors : « au hasard » puis les sept essences.
  */
-inline constexpr std::array<std::string_view, 27> kPalettePieces{"rail.straight",
+inline constexpr std::array<std::string_view, 35> kPalettePieces{"rail.straight",
                                                                  "rail.ramp",
                                                                  "rail.curve_r32",
                                                                  "rail.curve_r40",
@@ -47,6 +49,14 @@ inline constexpr std::array<std::string_view, 27> kPalettePieces{"rail.straight"
                                                                  "rail.crossing_90",
                                                                  "decor.xmas_tree",
                                                                  "decor.street_lamp",
+                                                                 "decor.tree_random",
+                                                                 "decor.tree_oak",
+                                                                 "decor.tree_birch",
+                                                                 "decor.tree_poplar",
+                                                                 "decor.tree_fruit",
+                                                                 "decor.tree_fir",
+                                                                 "decor.tree_umbrella_pine",
+                                                                 "decor.tree_bush",
                                                                  "road.straight",
                                                                  "road.cross_lights",
                                                                  "road.tee_stop",
@@ -60,6 +70,17 @@ inline constexpr std::array<std::string_view, 27> kPalettePieces{"rail.straight"
                                                                  "road.curve_r104",
                                                                  "road.curve_r120",
                                                                  "road.curve"};
+
+/** @brief Rayon du pinceau à forêt autour du pointeur, en unités du monde (N4.5). */
+inline constexpr double kTreeBrushRadius{1.8};
+/** @brief Chemin du pointeur entre deux semis du pinceau à forêt, en unités du monde. */
+inline constexpr double kTreeBrushStep{0.45};
+/** @brief Essais de semis à chaque pas du pinceau ; les places refusées restent vides. */
+inline constexpr std::size_t kTreeBrushTries{3};
+/** @brief Rayon de la gomme à arbres autour du pointeur, en unités du monde. */
+inline constexpr double kTreeEraserRadius{1.3};
+/** @brief Début de la suite des graines d'arbres d'une session : poses reproductibles. */
+inline constexpr std::uint64_t kTreeSeedStart{0x7EE5EED2026ULL};
 
 /** @brief Rayon autour du pointeur dans lequel les ports libres sont signalés, en unités. */
 inline constexpr double kFreePortHintRadius{3.0};
@@ -607,7 +628,55 @@ public:
      */
     [[nodiscard]] std::span<const railway::FreePort> nearbyFreePorts() const noexcept;
 
+    /**
+     * @brief Indique si la pièce en main est un arbre ou la tuile « au hasard » (N4.5).
+     * @param none Aucun paramètre.
+     * @return Vrai si un glissement doit peindre une forêt.
+     */
+    [[nodiscard]] bool treeInHand() const noexcept;
+
+    /**
+     * @brief Commence un coup de pinceau à forêt (ou de gomme) : une seule étape d'historique
+     *        sera enregistrée à la fin du coup.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void beginTreeBrush();
+
+    /**
+     * @brief Fait avancer le pinceau sous le pointeur : sème des arbres autour de lui, espacés par
+     *        leurs empreintes, sans empiéter sur les voies, routes et décors ; ou, en gomme,
+     *        retire les arbres proches. Sans effet hors d'un coup de pinceau.
+     * @param pointer Rayon de visée du pointeur.
+     * @param erase Vrai pour la gomme à arbres.
+     * @return Nombre d'arbres semés ou retirés par cet appel.
+     */
+    std::size_t brushTreesAlong(const core::Ray &pointer, bool erase);
+
+    /**
+     * @brief Termine le coup de pinceau : enregistre l'étape d'historique s'il a changé le
+     *        circuit.
+     * @param none Aucun paramètre.
+     * @return Faux uniquement si le graphe devient incohérent et ne peut être restauré.
+     */
+    bool endTreeBrush();
+
+    /**
+     * @brief Indique si un coup de pinceau à forêt est en cours.
+     * @param none Aucun paramètre.
+     * @return Vrai entre beginTreeBrush et endTreeBrush.
+     */
+    [[nodiscard]] bool brushing() const noexcept;
+
 private:
+    /**
+     * @brief Donne le type d'arbre et la graine du prochain arbre de la pièce en main, en tirant
+     *        une nouvelle graine si besoin ; la tuile « au hasard » choisit l'essence d'après la
+     *        graine.
+     * @param none Aucun paramètre.
+     * @return Type concret et graine, ou absence si la pièce en main n'est pas un arbre.
+     */
+    [[nodiscard]] std::optional<std::pair<core::TypeId, std::uint32_t>> pendingTree();
     /**
      * @brief Indique si une pièce fait partie de la sélection.
      * @param id Identifiant de l'instance.
@@ -738,6 +807,16 @@ private:
     bool pasting_{};
     /** @brief Presse-papiers : pièces copiées, poses relatives au centre du groupe. */
     std::vector<railway::PlacedRail> clipboard_;
+    /** @brief État de la suite reproductible des graines d'arbres (N4.5). */
+    std::uint64_t treeSeeds_{kTreeSeedStart};
+    /** @brief Graine du prochain arbre posé par un tap, tirée à l'avance pour l'aperçu. */
+    std::optional<std::uint32_t> pendingSeed_;
+    /** @brief Circuit d'avant le coup de pinceau en cours, absent hors coup de pinceau. */
+    std::optional<railway::PlacedRailList> brushBefore_;
+    /** @brief Point du sol du dernier semis du coup en cours. */
+    std::optional<railway::RailPoint> brushLast_;
+    /** @brief Arbres semés ou retirés depuis le début du coup en cours. */
+    std::size_t brushEdits_{};
 
     /** @brief Étape de l'historique : circuit tel qu'il était, et nature du changement. */
     struct HistoryEntry {

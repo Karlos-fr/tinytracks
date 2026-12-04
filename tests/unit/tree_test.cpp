@@ -2,11 +2,15 @@
  * @file tree_test.cpp
  * @brief Recette sans GPU des arbres (N4) : essences et modèles, graine et variété, graines
  *        sauvegardées avec le circuit, aspect selon la saison, balancement et feuilles qui
- *        tombent.
+ *        tombent, pose dans l'éditeur, pinceau à forêt et gomme.
  */
+#include "core/flat_board.hpp"
+#include "editor/editor_controller.hpp"
+#include "editor_helpers.hpp"
 #include "persistence/circuit_file.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
+#include "railway/rail_editor.hpp"
 #include "railway/rail_pose.hpp"
 #include "require_value.hpp"
 #include "world/trees.hpp"
@@ -449,6 +453,201 @@ void checkFallingLeaves() {
     require(leaves.size() == kMaxFallingLeaves, "world-wide cap");
 }
 
+/**
+ * @brief Relève les arbres posés d'un circuit : type, graine et pose.
+ * @param editor Éditeur dont le circuit est lu.
+ * @return Un triplet par arbre, dans l'ordre des pièces.
+ */
+std::vector<std::tuple<std::string, std::uint32_t, std::int64_t, std::int64_t>>
+treesOf(const tinytracks::editor::EditorController &editor) {
+    std::vector<std::tuple<std::string, std::uint32_t, std::int64_t, std::int64_t>> trees;
+    for (const auto &rail : editor.rails()) {
+        if (tinytracks::world::treeSpeciesOf(rail.type.value)) {
+            trees.emplace_back(rail.type.value, rail.seed, rail.pose.x, rail.pose.z);
+        }
+    }
+    return trees;
+}
+
+/**
+ * @brief Vérifie la pose d'un arbre par tap : l'aperçu montre l'arbre exact qui sera posé, la
+ *        tuile « au hasard » tire une essence, chaque arbre reçoit une nouvelle graine, de façon
+ *        reproductible ; rotation, déplacement, suppression et historique comme toute pièce.
+ * @param catalog Catalogue réel du jeu.
+ * @return Aucun (void).
+ */
+void checkTreeTool(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    using testing::aimAt;
+    using testing::tapAt;
+    const auto play = [&catalog](editor::EditorController &editor) {
+        require(editor.load(catalog, {}), "empty load");
+        editor.selectPiece(*testing::paletteIndex("decor.tree_random"));
+        require(editor.treeInHand(), "random tile is a tree in hand");
+        for (int index = 0; index < 12; ++index) {
+            const core::Vec3 spot{-20.0 + 3.0 * index, 0.0, 6.0};
+            aimAt(editor, spot);
+            require(editor.preview() && world::treeSpeciesOf(editor.preview()->type.value) &&
+                        editor.preview()->seed != 0U && editor.previewAllowed(),
+                    "random preview shows a real species and seed");
+            const auto shown = *editor.preview();
+            require(tapAt(editor, spot), "tree tap");
+            const auto &placed = editor.rails().back();
+            require(placed.type.value == shown.type.value && placed.seed == shown.seed,
+                    "the tapped tree is the previewed one");
+        }
+    };
+    editor::EditorController first;
+    editor::EditorController second;
+    play(first);
+    play(second);
+    const auto trees = treesOf(first);
+    require(trees.size() == 12 && trees == treesOf(second), "tree taps are reproducible");
+    std::set<std::string> species;
+    std::set<std::uint32_t> seeds;
+    for (const auto &[type, seed, x, z] : trees) {
+        species.insert(type);
+        seeds.insert(seed);
+    }
+    require(species.size() >= 4 && seeds.size() == trees.size(),
+            "random species and a new seed for every tree");
+    // Essence choisie : l'aperçu la garde ; rotation de la pose comme toute pièce.
+    first.selectPiece(*testing::paletteIndex("decor.tree_fir"));
+    first.rotate();
+    aimAt(first, core::Vec3{0.0, 0.0, -10.0});
+    require(first.preview() && first.preview()->type.value == "decor.tree_fir" &&
+                first.preview()->pose.heading == first.placementHeading() &&
+                first.placementHeading() != 0U,
+            "chosen species, rotated preview");
+    require(tapAt(first, core::Vec3{0.0, 0.0, -10.0}) &&
+                first.rails().back().type.value == "decor.tree_fir",
+            "fir planted");
+    // Un arbre ne se pose pas sur un autre.
+    aimAt(first, core::Vec3{0.2, 0.0, -10.0});
+    require(!first.previewAllowed(), "no tree on top of another");
+    // Annuler et rétablir la dernière pose.
+    const auto count = first.rails().size();
+    require(first.undo() == editor::HistoryStep::Edit && first.rails().size() == count - 1 &&
+                first.redo() == editor::HistoryStep::Edit && first.rails().size() == count,
+            "undo and redo a planted tree");
+    // Déplacement et suppression : la graine suit l'arbre.
+    first.releasePiece();
+    const auto fir = first.rails().back();
+    require(testing::liftAt(first, {0.0, -10.0}, {}).has_value(), "tree lifted");
+    testing::dragTo(first, {4.0, -14.0});
+    require(first.commitMove({}) == editor::MoveOutcome::Placed, "tree moved");
+    const auto *moved = first.rails().empty() ? nullptr : &first.rails().back();
+    bool kept = false;
+    for (const auto &rail : first.rails()) {
+        kept = kept || (rail.id == fir.id && rail.seed == fir.seed && rail.pose.x != fir.pose.x);
+    }
+    require(moved != nullptr && kept, "the moved tree keeps its seed");
+    const std::array<core::InstanceId, 1> only{fir.id};
+    first.selectRails(only, false);
+    require(first.removeSelected() && first.rails().size() == count - 1, "tree removed");
+}
+
+/**
+ * @brief Vérifie le pinceau à forêt et la gomme : semis espacés hors des voies, une étape
+ *        d'historique par coup, résultat reproductible, gomme limitée aux arbres.
+ * @param catalog Catalogue réel du jeu.
+ * @return Aucun (void).
+ */
+void checkForestBrush(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    // Une voie droite et un lampadaire au milieu du chemin du pinceau.
+    railway::PlacedRailList start;
+    const auto straight =
+        requireValue(start.add(core::TypeId{"rail.straight"},
+                               requireValue(railway::makeRailPose({0.0, 0.0}, 0, 8), "rail pose")),
+                     "straight");
+    static_cast<void>(
+        requireValue(start.add(core::TypeId{"decor.street_lamp"},
+                               requireValue(railway::makeRailPose({4.0, 1.5}, 0, 0), "lamp pose")),
+                     "lamp"));
+    const auto paint = [&](editor::EditorController &editor, bool erase) {
+        editor.beginTreeBrush();
+        std::size_t edits = 0;
+        for (int step = 0; step <= 60; ++step) {
+            const core::Vec3 at{-12.0 + 0.4 * step, 0.0, 0.5 * std::sin(step * 0.3)};
+            edits += editor.brushTreesAlong(core::verticalRay(at), erase);
+        }
+        require(editor.brushing() && editor.endTreeBrush() && !editor.brushing(), "stroke ends");
+        return edits;
+    };
+    const auto forest = [&](editor::EditorController &editor) {
+        require(editor.load(catalog, start), "brush load");
+        editor.selectPiece(*testing::paletteIndex("decor.tree_random"));
+        return paint(editor, false);
+    };
+    editor::EditorController first;
+    editor::EditorController second;
+    const auto planted = forest(first);
+    require(planted == forest(second) && treesOf(first) == treesOf(second),
+            "the same stroke plants the same forest");
+    require(planted >= 15 && treesOf(first).size() == planted, "a forest grows along the stroke");
+    // Chaque arbre est à une place valide au regard de tous les autres : retiré puis reproposé,
+    // il est accepté à la même pose (pas d'empiètement sur la voie, le lampadaire ni un arbre).
+    for (const auto &tree : first.rails()) {
+        if (!world::treeSpeciesOf(tree.type.value)) {
+            continue;
+        }
+        auto others = first.railList();
+        require(others.remove(tree.id).has_value(), "tree removable");
+        const auto again = railway::preparePlacement(catalog, others, tree.type, tree.pose);
+        require(again && again->pose.x == tree.pose.x && again->pose.z == tree.pose.z,
+                "brushed trees respect tracks, decors and each other");
+    }
+    // Une seule étape d'historique pour tout le coup.
+    require(first.undo() == editor::HistoryStep::Edit && treesOf(first).empty() &&
+                first.rails().size() == 2 && !first.canUndo(),
+            "one undo removes the whole stroke");
+    require(first.redo() == editor::HistoryStep::Edit && treesOf(first).size() == planted,
+            "redo brings the forest back");
+    // Gomme : retire des arbres sous le chemin, jamais la voie ni le lampadaire.
+    const auto erased = paint(first, true);
+    require(erased > 0 && treesOf(first).size() + erased == planted &&
+                first.railList().find(straight) != nullptr && first.rails().size() >= 2,
+            "the eraser removes trees only");
+    require(first.undo() == editor::HistoryStep::Edit && treesOf(first).size() == planted,
+            "one undo brings the erased trees back");
+    // Un coup sans effet n'ajoute pas d'étape ; le pinceau ne fait rien sans arbre en main.
+    first.selectPiece(*testing::paletteIndex("rail.straight"));
+    first.beginTreeBrush();
+    require(first.brushTreesAlong(core::verticalRay({20.0, 0.0, 20.0}), false) == 0 &&
+                first.endTreeBrush() && first.canRedo(),
+            "no tree in hand, no stroke");
+}
+
+/**
+ * @brief Vérifie qu'un plateau plein d'arbres s'enregistre sous la taille maximale du fichier.
+ * @param catalog Catalogue réel du jeu.
+ * @return Aucun (void).
+ */
+void checkCrowdedFile(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    railway::PlacedRailList rails;
+    std::uint64_t state = 1U;
+    for (std::size_t index = 0; index < railway::PlacedRailList::kCapacity; ++index) {
+        const double x = -44.0 + 2.0 * static_cast<double>(index % 45);
+        const double z = -44.0 + 2.0 * static_cast<double>(index / 45);
+        const auto seed = world::nextTreeSeed(state);
+        const auto species = world::randomTreeSpecies(seed);
+        static_cast<void>(requireValue(
+            rails.add(core::TypeId{std::string(world::treeTraits(species).pieceId)},
+                      requireValue(railway::makeRailPose({x, z}, 0, seed % 32U), "pose"), seed),
+            "crowded tree"));
+    }
+    const auto text = persistence::serializeCircuit(
+        persistence::captureCircuit(rails, railway::TurnoutBoard{}, nullptr, {}));
+    require(text.size() < persistence::kMaxCircuitBytes, "a full board of trees fits the file");
+    const auto restored =
+        requireValue(persistence::restoreCircuit(
+                         requireValue(persistence::parseCircuit(text), "parse"), catalog),
+                     "restore");
+    require(restored.rails.size() == railway::PlacedRailList::kCapacity, "every tree read back");
+}
+
 } // namespace
 
 /**
@@ -472,8 +671,11 @@ int main(int argc, char **argv) {
         checkSeasonFade();
         checkSway();
         checkFallingLeaves();
+        checkTreeTool(catalog);
+        checkForestBrush(catalog);
+        checkCrowdedFile(catalog);
         std::cout << "Trees: species, seed variety, saved seeds, seasons, fades, sway, falling "
-                     "leaves: PASS\n";
+                     "leaves, tree tool, forest brush, eraser: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

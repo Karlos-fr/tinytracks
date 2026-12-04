@@ -714,7 +714,12 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
         if (editor_.activePiece() == *controls.piece) {
             editor_.releasePiece();
         } else {
+            const bool treeBefore = editor_.treeInHand();
             editor_.selectPiece(*controls.piece);
+            if (editor_.treeInHand() && !treeBefore) {
+                // N4.5 : rappel discret du pinceau à forêt et de la gomme.
+                toast_.show("ui.trees.brush_hint");
+            }
         }
     }
     if (controls.toggled && !toolbar_.isOpen()) {

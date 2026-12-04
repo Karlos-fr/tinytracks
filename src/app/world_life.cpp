@@ -224,39 +224,38 @@ void WorldLife::updateTrees(const editor::EditorController &editor, double anima
     treeViews_.clear();
     fallingLeaves_.clear();
     leafViews_.clear();
-    const auto rails = editor.rails();
+    previewTree_.reset();
     const auto byte = [](double value) {
         return static_cast<std::uint8_t>(std::lround(core::clamp01(value) * 255.0));
     };
     const auto &sky = weather_.state();
-    for (std::size_t index = 0; index < rails.size(); ++index) {
-        const auto species = world::treeSpeciesOf(rails[index].type.value);
-        if (!species) {
-            continue;
-        }
-        const auto &rail = rails[index];
-        const auto shape = world::treeShape(*species, rail.seed);
-        auto look = world::seasonalLook(*species, shape, seasons_.position());
+    // Vue d'un arbre posé ou de l'aperçu ; seuls les arbres posés laissent tomber des feuilles.
+    const auto describeTree = [&](const railway::PlacedRail &rail, world::TreeSpecies species,
+                                  bool falls) {
+        const auto shape = world::treeShape(species, rail.seed);
+        auto look = world::seasonalLook(species, shape, seasons_.position());
         // Neige de la météo ajoutée à celle de la saison. Sur les branches nues d'un feuillu,
         // la neige ne peut pas se rassembler vers le houppier sans flotter : elle est posée ou
         // non, arbre par arbre (le décalage de saison de chacun étale l'apparition).
         look.snow = std::max(look.snow, sky.snowCover);
-        if (!world::treeTraits(*species).evergreen) {
+        if (!world::treeTraits(species).evergreen) {
             look.snow = look.snow >= 0.5 ? 1.0 : 0.0;
         }
-        const auto sway = world::treeSway(*species, shape, sky.windX, sky.windZ, animationSeconds);
-        world::FallingSource source;
-        source.x = static_cast<double>(rail.pose.x) / static_cast<double>(railway::kPoseScale);
-        source.z = static_cast<double>(rail.pose.z) / static_cast<double>(railway::kPoseScale);
-        source.y = railway::plateHeight(static_cast<double>(rail.pose.altitude));
-        source.species = *species;
-        source.seed = rail.seed;
-        source.shape = shape;
-        source.look = look;
-        world::appendFallingLeaves(source, animationSeconds, sky.windX, sky.windZ, fallingLeaves_);
+        const auto sway = world::treeSway(species, shape, sky.windX, sky.windZ, animationSeconds);
+        if (falls) {
+            world::FallingSource source;
+            source.x = static_cast<double>(rail.pose.x) / static_cast<double>(railway::kPoseScale);
+            source.z = static_cast<double>(rail.pose.z) / static_cast<double>(railway::kPoseScale);
+            source.y = railway::plateHeight(static_cast<double>(rail.pose.altitude));
+            source.species = species;
+            source.seed = rail.seed;
+            source.shape = shape;
+            source.look = look;
+            world::appendFallingLeaves(source, animationSeconds, sky.windX, sky.windZ,
+                                       fallingLeaves_);
+        }
         rendering::TreeView view;
-        view.rail = index;
-        view.species = static_cast<std::uint8_t>(*species);
+        view.species = static_cast<std::uint8_t>(species);
         view.variant = static_cast<std::uint8_t>(shape.variant);
         view.yaw = static_cast<float>(shape.yaw);
         view.tilt = static_cast<float>(shape.tilt);
@@ -274,7 +273,21 @@ void WorldLife::updateTrees(const editor::EditorController &editor, double anima
                             byte(look.carpetColor.blue)};
         view.swayX = static_cast<float>(sway.x);
         view.swayZ = static_cast<float>(sway.z);
-        treeViews_.push_back(view);
+        return view;
+    };
+    const auto rails = editor.rails();
+    for (std::size_t index = 0; index < rails.size(); ++index) {
+        if (const auto species = world::treeSpeciesOf(rails[index].type.value)) {
+            auto view = describeTree(rails[index], *species, true);
+            view.rail = index;
+            treeViews_.push_back(view);
+        }
+    }
+    // Aperçu (N4.5) : l'arbre exact du prochain tap, à l'aspect de la saison.
+    if (const auto &preview = editor.preview()) {
+        if (const auto species = world::treeSpeciesOf(preview->type.value)) {
+            previewTree_ = describeTree(*preview, *species, false);
+        }
     }
     for (const auto &leaf : fallingLeaves_) {
         leafViews_.push_back({static_cast<float>(leaf.x), static_cast<float>(leaf.y),
@@ -690,6 +703,7 @@ void WorldLife::describe(rendering::RenderFrame &frame, const settings::Settings
     frame.cars = carViews_;
     frame.trees = treeViews_;
     frame.fallingLeaves = leafViews_;
+    frame.previewTree = previewTree_ ? &*previewTree_ : nullptr;
     frame.ambience = frameAmbience(current);
     frame.lamps = lampViews_;
     frame.rain = static_cast<float>(sky.rain);
