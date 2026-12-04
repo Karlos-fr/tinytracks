@@ -200,7 +200,7 @@ struct FlyoutLayout {
 
 /**
  * @brief Place le menu déroulant d'une tuile de groupe : une colonne sous la tuile, hors de la
- *        barre.
+ *        barre, ou une grille de colonnes vers la droite (aiguillages).
  * @param layout Disposition de la barre de l'image.
  * @param tile Index de la tuile de pièce qui porte le groupe.
  * @return Colonne des variantes, vide si la tuile n'est pas un groupe de plusieurs pièces.
@@ -215,14 +215,30 @@ struct FlyoutLayout {
     const double padding = theme::kFlyoutPadding * scale;
     const double gap = theme::kTileGap * scale;
     const Rect &anchor = layout.tiles[tile];
-    flyout.count = kPieceGroups[tile].count;
-    double y = layout.panel.y + layout.panel.height + theme::kFlyoutGap * scale + padding;
+    const auto &group = kPieceGroups[tile];
+    flyout.count = group.count;
+    const double top = layout.panel.y + layout.panel.height + theme::kFlyoutGap * scale + padding;
+    // Grille éventuelle : les variantes remplissent chaque colonne de haut en bas, la première
+    // colonne sous la tuile et les suivantes à sa droite.
+    std::size_t column = 0;
+    std::size_t row = 0;
+    std::size_t columns = 1;
+    double bottom = top;
     for (std::size_t index = 0; index < flyout.count; ++index) {
-        flyout.items[index] = {anchor.x, y, anchor.width, anchor.height};
-        y += anchor.height + gap;
+        if (group.columns[0] != 0 && row == group.columns[column]) {
+            ++column;
+            row = 0;
+            columns = column + 1;
+        }
+        const double x = anchor.x + static_cast<double>(column) * (anchor.width + gap);
+        const double y = top + static_cast<double>(row) * (anchor.height + gap);
+        flyout.items[index] = {x, y, anchor.width, anchor.height};
+        bottom = std::max(bottom, y + anchor.height);
+        ++row;
     }
-    const double top = flyout.items[0].y - padding;
-    flyout.panel = {anchor.x - padding, top, anchor.width + 2.0 * padding, y - gap + padding - top};
+    const double width = static_cast<double>(columns) * (anchor.width + gap) - gap;
+    flyout.panel = {anchor.x - padding, top - padding, width + 2.0 * padding,
+                    bottom + 2.0 * padding - top};
     return flyout;
 }
 

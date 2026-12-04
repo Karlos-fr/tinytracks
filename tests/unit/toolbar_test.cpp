@@ -241,9 +241,9 @@ void checkCaptureAndActions() {
     const auto closedTile = bench.click(layout.tiles[2].center());
     require(!closedTile.consumed && !closedTile.piece, "folded bar ignores its tiles");
     static_cast<void>(bench.open());
-    // La tuile 3 porte l'aiguillage gauche, pièce 9 de la palette après les sept courbes.
-    const auto picked = bench.click(layout.tiles[3].center());
-    require(picked.consumed && picked.piece == 9U, "tile picks its piece");
+    // La tuile 4 porte le croisement, pièce 39 de la palette après les trente aiguillages.
+    const auto picked = bench.click(layout.tiles[4].center());
+    require(picked.consumed && picked.piece == 39U, "tile picks its piece");
     require(bench.click(layout.tiles[kRotateTile].center()).rotate, "rotate tile");
     const auto between = bench.click({layout.tiles[0].x - 4.0, layout.buttonCenter.y + 20.0});
     require(between.consumed && !between.piece && !between.rotate, "panel background is inert");
@@ -440,8 +440,8 @@ void checkAnimations() {
     bench.wait(1.0);
     require(near(tile.scale, 1.0, 1e-3) && near(tile.lift, 0.0, 1e-2) && !tile.hovered,
             "tile returns to rest");
-    // Pièce 10 de la palette : aiguillage droit, sur la tuile 4.
-    bench.context.activePiece = 10;
+    // Pièce 39 de la palette : croisement, sur la tuile 4.
+    bench.context.activePiece = 39;
     double smallest = 2.0;
     double largest = 0.0;
     for (int frame = 0; frame < 200; ++frame) {
@@ -465,16 +465,29 @@ void checkAnimations() {
 void checkFlyout() {
     using namespace tinytracks::ui;
     namespace theme = tinytracks::ui::theme;
-    // Palette : courbes R32 (2) à R120 (8) par rayon croissant, puis aiguillage gauche (9).
+    // Palette : courbes R32 (2) à R120 (8) par rayon croissant, puis les trente aiguillages
+    // (9 à 38) : simple gauche R32 (9), R40 montré par défaut (10).
     constexpr std::size_t kR32 = 2;
     constexpr std::size_t kR40 = 3;
     constexpr std::size_t kR56 = 4;
     constexpr std::size_t kR120 = 8;
-    constexpr std::size_t kLeftTurnout = 9;
+    constexpr std::size_t kLeftTurnout = 10;
     require(makeFlyoutLayout(makeToolbarLayout(kViewport), 0).count == 0 &&
                 pieceTileOf(kR32) == 2U && pieceTileOf(kR120) == 2U &&
-                pieceTileOf(kLeftTurnout) == 3U && !pieceTileOf(kPaletteSize),
-            "only the curve tile is a group");
+                pieceTileOf(kLeftTurnout) == 3U && pieceTileOf(38) == 3U && pieceTileOf(39) == 4U &&
+                !pieceTileOf(kPaletteSize),
+            "curves and turnouts are groups");
+    // Fenêtre des aiguillages : cinq colonnes (7, 7, 5, 5 et 6 variantes) vers la droite.
+    const auto grid = makeFlyoutLayout(makeToolbarLayout(kViewport), 3);
+    require(grid.count == 30 && near(grid.items[7].y, grid.items[0].y) &&
+                grid.items[7].x > grid.items[0].x + grid.items[0].width &&
+                near(grid.items[14].y, grid.items[0].y) &&
+                near(grid.items[24].y, grid.items[0].y) && grid.items[29].x > grid.items[19].x &&
+                grid.items[6].y > grid.items[5].y &&
+                grid.panel.x + grid.panel.width <= kViewport.width &&
+                grid.panel.y + grid.panel.height <= kViewport.height &&
+                grid.panel.x + grid.panel.width > grid.items[29].x + grid.items[29].width,
+            "turnout grid by type, radius and side fits the window");
     Bench bench;
     static_cast<void>(bench.step());
     static_cast<void>(bench.open());

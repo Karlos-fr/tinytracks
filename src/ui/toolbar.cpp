@@ -503,7 +503,8 @@ void ToolbarController::buildTooltipView(const ToolbarLayout &layout,
         const auto rest = makeFlyoutLayout(layout, flyoutShown_);
         const std::size_t index = tooltipShown_.index - kPieceGroups[flyoutShown_].first;
         const Rect &item = rest.items[std::min(index, kMaxFlyoutItems - 1)];
-        view_.tooltipAnchor = {rest.panel.x + rest.panel.width + theme::kTooltipGap * layout.scale,
+        view_.tooltipAnchor = {item.x + item.width + theme::kFlyoutPadding * layout.scale +
+                                   theme::kTooltipGap * layout.scale,
                                item.center().y};
         view_.tooltipOffset = slide;
         return;
