@@ -284,6 +284,36 @@ def star_crossing():
     return b, None
 
 
+def bow(b, key, radius, steps, middle, heading):
+    """Ajoute à b un arc de radius sur steps pas, tournant à droite, dont le milieu est middle
+    avec la tangente au cap heading (en pas) ; ses ports s'appellent <key>_entry et <key>_exit."""
+    half = steps // 2
+    x, z, _ = validator().walk([tuple(arc(radius, half, 1))], 0.0, 0.0, (heading - half) * STEP)
+    b.port(f"{key}_entry", middle[0] - x, middle[1] - z, heading - half)
+    b.route(key, f"{key}_entry", [arc(radius, steps, 1)], "always", f"{key}_exit")
+
+
+def curve_crossing(radius, length):
+    """Croisement traversant (N6.7) : voie droite de length unités, coupée à angle droit en son
+    milieu par le milieu d'un arc de radius sur 45° (4 pas) ; deux routes permanentes. La pièce
+    est sa propre symétrique (un seul sens)."""
+    b = Builder()
+    b.route("main", "entry", [line(length)], "always", "exit")
+    bow(b, "cross", radius, 4, (0.0, -length / 2), 8)
+    return b, None
+
+
+def arcs_crossing(radius):
+    """Croisement de deux arcs (N6.7) : deux arcs de radius sur 45° (4 pas) qui se coupent à
+    angle droit en leur milieu ; l'arc principal part de l'entrée, l'autre tourne de 90° autour
+    du milieu commun. Deux routes permanentes, pièce sans sens."""
+    b = Builder()
+    b.route("main", "entry", [arc(radius, 4, 1)], "always", "exit")
+    x, z, _ = validator().walk([tuple(arc(radius, 2, 1))], 0.0, 0.0, 0.0)
+    bow(b, "cross", radius, 4, (x, z), 10)
+    return b, None
+
+
 def specs(groups):
     """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
     constructeur, levier)."""
@@ -324,6 +354,13 @@ def specs(groups):
             result.append((identifier, "crossing", b, lever))
         b, lever = star_crossing()
         result.append(("rail.crossing_star", "crossing", b, lever))
+    if "through" in groups:
+        for name, radius, length in (("r40", R40, 4.0), ("r56", R56, 6.0)):
+            b, lever = curve_crossing(radius, length)
+            result.append((f"rail.crossing_curve_{name}", "crossing", b, lever))
+        for name, radius in (("r40", R40), ("r56", R56)):
+            b, lever = arcs_crossing(radius)
+            result.append((f"rail.crossing_arcs_{name}", "crossing", b, lever))
     return result
 
 
