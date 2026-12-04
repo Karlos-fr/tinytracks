@@ -9,8 +9,10 @@
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <string_view>
 
 /** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
 namespace tinytracks::railway {
@@ -59,7 +61,41 @@ enum class DemoLayout : std::uint8_t {
      *        impasse avec rond-point, carrefour à feux, deux arcs et une rocade.
      */
     Town,
+    /** @brief Recette de tous les aiguillages du catalogue (N5), réservée au développement. */
+    TurnoutFamily,
+    /** @brief Recette des aiguillages simples de chaque rayon (N5.1). */
+    TurnoutsSimple,
+    /** @brief Recette des aiguillages symétriques (N5.2). */
+    TurnoutsWye,
+    /** @brief Recette des aiguillages courbes (N5.3). */
+    TurnoutsCurved,
+    /** @brief Recette de l'aiguillage triple (N5.4). */
+    TurnoutsThreeWay,
+    /** @brief Recette des communications (N5.5). */
+    TurnoutsCrossover,
 };
+
+/**
+ * @brief Donne le début des identifiants des aiguillages d'un circuit de recette N5.
+ * @param layout Circuit de recette de la famille des aiguillages.
+ * @return Préfixe d'identifiant, vide pour tous les aiguillages (et pour un autre circuit).
+ */
+[[nodiscard]] constexpr std::string_view turnoutFamilyPrefix(DemoLayout layout) noexcept {
+    switch (layout) {
+    case DemoLayout::TurnoutsSimple:
+        return "rail.turnout_r";
+    case DemoLayout::TurnoutsWye:
+        return "rail.turnout_wye";
+    case DemoLayout::TurnoutsCurved:
+        return "rail.turnout_curved";
+    case DemoLayout::TurnoutsThreeWay:
+        return "rail.turnout_three_way";
+    case DemoLayout::TurnoutsCrossover:
+        return "rail.crossover";
+    default:
+        return {};
+    }
+}
 
 /** @brief Échecs possibles lors de la construction du circuit de démonstration. */
 enum class DemoCircuitError : std::uint8_t {
@@ -109,6 +145,32 @@ makeDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeTurnoutDemoCircuit(const RailCatalog &catalog);
+
+/** @brief Écart libre entre deux aiguillages voisins du circuit de recette, en unités. */
+inline constexpr double kTurnoutFamilyGap{3.0};
+/** @brief Nombre de droits posés au-delà de chaque port d'un aiguillage de recette. */
+inline constexpr std::size_t kTurnoutFamilyArm{4};
+
+/**
+ * @brief Construit le circuit de recette de la famille des aiguillages (N5) : chaque aiguillage du
+ *        catalogue retenu, cap 0, avec kTurnoutFamilyArm droits au-delà de chacun de ses ports.
+ *
+ * Les étoiles sont rangées par rangées centrées sur le plateau, de l'ouest à l'est puis vers le sud, à
+ * kTurnoutFamilyGap unités l'une de l'autre d'après l'encombrement de leurs rails.
+ *
+ * Réservé au développement (TINYTRACKS_DEMO_CIRCUIT=n5, n5_simple, n5_wye, n5_curved,
+ * n5_three_way ou n5_crossover). Pour chaque aiguillage, les droits de l'entrée sont posés en
+ * premier, du plus éloigné au plus proche, puis l'aiguillage, puis les droits des autres ports :
+ * la locomotive est posée sur le bras d'entrée du premier aiguillage, face à lui. Chaque route
+ * se parcourt d'un bout de bras à l'autre, dans les deux sens.
+ * @param catalog Catalogue validé contenant rail.straight et les aiguillages.
+ * @param prefix Début des identifiants retenus (par exemple « rail.turnout_r »), vide pour tous
+ *        les aiguillages.
+ * @return Liste des rails raccordés, ou motif d'échec (MissingPiece si aucun aiguillage,
+ *         PlacementRejected si les étoiles débordent du plateau).
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog, std::string_view prefix);
 
 /**
  * @brief Construit le circuit de recette du relief (P6.C) : un ovale posé à un étage

@@ -385,6 +385,15 @@ if(TINYTRACKS_BUILD_TESTS)
     tinytracks_configure_target(tinytracks_turnout_tests)
     add_test(NAME tinytracks_turnout_tests COMMAND tinytracks_turnout_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Famille des aiguillages (N5) : chaque aiguillage du catalogue, prolongement par les courbes
+    # du même rayon, passage d'un train sur chaque route et tour du levier.
+    add_executable(tinytracks_turnout_family_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/turnout_family_test.cpp")
+    target_link_libraries(tinytracks_turnout_family_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_turnout_family_tests)
+    add_test(NAME tinytracks_turnout_family_tests COMMAND tinytracks_turnout_family_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
     find_program(TINYTRACKS_NODE_EXECUTABLE NAMES node nodejs)
     if(TINYTRACKS_NODE_EXECUTABLE)
         add_test(NAME tinytracks_web_storage_protocol COMMAND "${TINYTRACKS_NODE_EXECUTABLE}"
@@ -565,6 +574,13 @@ if(TINYTRACKS_BUILD_APP)
             curve_r104.glb curve_r120.glb crossing_90.glb
             turnout_r40_left.glb turnout_r40_left_diverging.glb turnout_r40_left_animated.glb
             turnout_r40_right.glb turnout_r40_right_diverging.glb turnout_r40_right_animated.glb)
+        # Aiguillages simples des autres rayons (N5.1), mêmes trois poses que le R40.
+        foreach(studs IN ITEMS 32 56 72 88 104 120)
+            foreach(hand IN ITEMS left right)
+                list(APPEND tinytracksRailFiles turnout_r${studs}_${hand}.glb
+                    turnout_r${studs}_${hand}_diverging.glb turnout_r${studs}_${hand}_animated.glb)
+            endforeach()
+        endforeach()
         set(tinytracksRailOutputs "")
         foreach(model IN LISTS tinytracksRailFiles)
             list(APPEND tinytracksRailOutputs "${tinytracksRailOutput}/${model}")
@@ -581,7 +597,7 @@ if(TINYTRACKS_BUILD_APP)
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/animate_turnout.py"
                 "${PROJECT_SOURCE_DIR}/art/prototypes/p203/catalog_source.py"
                 "${TINYTRACKS_RAIL_VALIDATOR}"
-            COMMENT "Génération reproductible des seize GLB du kit ferroviaire"
+            COMMENT "Génération reproductible des GLB du kit ferroviaire et des aiguillages"
             VERBATIM)
         add_custom_target(tinytracks_rail_assets ALL DEPENDS ${tinytracksRailOutputs})
     endif()

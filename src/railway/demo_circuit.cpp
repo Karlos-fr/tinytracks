@@ -6,6 +6,7 @@
  */
 #include "railway/demo_circuit.hpp"
 
+#include "core/flat_board.hpp"
 #include "railway/rail_editor.hpp"
 #include "railway/rail_pose.hpp"
 
@@ -1016,6 +1017,135 @@ std::expected<PlacedRailList, DemoCircuitError> makeTownDemoCircuit(const RailCa
         }
     }
     return std::move(builder.rails);
+}
+
+/**
+ * @brief Construit le circuit de recette de la famille des aiguillages (N5) : chaque aiguillage du
+ *        catalogue retenu par le filtre, entouré de ses bras de droits, les étoiles rangées par
+ *        rangées sur le plateau.
+ * @param catalog Catalogue validé contenant rail.straight et les aiguillages.
+ * @param prefix Début des identifiants retenus (par exemple « rail.turnout_r »), vide pour
+ *        tous les aiguillages.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError>
+makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog, std::string_view prefix) {
+    const auto *straight = findCatalogPiece(catalog, "rail.straight");
+    if (straight == nullptr) {
+        return std::unexpected(DemoCircuitError::MissingPiece);
+    }
+    const auto origin = makeRailPose({0.0, 0.0}, 0, 0);
+    if (!origin) {
+        return std::unexpected(DemoCircuitError::InvalidGeometry);
+    }
+    // Chaque étoile est d'abord construite autour de l'origine, avec son encombrement : les
+    // extrémités de port de ses rails, élargies d'une demi-traverse.
+    /** @brief Étoile d'un aiguillage construite autour de l'origine. */
+    struct Star {
+        /** @brief Rails dans l'ordre de pose : bras d'entrée, aiguillage, autres bras. */
+        std::vector<std::pair<core::TypeId, RailPose>> pieces;
+        /** @brief Bord ouest de l'encombrement, en unités. */
+        double minX{};
+        /** @brief Bord est de l'encombrement, en unités. */
+        double maxX{};
+        /** @brief Bord nord de l'encombrement, en unités. */
+        double minZ{};
+        /** @brief Bord sud de l'encombrement, en unités. */
+        double maxZ{};
+    };
+    std::vector<Star> stars;
+    for (const auto &turnout : catalog.pieces) {
+        if (turnout.family != "turnout" || !turnout.id.starts_with(prefix)) {
+            continue;
+        }
+        Star star;
+        for (const auto &port : turnout.ports) {
+            auto open = positionPort(port.geometry, *origin);
+            // Aux ports de départ des routes (cap 16), le droit rejoint l'aiguillage par sa sortie :
+            // son sens Forward mène à l'aiguillage. Le bras de l'entrée est posé en premier, du
+            // plus éloigné au plus proche, pour que la locomotive y soit posée face à l'aiguillage.
+            const std::size_t local = port.geometry.heading == 16 ? 1 : 0;
+            std::vector<RailPose> arm;
+            for (std::size_t count = 0; count < kTurnoutFamilyArm && open; ++count) {
+                const auto at = snapRailPose(straight->ports[local].geometry, *open);
+                if (!at) {
+                    return std::unexpected(DemoCircuitError::InvalidGeometry);
+                }
+                arm.push_back(*at);
+                open = positionPort(straight->ports[1 - local].geometry, *at);
+            }
+            if (!open) {
+                return std::unexpected(DemoCircuitError::InvalidGeometry);
+            }
+            if (port.id == "entry") {
+                std::ranges::reverse(arm);
+            }
+            for (const auto &at : arm) {
+                star.pieces.emplace_back(core::TypeId{straight->id}, at);
+            }
+            if (port.id == "entry") {
+                star.pieces.emplace_back(core::TypeId{turnout.id}, *origin);
+            }
+        }
+        star.minX = star.maxX = star.minZ = star.maxZ = 0.0;
+        for (const auto &[type, at] : star.pieces) {
+            const auto *definition = findCatalogPiece(catalog, type.value);
+            for (const auto &port : definition->ports) {
+                const auto end = positionPort(port.geometry, at);
+                if (!end) {
+                    return std::unexpected(DemoCircuitError::InvalidGeometry);
+                }
+                star.minX = std::min(star.minX, end->point.x - 0.5);
+                star.maxX = std::max(star.maxX, end->point.x + 0.5);
+                star.minZ = std::min(star.minZ, end->point.z - 0.5);
+                star.maxZ = std::max(star.maxZ, end->point.z + 0.5);
+            }
+        }
+        stars.push_back(std::move(star));
+    }
+    if (stars.empty()) {
+        return std::unexpected(DemoCircuitError::MissingPiece);
+    }
+    // Rangement en rangées : une rangée est remplie de l'ouest vers l'est puis la suivante
+    // commence au sud de la plus profonde étoile de la précédente ; l'ensemble est ensuite centré
+    // sur le plateau, où la caméra regarde au démarrage. Les décalages sont des unités entières
+    // pour garder des poses lisibles.
+    constexpr double kEdge = core::FlatBoard::kHalfExtent - 1.0;
+    std::vector<std::pair<double, double>> offsets;
+    double cursorX = 0.0;
+    double rowZ = 0.0;
+    double rowDepth = 0.0;
+    double right = 0.0;
+    for (const auto &star : stars) {
+        const double width = star.maxX - star.minX;
+        if (cursorX + width > 2.0 * kEdge && cursorX > 0.0) {
+            cursorX = 0.0;
+            rowZ += rowDepth + kTurnoutFamilyGap;
+            rowDepth = 0.0;
+        }
+        offsets.emplace_back(std::ceil(cursorX - star.minX), std::ceil(rowZ - star.minZ));
+        cursorX = offsets.back().first + star.maxX + kTurnoutFamilyGap;
+        right = std::max(right, offsets.back().first + star.maxX);
+        rowDepth = std::max(rowDepth, offsets.back().second + star.maxZ - rowZ);
+    }
+    const double shiftX = std::round(-right * 0.5);
+    const double shiftZ = std::round(-(rowZ + rowDepth) * 0.5);
+    if (right > 2.0 * kEdge || rowZ + rowDepth > 2.0 * kEdge) {
+        return std::unexpected(DemoCircuitError::PlacementRejected);
+    }
+    PlacedRailList rails;
+    for (std::size_t index = 0; index < stars.size(); ++index) {
+        const auto offsetX = static_cast<std::int64_t>(offsets[index].first + shiftX);
+        const auto offsetZ = static_cast<std::int64_t>(offsets[index].second + shiftZ);
+        for (auto [type, at] : stars[index].pieces) {
+            at.x += offsetX * kPoseScale;
+            at.z += offsetZ * kPoseScale;
+            if (!rails.add(type, at)) {
+                return std::unexpected(DemoCircuitError::PlacementRejected);
+            }
+        }
+    }
+    return rails;
 }
 
 } // namespace tinytracks::railway

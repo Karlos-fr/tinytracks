@@ -31,7 +31,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 35
+    assert validate(data) == 47
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -153,10 +153,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 35
+    assert validate(sample) == 47
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 35
+    assert validate(descending) == 47
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -213,7 +213,36 @@ def main():
     assert all(piece["family"] == "decor" and "lights" not in piece and
                piece["model"] == f"assets/models/{piece['id'].replace('.', '_')}.glb"
                for piece in trees)
-    print(f"Catalogue : 35 définitions valides dont la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
+    # Aiguillages simples (N5.1) : gauche et droit pour chaque rayon de courbe, voie directe de
+    # longueur paire, branche qui tourne du pas de la courbe de son rayon puis se prolonge droite.
+    for studs in (32, 40, 56, 72, 88, 104, 120):
+        curve = road(data, f"rail.curve_r{studs}")["geometry"]
+        for hand, sign in (("left", -1), ("right", 1)):
+            turnout = road(data, f"rail.turnout_r{studs}_{hand}")
+            g = turnout["geometry"]
+            assert g["radius"] == curve["radius"] and g["angle_steps"] == curve["angle_steps"]
+            assert g["main_length"] % 2 == 0 and g["tail"] > 0
+            out = turnout["ports"][2]
+            assert out["heading"] == (sign * curve["angle_steps"]) % 32
+            # Branche nettement séparée de la voie directe à son raccord (bandes de 1 unité).
+            assert abs(out["point"][0]) > 1.1
+    turnout_cases = [
+        lambda d: road(d, "rail.turnout_r72_right")["geometry"].update(main_length=7.0),
+        lambda d: road(d, "rail.turnout_r56_left")["ports"][2]["point"].__setitem__(0, -1.0),
+        lambda d: road(d, "rail.turnout_r120_right")["geometry"].update(kind="spiral"),
+        lambda d: road(d, "rail.turnout_r32_right")["routes"][1].update(state="left"),
+        lambda d: road(d, "rail.turnout_r32_right").update(diverging_right_model="assets/models/x.glb"),
+    ]
+    for index, mutate in enumerate(turnout_cases):
+        sample = copy.deepcopy(data)
+        mutate(sample)
+        try:
+            validate(sample)
+        except ValueError:
+            continue
+        raise AssertionError(f"Mutation d'aiguillage {index} acceptée à tort")
+    cases.extend(turnout_cases)
+    print(f"Catalogue : 47 définitions valides dont les aiguillages simples R32 à R120, la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

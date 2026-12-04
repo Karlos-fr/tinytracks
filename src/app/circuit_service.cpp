@@ -66,6 +66,14 @@ CircuitService::demoRails(const railway::RailCatalog &catalog) const {
             return railway::makeRoadsDemoCircuit(catalog);
         case railway::DemoLayout::Town:
             return railway::makeTownDemoCircuit(catalog);
+        case railway::DemoLayout::TurnoutFamily:
+        case railway::DemoLayout::TurnoutsSimple:
+        case railway::DemoLayout::TurnoutsWye:
+        case railway::DemoLayout::TurnoutsCurved:
+        case railway::DemoLayout::TurnoutsThreeWay:
+        case railway::DemoLayout::TurnoutsCrossover:
+            return railway::makeTurnoutFamilyDemoCircuit(catalog,
+                                                         railway::turnoutFamilyPrefix(demoLayout_));
         case railway::DemoLayout::Crossings:
             break;
         }

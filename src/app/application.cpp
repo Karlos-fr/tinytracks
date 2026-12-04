@@ -9,6 +9,7 @@
 #include "rendering/backend_info.hpp"
 #include "rendering/raylib_renderer.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <iostream>
 #include <locale>
@@ -16,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -83,7 +85,8 @@ tinytracks::simulation::LocomotiveKind preferredLocomotive() {
  * r56 les deux ovales concentriques R40 au sol et R56 à un étage (P6.H), curves les ovales
  * concentriques de la R40 à la R120 et le cercle de R32 (P6.J), roads la boucle routière à
  * rond-point, feux et stop autour d'un ovale R40 (P8.A2), crossings l'ancienne boucle de
- * présentation à trois croisements ; toute autre valeur, ou son absence, charge la petite ville
+ * présentation à trois croisements, n5 la recette de tous les aiguillages (N5) et n5_simple,
+ * n5_wye, n5_curved, n5_three_way ou n5_crossover celle d'une seule variante ; toute autre valeur, ou son absence, charge la petite ville
  * complète (voie fermée avec pont et passage à niveau, routes sans impasse), circuit par défaut.
  * @param none Aucun paramètre.
  * @return Circuit à charger au démarrage.
@@ -116,6 +119,19 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
     }
     if (value != nullptr && std::string_view(value) == "crossings") {
         return tinytracks::railway::DemoLayout::Crossings;
+    }
+    using tinytracks::railway::DemoLayout;
+    constexpr std::array<std::pair<std::string_view, DemoLayout>, 6> kTurnoutLayouts{
+        {{"n5", DemoLayout::TurnoutFamily},
+         {"n5_simple", DemoLayout::TurnoutsSimple},
+         {"n5_wye", DemoLayout::TurnoutsWye},
+         {"n5_curved", DemoLayout::TurnoutsCurved},
+         {"n5_three_way", DemoLayout::TurnoutsThreeWay},
+         {"n5_crossover", DemoLayout::TurnoutsCrossover}}};
+    for (const auto &[name, layout] : kTurnoutLayouts) {
+        if (value != nullptr && std::string_view(value) == name) {
+            return layout;
+        }
     }
     return tinytracks::railway::DemoLayout::Town;
 }

@@ -91,6 +91,154 @@ def frog_position(radius, angle, lead, half_gauge):
             lead + radius * math.sin(angle) + extra * math.cos(angle) + half_gauge * math.sin(angle))
 
 
+TURNOUT_KINDS = ("simple", "wye", "three_way", "curved", "crossover")
+"""Variantes d'aiguillage (N5) ; un aiguillage sans champ geometry.kind est simple."""
+TURNOUT_LEVER_SIDE = 0.49
+"""Distance latérale du boîtier de manœuvre à l'axe de la voie (kTurnoutLeverSide)."""
+TURNOUT_LEVER_SETBACK = 0.06
+"""Recul du boîtier au-delà de la pointe des lames (kTurnoutLeverSetback)."""
+
+
+def walk(segments, x=0.0, z=0.0, angle=0.0):
+    """Parcourt des tronçons ("line", longueur) ou ("arc", rayon, pas, sens) depuis un repère.
+
+    Mêmes formules que advanceFrame (rail_catalog.hpp) : cap horaire depuis -Z, sens +1 vers la
+    droite. Retourne la position et le cap d'arrivée, en radians.
+    """
+    for segment in segments:
+        if segment[0] == "line":
+            x += segment[1] * math.sin(angle)
+            z -= segment[1] * math.cos(angle)
+            continue
+        _, radius, steps, turn = segment
+        nxt = angle + turn * steps * math.pi / 16
+        cx = x + turn * radius * math.cos(angle)
+        cz = z + turn * radius * math.sin(angle)
+        x = cx - turn * radius * math.cos(nxt)
+        z = cz - turn * radius * math.sin(nxt)
+        angle = nxt
+    return x, z, angle
+
+
+def segment_length(segment):
+    """Longueur développée d'un tronçon, en unités."""
+    return segment[1] if segment[0] == "line" else segment[1] * segment[2] * math.pi / 16
+
+
+def turnout_layout(g):
+    """Décrit un aiguillage à partir de sa géométrie : source unique des ports et des routes.
+
+    Partagée par le validateur, le générateur des modèles (art/prototypes/p203) et l'outil qui
+    écrit le catalogue ; le lecteur C++ (turnoutLayout, rail_catalog.cpp) suit les mêmes règles.
+    Les routes partent toutes du port dont le cap sortant est 16 (vers +Z) et avancent vers -Z.
+    @return Dictionnaire : kind, ports [(id, x, z, cap)], routes [(id, from, to, état,
+    tronçons)], states, initial et lever (centre local du boîtier de manœuvre).
+    """
+    kind = g.get("kind", "simple")
+    require(kind in TURNOUT_KINDS, f"variante d'aiguillage inconnue : {kind}")
+    for key in ("radius", "toe", "heel", "frog_half"):
+        require(type(g.get(key)) in (int, float) and math.isfinite(g[key]) and 0 < g[key] <= 64,
+                f"paramètre d'aiguillage {key} invalide")
+    require(g["toe"] < g["heel"], "lames inversées")
+    steps = g.get("angle_steps")
+    require(type(steps) is int and 1 <= steps <= 8, "angle d'aiguillage invalide")
+    r = g["radius"]
+    hand = g.get("hand")
+    if kind in ("wye", "three_way"):
+        require("hand" not in g, "une variante symétrique n'a pas de sens")
+        sign = 1
+    else:
+        require(hand in ("left", "right"), "sens d'aiguillage invalide")
+        sign = 1 if hand == "right" else -1
+
+    def length(key):
+        value = g.get(key)
+        require(type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 64,
+                f"paramètre d'aiguillage {key} invalide")
+        return value
+
+    def exit_port(name, segments, start=(0.0, 0.0)):
+        x, z, angle = walk(segments, *start)
+        heading = round(angle * 16 / math.pi) % 32
+        require(abs(angle * 16 / math.pi - round(angle * 16 / math.pi)) < 1e-9, "cap invalide")
+        return (name, x, z, heading)
+
+    def branch(turn, steps_=steps, radius=r, lead=None, tail=None):
+        lead = length("lead") if lead is None else lead
+        tail = length("tail") if tail is None else tail
+        parts = [("line", lead)] if lead > 0 else []
+        parts.append(("arc", radius, steps_, turn))
+        if tail > 0:
+            parts.append(("line", tail))
+        return parts
+
+    lever = (-sign * TURNOUT_LEVER_SIDE, -(g["toe"] + TURNOUT_LEVER_SETBACK))
+    entry = ("entry", 0.0, 0.0, 16)
+    if kind == "simple":
+        main = length("main_length")
+        require(main > 0, "voie directe absente")
+        direct = [("line", main)]
+        diverging = branch(sign)
+        ports = [entry, exit_port("straight", direct), exit_port("diverging", diverging)]
+        routes = [("main", "entry", "straight", "straight", direct),
+                  ("branch", "entry", "diverging", "diverging", diverging)]
+        states = ["straight", "diverging"]
+        require(main + 1e-8 >= -ports[2][2], "voie directe trop courte")
+    elif kind == "wye":
+        left, right = branch(-1), branch(1)
+        ports = [entry, exit_port("left", left), exit_port("right", right)]
+        routes = [("left", "entry", "left", "left", left),
+                  ("right", "entry", "right", "right", right)]
+        states = ["left", "right"]
+        lever = (-TURNOUT_LEVER_SIDE, lever[1])
+    elif kind == "three_way":
+        main = length("main_length")
+        direct = [("line", main)]
+        left, right = branch(-1), branch(1)
+        ports = [entry, exit_port("left", left), exit_port("straight", direct),
+                 exit_port("right", right)]
+        routes = [("left", "entry", "left", "left", left),
+                  ("main", "entry", "straight", "straight", direct),
+                  ("right", "entry", "right", "right", right)]
+        states = ["left", "straight", "right"]
+        require(main + 1e-8 >= -ports[1][2], "voie directe trop courte")
+        lever = (-TURNOUT_LEVER_SIDE, lever[1])
+    elif kind == "curved":
+        inner = g.get("inner_radius")
+        require(type(inner) in (int, float) and 0 < inner < r, "rayon intérieur invalide")
+        # Quart de cercle : la voie intérieure (rayon inner) puis un droit de r - inner arrive sur
+        # le cercle de rayon inner concentrique à la voie extérieure (entraxe r - inner).
+        require(steps == 8, "un aiguillage courbe décrit un quart de cercle")
+        outer = [("arc", r, steps, sign)]
+        inside = [("arc", inner, steps, sign), ("line", r - inner)]
+        ports = [entry, exit_port("straight", outer), exit_port("diverging", inside)]
+        routes = [("main", "entry", "straight", "straight", outer),
+                  ("branch", "entry", "diverging", "diverging", inside)]
+        states = ["straight", "diverging"]
+    else:
+        main = length("main_length")
+        spacing = length("spacing")
+        lead, tail = length("lead"), length("tail")
+        require(main > 0 and spacing > 0, "communication sans voie")
+        direct = [("line", main)]
+        cross = ([("line", lead)] if lead > 0 else []) + [("arc", r, steps, sign)]
+        cross += [("line", 2 * tail)] if tail > 0 else []
+        cross += [("arc", r, steps, -sign)] + ([("line", lead)] if lead > 0 else [])
+        side = (sign * spacing, 0.0)
+        ports = [entry, exit_port("straight", direct), ("parallel_entry", side[0], 0.0, 16),
+                 exit_port("parallel_exit", direct, side)]
+        routes = [("main", "entry", "straight", "straight", direct),
+                  ("parallel", "parallel_entry", "parallel_exit", "straight", direct),
+                  ("cross", "entry", "parallel_exit", "diverging", cross)]
+        states = ["straight", "diverging"]
+        end = exit_port("cross", cross)
+        require(math.dist(end[1:3], ports[3][1:3]) < 1e-8 and end[3] == 0,
+                "la diagonale n'atteint pas la voie parallèle")
+    initial = "straight" if "straight" in states else states[0]
+    return {"kind": kind, "ports": ports, "routes": routes, "states": states,
+            "initial": initial, "lever": lever}
+
+
 def route_length(family, g, route):
     """Longueur horizontale d'une route, comme completeRoutes dans rail_catalog.hpp."""
     if family in ("straight", "crossing"):
@@ -98,9 +246,8 @@ def route_length(family, g, route):
     arc = g["radius"] * g["angle_steps"] * math.pi / 16
     if family == "curve":
         return arc
-    if route["state"] == "straight":
-        return g["main_length"]
-    return g["lead"] + arc + g["tail"]
+    layout = turnout_layout(g)
+    return sum(segment_length(s) for r in layout["routes"] if r[0] == route["id"] for s in r[4])
 
 
 def validate(data):
@@ -143,7 +290,8 @@ def validate(data):
             require(len({piece["model"], piece["animated_model"], piece["diverging_model"]}) == 3,
                     f"{name} : modèles de poses confondus")
         else:
-            require("animated_model" not in piece and "diverging_model" not in piece,
+            require("animated_model" not in piece and "diverging_model" not in piece and
+                    "diverging_right_model" not in piece,
                     f"{name} : modèles mobiles inattendus")
         outline = piece.get("footprint")
         require(type(outline) is list and 3 <= len(outline) <= 64, f"{name} : empreinte invalide")
@@ -167,7 +315,10 @@ def validate(data):
         require("barriers" not in piece and "warning_lights" not in piece,
                 f"{name} : barrières réservées aux passages à niveau")
         ports = piece.get("ports")
-        port_count = {"turnout": 3, "crossing": 4}.get(family, 2)
+        if family == "turnout":
+            validate_turnout(piece, name, defaults)
+            continue
+        port_count = {"crossing": 4}.get(family, 2)
         require(type(ports) is list and len(ports) == port_count, f"{name} : nombre de ports")
         ids = {}
         for port in ports:
@@ -274,6 +425,54 @@ def validate(data):
                 (family == "turnout" and set(nodes or []) == MOBILE and len(nodes) == 4),
                 f"{name} : nœuds mobiles invalides")
     return len(pieces)
+
+
+def validate_turnout(piece, name, defaults):
+    """Contrôle un aiguillage de toute variante (N5) : ports, routes, états et nœuds mobiles
+    recalculés depuis la géométrie (turnout_layout), au sol ; cœur dans la pièce pour l'aiguillage
+    simple ; troisième modèle de pose réservé à l'aiguillage triple."""
+    g = piece.get("geometry")
+    require(type(g) is dict, f"{name} : géométrie absente")
+    try:
+        layout = turnout_layout(g)
+    except (TypeError, KeyError) as error:
+        raise ValueError(f"{name} : géométrie d'aiguillage invalide") from error
+    ports = piece.get("ports")
+    require(type(ports) is list and len(ports) == len(layout["ports"]), f"{name} : nombre de ports")
+    for port, (key, x, z, heading) in zip(ports, layout["ports"]):
+        require(type(port) is dict and port.get("id") == key and port.get("heading") == heading and
+                "altitude_plates" not in port and
+                math.dist(point(port.get("point"), name), [x, z]) < 1e-8,
+                f"{name} : port {key} incohérent avec la géométrie")
+    require(ports[0]["point"] == [0, 0], f"{name} : entrée non canonique")
+    states = layout["states"]
+    require(piece.get("states") == states, f"{name} : états invalides")
+    require(piece.get("initial_state") == layout["initial"], f"{name} : état initial")
+    routes = piece.get("routes")
+    require(type(routes) is list and len(routes) == len(layout["routes"]), f"{name} : routes absentes")
+    for route, (key, source, target, state, _) in zip(routes, layout["routes"]):
+        require(type(route) is dict and set(route) == {"id", "from", "to", "state"} and
+                (route["id"], route["from"], route["to"], route["state"]) ==
+                (key, source, target, state), f"{name} : route {key} invalide")
+    if layout["kind"] == "simple":
+        r, angle = g["radius"], g["angle_steps"] * math.pi / 16
+        lead, tail, length = g["lead"], g["tail"], g["main_length"]
+        crossing, frog_z = frog_position(r, angle, lead, defaults["gauge"] / 2000)
+        require(g["heel"] + g["frog_half"] < min(crossing, frog_z),
+                f"{name} : lames trop longues pour le cœur")
+        require(frog_z + g["frog_half"] < length and
+                crossing + g["frog_half"] < lead + r * angle + tail,
+                f"{name} : cœur hors de la pièce")
+    three = layout["kind"] == "three_way"
+    path = piece.get("diverging_right_model")
+    require((path is not None) == three, f"{name} : modèle de la troisième pose")
+    if three:
+        require(type(path) is str and PATH.fullmatch(path) and path.endswith(".glb") and
+                path not in (piece["model"], piece["animated_model"], piece["diverging_model"]),
+                f"{name} : chemin diverging_right_model invalide")
+    nodes = piece.get("mobile_nodes")
+    require(type(nodes) is list and set(nodes) == MOBILE and len(nodes) == 4,
+            f"{name} : nœuds mobiles invalides")
 
 
 def validate_decor(piece, name):

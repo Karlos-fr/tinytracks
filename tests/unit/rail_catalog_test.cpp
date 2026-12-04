@@ -57,7 +57,15 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 35, "expected thirty-five kit pieces");
+        require(catalog.pieces.size() == 47, "expected forty-seven kit pieces");
+        // Aiguillages simples des autres rayons (N5.1) après les arbres : trois ports, deux états.
+        for (std::size_t index = 35; index < 47; ++index) {
+            const auto &turnout = catalog.pieces[index];
+            require(turnout.family == "turnout" && turnout.ports.size() == 3 &&
+                        turnout.states.size() == 2 && turnout.routes.size() == 2 &&
+                        !turnout.divergingModelPath.empty(),
+                    "simple turnout contract");
+        }
         // Arbres (N4) : sept essences puis la tuile « au hasard », décors sans port ni lumière.
         for (std::size_t index = 27; index < 35; ++index) {
             const auto &tree = catalog.pieces[index];

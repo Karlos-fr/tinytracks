@@ -42,6 +42,21 @@ Les empreintes des courbes R32, R56 et R72 à R120 sont des bandes de 1 unité d
 - **Sans supports** : la rampe ne porte pas de colonnes ; elles seront ajoutées automatiquement (P6.E).
 - **Catalogue** : `rail.ramp` est un droit (`family` = `straight`) dont la route monte de l'entrée vers la sortie. Le générateur reconnaît une rampe à son dénivelé non nul (`ramp_rise`) et la produit dans sa boucle principale ; les ports exportés sont comparés au catalogue en plan **et en altitude** (`verify_export_ports` de `catalog_source.py`, relative au port d'entrée).
 
+## Aiguillages simples N5.1 (4 décembre 2026)
+
+| Ressource | Valeur |
+|---|---|
+| Identifiants | `rail.turnout_r32_left` / `_right`, `rail.turnout_r56_*`, `rail.turnout_r72_*`, `rail.turnout_r88_*`, `rail.turnout_r104_*`, `rail.turnout_r120_*` (le R40 est inchangé) |
+| Fichiers | `assets/models/turnout_r<rayon>_<sens>.glb`, `_diverging.glb` et `_animated.glb` (36 GLB) |
+| Origine | modèles originaux TinyTracks produits par `animate_turnout.py`, le même générateur que l'aiguillage R40 ; aucune géométrie externe |
+| Paramètres | entrées du catalogue écrites par `turnout_catalog.py --kinds simple` : approche `lead` 0,3, arc du rayon de la courbe du même nom sur son angle (22,5° pour R32 et R56, 11,25° pour R72 à R120), alignement final `tail` calculé pour que la sortie déviée tombe sur z = -`main_length` ; voie directe 4 unités (R32), 6 (R56) ou 8 (R72 à R120), multiple de 2 pour se raccorder aux droits ; `toe` 0,4, `heel` 1,6, `frog_half` 0,3 comme le R40 |
+| Sorties déviées | à 1,2030 (R32), 1,7843 (R56), 1,3553 (R72), 1,3161 (R88), 1,2769 (R104) et 1,2378 (R120) unité de la voie directe, au cap de la courbe du même rayon : une courbe du même rayon et du même sens prolonge la branche |
+| Triangles | par pose : 5 840 (R32), 7 512 (R56), 7 284 (R72), 7 208 (R88), 6 964 (R104), 7 080 (R120) ; un `_animated.glb` pèse de 348 à 504 Ko |
+| Licence | modèles 3D originaux : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; les scripts générateurs relèvent de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
+
+- **Catalogue** : `turnout_catalog.py` calcule les entrées (ports, routes, empreinte en bandes de 1 unité autour de chaque route, raccourcies de 0,01 aux raccords) et les fait valider par `tools/validate_rail_catalog.py` avant d'écrire `assets/rail_catalog.json` ; les longueurs de voie directe garantissent un écart d'au moins 1,1 unité entre les deux sorties.
+- **Reproduction** : `python art/prototypes/p203/turnout_catalog.py --kinds simple` puis `python art/prototypes/p203/animate_turnout.py assets/models --catalog assets/rail_catalog.json`. Régénération du 4 décembre 2026 : les six GLB R40 sont identiques octet pour octet à ceux du dépôt.
+
 ## Reproduction
 
 Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` :

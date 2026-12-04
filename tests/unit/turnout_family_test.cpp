@@ -1,0 +1,407 @@
+/**
+ * @file turnout_family_test.cpp
+ * @brief Recette sans GPU de chaque aiguillage du catalogue (N5) : ports et routes, prolongement
+ *        par les courbes du même rayon, passage d'un train sur chaque route dans les deux sens,
+ *        bascule par le levier et refus sous le train.
+ */
+#include "core/frame_clock.hpp"
+#include "railway/demo_circuit.hpp"
+#include "railway/rail_editor.hpp"
+#include "railway/rail_network.hpp"
+#include "railway/turnout_board.hpp"
+#include "require_value.hpp"
+#include "simulation/simulation.hpp"
+#include "simulation/train.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <numbers>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace tinytracks;
+using testing::requireValue;
+
+/** @brief Nombre maximal de pas d'une conduite de test (une minute de jeu). */
+constexpr int kMaxSteps = 3600;
+/** @brief Nombre de droits posés au-delà de chaque port, celui du circuit de recette N5. */
+constexpr std::size_t kArmLength = railway::kTurnoutFamilyArm;
+
+/**
+ * @brief Arrête la recette si une propriété est fausse.
+ * @param condition Condition attendue.
+ * @param message Diagnostic technique.
+ * @return Aucun (void).
+ */
+void require(bool condition, const std::string &message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+/**
+ * @brief Charge le catalogue réel depuis un fichier.
+ * @param path Chemin du catalogue JSON.
+ * @return Catalogue validé.
+ */
+railway::RailCatalog loadCatalog(const char *path) {
+    std::ifstream stream(path, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    return railway::parseRailCatalog(source);
+}
+
+/**
+ * @brief Recherche une définition du catalogue réel.
+ * @param catalog Catalogue à parcourir.
+ * @param id Identifiant demandé.
+ * @return Référence à la définition trouvée.
+ */
+const railway::CatalogPiece &piece(const railway::RailCatalog &catalog, std::string_view id) {
+    const auto *found = railway::findCatalogPiece(catalog, id);
+    require(found != nullptr, "piece missing: " + std::string(id));
+    return *found;
+}
+
+/**
+ * @brief Donne le rayon du dernier arc de la route qui aboutit à un port, ou du premier arc de la
+ *        pièce si cette route est droite : rayon des courbes qui prolongent naturellement ce port.
+ * @param turnout Aiguillage du catalogue.
+ * @param port Identifiant du port.
+ * @return Rayon en unités.
+ */
+double continuationRadius(const railway::CatalogPiece &turnout, std::string_view port) {
+    std::optional<double> any;
+    for (const auto &route : turnout.routes) {
+        for (auto segment = route.segments.rbegin(); segment != route.segments.rend(); ++segment) {
+            if (segment->kind != railway::RouteSegmentKind::Arc) {
+                continue;
+            }
+            if (route.to == port) {
+                return segment->radius;
+            }
+            if (!any) {
+                any = segment->radius;
+            }
+            break;
+        }
+    }
+    require(any.has_value(), turnout.id + ": turnout without arc");
+    return *any;
+}
+
+/**
+ * @brief Retrouve la courbe du catalogue d'un rayon donné.
+ * @param catalog Catalogue réel.
+ * @param radius Rayon cherché, en unités.
+ * @return Définition de la courbe.
+ */
+const railway::CatalogPiece &curveOfRadius(const railway::RailCatalog &catalog, double radius) {
+    for (const auto &candidate : catalog.pieces) {
+        if (candidate.family == "curve" && candidate.id.starts_with("rail.") &&
+            std::abs(candidate.routes.front().segments.front().radius - radius) < 1e-9) {
+            return candidate;
+        }
+    }
+    throw std::runtime_error("no curve of radius " + std::to_string(radius));
+}
+
+/**
+ * @brief Vérifie que chaque port de sortie se prolonge par la courbe du même rayon, dans les deux
+ *        sens, sans chevaucher l'aiguillage : le port est un raccord valide du kit.
+ * @param catalog Catalogue réel.
+ * @param turnout Aiguillage contrôlé.
+ * @return Aucun (void).
+ */
+void checkContinuation(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
+    railway::PlacedRailList rails;
+    const auto pose = requireValue(railway::makeRailPose({10.0, -10.0}, 0, 0), "pose");
+    requireValue(rails.add(core::TypeId{turnout.id}, pose), "turnout");
+    for (const auto &port : turnout.ports) {
+        if (port.id == "entry") {
+            continue;
+        }
+        const auto target = requireValue(railway::positionPort(port.geometry, pose), "port");
+        const auto &curve = curveOfRadius(catalog, continuationRadius(turnout, port.id));
+        // Courbe accrochée par son entrée (même sens) puis par sa sortie (sens contraire).
+        for (std::size_t local = 0; local < 2; ++local) {
+            const auto snapped =
+                requireValue(railway::snapRailPose(curve.ports[local].geometry, target), "snap");
+            const auto placed =
+                railway::preparePlacement(catalog, rails, core::TypeId{curve.id}, snapped);
+            require(placed.has_value(), turnout.id + ": " + curve.id + " continues port " +
+                                            port.id + (local == 0 ? " forward" : " backward"));
+        }
+    }
+}
+
+/** @brief Aiguillage isolé et droits posés au-delà de chacun de ses ports. */
+struct Star {
+    /** @brief Rails posés. */
+    railway::PlacedRailList rails;
+    /** @brief Graphe des raccords. */
+    railway::RailNetwork network;
+    /** @brief Aiguillage central. */
+    core::InstanceId turnout;
+    /** @brief Droits de chaque port, du plus proche au plus éloigné de l'aiguillage. */
+    std::map<std::string, std::array<core::InstanceId, kArmLength>, std::less<>> arms;
+};
+
+/**
+ * @brief Construit le circuit de recette N5 réduit à un aiguillage : l'aiguillage et
+ *        kTurnoutFamilyArm droits au-delà de chaque port, dont le sens Forward suit les routes.
+ * @param catalog Catalogue réel.
+ * @param turnout Aiguillage contrôlé.
+ * @return Circuit en étoile et bras retrouvés dans l'ordre de pose du circuit de recette.
+ */
+Star makeStar(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
+    Star star;
+    auto built = railway::makeTurnoutFamilyDemoCircuit(catalog, turnout.id);
+    require(built.has_value(), turnout.id + ": recipe circuit");
+    star.rails = std::move(*built);
+    const auto rails = star.rails.rails();
+    require(rails.size() == 1 + turnout.ports.size() * kArmLength, "one turnout and its arms");
+    // Ordre de pose : bras d'entrée du plus éloigné au plus proche, aiguillage, puis les bras des
+    // autres ports du plus proche au plus éloigné.
+    std::size_t next = 0;
+    for (const auto &port : turnout.ports) {
+        auto &arm = star.arms[port.id];
+        for (std::size_t index = 0; index < kArmLength; ++index) {
+            const std::size_t at = port.id == "entry" ? kArmLength - 1 - index : index;
+            arm[at] = rails[next + index].id;
+        }
+        next += kArmLength;
+        if (port.id == "entry") {
+            require(rails[next].type.value == turnout.id, "turnout after its entry arm");
+            star.turnout = rails[next].id;
+            ++next;
+        }
+    }
+    star.network = requireValue(railway::buildRailNetwork(catalog, star.rails), "network");
+    require(star.network.externalCount() == turnout.ports.size() * kArmLength,
+            turnout.id + ": every port joined");
+    return star;
+}
+
+/**
+ * @brief Vérifie le circuit de recette complet : chaque aiguillage du catalogue, tous ses ports
+ *        raccordés, aucune empreinte qui en chevauche une autre.
+ * @param catalog Catalogue réel.
+ * @param turnouts Nombre d'aiguillages du catalogue.
+ * @return Aucun (void).
+ */
+void checkRecipeCircuit(const railway::RailCatalog &catalog, std::size_t turnouts) {
+    const auto rails = requireValue(railway::makeTurnoutFamilyDemoCircuit(catalog, ""), "recipe");
+    std::size_t found = 0;
+    std::size_t ports = 0;
+    for (const auto &rail : rails.rails()) {
+        const auto &definition = piece(catalog, rail.type.value);
+        if (definition.family == "turnout") {
+            ++found;
+            ports += definition.ports.size();
+        }
+        // Chaque pièce resterait posable à sa place : aucune ne mord sur une autre.
+        auto others = rails;
+        require(others.remove(rail.id).has_value(), "remove");
+        require(railway::preparePlacement(catalog, others, rail.type, rail.pose).has_value(),
+                rail.type.value + ": recipe piece overlaps another one");
+    }
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    require(found == turnouts && network.externalCount() == ports * kArmLength,
+            "recipe circuit holds every turnout with all its arms joined");
+}
+
+/**
+ * @brief Fait avancer la simulation pendant une durée.
+ * @param simulation Simulation testée.
+ * @param catalog Catalogue réel.
+ * @param star Circuit parcouru.
+ * @param seconds Durée en secondes.
+ * @return Aucun (void).
+ */
+void wait(simulation::Simulation &simulation, const railway::RailCatalog &catalog, const Star &star,
+          double seconds) {
+    const int steps = static_cast<int>(std::ceil(seconds / core::FrameClock::kStepSeconds));
+    for (int index = 0; index < steps; ++index) {
+        simulation.step(catalog, star.rails, star.network);
+    }
+}
+
+/**
+ * @brief Commande un état de l'aiguillage par des clics successifs sur son levier.
+ * @param simulation Simulation testée.
+ * @param catalog Catalogue réel.
+ * @param star Circuit.
+ * @param turnout Définition de l'aiguillage.
+ * @param state État voulu, parmi les états du catalogue.
+ * @return Aucun (void).
+ */
+void command(simulation::Simulation &simulation, const railway::RailCatalog &catalog,
+             const Star &star, const railway::CatalogPiece &turnout, std::string_view state) {
+    for (std::size_t click = 0; click <= turnout.states.size(); ++click) {
+        if (simulation.turnouts().routeState(star.turnout, turnout) == state) {
+            return;
+        }
+        require(
+            simulation.toggleTurnout(star.turnout, catalog, star.rails, star.network).has_value(),
+            turnout.id + ": lever click accepted");
+        wait(simulation, catalog, star, railway::kTurnoutTransitionSeconds + 0.05);
+    }
+    throw std::runtime_error(turnout.id + ": state never reached: " + std::string(state));
+}
+
+/**
+ * @brief Conduit le train jusqu'à son arrêt et relève les routes de l'aiguillage parcourues.
+ * @param simulation Simulation testée.
+ * @param catalog Catalogue réel.
+ * @param star Circuit parcouru.
+ * @param refused Mis à vrai si une bascule tentée sous le train est refusée pour occupation.
+ * @return Indices des routes de l'aiguillage parcourues par la locomotive.
+ */
+std::vector<std::size_t> drive(simulation::Simulation &simulation,
+                               const railway::RailCatalog &catalog, const Star &star,
+                               bool &refused) {
+    std::vector<std::size_t> routes;
+    for (int index = 0; index < kMaxSteps; ++index) {
+        simulation.step(catalog, star.rails, star.network);
+        const auto *train = simulation.train();
+        require(train != nullptr, "train lost");
+        if (train->cursor().rail == star.turnout &&
+            std::ranges::find(routes, train->cursor().route) == routes.end()) {
+            routes.push_back(train->cursor().route);
+            const auto attempt =
+                simulation.toggleTurnout(star.turnout, catalog, star.rails, star.network);
+            refused = !attempt && attempt.error() == railway::TurnoutSwitchError::Occupied;
+        }
+        if (train->speed() == 0.0 && train->targetSpeed() == 0.0) {
+            return routes;
+        }
+    }
+    throw std::runtime_error("train never stopped");
+}
+
+/**
+ * @brief Fait passer un train sur chaque route de l'aiguillage, en pointe puis en talon (ou dans
+ *        l'autre sens), après avoir commandé l'état de la route au levier.
+ * @param catalog Catalogue réel.
+ * @param turnout Aiguillage contrôlé.
+ * @return Nombre de passages réussis.
+ */
+std::size_t checkRoutes(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
+    std::size_t passages = 0;
+    for (std::size_t index = 0; index < turnout.routes.size(); ++index) {
+        const auto &route = turnout.routes[index];
+        for (const bool forward : {true, false}) {
+            auto star = makeStar(catalog, turnout);
+            simulation::Simulation simulation;
+            command(simulation, catalog, star, turnout, route.state);
+            const auto &from = star.arms.at(route.from);
+            const auto &to = star.arms.at(route.to);
+            const auto start = forward ? from.back() : to[1];
+            require(simulation.placeTrain(start, catalog, star.rails, star.network), "placement");
+            for (int notch = 0; notch < 4; ++notch) {
+                if (forward) {
+                    simulation.accelerateTrain();
+                } else {
+                    simulation.decelerateTrain();
+                }
+            }
+            bool refused = false;
+            const auto routes = drive(simulation, catalog, star, refused);
+            const std::string label =
+                turnout.id + " route " + route.id + (forward ? " forward" : " backward");
+            require(routes == std::vector<std::size_t>{index}, label + ": follows the route");
+            require(simulation.train()->cursor().rail == (forward ? to.back() : from.back()),
+                    label + ": reaches the far end of the branch");
+            require(refused, label + ": lever refused under the train");
+            require(simulation.turnouts().routeState(star.turnout, turnout) == route.state,
+                    label + ": state unchanged by the train");
+            ++passages;
+        }
+    }
+    return passages;
+}
+
+/**
+ * @brief Vérifie que les clics successifs font le tour des états dans l'ordre du catalogue,
+ *        avec transition des lames et refus pendant le mouvement.
+ * @param catalog Catalogue réel.
+ * @param turnout Aiguillage contrôlé.
+ * @return Aucun (void).
+ */
+void checkCycle(const railway::RailCatalog &catalog, const railway::CatalogPiece &turnout) {
+    auto star = makeStar(catalog, turnout);
+    simulation::Simulation simulation;
+    const auto &board = simulation.turnouts();
+    const auto states = turnout.states;
+    const auto initial = std::ranges::find(states, turnout.initialState);
+    require(initial != states.end(), turnout.id + ": initial state listed");
+    auto expected = static_cast<std::size_t>(initial - states.begin());
+    require(board.routeState(star.turnout, turnout) == states[expected], "starts initial");
+    for (std::size_t click = 0; click < states.size(); ++click) {
+        expected = (expected + 1) % states.size();
+        require(
+            simulation.toggleTurnout(star.turnout, catalog, star.rails, star.network).has_value() &&
+                board.routeState(star.turnout, turnout) == states[expected] &&
+                board.moving(star.turnout),
+            turnout.id + ": click moves to the next state");
+        const auto during =
+            simulation.toggleTurnout(star.turnout, catalog, star.rails, star.network);
+        require(!during && during.error() == railway::TurnoutSwitchError::Moving,
+                turnout.id + ": click ignored while the blades move");
+        wait(simulation, catalog, star, railway::kTurnoutTransitionSeconds + 0.05);
+        require(!board.moving(star.turnout), turnout.id + ": blades settle");
+    }
+    require(board.routeState(star.turnout, turnout) == turnout.initialState,
+            turnout.id + ": the lever goes round all its states");
+    const auto lever = railway::turnoutLeverPoint(turnout, {});
+    require(lever.has_value() && lever->z < 0.0 && lever->z > -1.0 && std::abs(lever->x) > 0.3,
+            turnout.id + ": lever beside the blade tips");
+}
+
+} // namespace
+
+/**
+ * @brief Exécute la recette de tous les aiguillages du catalogue.
+ * @param argc Nombre d'arguments.
+ * @param argv Chemin du catalogue ferroviaire réel en premier argument.
+ * @return Zéro si toutes les vérifications réussissent.
+ */
+int main(int argc, char **argv) {
+    try {
+        require(argc == 2, "catalog path missing");
+        const auto catalog = loadCatalog(argv[1]);
+        std::size_t turnouts = 0;
+        std::size_t passages = 0;
+        for (const auto &turnout : catalog.pieces) {
+            if (turnout.family != "turnout") {
+                continue;
+            }
+            require(railway::isTurnout(turnout), turnout.id + ": commandable turnout");
+            checkContinuation(catalog, turnout);
+            checkCycle(catalog, turnout);
+            passages += checkRoutes(catalog, turnout);
+            ++turnouts;
+        }
+        checkRecipeCircuit(catalog, turnouts);
+        std::cout << "Turnout family: " << turnouts << " turnouts, " << passages
+                  << " train passages, continuation by same-radius curves, lever cycle, recipe "
+                     "circuit: PASS\n";
+        return 0;
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
