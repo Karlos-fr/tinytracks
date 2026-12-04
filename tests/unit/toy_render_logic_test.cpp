@@ -411,6 +411,72 @@ void checkChaseCamera() {
 }
 
 /**
+ * @brief Vérifie le zoom vers le pointeur (N8.6) : le point du sol sous le pointeur ne bouge pas
+ *        à l'écran à chaque image du lissage, sur plusieurs crans, en rapprochant comme en
+ *        éloignant ; un glissement libère l'ancre ; au bord du plateau, le zoom reste borné.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkZoomTowardPointer() {
+    using namespace tinytracks::rendering;
+    const tinytracks::core::Viewport viewport{800.0, 600.0};
+    CameraController camera;
+    camera.setTargetBounds(64.0);
+    camera.setPose({{5.0, 0.0, -3.0}, 0.7, 0.9, 20.0});
+    const tinytracks::core::Vec2 pointer{650.0, 140.0};
+    const auto aimed = requireValue(camera.pickGround(pointer, viewport), "aimed point");
+    // Trois crans rapprochés puis deux qui éloignent, avec des images entre eux.
+    for (const double notch : {0.24, 0.24, 0.24, -0.12, -0.12}) {
+        camera.zoomAt(notch, pointer, viewport);
+        for (int frame = 0; frame < 12; ++frame) {
+            camera.update(1.0 / 60.0);
+            const auto under = requireValue(camera.pickGround(pointer, viewport), "under");
+            require(near(under.x, aimed.x, 1e-9) && near(under.z, aimed.z, 1e-9),
+                    "aimed point stays under the pointer on every frame");
+        }
+    }
+    for (int frame = 0; frame < 120; ++frame) {
+        camera.update(1.0 / 60.0);
+    }
+    const auto settled = requireValue(camera.pickGround(pointer, viewport), "settled");
+    require(camera.view().verticalSize < 20.0 && near(settled.x, aimed.x, 1e-9) &&
+                near(settled.z, aimed.z, 1e-9) &&
+                near(camera.displayedPose().target.x, camera.pose().target.x, 1e-9),
+            "zoom settles toward the pointer, displayed and wanted poses agree");
+    // Un glissement pendant le lissage : la caméra suit le glissement, sans à-coup.
+    camera.zoomAt(0.3, pointer, viewport);
+    camera.update(1.0 / 60.0);
+    const auto before = camera.displayedPose();
+    camera.pan({40.0, 0.0}, viewport);
+    camera.update(1.0 / 60.0);
+    const auto after = camera.displayedPose();
+    require(std::hypot(after.target.x - before.target.x, after.target.z - before.target.z) < 2.0,
+            "pan during a zoom releases the anchor smoothly");
+    // Pointeur au centre : la cible ne bouge pas.
+    CameraController centred;
+    centred.zoomAt(0.5, {400.0, 300.0}, viewport);
+    for (int frame = 0; frame < 30; ++frame) {
+        centred.update(1.0 / 60.0);
+        require(near(centred.displayedPose().target.x, 0.0, 1e-9) &&
+                    near(centred.displayedPose().target.z, 0.0, 1e-9),
+                "centred zoom keeps the target");
+    }
+    // Bord du plateau : la cible reste bornée, aucune valeur non finie.
+    CameraController edge;
+    edge.setTargetBounds(64.0);
+    edge.setPose({{63.5, 0.0, 63.5}, 0.0, 1.2, 40.0});
+    edge.zoomAt(-1.0, {790.0, 590.0}, viewport);
+    edge.zoomAt(1.5, {790.0, 590.0}, viewport);
+    for (int frame = 0; frame < 60; ++frame) {
+        edge.update(1.0 / 60.0);
+        const auto pose = edge.displayedPose();
+        require(std::isfinite(pose.target.x) && std::abs(edge.pose().target.x) <= 64.0 &&
+                    std::abs(edge.pose().target.z) <= 64.0,
+                "zoom at the board edge stays bounded");
+    }
+}
+
+/**
  * @brief Vérifie le retour en douceur (N8.4) : après une vue d'ensemble, Échap rend la vue
  *        d'avant par un glissement sans saut, même après des gestes du joueur ; un seul niveau ;
  *        double-clic reconnu dans le temps et la distance voulus.
@@ -1484,6 +1550,7 @@ int main(int argc, char **argv) {
         checkOnboardCamera();
         checkChaseCamera();
         checkCameraReturn();
+        checkZoomTowardPointer();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

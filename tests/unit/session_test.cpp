@@ -2021,6 +2021,47 @@ void checkCameraInSession(const char *catalogPath) {
     idleFrames(session, raw, 70);
     require(std::abs(renderer.last.camera.verticalSize - 12.0) < 1e-6,
             "double click in the void glides back to the previous view");
+
+    // Zoom vers le pointeur (N8.6) : molette hors du centre, le point visé reste sous le
+    // pointeur à chaque image ; pincement : le milieu des deux doigts reste fixe.
+    const auto groundUnder = [&renderer](core::Vec2 pixel) {
+        rendering::CameraController shown;
+        shown.setPose(poseOf(renderer.last.camera));
+        return testing::requireValue(shown.pickGround(pixel, {800.0, 600.0}),
+                                     "ground under the pixel");
+    };
+    raw.pointer = {600.0, 200.0};
+    idleFrames(session, raw, 2);
+    const auto aimed = groundUnder(raw.pointer);
+    raw.wheel = 2.0;
+    idleFrames(session, raw, 1);
+    raw.wheel = 0.0;
+    for (int frame = 0; frame < 40; ++frame) {
+        idleFrames(session, raw, 1);
+        const auto under = groundUnder(raw.pointer);
+        require(std::abs(under.x - aimed.x) < 1e-6 && std::abs(under.z - aimed.z) < 1e-6,
+                "wheel zoom keeps the aimed point under the pointer");
+    }
+    require(renderer.last.camera.verticalSize < 11.0, "wheel zoomed in");
+    // Le zoom à la molette achève son lissage avant le pincement mesuré.
+    idleFrames(session, raw, 200);
+    const core::Vec2 middle{250.0, 380.0};
+    const auto pinched = groundUnder(middle);
+    const double sizeBefore = renderer.last.camera.verticalSize;
+    raw.touchCount = 2;
+    for (int frame = 0; frame <= 20; ++frame) {
+        const double spread = 40.0 + 4.0 * frame;
+        raw.pointer = {middle.x - spread, middle.y};
+        raw.secondTouch = {middle.x + spread, middle.y};
+        idleFrames(session, raw, 1);
+    }
+    raw.touchCount = 0;
+    raw.pointer = middle;
+    idleFrames(session, raw, 60);
+    const auto kept = groundUnder(middle);
+    require(renderer.last.camera.verticalSize < sizeBefore - 1.0 &&
+                std::abs(kept.x - pinched.x) < 1e-6 && std::abs(kept.z - pinched.z) < 1e-6,
+            "pinch zooms toward the middle of the fingers");
 }
 
 /**

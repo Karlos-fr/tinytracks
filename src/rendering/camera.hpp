@@ -85,6 +85,7 @@ public:
         pitch_ = desiredPitch_;
         desiredSize_ = pose.size;
         size_ = desiredSize_;
+        zoomAnchor_.reset();
     }
 
     /**
@@ -100,6 +101,7 @@ public:
         desiredYaw_ = pose.yaw;
         desiredPitch_ = pose.pitch;
         desiredSize_ = pose.size;
+        zoomAnchor_.reset();
         clampTarget();
     }
 
@@ -116,6 +118,7 @@ public:
         }
         desiredTarget_ = {target.x, 0.0, target.z};
         target_ = desiredTarget_;
+        zoomAnchor_.reset();
     }
 
     /**
@@ -141,6 +144,10 @@ public:
             !std::isfinite(delta.x) || !std::isfinite(delta.y)) {
             return;
         }
+        if (delta.x != 0.0 || delta.y != 0.0) {
+            // Le point visé par le dernier zoom glisse avec le plateau : l'ancre ne vaut plus.
+            zoomAnchor_.reset();
+        }
         delta.x = std::clamp(delta.x, -10000.0, 10000.0);
         delta.y = std::clamp(delta.y, -10000.0, 10000.0);
         const double scale = desiredSize_ / viewport.height;
@@ -161,6 +168,9 @@ public:
         if (!std::isfinite(delta.x) || !std::isfinite(delta.y)) {
             return;
         }
+        if (delta.x != 0.0 || delta.y != 0.0) {
+            zoomAnchor_.reset();
+        }
         desiredYaw_ = std::remainder(desiredYaw_ - delta.x * 0.008, 2.0 * std::numbers::pi);
         desiredPitch_ = std::clamp(desiredPitch_ + delta.y * 0.008, 0.45, 1.48);
     }
@@ -179,10 +189,13 @@ public:
     }
 
     /**
-     * @brief Zoome vers le point du sol situé sous le pointeur, qui reste ainsi immobile.
+     * @brief Zoome vers le point du sol situé sous le pointeur (molette ou centre d'un
+     *        pincement, N8.6) : ce point reste sous le pointeur à chaque image du lissage, pas
+     *        seulement à l'arrivée.
      *
-     * Le calcul utilise la pose souhaitée pour que plusieurs crans de molette successifs
-     * convergent vers le même point malgré l'amorti de la pose affichée.
+     * Le point est calculé sur la pose souhaitée pour que plusieurs crans de molette successifs
+     * convergent vers le même point malgré l'amorti de la pose affichée. Une cible bornée par le
+     * bord du plateau rend l'ancrage impossible : le zoom se fait alors sans ancre.
      * @param amount Variation logarithmique, positive pour rapprocher.
      * @param pixel Position du pointeur dans le viewport, en pixels logiques.
      * @param viewport Dimensions du viewport en pixels logiques.
@@ -196,16 +209,17 @@ public:
             desiredSize_ == before) {
             return;
         }
-        // Décalage au sol du point visé par rapport à la cible, proportionnel à la hauteur visible.
-        const double scale = before / viewport.height;
-        const double horizontal = (pixel.x - viewport.width * 0.5) * scale;
-        const double vertical = (pixel.y - viewport.height * 0.5) * scale / std::sin(desiredPitch_);
-        const double shrink = 1.0 - desiredSize_ / before;
-        desiredTarget_.x +=
-            (std::cos(desiredYaw_) * horizontal + std::sin(desiredYaw_) * vertical) * shrink;
-        desiredTarget_.z +=
-            (-std::sin(desiredYaw_) * horizontal + std::cos(desiredYaw_) * vertical) * shrink;
+        const auto offset = groundOffset(pixel, viewport, before, desiredYaw_, desiredPitch_);
+        const core::Vec3 ground{desiredTarget_.x + offset.x, 0.0, desiredTarget_.z + offset.y};
+        const auto after = groundOffset(pixel, viewport, desiredSize_, desiredYaw_, desiredPitch_);
+        const core::Vec3 wanted{ground.x - after.x, 0.0, ground.z - after.y};
+        desiredTarget_ = wanted;
         clampTarget();
+        if (desiredTarget_.x == wanted.x && desiredTarget_.z == wanted.z) {
+            zoomAnchor_ = ZoomAnchor{ground, pixel, viewport};
+        } else {
+            zoomAnchor_.reset();
+        }
     }
 
     /**
@@ -218,6 +232,7 @@ public:
         desiredYaw_ = std::numbers::pi / 4.0;
         desiredPitch_ = 0.96;
         desiredSize_ = 12.0;
+        zoomAnchor_.reset();
     }
 
     /**
@@ -242,6 +257,16 @@ public:
                               2.0 * std::numbers::pi);
         pitch_ += (desiredPitch_ - pitch_) * orbitWeight;
         size_ += (desiredSize_ - size_) * zoomWeight;
+        if (zoomAnchor_) {
+            // Zoom vers le pointeur (N8.6) : la cible affichée suit la hauteur affichée pour que
+            // le point visé reste sous le pointeur pendant tout le lissage.
+            const auto offset =
+                groundOffset(zoomAnchor_->pixel, zoomAnchor_->viewport, size_, yaw_, pitch_);
+            target_ = {zoomAnchor_->ground.x - offset.x, 0.0, zoomAnchor_->ground.z - offset.y};
+            if (std::abs(size_ - desiredSize_) <= 1e-9 * desiredSize_) {
+                zoomAnchor_.reset();
+            }
+        }
     }
 
     /**
@@ -394,6 +419,34 @@ private:
         }
     }
 
+    /** @brief Point du sol à garder sous le pointeur pendant le lissage d'un zoom (N8.6). */
+    struct ZoomAnchor {
+        /** @brief Point du sol visé, en unités du monde. */
+        core::Vec3 ground{};
+        /** @brief Position du pointeur au moment du zoom, en pixels logiques. */
+        core::Vec2 pixel{};
+        /** @brief Dimensions du viewport au moment du zoom, en pixels logiques. */
+        core::Viewport viewport{};
+    };
+
+    /**
+     * @brief Calcule le décalage au sol, depuis la cible, du point vu sous un pixel.
+     * @param pixel Position dans le viewport, en pixels logiques.
+     * @param viewport Dimensions du viewport, strictement positives.
+     * @param size Hauteur visible de la projection, en unités du monde.
+     * @param yaw Azimut de la caméra, en radians.
+     * @param pitch Inclinaison de la caméra, en radians, strictement positive.
+     * @return Décalage en X (champ x) et en Z (champ y), en unités du monde.
+     */
+    [[nodiscard]] static core::Vec2 groundOffset(core::Vec2 pixel, core::Viewport viewport,
+                                                 double size, double yaw, double pitch) noexcept {
+        const double scale = size / viewport.height;
+        const double horizontal = (pixel.x - viewport.width * 0.5) * scale;
+        const double vertical = (pixel.y - viewport.height * 0.5) * scale / std::sin(pitch);
+        return {std::cos(yaw) * horizontal + std::sin(yaw) * vertical,
+                -std::sin(yaw) * horizontal + std::cos(yaw) * vertical};
+    }
+
     /** @brief Cible actuellement affichée. */
     core::Vec3 target_{};
     /** @brief Cible souhaitée. */
@@ -410,6 +463,8 @@ private:
     double size_{12.0};
     /** @brief Hauteur de projection souhaitée. */
     double desiredSize_{12.0};
+    /** @brief Ancre du zoom en cours de lissage, absente hors zoom vers le pointeur. */
+    std::optional<ZoomAnchor> zoomAnchor_;
     /** @brief Demi-côté optionnel des limites de la cible, en unités du monde. */
     std::optional<double> targetHalfExtent_;
 };

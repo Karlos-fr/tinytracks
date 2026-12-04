@@ -581,6 +581,10 @@ private:
     DoubleTapDetector voidTaps_;
     /** @brief Horloge réelle de la session, en secondes, pour les double-clics. */
     double clock_{};
+    /** @brief Point visé par le zoom de l'image (N8.6) : pointeur, ou milieu d'un pincement. */
+    core::Vec2 zoomFocus_{};
+    /** @brief Points de vue mémorisés (N8.5), emplacements 1 à 4 aux rangs 0 à 3. */
+    std::array<std::optional<rendering::CameraPose>, persistence::kMaxCameraViews> views_{};
     /** @brief Locomotive du train de démonstration (développement et tests, N2). */
     simulation::LocomotiveKind demoLocomotive_{simulation::LocomotiveKind::Diesel};
     /** @brief Attend la fin des gestes maintenus pendant la suspension ou une fermeture. */

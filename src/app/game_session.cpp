@@ -263,6 +263,11 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
     if (std::isfinite(seconds) && seconds > 0.0) {
         clock_ += seconds;
     }
+    // Zoom vers le pointeur (N8.6) : un pincement vise le milieu des deux doigts.
+    zoomFocus_ = effective.touchCount >= 2
+                     ? core::Vec2{(effective.pointer.x + effective.secondTouch.x) * 0.5,
+                                  (effective.pointer.y + effective.secondTouch.y) * 0.5}
+                     : actions.pointer;
     // Mode contemplation (P8.B3) : le premier geste en sort, sans agir sur le jeu.
     if (updateContemplation(effective, actions, seconds)) {
         actions = {};
@@ -931,7 +936,7 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
         if (!cameraModes_.steer(camera_, actions.pan, actions.orbit, actions.zoom)) {
             camera_.pan(actions.pan, viewport);
             camera_.orbit(actions.orbit);
-            camera_.zoomAt(actions.zoom, actions.pointer, viewport);
+            camera_.zoomAt(actions.zoom, zoomFocus_, viewport);
         }
         if (stockClaimed) {
             // Pose, clic ou soulèvement d'un véhicule : l'éditeur ne voit pas ce geste.
