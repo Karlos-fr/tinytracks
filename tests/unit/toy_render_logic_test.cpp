@@ -245,6 +245,21 @@ void checkNightLights() {
                 near(fleetLights[6].position.x, -6.02, 1e-6) &&
                 near(fleetLights[6].position.z, 9.0, 0.5),
             "each train has its own headlights and tail lights");
+    // Locomotive renversée sur le flanc (N3.6) : ses phares restent allumés, couchés avec sa
+    // caisse ; un véhicule déraillé n'a pas de feux rouges.
+    VehicleBody toppled{{0.0, 0.45, 0.0}, east, box, true};
+    toppled.derailed = true;
+    toppled.tilt = {east, 0.0, std::acos(-1.0) / 2.0};
+    const std::array<VehicleBody, 1> wreck{toppled};
+    const auto wreckLights = trainLights(wreck);
+    require(wreckLights.size() == 2 && wreckLights[0].color == kHeadlightColor &&
+                wreckLights[1].color == kHeadlightColor,
+            "a toppled locomotive keeps its headlights, without tail lights");
+    // Couchée vers sa gauche, les deux phares sont l'un au-dessus de l'autre, au ras du sol.
+    require(!near(wreckLights[0].position.y, wreckLights[1].position.y, 0.1) &&
+                near(wreckLights[0].position.x, 2.02, 1e-6) &&
+                std::min(wreckLights[0].position.y, wreckLights[1].position.y) < 0.45,
+            "toppled headlights follow the body");
     // Vapeur (N2.2, N2.4) : phare unique sur la boîte à fumée et lueur vacillante du foyer.
     VehicleBody steam{{0.0, 0.0, 0.0}, east, box, true};
     steam.headlamp = tinytracks::core::Vec3{0.0, 0.93, -1.36};

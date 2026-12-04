@@ -28,6 +28,7 @@ void WorldLife::reset() {
     traffic_ = {};
     garlands_.clear();
     exhausts_.clear();
+    crash_.reset();
 }
 
 /**
@@ -175,6 +176,71 @@ void WorldLife::update(const editor::EditorController &editor,
     updateCarViews(animationSeconds);
     updateSnowTracks(elapsed);
     updateExhaust(elapsed, steam);
+    appendCrashViews();
+}
+
+/**
+ * @brief Fait avancer les effets des déraillements.
+ * @param seconds Durée simulée écoulée, en secondes.
+ * @param impacts Chocs survenus pendant ces pas.
+ * @param wrecks Véhicules déraillés.
+ * @return Aucun (void).
+ */
+void WorldLife::stepCrash(double seconds, std::span<const simulation::WreckImpact> impacts,
+                          std::span<const simulation::Wreck> wrecks) {
+    crash_.update(seconds, impacts, wrecks);
+}
+
+/**
+ * @brief Donne le décalage de la secousse de la caméra après un choc.
+ * @param animationSeconds Temps réel cumulé des animations, en secondes.
+ * @return Décalage sans unité, nul au calme.
+ */
+core::Vec3 WorldLife::shakeOffset(double animationSeconds) const noexcept {
+    return crash_.shakeOffset(animationSeconds);
+}
+
+/**
+ * @brief Ajoute les particules des déraillements aux bouffées et aux ampoules de l'image.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void WorldLife::appendCrashViews() {
+    using simulation::CrashParticleKind;
+    for (const auto &particle : crash_.particles()) {
+        const double life = std::clamp(particle.age / particle.lifetime, 0.0, 1.0);
+        const auto x = static_cast<float>(particle.position.x);
+        const auto y = static_cast<float>(particle.position.y);
+        const auto z = static_cast<float>(particle.position.z);
+        switch (particle.kind) {
+        case CrashParticleKind::Dust:
+        case CrashParticleKind::Steam: {
+            // Nuage qui gonfle et pâlit ; la poussière retombe plus vite que la vapeur.
+            const bool dust = particle.kind == CrashParticleKind::Dust;
+            const double fade = (1.0 - life) * (1.0 - life);
+            smokeViews_.push_back({x, y, z, static_cast<float>(particle.size * (1.0 + 1.8 * life)),
+                                   static_cast<float>((dust ? 0.55 : 0.7) * fade), !dust, dust});
+            break;
+        }
+        case CrashParticleKind::Spark: {
+            // Étincelle orangée qui jaunit puis s'éteint.
+            const auto glow = static_cast<float>(1.0 - life);
+            bulbViews_.push_back({x, y, z, 255, static_cast<std::uint8_t>(150 + 80 * (1.0 - life)),
+                                  60, glow, static_cast<float>(particle.size)});
+            break;
+        }
+        case CrashParticleKind::Debris: {
+            // Éclat éteint, de la couleur d'une caisse : rouge, bois ou gris.
+            constexpr std::array<std::array<std::uint8_t, 3>, 3> kShades{
+                {{196, 70, 58}, {150, 108, 70}, {120, 124, 130}}};
+            const auto &shade =
+                kShades[std::min<std::size_t>(2, static_cast<std::size_t>(particle.shade * 3.0))];
+            bulbViews_.push_back(
+                {x, y, z, shade[0], shade[1], shade[2], 0.0F, static_cast<float>(particle.size)});
+            break;
+        }
+        }
+    }
 }
 
 /**

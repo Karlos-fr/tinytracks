@@ -2,8 +2,9 @@
  * @file rolling_stock_test.cpp
  * @brief Vérifie sans GPU la pose des véhicules (N3.1), l'attelage, le dételage et les
  *        manœuvres (N3.3), la flotte de plusieurs trains et le train actif (N3.4), le monde
- *        partagé entre tous les trains (N3.5).
+ *        partagé entre tous les trains (N3.5), les collisions et le déraillement (N3.6).
  */
+#include "core/flat_board.hpp"
 #include "editor/editor_controller.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_catalog.hpp"
@@ -11,6 +12,7 @@
 #include "railway/rail_network.hpp"
 #include "railway/rail_pose.hpp"
 #include "require_value.hpp"
+#include "simulation/crash_effects.hpp"
 #include "simulation/simulation.hpp"
 #include "simulation/train.hpp"
 
@@ -21,9 +23,11 @@
 #include <initializer_list>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -373,7 +377,7 @@ double vehicleAt(const simulation::Simulation &sim, const Track &track, std::siz
 
 /**
  * @brief Vérifie l'attelage, le dételage et les manœuvres (N3.3) : attelage à la pose avec
- *        rebond, poussée lente qui attelle des wagons garés, accostage trop rapide arrêté net,
+ *        rebond, poussée lente qui attelle des wagons garés, accostage trop rapide qui déraille,
  *        dételage à l'arrêt et en marche, suppression d'un véhicule, soulèvement et repose,
  *        clic sur une caisse ou un attelage, déterminisme.
  * @param catalog Catalogue réel.
@@ -420,7 +424,7 @@ void checkCoupling(const railway::RailCatalog &catalog) {
         }
         const auto events = sim.takeEvents();
         require(coupled && sim.trains()[0].vehicles().size() == 3 &&
-                    std::ranges::count(events, simulation::SimulationEvent::TooFastToCouple) == 0,
+                    std::ranges::count(events, simulation::SimulationEvent::Derailed) == 0,
                 "slow push couples the parked wagons");
         const auto &train = sim.trains()[0];
         require(train.hasLocomotive() && sim.train() == &train &&
@@ -430,7 +434,7 @@ void checkCoupling(const railway::RailCatalog &catalog) {
         run(sim, track, 120);
         require(vehicleAt(sim, track, 0, 0) > before + 0.5, "the train pushes its new wagons");
     }
-    // Accostage trop rapide : arrêt net sans chevauchement, collision laissée à N3.6.
+    // Accostage trop rapide : collision, les deux convois déraillent (N3.6).
     {
         simulation::Simulation sim;
         place(sim, track, {VehicleKind::Diesel}, 6.0);
@@ -439,18 +443,19 @@ void checkCoupling(const railway::RailCatalog &catalog) {
             sim.accelerateTrain();
         }
         static_cast<void>(sim.takeEvents());
-        bool refused = false;
-        for (int step = 0; step < 1200 && !refused; ++step) {
+        bool crashed = false;
+        for (int step = 0; step < 1200 && !crashed; ++step) {
             run(sim, track, 1);
             const auto events = sim.takeEvents();
-            refused = std::ranges::count(events, simulation::SimulationEvent::TooFastToCouple) > 0;
+            crashed = std::ranges::count(events, simulation::SimulationEvent::Derailed) > 0;
         }
-        require(refused && sim.trains().size() == 2 && sim.trains()[0].speed() == 0.0 &&
-                    sim.trains()[0].targetSpeed() == 0.0,
-                "fast contact stops the train dead");
-        const double gap = (vehicleAt(sim, track, 1, 0) - simulation::kWagonHalfLength) -
-                           (vehicleAt(sim, track, 0, 0) + simulation::kTrainHalfLength);
-        require(std::abs(gap - simulation::kCouplingGap) < 1e-6, "no overlap after the stop");
+        require(crashed && sim.trains().empty() && sim.wrecks().size() == 2 &&
+                    sim.vehicleCount() == 2,
+                "fast contact derails both vehicles");
+        const auto snapshot = sim.takeCrashSnapshot();
+        require(snapshot && snapshot->trains.size() == 2 && snapshot->wrecks.empty() &&
+                    snapshot->trains[0].speed() == 0.0 && !sim.takeCrashSnapshot(),
+                "undo snapshot before the crash, trains stopped");
     }
     // Dételage à l'arrêt : deux convois à l'écart d'attelage ; la diesel repart seule.
     {
@@ -557,8 +562,8 @@ void checkCoupling(const railway::RailCatalog &catalog) {
 /**
  * @brief Vérifie la flotte de plusieurs trains (N3.4) : seul le train actif reçoit les
  *        commandes, les autres gardent leur vitesse ; un clic rend un autre train actif ; la
- *        borne technique ; un train dont la voie disparaît s'arrête et reste immobilisé jusqu'à
- *        son retour, sans gêner les autres.
+ *        borne technique ; un train dont la voie disparaît déraille (N3.6) sans gêner les
+ *        autres, puis revient sur la voie rendue d'un clic.
  * @param catalog Catalogue réel.
  * @return Aucun (void).
  */
@@ -592,7 +597,7 @@ void checkFleet(const railway::RailCatalog &catalog) {
     run(sim, track, 120);
     require(sim.trains()[0].speed() == 0.0 && sim.trains()[1].speed() > 1.5,
             "stopping the active train leaves the other running");
-    // Voie retirée sous le premier train : il s'arrête et reste figé ; l'autre continue.
+    // Voie retirée sous le premier train : il déraille ; l'autre continue.
     sim.refreshViews(track.catalog, track.rails, track.network);
     const auto saved = track.rails;
     const auto under =
@@ -605,20 +610,20 @@ void checkFleet(const railway::RailCatalog &catalog) {
     sim.activate(0);
     sim.accelerateTrain();
     const double otherBefore = sim.trains()[1].odometer();
+    require(sim.offTrack(track.catalog, track.rails, track.network), "train lost its track");
     run(sim, track, 30);
-    sim.refreshViews(track.catalog, track.rails, track.network);
-    require(sim.trains().size() == 3 && sim.stranded(0) && sim.trains()[0].speed() == 0.0 &&
-                !sim.parts(0).empty() && sim.trains()[1].odometer() > otherBefore,
-            "stranded train stops and stays, the other runs on");
-    // La voie revient (Annuler) : le train repart.
+    require(sim.trains().size() == 2 && sim.wrecks().size() == 2 && sim.vehicleCount() == 4 &&
+                sim.trains()[0].odometer() > otherBefore && !sim.takeCrashSnapshot(),
+            "train without track derails, the other runs on");
+    // La voie revient : un clic remet chaque véhicule sur la voie.
     track.rails = saved;
     track.network =
         requireValue(railway::buildRailNetwork(track.catalog, track.rails), "network restored");
-    sim.accelerateTrain();
-    const double stuck = sim.trains()[0].odometer();
-    run(sim, track, 60);
-    sim.refreshViews(track.catalog, track.rails, track.network);
-    require(!sim.stranded(0) && sim.trains()[0].odometer() > stuck, "train runs again");
+    run(sim, track, 600);
+    require(sim.repairWreck(0, track.catalog, track.rails, track.network) &&
+                sim.repairWreck(0, track.catalog, track.rails, track.network) &&
+                sim.wrecks().empty() && sim.vehicleCount() == 4,
+            "derailed vehicles back on the track");
     // Borne technique : un parc presque plein refuse ce qui la dépasserait, accepte le reste.
     simulation::Simulation full;
     place(full, track, {VehicleKind::ContainerWagon}, 12.0);
@@ -742,6 +747,363 @@ void checkSharedWorld(const railway::RailCatalog &catalog) {
             "both trains ran");
 }
 
+/**
+ * @brief Prolonge une branche ouverte par des droits raccordés, en s'éloignant de la pièce.
+ * @param track Circuit complété.
+ * @param open Port ouvert de la pièce, dans le monde.
+ * @param outgoing Vrai pour un port de sortie (la route y finit), faux pour un port d'entrée.
+ * @param count Nombre de droits.
+ * @return Identifiants des droits, du plus proche de la pièce au plus loin.
+ */
+std::vector<core::InstanceId> extendBranch(Track &track, railway::RailPort open, bool outgoing,
+                                           int count) {
+    const auto &straight = piece(track.catalog, "rail.straight");
+    // Un port de sortie reçoit l'entrée (port 0) d'un droit, un port d'entrée sa sortie (port 1).
+    const std::size_t snapped = outgoing ? 0 : 1;
+    std::vector<core::InstanceId> ids;
+    for (int index = 0; index < count; ++index) {
+        const auto pose =
+            requireValue(railway::snapRailPose(straight.ports[snapped].geometry, open), "snap");
+        ids.push_back(requireValue(track.rails.add(core::TypeId{straight.id}, pose), "add"));
+        open = requireValue(railway::positionPort(straight.ports[1 - snapped].geometry, pose),
+                            "next port");
+    }
+    return ids;
+}
+
+/** @brief Pièce centrale (croisement ou aiguillage) et ses branches de droits. */
+struct Hub {
+    /** @brief Circuit complet. */
+    Track track;
+    /** @brief Pièce centrale. */
+    core::InstanceId center;
+    /** @brief Droits de chaque port de la pièce, du plus proche au plus loin. */
+    std::vector<std::vector<core::InstanceId>> branches;
+};
+
+/**
+ * @brief Pose une pièce au centre du plateau et prolonge chacun de ses ports par des droits.
+ * @param catalog Catalogue réel.
+ * @param type Pièce centrale.
+ * @param count Nombre de droits par port.
+ * @return Circuit et identifiants.
+ */
+Hub makeHub(const railway::RailCatalog &catalog, std::string_view type, int count) {
+    Hub hub{{catalog, {}, {}}, {}, {}};
+    const auto &center = piece(catalog, type);
+    const auto pose = requireValue(railway::makeRailPose({0.0, 0.0}, 0, 0), "hub pose");
+    hub.center = requireValue(hub.track.rails.add(core::TypeId{center.id}, pose), "hub");
+    for (std::size_t port = 0; port < center.ports.size(); ++port) {
+        const auto open =
+            requireValue(railway::positionPort(center.ports[port].geometry, pose), "hub port");
+        // Une route part de son port « from » : ce port est une entrée.
+        const bool entry = std::ranges::any_of(
+            center.routes, [&](const auto &route) { return route.from == center.ports[port].id; });
+        hub.branches.push_back(extendBranch(hub.track, open, !entry, count));
+    }
+    hub.track.network =
+        requireValue(railway::buildRailNetwork(hub.track.catalog, hub.track.rails), "network");
+    return hub;
+}
+
+/**
+ * @brief Vérifie que les véhicules déraillés restent finis, au-dessus du sol et sur le plateau.
+ * @param sim Simulation observée.
+ * @return Aucun (void).
+ */
+void requireSaneWrecks(const simulation::Simulation &sim) {
+    const double limit = core::FlatBoard::kHalfExtent - simulation::kWreckBoardMargin;
+    for (const auto &wreck : sim.wrecks()) {
+        require(std::isfinite(wreck.position.x) && std::isfinite(wreck.position.y) &&
+                    std::isfinite(wreck.position.z) && std::isfinite(wreck.velocity.x) &&
+                    std::isfinite(wreck.velocity.y) && std::isfinite(wreck.velocity.z) &&
+                    std::isfinite(wreck.orientation.yaw) &&
+                    std::isfinite(wreck.orientation.pitch) && std::isfinite(wreck.orientation.bank),
+                "derailed vehicles stay finite");
+        require(simulation::wreckLowest(wreck) >= simulation::kWreckFloor - 1e-6,
+                "no derailed vehicle below the ground");
+        require(std::abs(wreck.position.x) + wreck.halfLength <= limit + 1e-9 &&
+                    std::abs(wreck.position.z) + wreck.halfLength <= limit + 1e-9 &&
+                    wreck.position.y < 12.0,
+                "derailed vehicles stay on the board, bounded jump");
+    }
+}
+
+/**
+ * @brief Avance une simulation jusqu'au premier déraillement.
+ * @param sim Simulation avancée.
+ * @param track Circuit parcouru.
+ * @param steps Nombre maximal de pas.
+ * @return Vrai si un déraillement a eu lieu.
+ */
+bool runUntilDerailed(simulation::Simulation &sim, const Track &track, int steps) {
+    static_cast<void>(sim.takeEvents());
+    for (int step = 0; step < steps; ++step) {
+        sim.step(track.catalog, track.rails, track.network);
+        const auto events = sim.takeEvents();
+        if (std::ranges::count(events, simulation::SimulationEvent::Derailed) > 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Conduit le train actif d'un nombre de crans, en avant (positif) ou en arrière.
+ * @param sim Simulation commandée.
+ * @param notches Crans de consigne.
+ * @return Aucun (void).
+ */
+void drive(simulation::Simulation &sim, int notches) {
+    for (int index = 0; index < std::abs(notches); ++index) {
+        if (notches > 0) {
+            sim.accelerateTrain();
+        } else {
+            sim.decelerateTrain();
+        }
+    }
+}
+
+/**
+ * @brief Vérifie les collisions et le déraillement (N3.6) : rattrapage, face-à-face, croisement,
+ *        aiguillage pris en écharpe, bout de voie à vitesse élevée ; trajectoires finies, au-dessus
+ *        du sol, sur le plateau, qui se reposent et se répètent à l'identique ; vapeur dont le
+ *        tender se décroche ; clic, réparation et suppression ; instantané pour Annuler.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkDerailment(const railway::RailCatalog &catalog) {
+    using simulation::VehicleKind;
+    const auto track = makeStraights(catalog, 30);
+    // Violence proportionnelle à la vitesse, bornée.
+    require(simulation::crashViolence(0.0) == 0.0 &&
+                simulation::crashViolence(simulation::kTrainMaxSpeed) == 1.0 &&
+                simulation::crashViolence(-4.0) == 0.5 && simulation::crashViolence(1e9) == 1.5 &&
+                simulation::crashViolence(std::numeric_limits<double>::quiet_NaN()) == 0.0,
+            "violence grows with the speed, bounded");
+    // Rattrapage : un train rapide rejoint un train lent qui roule dans le même sens.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::Coach}, 26.0);
+        place(sim, track, {VehicleKind::Diesel}, 8.0);
+        require(sim.activate(0), "slow train");
+        drive(sim, 1);
+        require(sim.activate(1), "fast train");
+        drive(sim, 8);
+        require(runUntilDerailed(sim, track, 1200) && sim.trains().empty() &&
+                    sim.wrecks().size() == 3,
+                "rear-end collision derails both trains");
+        const auto snapshot = sim.takeCrashSnapshot();
+        require(snapshot && snapshot->trains.size() == 2 &&
+                    std::ranges::all_of(snapshot->trains,
+                                        [](const auto &train) { return train.speed() == 0.0; }),
+                "undo goes back before the crash, trains stopped");
+    }
+    // Face-à-face : deux trains qui roulent l'un vers l'autre ; deux simulations identiques.
+    const auto headOn = [&](simulation::Simulation &sim) {
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::TankWagon, VehicleKind::CoalWagon},
+              14.0);
+        // Le second train regarde vers l'entrée de la ligne (curseur retourné sur son rail).
+        auto facing = lineCursor(track, 40.0);
+        facing.direction = railway::TravelDirection::Reverse;
+        facing.distance = 2.0 - facing.distance;
+        require(sim.placeVehicles({{{}, VehicleKind::Steam}, {{}, VehicleKind::Coach}}, facing,
+                                  track.catalog, track.rails, track.network)
+                    .has_value(),
+                "second train facing the first");
+        require(sim.activate(0), "first train");
+        drive(sim, 8);
+        require(sim.activate(1), "second train");
+        drive(sim, 8);
+    };
+    simulation::Simulation first;
+    simulation::Simulation second;
+    headOn(first);
+    headOn(second);
+    require(runUntilDerailed(first, track, 1200) && runUntilDerailed(second, track, 1200),
+            "head-on collision derails");
+    require(first.trains().empty() && first.wrecks().size() == 6 && first.vehicleCount() == 5,
+            "five vehicles derailed, the steam tender as a separate body");
+    const auto steam = std::ranges::count_if(
+        first.wrecks(), [](const auto &wreck) { return wreck.kind == VehicleKind::Steam; });
+    require(steam == 2 && std::ranges::count_if(
+                              first.wrecks(), [](const auto &wreck) { return wreck.tender; }) == 1,
+            "the steam tender uncouples from its locomotive");
+    // Trajectoires : sautent, pivotent, retombent ; toujours finies, au-dessus du sol et sur le
+    // plateau ; reposées en moins de quinze secondes ; deux simulations identiques.
+    double highest = 0.0;
+    double turned = 0.0;
+    bool tipped = false;
+    const auto initialYaw = first.wrecks()[0].orientation.yaw;
+    for (int step = 0; step < 900; ++step) {
+        first.step(track.catalog, track.rails, track.network);
+        second.step(track.catalog, track.rails, track.network);
+        requireSaneWrecks(first);
+        for (const auto &wreck : first.wrecks()) {
+            highest = std::max(highest, simulation::wreckLowest(wreck));
+            tipped = tipped || std::abs(wreck.orientation.bank) > 0.3;
+        }
+        turned = std::max(turned, std::abs(first.wrecks()[0].orientation.yaw - initialYaw));
+        require(first.wrecks().size() == second.wrecks().size(), "same wrecks");
+        for (std::size_t index = 0; index < first.wrecks().size(); ++index) {
+            const auto &a = first.wrecks()[index];
+            const auto &b = second.wrecks()[index];
+            require(a.position.x == b.position.x && a.position.y == b.position.y &&
+                        a.position.z == b.position.z && a.orientation.yaw == b.orientation.yaw &&
+                        a.orientation.bank == b.orientation.bank,
+                    "derailment is deterministic");
+        }
+    }
+    require(highest > 0.3 && turned > 0.1 && tipped, "vehicles jump, spin and tilt");
+    require(std::ranges::all_of(first.wrecks(), [](const auto &wreck) { return wreck.settled; }),
+            "derailed vehicles come to rest");
+    const auto impacts = first.takeImpacts();
+    require(!impacts.empty() && first.takeImpacts().empty(), "ground impacts for the effects");
+    // Clic d'en haut sur un véhicule déraillé, puis réparation sur la voie la plus proche.
+    const auto &target = first.wrecks()[0];
+    const auto picked =
+        first.pickWreck({{target.position.x, 0.0, target.position.z}, {0.0, -1.0, 0.0}});
+    require(picked == std::size_t{0}, "click picks the derailed vehicle");
+    // Le ray part du sol vers le bas : on vise d'en haut, depuis une hauteur.
+    const auto fromAbove =
+        first.pickWreck({{target.position.x, 20.0, target.position.z}, {0.0, -1.0, 0.0}});
+    require(fromAbove.has_value(), "click from above");
+    const auto steamIndex = static_cast<std::size_t>(std::distance(
+        first.wrecks().begin(),
+        std::ranges::find_if(first.wrecks(), [](const auto &wreck) { return wreck.tender; })));
+    const auto steamId = first.wrecks()[steamIndex].id;
+    require(first.repairWreck(steamIndex, track.catalog, track.rails, track.network) &&
+                first.wrecks().size() == 4 && first.trains().size() == 1 &&
+                first.trains()[0].vehicles().front().kind == VehicleKind::Steam &&
+                first.trains()[0].vehicles().front().id == steamId &&
+                first.train() == &first.trains()[0],
+            "the steam is back on the track with its tender, active");
+    require(first.vehicleCount() == 5, "repair keeps the vehicle count");
+    const auto removedId = first.wrecks()[0].id;
+    require(first.removeWreck(removedId) && !first.removeWreck(removedId) &&
+                first.wrecks().size() == 3 && first.vehicleCount() == 4,
+            "Delete removes a derailed vehicle");
+    // Réparation impossible sans voie : rien ne change.
+    Track empty{catalog, {}, {}};
+    empty.network = requireValue(railway::buildRailNetwork(empty.catalog, empty.rails), "empty");
+    const auto before = first.wrecks().size();
+    require(!first.repairWreck(0, empty.catalog, empty.rails, empty.network) &&
+                first.wrecks().size() == before,
+            "no track: the derailed vehicle stays");
+    // Bout de voie : à six crans le train s'arrête au bout ; au-delà, il déraille.
+    for (const int notches : {6, 8}) {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel}, 30.0);
+        drive(sim, -notches);
+        const bool derailed = runUntilDerailed(sim, track, 1200);
+        require(derailed == (notches == 8), "track end at high speed derails, slower stops");
+        require(derailed ? sim.takeCrashSnapshot().has_value() : sim.trains().size() == 1,
+                "track end outcome");
+        run(sim, track, 600);
+        requireSaneWrecks(sim);
+    }
+    // Croisement : un train traverse un croisement occupé par une voiture garée en travers.
+    {
+        auto hub = makeHub(catalog, "rail.crossing_90", 6);
+        simulation::Simulation sim;
+        require(sim.placeVehicles({{{}, VehicleKind::Coach}},
+                                  {hub.center, 1, railway::TravelDirection::Forward, 1.0},
+                                  hub.track.catalog, hub.track.rails, hub.track.network)
+                    .has_value(),
+                "coach parked across the crossing");
+        require(sim.placeVehicles({{{}, VehicleKind::Diesel}},
+                                  {hub.branches[0][3], 0, railway::TravelDirection::Forward, 1.0},
+                                  hub.track.catalog, hub.track.rails, hub.track.network)
+                    .has_value(),
+                "diesel on the main line");
+        drive(sim, 4);
+        require(runUntilDerailed(sim, hub.track, 1200) && sim.trains().empty() &&
+                    sim.wrecks().size() == 2,
+                "crossing collision derails both");
+    }
+    // Aiguillage pris en écharpe : un wagon garé sur la branche déviée, tout près des lames,
+    // et un train qui passe par la voie directe.
+    {
+        auto hub = makeHub(catalog, "rail.turnout_r40_left", 6);
+        simulation::Simulation sim;
+        require(sim.placeVehicles({{{}, VehicleKind::TankWagon}},
+                                  {hub.center, 1, railway::TravelDirection::Forward, 1.5},
+                                  hub.track.catalog, hub.track.rails, hub.track.network)
+                    .has_value(),
+                "wagon on the diverging branch");
+        require(sim.placeVehicles({{{}, VehicleKind::Diesel}},
+                                  {hub.branches[0][3], 0, railway::TravelDirection::Forward, 1.0},
+                                  hub.track.catalog, hub.track.rails, hub.track.network)
+                    .has_value(),
+                "diesel before the turnout");
+        drive(sim, 3);
+        require(runUntilDerailed(sim, hub.track, 1200) && sim.trains().empty() &&
+                    sim.wrecks().size() == 2,
+                "turnout fouled by a parked wagon: both derail");
+    }
+    // Véhicule lancé violemment vers le bord : il reste sur le plateau et au-dessus du sol.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Coach}, 4.0);
+        sim.refreshViews(track.catalog, track.rails, track.network);
+        const auto body = sim.parts(0).front();
+        std::vector<simulation::Wreck> wrecks{simulation::makeWreck(
+            core::InstanceId{1}, VehicleKind::Coach, false, body, {1.0, 0.0, 40.0, 1.5, 1.0, 0})};
+        wrecks.front().position.x = core::FlatBoard::kHalfExtent - 3.0;
+        std::vector<simulation::WreckImpact> hits;
+        for (int step = 0; step < 1200; ++step) {
+            simulation::stepWrecks(wrecks, core::FrameClock::kStepSeconds,
+                                   core::FlatBoard::kHalfExtent, hits);
+            const double limit = core::FlatBoard::kHalfExtent - simulation::kWreckBoardMargin;
+            require(simulation::wreckLowest(wrecks.front()) >= -1e-6 &&
+                        std::abs(wrecks.front().position.x) + wrecks.front().halfLength <=
+                            limit + 1e-9,
+                    "a violent derailment stays on the board");
+        }
+        require(wrecks.front().settled && !hits.empty(), "it lands and rests");
+        const auto parts = simulation::wreckParts(wrecks.front());
+        require(!parts.empty() && std::ranges::all_of(parts, &core::VehicleInstance::derailed),
+                "derailed parts are flagged for the renderer");
+    }
+    // Effets : poussière, étincelles, éclats et vapeur d'un choc, bornés, déterministes, et
+    // secousse qui s'amortit.
+    {
+        simulation::CrashEffects firstEffects;
+        simulation::CrashEffects secondEffects;
+        const std::vector<simulation::WreckImpact> hits{{{1.0, 0.0, 2.0}, 14.0, true}};
+        for (int frame = 0; frame < 200; ++frame) {
+            const auto now = frame % 10 == 0 ? std::span<const simulation::WreckImpact>(hits)
+                                             : std::span<const simulation::WreckImpact>();
+            firstEffects.update(1.0 / 60.0, now, {});
+            secondEffects.update(1.0 / 60.0, now, {});
+            require(firstEffects.particles().size() <= simulation::kMaxCrashParticles,
+                    "bounded particle count");
+        }
+        require(firstEffects.particles().size() == secondEffects.particles().size() &&
+                    std::ranges::equal(firstEffects.particles(), secondEffects.particles(),
+                                       [](const auto &a, const auto &b) {
+                                           return a.position.x == b.position.x &&
+                                                  a.position.y == b.position.y && a.kind == b.kind;
+                                       }),
+                "crash effects are deterministic");
+        const auto kinds = [&](simulation::CrashParticleKind kind) {
+            return std::ranges::count(firstEffects.particles(), kind,
+                                      &simulation::CrashParticle::kind);
+        };
+        require(kinds(simulation::CrashParticleKind::Dust) > 0 &&
+                    kinds(simulation::CrashParticleKind::Steam) > 0 &&
+                    kinds(simulation::CrashParticleKind::Debris) > 0 &&
+                    firstEffects.shake() > 0.0 && firstEffects.shake() <= 1.0,
+                "dust, steam, debris and a camera shake");
+        for (int frame = 0; frame < 600; ++frame) {
+            firstEffects.update(1.0 / 60.0, {}, {});
+        }
+        require(firstEffects.particles().empty() && firstEffects.shake() == 0.0 &&
+                    firstEffects.shakeOffset(3.0).x == 0.0,
+                "effects fade out");
+    }
+}
+
 } // namespace
 
 /**
@@ -759,7 +1121,10 @@ int main(int argc, char **argv) {
         checkPlacement(catalog);
         checkCoupling(catalog);
         checkFleet(catalog);
-        std::cout << "Rolling stock: kinds, aiming, placement, undo, coupling, fleet: PASS\n";
+        checkSharedWorld(catalog);
+        checkDerailment(catalog);
+        std::cout << "Rolling stock: kinds, aiming, placement, undo, coupling, fleet, shared "
+                     "world, derailment: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

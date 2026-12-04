@@ -186,6 +186,8 @@ struct SmokeView {
     float opacity{};
     /** @brief Vrai pour un jet de vapeur blanche des purgeurs, faux pour la fumée. */
     bool steam{};
+    /** @brief Vrai pour un nuage de poussière beige soulevé par un déraillement (N3.6). */
+    bool dust{};
 };
 
 /** @brief Voiture jouet à dessiner (P8.A3) : carrosserie teintée et détails. */

@@ -558,7 +558,10 @@ void checkDemoSession(const tinytracks::railway::RailCatalog &catalog) {
     require(sim.train()->odometer() > 0.95 * 300.0 * simulation::kTrainMaxSpeed,
             "five minutes of continuous running");
 
-    // Branche déviée : dès que le train ne couvre plus l'aiguillage, le joueur le bascule.
+    // Branche déviée : dès que le train ne couvre plus l'aiguillage, le joueur le bascule ; il
+    // ralentit à six crans, sans quoi il déraillerait au bout de la voie de garage (N3.6).
+    sim.decelerateTrain();
+    sim.decelerateTrain();
     bool switched = false;
     run(30.0, [&](int) {
         if (!switched) {

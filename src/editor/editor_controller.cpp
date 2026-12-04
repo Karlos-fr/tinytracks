@@ -93,6 +93,19 @@ void EditorController::rememberFleet(simulation::Fleet before) {
 }
 
 /**
+ * @brief Joint une flotte à la dernière étape enregistrée, si elle n'en porte pas.
+ * @param before Flotte avant la modification.
+ * @return Vrai si la flotte a été jointe à l'étape.
+ */
+bool EditorController::attachFleet(simulation::Fleet before) {
+    if (undo_.empty() || undo_.back().fleet || undo_.back().replacement) {
+        return false;
+    }
+    undo_.back().fleet = std::move(before);
+    return true;
+}
+
+/**
  * @brief Annule la dernière modification du circuit ou de la flotte.
  * @param fleet Flotte courante, échangée avec celle de l'étape si elle en porte une.
  * @return Nature de l'étape annulée, None s'il n'y en avait pas.

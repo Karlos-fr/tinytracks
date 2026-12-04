@@ -159,5 +159,6 @@
     "ui.stock.off_track": "Place the vehicle on a track, without going past its end.",
     "ui.stock.occupied": "Another vehicle is already there.",
     "ui.stock.too_many": "Too many vehicles: remove some before placing more.",
-    "ui.stock.too_fast": "Too fast to couple: the train stopped dead."
+    "ui.stock.derailed": "Derailment! Click a vehicle to put it back on the track, Delete to remove it, Undo to go back.",
+    "ui.stock.no_track": "No free track nearby to put this vehicle back on."
 }

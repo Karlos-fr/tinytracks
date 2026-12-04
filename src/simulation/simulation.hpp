@@ -1,7 +1,8 @@
 /**
  * @file simulation.hpp
  * @brief Déclare le point d'entrée de la simulation, avancée par pas de temps fixes : flotte de
- *        convois (trains et wagons garés), attelage, dételage, pose et aiguillages.
+ *        convois (trains et wagons garés), attelage, dételage, pose, aiguillages, collisions et
+ *        véhicules déraillés (N3.6).
  */
 #pragma once
 
@@ -13,6 +14,7 @@
 #include "railway/rail_catalog.hpp"
 #include "railway/rail_network.hpp"
 #include "railway/turnout_board.hpp"
+#include "simulation/derailment.hpp"
 #include "simulation/train.hpp"
 
 #include <cstddef>
@@ -38,8 +40,8 @@ namespace tinytracks::simulation {
 inline constexpr std::size_t kMaxRollingStock = 256;
 /**
  * @brief Vitesse d'accostage, en unités par seconde : un convoi qui en rejoint un autre à cette
- *        vitesse relative ou moins s'y attelle ; au-delà, c'est une collision (N3.6), arrêtée
- *        net en attendant le déraillement.
+ *        vitesse relative ou moins s'y attelle ; au-delà, c'est une collision et les deux
+ *        convois déraillent (N3.6).
  */
 inline constexpr double kDockingSpeed = 2.0;
 /**
@@ -54,7 +56,10 @@ inline constexpr double kCouplingSnapDistance = 1.0;
  */
 inline constexpr double kJointPickRadius = 0.6;
 
-/** @brief Ensemble des convois en jeu, copiable pour l'historique annuler / rétablir. */
+/**
+ * @brief Ensemble des convois et des véhicules déraillés en jeu, copiable pour l'historique
+ *        annuler / rétablir.
+ */
 struct Fleet {
     /** @brief Convois dans leur ordre de traitement, du plus ancien au plus récent. */
     std::vector<Train> trains;
@@ -63,6 +68,8 @@ struct Fleet {
      *        le train actif est le convoi qui la contient.
      */
     core::InstanceId active;
+    /** @brief Véhicules déraillés, hors de la voie, dans l'ordre de leur déraillement (N3.6). */
+    std::vector<Wreck> wrecks;
 };
 
 /** @brief Motifs de refus d'une pose de véhicules. */
@@ -118,8 +125,11 @@ struct VehiclePick {
 enum class SimulationEvent : std::uint8_t {
     /** @brief Deux convois viennent de s'atteler. */
     Coupled,
-    /** @brief Un convoi a rejoint un autre trop vite pour atteler : arrêt net (N3.6 à venir). */
-    TooFastToCouple,
+    /**
+     * @brief Des véhicules viennent de dérailler (N3.6) : collision, bout de voie pris trop vite
+     *        ou voie disparue sous un convoi.
+     */
+    Derailed,
 };
 
 /**
@@ -129,12 +139,14 @@ enum class SimulationEvent : std::uint8_t {
  * chacun de ces pas fixes, la session fait aussi avancer la météo et les voitures
  * (GameSession::stepWorld). Elle possède la flotte : convois menés par une locomotive et wagons
  * garés, traités à chaque pas dans l'ordre de la flotte (du plus ancien au plus récent) pour
- * rester déterministe. Un convoi qui rejoint un autre à kDockingSpeed ou moins s'y attelle ;
- * plus vite, il s'arrête net (la collision et le déraillement viendront avec N3.6). Un convoi
- * dont la voie disparaît n'est plus retiré ni reposé ailleurs : il s'arrête et reste figé à sa
- * dernière pose (immobilisé) jusqu'à ce que sa voie revienne (Annuler) ou qu'il soit soulevé
- * ou supprimé. Elle possède aussi les positions des aiguillages, dont les transitions avancent
- * au même pas ; seul le joueur les commande.
+ * rester déterministe, et véhicules déraillés. Un convoi qui rejoint un autre à kDockingSpeed ou
+ * moins s'y attelle ; plus vite, c'est une collision (N3.6) : les deux convois déraillent. Deux
+ * caisses de convois différents qui se chevauchent (branches d'un aiguillage, croisement), un
+ * convoi qui arrive au bout d'une voie à plus de kTrackEndDerailSpeed ou dont la voie disparaît
+ * déraillent aussi. Ordre d'un pas : aiguillages, véhicules déraillés, convois dans l'ordre de
+ * la flotte, chevauchements entre convois, puis déraillements dans l'ordre décroissant des
+ * rangs. Elle possède aussi les positions des aiguillages, dont les transitions avancent au même
+ * pas ; seul le joueur les commande.
  */
 class Simulation {
 public:
@@ -156,8 +168,9 @@ public:
                  std::optional<Train> train);
 
     /**
-     * @brief Exécute un pas fixe de durée core::FrameClock::kStepSeconds : aiguillages, puis
-     *        chaque convoi dans l'ordre de la flotte (vitesse, déplacement, attelage).
+     * @brief Exécute un pas fixe de durée core::FrameClock::kStepSeconds : aiguillages, véhicules
+     *        déraillés, puis chaque convoi dans l'ordre de la flotte (vitesse, déplacement,
+     *        attelage ou collision), chevauchements entre convois et déraillements.
      * @param catalog Catalogue des pièces du circuit.
      * @param rails Rails posés du circuit.
      * @param network Graphe des raccords du circuit.
@@ -395,6 +408,68 @@ public:
     [[nodiscard]] bool stranded(std::size_t train) const noexcept;
 
     /**
+     * @brief Expose les véhicules déraillés (N3.6).
+     * @param none Aucun paramètre.
+     * @return Vue valable jusqu'à la prochaine modification de la flotte.
+     */
+    [[nodiscard]] std::span<const Wreck> wrecks() const noexcept;
+
+    /**
+     * @brief Recherche le véhicule déraillé visé par un rayon, le plus proche de la caméra.
+     * @param ray Rayon de visée du pointeur.
+     * @return Rang dans wrecks(), ou absence.
+     */
+    [[nodiscard]] std::optional<std::size_t> pickWreck(const core::Ray &ray) const;
+
+    /**
+     * @brief Remet un véhicule déraillé sur la voie la plus proche, dans le sens de sa caisse :
+     *        sur la place libre la plus proche, attelé s'il touche un convoi ; une vapeur
+     *        revient avec son tender.
+     * @param wreck Rang du véhicule dans wrecks().
+     * @param catalog Catalogue des pièces du circuit.
+     * @param rails Rails posés du circuit.
+     * @param network Graphe des raccords du circuit.
+     * @return Vrai si le véhicule est de nouveau sur la voie ; faux sans aucun effet.
+     */
+    bool repairWreck(std::size_t wreck, const railway::RailCatalog &catalog,
+                     const railway::PlacedRailList &rails, const railway::RailNetwork &network);
+
+    /**
+     * @brief Supprime un véhicule déraillé (et le tender d'une vapeur).
+     * @param id Identifiant du véhicule.
+     * @return Vrai si un véhicule déraillé a été supprimé.
+     */
+    bool removeWreck(core::InstanceId id);
+
+    /**
+     * @brief Indique si un convoi a perdu sa voie (rail supprimé sous lui) : il déraillera au
+     *        prochain pas.
+     * @param catalog Catalogue des pièces du circuit.
+     * @param rails Rails posés du circuit.
+     * @param network Graphe des raccords du circuit.
+     * @return Vrai si au moins un convoi n'est plus entièrement sur la voie.
+     */
+    [[nodiscard]] bool offTrack(const railway::RailCatalog &catalog,
+                                const railway::PlacedRailList &rails,
+                                const railway::RailNetwork &network) const;
+
+    /**
+     * @brief Retire la flotte d'avant la dernière collision, pour qu'Annuler revienne avant le
+     *        choc : flotte au début du pas où le choc a eu lieu, convois accidentés arrêtés.
+     * @param none Aucun paramètre.
+     * @return Flotte d'avant le choc, ou absence sans collision depuis le dernier appel.
+     */
+    std::optional<Fleet> takeCrashSnapshot();
+
+    /**
+     * @brief Retire et rend les chocs survenus depuis le dernier appel : collisions et chocs des
+     *        véhicules déraillés sur le sol, pour la poussière, les étincelles et la secousse.
+     * @param none Aucun paramètre.
+     * @return Chocs dans l'ordre où ils sont survenus.
+     */
+    std::vector<WreckImpact> takeImpacts();
+
+    /**
      * @brief Retire et rend les événements survenus depuis le dernier appel.
      * @param none Aucun paramètre.
      * @return Événements dans l'ordre où ils sont survenus.
@@ -409,6 +484,22 @@ public:
     [[nodiscard]] std::uint64_t ticks() const noexcept;
 
 private:
+    /** @brief Convoi qui déraille à la fin du pas, et son élan. */
+    struct Derailing {
+        /** @brief Rang du convoi dans la flotte. */
+        std::size_t train{};
+        /** @brief Vitesse horizontale commune après le choc, en unités par seconde. */
+        core::Vec2 velocity;
+        /** @brief Violence du choc (crashViolence). */
+        double violence{};
+        /** @brief Côté de l'écart latéral, +1 ou -1. */
+        double side{1.0};
+        /** @brief Point du choc, en unités du monde. */
+        core::Vec3 impact;
+        /** @brief Vrai pour une collision ou un bout de voie, faux pour une voie disparue. */
+        bool collision{true};
+    };
+
     /** @brief Pièces dessinées d'un convoi et rang de la caisse de chacun de ses véhicules. */
     struct TrainView {
         /** @brief Pièces de la dernière pose valide. */
@@ -497,6 +588,63 @@ private:
     void ensureActive() noexcept;
 
     /**
+     * @brief Recalcule les pièces d'un convoi ; un convoi hors voie garde les dernières.
+     * @param index Rang du convoi.
+     * @param catalog Catalogue des pièces du circuit.
+     * @param rails Rails posés du circuit.
+     * @param network Graphe des raccords du circuit.
+     * @return Aucun (void).
+     */
+    void refreshView(std::size_t index, const railway::RailCatalog &catalog,
+                     const railway::PlacedRailList &rails, const railway::RailNetwork &network);
+
+    /**
+     * @brief Donne la direction horizontale de la marche d'un convoi, d'après la caisse qui
+     *        mène (la première en marche avant, la dernière en marche arrière).
+     * @param index Rang du convoi, dont la vue est à jour.
+     * @param speed Vitesse signée du convoi, dont seul le signe compte.
+     * @return Direction unitaire dans le monde (x, z), nulle sans pièces.
+     */
+    [[nodiscard]] core::Vec2 worldVelocity(std::size_t index, double speed) const noexcept;
+
+    /**
+     * @brief Donne le point avant d'un convoi dans le sens de sa marche, pour situer un choc.
+     * @param index Rang du convoi, dont la vue est à jour.
+     * @param ahead Vrai pour le bout avant du convoi, faux pour le bout arrière.
+     * @return Point au sol, au bout de la caisse extrême.
+     */
+    [[nodiscard]] core::Vec3 endPoint(std::size_t index, bool ahead) const noexcept;
+
+    /**
+     * @brief Marque deux convois qui se heurtent : vitesse commune selon leur nombre de
+     *        véhicules, côté opposé de l'écart, violence selon la vitesse de rapprochement.
+     * @param first Rang du premier convoi.
+     * @param second Rang du second convoi.
+     * @param closing Vitesse de rapprochement, en unités par seconde.
+     * @param impact Point du choc.
+     * @param pending Déraillements du pas, complétés sans doublon.
+     * @return Aucun (void).
+     */
+    void collide(std::size_t first, std::size_t second, double closing, core::Vec3 impact,
+                 std::vector<Derailing> &pending) const;
+
+    /**
+     * @brief Cherche les caisses de convois différents qui se chevauchent (branches d'un
+     *        aiguillage, croisement), alors que l'un au moins roule.
+     * @param pending Déraillements du pas, complétés.
+     * @return Aucun (void).
+     */
+    void detectOverlaps(std::vector<Derailing> &pending) const;
+
+    /**
+     * @brief Fait dérailler les convois marqués, dans l'ordre décroissant de leur rang, et
+     *        enregistre la flotte d'avant le choc pour Annuler.
+     * @param pending Déraillements du pas.
+     * @return Aucun (void).
+     */
+    void derail(std::vector<Derailing> pending);
+
+    /**
      * @brief Aligne les vues sur la flotte après une modification de sa composition.
      * @param none Aucun paramètre.
      * @return Aucun (void).
@@ -515,6 +663,14 @@ private:
     std::vector<SimulationEvent> events_;
     /** @brief Positions commandées et transitions des aiguillages posés. */
     railway::TurnoutBoard turnouts_;
+    /** @brief Convois au début du pas en cours, quand l'un roule : base de l'instantané. */
+    std::vector<Train> stepStart_;
+    /** @brief Train actif au début du pas en cours. */
+    core::InstanceId stepStartActive_;
+    /** @brief Flotte d'avant la dernière collision, en attente d'être lue par la session. */
+    std::optional<Fleet> crashSnapshot_;
+    /** @brief Chocs en attente d'être lus par la session. */
+    std::vector<WreckImpact> impacts_;
 };
 
 } // namespace tinytracks::simulation

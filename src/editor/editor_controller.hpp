@@ -179,6 +179,15 @@ public:
     void rememberFleet(simulation::Fleet before);
 
     /**
+     * @brief Joint une flotte à la dernière étape enregistrée, si elle n'en porte pas : un rail
+     *        supprimé sous un convoi le fait dérailler (N3.6), et Annuler doit rendre à la fois
+     *        le rail et le convoi d'avant.
+     * @param before Flotte avant la modification.
+     * @return Vrai si la flotte a été jointe à l'étape.
+     */
+    bool attachFleet(simulation::Fleet before);
+
+    /**
      * @brief Annule la dernière modification du circuit ou de la flotte, après avoir abandonné
      *        tout outil en cours (déplacement, collage) et vidé la sélection.
      * @param fleet Flotte courante, échangée avec celle de l'étape si elle en porte une ; nullptr

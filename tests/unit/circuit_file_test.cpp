@@ -115,7 +115,8 @@ void checkRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
         std::ranges::find(rails.rails(), std::string("rail.turnout_r40_left"),
                           [](const railway::PlacedRail &rail) { return rail.type.value; });
     require(sim.toggleTurnout(turnout->id, catalog, rails, network).has_value(), "turnout set");
-    for (int press = 0; press < 8; ++press) {
+    // Six crans : au-delà, le train déraillerait au bout de la voie de garage (N3.6).
+    for (int press = 0; press < 6; ++press) {
         sim.accelerateTrain();
     }
     // Le train part sur la boucle, entre dans la voie de garage et s'y arrête.

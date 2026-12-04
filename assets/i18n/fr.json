@@ -159,5 +159,6 @@
     "ui.stock.off_track": "Posez le véhicule sur une voie, sans dépasser son extrémité.",
     "ui.stock.occupied": "Cette place est déjà prise par un autre véhicule.",
     "ui.stock.too_many": "Trop de véhicules en jeu : supprimez-en avant d'en poser d'autres.",
-    "ui.stock.too_fast": "Trop vite pour atteler : le train s'est arrêté net."
+    "ui.stock.derailed": "Déraillement ! Cliquez sur un véhicule pour le remettre sur la voie, Suppr pour l'enlever, Annuler pour revenir en arrière.",
+    "ui.stock.no_track": "Aucune voie libre à proximité pour y remettre ce véhicule."
 }

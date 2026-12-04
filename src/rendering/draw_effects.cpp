@@ -405,13 +405,15 @@ void drawSmoke(const RenderFrame &frame, const Camera3D &camera, const Texture2D
     // Fumée gris perle le jour, gris ardoise la nuit ; vapeur blanche, à peine voilée la nuit.
     const Color smoke{mix(222.0F, 70.0F), mix(222.0F, 72.0F), mix(228.0F, 84.0F), 255};
     const Color steam{mix(252.0F, 176.0F), mix(252.0F, 182.0F), mix(252.0F, 196.0F), 255};
+    // Poussière d'un déraillement : beige sable le jour, brun gris la nuit (N3.6).
+    const Color dust{mix(214.0F, 78.0F), mix(190.0F, 70.0F), mix(150.0F, 62.0F), 255};
     rlDrawRenderBatchActive();
     rlDisableDepthMask();
     const BillboardBrush brush(camera, soft);
     for (const auto &[depth, index] : order) {
         static_cast<void>(depth);
         const auto &puff = frame.smoke[index];
-        const Color base = puff.steam ? steam : smoke;
+        const Color base = puff.dust ? dust : (puff.steam ? steam : smoke);
         const float alpha = std::clamp(puff.opacity, 0.0F, 1.0F) * 255.0F;
         const float side = puff.radius * 2.2F;
         // Un disque doux et un cœur plus clair, un peu plus haut : la bouffée paraît gonflée.
@@ -454,6 +456,8 @@ collectNightLights(const RenderFrame &frame,
                          {box.min.x, box.max.x, box.min.y, box.max.y, box.min.z, box.max.z},
                          simulation::isLocomotiveModel(part.model)};
         body.convoy = part.convoy;
+        body.derailed = part.derailed;
+        body.tilt = {part.yaw, part.pitch, part.bank};
         if (part.model == simulation::kSteamLocomotiveModelId) {
             // Phare unique de la vapeur, sur la boîte à fumée (N2.2).
             const auto &lamp = simulation::kSteamHeadlamp;

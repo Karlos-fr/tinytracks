@@ -19,9 +19,16 @@ using tinytracks::core::Vec3;
  * @param x Abscisse locale (droite).
  * @param y Hauteur locale.
  * @param z Ordonnée locale (arrière positive).
+ * @param tilt Orientation complète d'une caisse déraillée (N3.6), non propriétaire ; nullptr
+ *        sur la voie, où seul le cap compte.
  * @return Point monde.
  */
-Vec3 place(Vec3 origin, double yaw, double x, double y, double z) noexcept {
+Vec3 place(Vec3 origin, double yaw, double x, double y, double z,
+           const tinytracks::core::Orientation *tilt = nullptr) noexcept {
+    if (tilt != nullptr) {
+        const auto turned = tinytracks::core::orientLocal(*tilt, {x, y, z});
+        return {origin.x + turned.x, origin.y + turned.y, origin.z + turned.z};
+    }
     const double forwardX = std::sin(yaw);
     const double forwardZ = -std::cos(yaw);
     // À droite de la marche : (-avant.z, avant.x).
@@ -52,13 +59,15 @@ float nightRamp(float nightGlow) noexcept {
  * @param z Ordonnée locale des feux.
  * @param model Lumière modèle (couleur, rayon, allumage) copiée pour chaque feu ; elle ne doit
  *        pas encore projeter de lumière, la source de la paire étant ajoutée ensuite.
+ * @param tilt Orientation complète d'une caisse déraillée, ou nullptr.
  * @return Aucun (void).
  */
 void addPair(std::vector<tinytracks::rendering::NightLight> &lights, Vec3 origin, double yaw,
-             double side, double y, double z, const tinytracks::rendering::NightLight &model) {
+             double side, double y, double z, const tinytracks::rendering::NightLight &model,
+             const tinytracks::core::Orientation *tilt = nullptr) {
     for (const double sign : {-1.0, 1.0}) {
         auto light = model;
-        light.position = place(origin, yaw, sign * side, y, z);
+        light.position = place(origin, yaw, sign * side, y, z, tilt);
         lights.push_back(light);
     }
 }
@@ -92,13 +101,15 @@ void castPoint(tinytracks::rendering::NightLight &light, Vec3 from, float range,
  * @param range Portée du faisceau.
  * @param halfAngle Demi-angle du faisceau, en degrés.
  * @param intensity Intensité du faisceau.
+ * @param tilt Orientation complète d'une caisse déraillée, ou nullptr.
  * @return Aucun (void).
  */
 void addBeam(tinytracks::rendering::NightLight &light, Vec3 origin, double yaw, double height,
-             double front, double ahead, float range, double halfAngle, float intensity) {
+             double front, double ahead, float range, double halfAngle, float intensity,
+             const tinytracks::core::Orientation *tilt = nullptr) {
     light.casts = true;
-    light.castFrom = place(origin, yaw, 0.0, height, front);
-    light.aim = place(origin, yaw, 0.0, 0.0, front - ahead);
+    light.castFrom = place(origin, yaw, 0.0, height, front, tilt);
+    light.aim = place(origin, yaw, 0.0, 0.0, front - ahead, tilt);
     light.range = range;
     light.coneCos = static_cast<float>(std::cos(halfAngle * std::acos(-1.0) / 180.0));
     light.intensity = intensity;
@@ -129,22 +140,26 @@ void appendConvoyLights(std::span<const VehicleBody> bodies, std::vector<NightLi
         }
         driven = true;
         const auto &box = body.box;
+        // Locomotive renversée (N3.6) : ses feux restent allumés et suivent sa caisse.
+        const core::Orientation *tilt = body.derailed ? &body.tilt : nullptr;
         if (body.firebox) {
             // Lueur du foyer : braise visible par l'arrière ouvert de la cabine, qui éclaire
             // la cabine et l'avant du tender ; la nuit seulement.
             const auto &fire = *body.firebox;
-            NightLight glow{place(body.position, body.yaw, fire.x, fire.y, fire.z), kFireboxColor,
-                            0.035F, std::clamp(body.fireLevel, 0.0F, 1.0F), true};
-            castPoint(glow, place(body.position, body.yaw, fire.x, fire.y + 0.2, fire.z + 0.25),
+            NightLight glow{place(body.position, body.yaw, fire.x, fire.y, fire.z, tilt),
+                            kFireboxColor, 0.035F, std::clamp(body.fireLevel, 0.0F, 1.0F), true};
+            castPoint(glow,
+                      place(body.position, body.yaw, fire.x, fire.y + 0.2, fire.z + 0.25, tilt),
                       1.7F, 1.3F * std::clamp(body.fireLevel, 0.0F, 1.0F));
             lights.push_back(glow);
         }
         if (body.headlamp) {
             // Phare unique (vapeur) : l'ampoule est la source du faisceau, qui vise la voie.
             const auto &lamp = *body.headlamp;
-            NightLight headlight{place(body.position, body.yaw, lamp.x, lamp.y, lamp.z),
+            NightLight headlight{place(body.position, body.yaw, lamp.x, lamp.y, lamp.z, tilt),
                                  kHeadlightColor, 0.07F, 1.0F, true};
-            addBeam(headlight, body.position, body.yaw, lamp.y, lamp.z, 4.0, 10.0F, 30.0, 2.2F);
+            addBeam(headlight, body.position, body.yaw, lamp.y, lamp.z, 4.0, 10.0F, 30.0, 2.2F,
+                    tilt);
             lights.push_back(headlight);
             continue;
         }
@@ -152,12 +167,12 @@ void appendConvoyLights(std::span<const VehicleBody> bodies, std::vector<NightLi
         const double side = 0.3 * (box.maxX - box.minX);
         NightLight headlight{{}, kHeadlightColor, 0.07F, 1.0F, true};
         const auto first = lights.size();
-        addPair(lights, body.position, body.yaw, side, height, box.minZ - 0.02, headlight);
+        addPair(lights, body.position, body.yaw, side, height, box.minZ - 0.02, headlight, tilt);
         addBeam(lights[first], body.position, body.yaw, height, box.minZ - 0.05, 4.0, 10.0F, 30.0,
-                2.2F);
+                2.2F, tilt);
     }
-    if (!driven) {
-        // Des wagons garés n'ont pas de feux rouges.
+    if (!driven || bodies.back().derailed) {
+        // Des wagons garés ou des véhicules déraillés n'ont pas de feux rouges.
         return;
     }
     const auto &last = bodies.back();

@@ -496,14 +496,11 @@ void checkCommands(const railway::RailCatalog &catalog) {
     rebuild(track);
     require(!train.step(kDt, track.catalog, track.rails, track.network),
             "train on a removed rail stays valid");
-    // N3.4 : le train dont la voie disparaît n'est plus retiré ni reposé ; il reste immobilisé,
-    // arrêté, à sa dernière pose, jusqu'au retour de sa voie (N3.6 le fera dérailler).
+    // N3.6 : le train dont la voie disparaît déraille, depuis sa dernière pose.
     sim.step(track.catalog, track.rails, track.network);
-    sim.refreshViews(track.catalog, track.rails, track.network);
-    require(sim.train() != nullptr && sim.trains().size() == 1 && sim.stranded(0) &&
-                sim.train()->speed() == 0.0 && sim.train()->targetSpeed() == 0.0 &&
-                !sim.parts(0).empty(),
-            "simulation keeps the stranded train, stopped");
+    require(sim.train() == nullptr && sim.trains().empty() && sim.wrecks().size() == 1 &&
+                sim.vehicleCount() == 1,
+            "simulation derails the train without track");
     sim.reset();
     require(sim.ticks() == 0, "reset ticks");
 }

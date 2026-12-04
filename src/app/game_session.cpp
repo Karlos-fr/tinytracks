@@ -176,7 +176,13 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         simulation_.step(editor_.catalog(), editor_.railList(), editor_.network());
         world_.step(core::FrameClock::kStepSeconds, editor_, settings_.current().weather);
     }
-    // Un rail supprimé sous un convoi ne le repose plus ailleurs : il reste immobilisé (N3.4).
+    // Collision (N3.6) : Annuler revient avant le choc, convois accidentés arrêtés.
+    if (auto beforeCrash = simulation_.takeCrashSnapshot()) {
+        stock_.clearSelection();
+        editor_.rememberFleet(std::move(*beforeCrash));
+    }
+    world_.stepCrash(batch->steps * core::FrameClock::kStepSeconds, simulation_.takeImpacts(),
+                     simulation_.wrecks());
     reportSimulationEvents();
     platform::RawInput effective = raw;
     if (suppressInput_) {
@@ -495,8 +501,13 @@ void GameSession::travelHistory(bool forward) {
         return;
     }
     if (step == editor::HistoryStep::Fleet) {
+        // La flotte reprend son état ; une étape qui porte aussi des rails (rail supprimé sous un
+        // convoi qui a déraillé, N3.6) fait ensuite pulser les rails rendus.
         simulation_.restoreFleet(std::move(fleet));
-        return;
+        if (std::ranges::equal(before, editor_.rails(), {}, &railway::PlacedRail::id,
+                               &railway::PlacedRail::id)) {
+            return;
+        }
     }
     if (step == editor::HistoryStep::Replacement) {
         simulation_.reset();
@@ -617,6 +628,7 @@ void GameSession::updateTrainView() {
     trainMarks_.clear();
     const auto active = simulation_.activeIndex();
     const auto trains = simulation_.trains();
+    const auto wrecks = simulation_.wrecks();
     for (std::size_t index = 0; index < trains.size(); ++index) {
         const auto &train = trains[index];
         const auto parts = simulation_.parts(index);
@@ -653,6 +665,22 @@ void GameSession::updateTrainView() {
                                    sign * train.targetSpeed()}});
             }
             offset += count;
+        }
+    }
+    // Véhicules déraillés (N3.6) : chacun forme son propre convoi pour les feux de nuit.
+    for (std::size_t index = 0; index < wrecks.size(); ++index) {
+        const auto &wreck = wrecks[index];
+        const auto parts = simulation::wreckParts(wreck);
+        const std::size_t begin = vehicles_.size();
+        vehicles_.insert(vehicles_.end(), parts.begin(), parts.end());
+        for (std::size_t part = begin; part < vehicles_.size(); ++part) {
+            vehicles_[part].convoy = static_cast<std::uint32_t>(trains.size() + index + 1);
+        }
+        if (wreck.id == stock_.selected()) {
+            // Une vapeur et son tender, voisins dans la liste, sont choisis ensemble.
+            selectedParts_ = selectedParts_.second == begin
+                                 ? std::pair{selectedParts_.first, vehicles_.size()}
+                                 : std::pair{begin, vehicles_.size()};
         }
     }
 }
@@ -725,8 +753,15 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
     }
     if (!editor_.moving() && !editor_.pasting() && !stock_.selected().valid() &&
         (controls.remove || actions.remove)) {
+        // Un rail supprimé sous un convoi le fait dérailler au pas suivant (N3.6) : Annuler
+        // rend le rail et le convoi d'avant, joints dans la même étape.
+        auto fleetBefore = simulation_.fleet();
         if (!editor_.removeSelected()) {
             return false;
+        }
+        if (!editor_.removalRefused() &&
+            simulation_.offTrack(editor_.catalog(), editor_.railList(), editor_.network())) {
+            static_cast<void>(editor_.attachFleet(std::move(fleetBefore)));
         }
         if (editor_.removalRefused()) {
             // Couper le pont ici poserait une pile sur une voie : refus doux.
@@ -1004,6 +1039,14 @@ void GameSession::draw() {
     frame.previewAllowed = editor_.previewAllowed();
     frame.selection = editor_.selection();
     frame.camera = camera_.view();
+    // Secousse après un choc (N3.6) : la caméra tremble un instant, cible comprise.
+    const auto shake = world_.shakeOffset(feedback_.animationSeconds());
+    const double amplitude = frame.camera.verticalSize * 0.012;
+    for (auto *point : {&frame.camera.position, &frame.camera.target}) {
+        point->x += shake.x * amplitude;
+        point->y += shake.y * amplitude;
+        point->z += shake.z * amplitude;
+    }
     frame.toolbar = toolbar;
     // Vignettes : pièces du catalogue, puis véhicules du groupe « Matériel roulant » (N3.1).
     std::ranges::copy(editor::kPalettePieces, frame.pieceModels.begin());
@@ -1103,8 +1146,8 @@ bool GameSession::applyStockControls(const ui::ToolbarActions &controls,
  */
 void GameSession::reportSimulationEvents() {
     for (const auto event : simulation_.takeEvents()) {
-        if (event == simulation::SimulationEvent::TooFastToCouple) {
-            toast_.show("ui.stock.too_fast");
+        if (event == simulation::SimulationEvent::Derailed) {
+            toast_.show("ui.stock.derailed");
         }
     }
 }

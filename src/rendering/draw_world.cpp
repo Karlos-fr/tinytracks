@@ -9,6 +9,7 @@
 #include "railway/rail_pose.hpp"
 #include "railway/supports.hpp"
 #include "rendering/draw_helpers.hpp"
+#include "simulation/derailment.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
 
@@ -585,7 +586,8 @@ void drawPlacementCues(const RenderFrame &frame) {
  * Le lacet suit la convention des rails : un cap a se dessine avec l'angle Raylib -a autour de Y.
  * Le roulis est appliqué d'abord, autour de l'axe X local : la rotation Raylib d'angle -roulis
  * envoie le haut de la roue vers -Z, l'avant du modèle, donc la roue roule vers l'avant quand le
- * roulis croît. Le tangage d'une pente vient ensuite, avant le lacet.
+ * roulis croît. Le dévers d'une caisse déraillée (N3.6) tourne ensuite autour de l'axe avant
+ * (Z local), puis le tangage d'une pente, avant le lacet (core::orientLocal).
  * @param parts Pièces à dessiner.
  * @param models Cache contenant leurs modèles ; une pièce sans modèle est ignorée.
  * @param painter Chaîne d'image qui dessine chaque modèle.
@@ -603,9 +605,12 @@ void drawStockParts(std::span<const core::VehicleInstance> parts, const Resource
         const float yawDegrees = raylibYawDegrees(part.yaw);
         // MatrixRotateX(+tangage) relève l'avant -Z du modèle : (0, 0, -1) devient
         // (0, sin p, -cos p), avant le lacet et la translation.
+        Matrix local = MatrixRotateX(-static_cast<float>(part.roll));
+        if (part.bank != 0.0) {
+            local = MatrixMultiply(local, MatrixRotateZ(static_cast<float>(part.bank)));
+        }
         const Matrix transform =
-            MatrixMultiply(MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
-                                          MatrixRotateX(static_cast<float>(part.pitch))),
+            MatrixMultiply(MatrixMultiply(local, MatrixRotateX(static_cast<float>(part.pitch))),
                            placement({static_cast<float>(part.x), static_cast<float>(part.y),
                                       static_cast<float>(part.z)},
                                      yawDegrees, {1.0F, 1.0F, 1.0F}));
@@ -646,6 +651,7 @@ void drawStockPads(std::span<const core::VehicleInstance> parts, Color color) {
                      static_cast<float>(part.z));
         rlRotatef(raylibYawDegrees(part.yaw), 0.0F, 1.0F, 0.0F);
         rlRotatef(static_cast<float>(part.pitch * 180.0 / std::numbers::pi), 1.0F, 0.0F, 0.0F);
+        rlRotatef(static_cast<float>(part.bank * 180.0 / std::numbers::pi), 0.0F, 0.0F, 1.0F);
         DrawCube({0.0F, 0.0F, 0.0F}, kPadWidth, 0.012F, length + 0.15F, color);
         rlPopMatrix();
     }
@@ -848,7 +854,8 @@ collectContactShadows(const RenderFrame &frame,
         ContactShadow contact;
         contact.centerX = static_cast<float>(part.x);
         contact.centerZ = static_cast<float>(part.z);
-        contact.baseY = static_cast<float>(part.y);
+        // Une caisse déraillée assombrit le plateau sous elle, pas un rail disparu.
+        contact.baseY = static_cast<float>(part.derailed ? simulation::kWreckFloor : part.y);
         contact.forwardX = static_cast<float>(std::sin(part.yaw));
         contact.forwardZ = static_cast<float>(-std::cos(part.yaw));
         contact.halfLength = (box.max.z - box.min.z) * 0.5F * 0.94F;

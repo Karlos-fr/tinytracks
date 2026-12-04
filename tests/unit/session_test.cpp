@@ -1196,6 +1196,114 @@ void checkActiveTrainInSession(const char *catalogPath) {
 }
 
 /**
+ * @brief Compte les pièces déraillées de la dernière image.
+ * @param frame Dernière image reçue.
+ * @return Nombre de pièces marquées derailed.
+ */
+std::size_t derailedParts(const tinytracks::rendering::RenderFrame &frame) {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(frame.rollingStock, [](const auto &part) { return part.derailed; }));
+}
+
+/**
+ * @brief Vérifie le déraillement dans la session (N3.6) : une vapeur lancée à pleine vitesse
+ *        heurte le train de démonstration, les véhicules déraillent avec un message ; Annuler
+ *        revient avant le choc, trains arrêtés ; Rétablir rend l'accident, dont les véhicules
+ *        se reposent au sol.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkDerailmentInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    const auto catalog = railway::parseRailCatalog(source);
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLayout(railway::DemoLayout::Crossings);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session for the crash");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first crash frame");
+    rendering::CameraController camera;
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
+    // Une vapeur posée seule sur la voie devient le train actif.
+    const auto layout = renderer.last.toolbar.layout;
+    clickAt(session, raw, layout.buttonCenter);
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    constexpr std::size_t kStockTile = ui::kPieceTileCount - 1;
+    clickAt(session, raw, layout.tiles[kStockTile].center());
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, layout.tiles[kStockTile].center(), false, 1.0 / 60.0));
+    }
+    clickAt(session, raw, ui::makeFlyoutLayout(layout, kStockTile).items[1].center());
+    railway::PlacedRailList list;
+    for (const auto &rail : renderer.last.rails) {
+        (void)testing::requireValue(list.add(rail.type, rail.pose), "mirror rail");
+    }
+    const std::size_t steamParts = simulation::vehiclePartCount(simulation::VehicleKind::Steam);
+    bool alone = false;
+    for (const auto &rail : list.rails()) {
+        const auto pixel = railPixel(camera, catalog, rail);
+        if (pixel.y < 120.0 || pixel.x < 20.0 || pixel.x > 780.0 || pixel.y > 590.0) {
+            continue;
+        }
+        static_cast<void>(pointerFrame(session, raw, pixel, false));
+        if (renderer.last.vehicleGhost.empty() || !renderer.last.vehicleGhostAllowed) {
+            continue;
+        }
+        clickAt(session, raw, pixel);
+        static_cast<void>(pointerFrame(session, raw, pixel, false));
+        if (renderer.last.activeStock.size() == steamParts) {
+            alone = true;
+            break;
+        }
+        commandFrame(session, raw, pixel, raw.undo);
+    }
+    require(alone, "free track for the steam locomotive");
+    commandFrame(session, raw, {400.0, 300.0}, raw.cancel);
+    const std::size_t parts = renderer.last.rollingStock.size();
+    // Pleine vitesse : la vapeur finit par heurter le train de démonstration, ou par quitter la
+    // voie au bout d'une impasse.
+    for (int notch = 0; notch < 8; ++notch) {
+        commandFrame(session, raw, {400.0, 300.0}, raw.trainAccelerate);
+    }
+    bool crashed = false;
+    for (int frame = 0; frame < 60 * 120 && !crashed; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+        crashed = derailedParts(renderer.last) > 0;
+    }
+    require(crashed && renderer.last.toast.find("Déraillement") != std::string_view::npos,
+            "full speed ends in a derailment, with a message");
+    const std::size_t wrecked = derailedParts(renderer.last);
+    // Annuler : avant le choc, tout sur la voie, trains arrêtés.
+    commandFrame(session, raw, {400.0, 300.0}, raw.undo);
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    require(derailedParts(renderer.last) == 0 && renderer.last.rollingStock.size() == parts &&
+                renderer.last.speedText == "0",
+            "undo goes back before the crash, trains stopped");
+    // Rétablir : l'accident revient.
+    commandFrame(session, raw, {400.0, 300.0}, raw.redo);
+    require(derailedParts(renderer.last) == wrecked, "redo brings the crash back");
+    // Les véhicules déraillés se reposent au sol et y restent.
+    for (int frame = 0; frame < 60 * 15; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    require(
+        derailedParts(renderer.last) == wrecked &&
+            std::ranges::all_of(renderer.last.rollingStock,
+                                [](const auto &part) { return !part.derailed || part.y >= 0.0; }),
+        "derailed vehicles rest on the ground");
+}
+
+/**
  * @brief Cherche le libellé composé d'un élément du menu dans la dernière image.
  * @param frame Dernière image reçue, menu visible.
  * @param item Élément recherché.
@@ -1672,6 +1780,7 @@ int main(int argc, char **argv) {
         checkRollingStockInSession(argv[1]);
         checkShuntingInSession(argv[1]);
         checkActiveTrainInSession(argv[1]);
+        checkDerailmentInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

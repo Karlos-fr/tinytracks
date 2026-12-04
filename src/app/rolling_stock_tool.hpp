@@ -54,7 +54,8 @@ struct StockOutcome {
  * le retourne ; appuyer puis glisser le long de la voie l'oriente dans le sens du glissement, le
  * relâchement pose. Le fantôme est sauge si la pose est possible, rose sinon (hors voie, sur un
  * véhicule, à cheval sur une extrémité libre). Sans rien en main, un clic sur un véhicule rend
- * son train actif et le sélectionne (Supprimer le retire) ; un clic près des tampons de deux
+ * son train actif et le sélectionne (Supprimer le retire) ; un clic sur un véhicule déraillé le
+ * remet sur la voie la plus proche (Maj-clic le sélectionne) ; un clic près des tampons de deux
  * véhicules attelés les dételle ; appuyer sur un véhicule puis glisser soulève tout son convoi,
  * reposé au relâchement ou rendu à sa place si la pose est refusée.
  */
@@ -186,6 +187,8 @@ private:
         std::optional<core::Vec3> point;
         /** @brief Véhicule visé à l'appui, sans rien en main. */
         std::optional<simulation::VehiclePick> pick;
+        /** @brief Véhicule déraillé visé à l'appui (N3.6), sans rien en main ni véhicule visé. */
+        std::optional<core::InstanceId> wreck;
         /** @brief Vrai une fois le seuil de glissement franchi. */
         bool dragging{};
     };
@@ -233,6 +236,17 @@ private:
      * @return Aucun (void).
      */
     void click(const simulation::VehiclePick &pick, const StockScene &scene);
+
+    /**
+     * @brief Traite un clic bref sur un véhicule déraillé (N3.6) : il est remis sur la voie la
+     *        plus proche, comme une étape annulable ; avec Maj, ou faute de voie libre, il est
+     *        seulement sélectionné (Supprimer le retire).
+     * @param wreck Identifiant du véhicule déraillé.
+     * @param selectOnly Vrai pour seulement le sélectionner.
+     * @param scene Éditeur, simulation et caméra de l'image.
+     * @return Clé du message à afficher, vide si le véhicule est réparé ou sélectionné à dessein.
+     */
+    std::string_view clickWreck(core::InstanceId wreck, bool selectOnly, const StockScene &scene);
 
     /** @brief Véhicule en main, ou absence. */
     std::optional<simulation::VehicleKind> held_;

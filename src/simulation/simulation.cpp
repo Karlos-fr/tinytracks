@@ -1,13 +1,19 @@
 /**
  * @file simulation.cpp
- * @brief Implémente le pas fixe de la flotte (vitesse, déplacement, attelage), la pose, le
- *        dételage, la suppression des véhicules et le choix du train actif.
+ * @brief Implémente le pas fixe de la flotte (vitesse, déplacement, attelage, collisions et
+ *        déraillements), la pose, le dételage, la suppression et la réparation des véhicules et
+ *        le choix du train actif.
  */
 #include "simulation/simulation.hpp"
 
+#include "core/flat_board.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <string_view>
+#include <utility>
 
 /** @brief Simulation à pas fixes du train et de la circulation, indépendante du rendu. */
 namespace tinytracks::simulation {
@@ -26,6 +32,78 @@ constexpr double kPickTop{1.2};
 constexpr double kFreeSlotStep{0.25};
 /** @brief Nombre de pas de cette recherche dans chaque sens (jusqu'à 15 unités). */
 constexpr int kFreeSlotSteps{60};
+/** @brief Demi-largeur d'une caisse pour la détection des chevauchements, en unités. */
+constexpr double kOverlapHalfWidth{0.36};
+/** @brief Retrait des bouts d'une caisse pour la détection des chevauchements, en unités. */
+constexpr double kOverlapEndClearance{0.05};
+/** @brief Écart de hauteur au-delà duquel deux caisses sont à des étages différents. */
+constexpr double kOverlapHeight{0.6};
+/** @brief Vitesse sous laquelle un convoi est réputé à l'arrêt, en unités par seconde. */
+constexpr double kMovingSpeed{0.05};
+/** @brief Nombre de rails les plus proches essayés pour remettre un véhicule sur la voie. */
+constexpr std::size_t kRepairRails{12};
+
+/** @brief Rectangle au sol d'une caisse, pour la détection des chevauchements. */
+struct BodyBox {
+    /** @brief Rang du convoi. */
+    std::size_t train{};
+    /** @brief Centre de la caisse, en unités du monde. */
+    core::Vec3 center;
+    /** @brief Cap de la caisse, en radians. */
+    double yaw{};
+    /** @brief Demi-longueur, en unités. */
+    double halfLength{};
+};
+
+/**
+ * @brief Indique si deux rectangles orientés au sol se chevauchent (axes séparateurs).
+ * @param first Premier rectangle.
+ * @param second Second rectangle.
+ * @return Vrai s'ils se chevauchent, à la même hauteur.
+ */
+bool overlap(const BodyBox &first, const BodyBox &second) noexcept {
+    if (std::abs(first.center.y - second.center.y) > kOverlapHeight) {
+        return false;
+    }
+    const double dx = second.center.x - first.center.x;
+    const double dz = second.center.z - first.center.z;
+    const double reach = first.halfLength + second.halfLength + 2.0 * kOverlapHalfWidth;
+    if (dx * dx + dz * dz > reach * reach) {
+        return false;
+    }
+    // Axes : avant et droite de chaque caisse.
+    const std::array<std::array<double, 2>, 4> axes{{{std::sin(first.yaw), -std::cos(first.yaw)},
+                                                     {std::cos(first.yaw), std::sin(first.yaw)},
+                                                     {std::sin(second.yaw), -std::cos(second.yaw)},
+                                                     {std::cos(second.yaw), std::sin(second.yaw)}}};
+    const auto radius = [](const BodyBox &box, const std::array<double, 2> &axis) {
+        const double forward = std::abs(axis[0] * std::sin(box.yaw) - axis[1] * std::cos(box.yaw));
+        const double right = std::abs(axis[0] * std::cos(box.yaw) + axis[1] * std::sin(box.yaw));
+        return box.halfLength * forward + kOverlapHalfWidth * right;
+    };
+    for (const auto &axis : axes) {
+        const double distance = std::abs(dx * axis[0] + dz * axis[1]);
+        if (distance >= radius(first, axis) + radius(second, axis)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Donne la demi-longueur d'une caisse sur la voie pour la détection des chevauchements.
+ * @param model Modèle de la caisse.
+ * @return Demi-longueur raccourcie de kOverlapEndClearance, en unités.
+ */
+double overlapHalfLength(std::string_view model) noexcept {
+    if (model == kSteamLocomotiveModelId) {
+        return kSteamHalfLength - kOverlapEndClearance;
+    }
+    if (model == kTenderModelId) {
+        return kTenderHalfLength - kOverlapEndClearance;
+    }
+    return kWagonHalfLength - kOverlapEndClearance;
+}
 
 /**
  * @brief Indique si deux points de voie sont le même point.
@@ -99,6 +177,10 @@ void Simulation::reset() noexcept {
     views_.clear();
     events_.clear();
     turnouts_.clear();
+    stepStart_.clear();
+    stepStartActive_ = {};
+    crashSnapshot_.reset();
+    impacts_.clear();
 }
 
 /**
@@ -135,31 +217,75 @@ void Simulation::step(const railway::RailCatalog &catalog, const railway::Placed
     turnouts_.retain(rails);
     turnouts_.advance(core::FrameClock::kStepSeconds);
     resizeViews();
+    // Véhicules déraillés d'abord, dans l'ordre de leur déraillement.
+    stepWrecks(fleet_.wrecks, core::FrameClock::kStepSeconds, core::FlatBoard::kHalfExtent,
+               impacts_);
     auto &trains = fleet_.trains;
+    // Instantané du début du pas, pour qu'Annuler revienne avant un choc ; inutile si rien ne
+    // roule.
+    const bool moving = std::ranges::any_of(
+        trains, [](const Train &train) { return std::abs(train.speed()) > 0.0; });
+    if (moving) {
+        stepStart_ = trains;
+        stepStartActive_ = fleet_.active;
+    } else {
+        stepStart_.clear();
+    }
     std::vector<std::vector<TrackSpan>> spans;
     spans.reserve(trains.size());
     for (const auto &train : trains) {
         spans.push_back(train.footprint(catalog, rails, network, &turnouts_));
     }
+    std::vector<Derailing> pending;
+    const auto marked = [&pending](std::size_t index) {
+        return std::ranges::any_of(pending,
+                                   [index](const Derailing &item) { return item.train == index; });
+    };
     // Ordre de traitement explicite : la flotte, du plus ancien convoi au plus récent. Un convoi
-    // qui en rejoint un autre s'y attelle aussitôt, avant que le suivant ne bouge.
+    // qui en rejoint un autre s'y attelle aussitôt, avant que le suivant ne bouge ; un convoi
+    // accidenté ne bouge plus et déraille à la fin du pas.
     for (std::size_t index = 0; index < trains.size(); ++index) {
+        if (marked(index)) {
+            continue;
+        }
         auto &train = trains[index];
         train.updateSpeed(core::FrameClock::kStepSeconds);
-        const double distance = train.speed() * core::FrameClock::kStepSeconds;
+        const double speed = train.speed();
+        const double distance = speed * core::FrameClock::kStepSeconds;
         const auto obstacles = obstaclesFor(spans, index);
         const auto report = train.move(distance, catalog, rails, network, &turnouts_, obstacles);
         if (!report.valid) {
-            // Voie disparue sous le convoi : il reste figé, arrêté, jusqu'à son retour (N3.6
-            // fera dérailler). Ses portions ne sont plus connues.
+            // Voie disparue sous le convoi : il déraille, tombe de sa dernière pose ; sans pose
+            // connue, il reste figé jusqu'au retour de sa voie.
             train.halt();
             views_[index].stranded = true;
             spans[index].clear();
+            if (!views_[index].parts.empty()) {
+                const auto velocity = worldVelocity(index, speed);
+                pending.push_back({index,
+                                   {velocity.x * std::abs(speed), velocity.y * std::abs(speed)},
+                                   crashViolence(speed),
+                                   train.vehicles().front().id.value % 2 == 0 ? 1.0 : -1.0,
+                                   endPoint(index, speed >= 0.0),
+                                   false});
+            }
             continue;
         }
         views_[index].stranded = false;
         if (report.moved != 0.0) {
             spans[index] = train.footprint(catalog, rails, network, &turnouts_);
+        }
+        if (report.trackEnd && std::abs(speed) > kTrackEndDerailSpeed) {
+            // Bout de voie pris trop vite : le convoi file tout droit hors de la voie.
+            refreshView(index, catalog, rails, network);
+            const auto velocity = worldVelocity(index, speed);
+            pending.push_back({index,
+                               {velocity.x * std::abs(speed), velocity.y * std::abs(speed)},
+                               crashViolence(speed),
+                               train.vehicles().front().id.value % 2 == 0 ? 1.0 : -1.0,
+                               endPoint(index, speed >= 0.0),
+                               true});
+            continue;
         }
         if (!report.contact) {
             continue;
@@ -175,15 +301,17 @@ void Simulation::step(const railway::RailCatalog &catalog, const railway::Placed
         // Vitesse de rapprochement : la nôtre, moins celle de l'autre convoi le long de notre
         // marche (son avant pointe dans notre sens s'il est touché par son tampon arrière).
         const double otherAlong = trains[other].speed() * (hitRear ? 1.0 : -1.0);
-        const double closing = std::abs(train.speed()) - otherAlong;
+        const double closing = std::abs(speed) - otherAlong;
         if (closing <= 1e-9) {
             // L'autre convoi s'éloigne au moins aussi vite : simple butée, sans attelage (par
             // exemple une partie dételée qui roule encore derrière son train).
             continue;
         }
         if ((!hitRear && !hitFront) || closing > kDockingSpeed + 1e-9) {
-            train.halt();
-            events_.push_back(SimulationEvent::TooFastToCouple);
+            // Collision : les deux convois déraillent à la fin du pas.
+            refreshView(index, catalog, rails, network);
+            refreshView(other, catalog, rails, network);
+            collide(index, other, closing, endPoint(index, moverFront), pending);
             continue;
         }
         const auto joined = join(index, other, moverFront, hitRear, catalog, rails, network);
@@ -196,12 +324,281 @@ void Simulation::step(const railway::RailCatalog &catalog, const railway::Placed
         const std::size_t removed = std::max(index, other);
         spans.erase(spans.begin() + static_cast<std::ptrdiff_t>(removed));
         spans[*joined] = trains[*joined].footprint(catalog, rails, network, &turnouts_);
+        for (auto &item : pending) {
+            if (item.train > removed) {
+                --item.train;
+            }
+        }
         if (other < index) {
             // Notre rang a disparu : le convoi suivant a pris sa place.
             --index;
         }
     }
+    // Pièces à jour de chaque convoi, puis chevauchements entre convois de voies différentes.
+    for (std::size_t index = 0; index < trains.size(); ++index) {
+        if (!marked(index)) {
+            refreshView(index, catalog, rails, network);
+        }
+    }
+    detectOverlaps(pending);
+    if (!pending.empty()) {
+        derail(std::move(pending));
+    }
     ensureActive();
+}
+
+/**
+ * @brief Recalcule les pièces d'un convoi.
+ * @param index Rang du convoi.
+ * @param catalog Catalogue des pièces du circuit.
+ * @param rails Rails posés du circuit.
+ * @param network Graphe des raccords du circuit.
+ * @return Aucun (void).
+ */
+void Simulation::refreshView(std::size_t index, const railway::RailCatalog &catalog,
+                             const railway::PlacedRailList &rails,
+                             const railway::RailNetwork &network) {
+    resizeViews();
+    if (index >= fleet_.trains.size()) {
+        return;
+    }
+    const auto &train = fleet_.trains[index];
+    auto &view = views_[index];
+    auto parts = train.vehicleInstances(catalog, rails, network, &turnouts_);
+    if (!parts) {
+        view.stranded = true;
+        return;
+    }
+    view.stranded = false;
+    view.parts = std::move(*parts);
+    view.bodies.clear();
+    std::size_t next = 0;
+    for (const auto &vehicle : train.vehicles()) {
+        view.bodies.push_back(next);
+        next += vehiclePartCount(vehicle.kind);
+    }
+}
+
+/**
+ * @brief Donne la direction horizontale de la marche d'un convoi, d'après la caisse qui mène.
+ * @param index Rang du convoi.
+ * @param speed Vitesse signée du convoi, dont seul le signe compte.
+ * @return Direction unitaire de la marche (avant du convoi à l'arrêt), nulle sans pièces.
+ */
+core::Vec2 Simulation::worldVelocity(std::size_t index, double speed) const noexcept {
+    if (index >= fleet_.trains.size() || index >= views_.size()) {
+        return {};
+    }
+    const auto &train = fleet_.trains[index];
+    const auto &view = views_[index];
+    const auto vehicles = train.vehicles();
+    if (view.bodies.size() != vehicles.size() || vehicles.empty()) {
+        return {};
+    }
+    // La caisse qui mène : la première en marche avant, la dernière en marche arrière.
+    const bool backward = speed < 0.0;
+    const std::size_t lead = backward ? vehicles.size() - 1 : 0;
+    const auto &body = view.parts[view.bodies[lead]];
+    // Le cap de la caisse regarde vers l'avant du véhicule ; un véhicule retourné regarde vers
+    // l'arrière du convoi.
+    const double sign = (vehicles[lead].reversed ? -1.0 : 1.0) * (backward ? -1.0 : 1.0);
+    return {sign * std::sin(body.yaw), -sign * std::cos(body.yaw)};
+}
+
+/**
+ * @brief Donne le point d'un bout de convoi, pour situer un choc.
+ * @param index Rang du convoi.
+ * @param ahead Vrai pour le bout avant du convoi, faux pour le bout arrière.
+ * @return Point au sol.
+ */
+core::Vec3 Simulation::endPoint(std::size_t index, bool ahead) const noexcept {
+    if (index >= fleet_.trains.size() || index >= views_.size()) {
+        return {};
+    }
+    const auto &train = fleet_.trains[index];
+    const auto &view = views_[index];
+    const auto vehicles = train.vehicles();
+    if (view.bodies.size() != vehicles.size() || vehicles.empty()) {
+        return {};
+    }
+    const std::size_t end = ahead ? 0 : vehicles.size() - 1;
+    std::size_t bodyIndex = view.bodies[end];
+    if (!ahead && vehicles[end].kind == VehicleKind::Steam && !vehicles[end].reversed) {
+        // Le bout arrière d'une vapeur à l'endroit est son tender.
+        bodyIndex += kSteamLocomotiveParts;
+    }
+    const auto &body = view.parts[std::min(bodyIndex, view.parts.size() - 1)];
+    const double sign = (vehicles[end].reversed ? -1.0 : 1.0) * (ahead ? 1.0 : -1.0);
+    const double reach = overlapHalfLength(body.model);
+    return {body.x + sign * std::sin(body.yaw) * reach, body.y,
+            body.z - sign * std::cos(body.yaw) * reach};
+}
+
+/**
+ * @brief Marque deux convois qui se heurtent.
+ * @param first Rang du premier convoi.
+ * @param second Rang du second convoi.
+ * @param closing Vitesse de rapprochement, en unités par seconde.
+ * @param impact Point du choc.
+ * @param pending Déraillements du pas, complétés sans doublon.
+ * @return Aucun (void).
+ */
+void Simulation::collide(std::size_t first, std::size_t second, double closing, core::Vec3 impact,
+                         std::vector<Derailing> &pending) const {
+    const auto &trains = fleet_.trains;
+    const auto firstVelocity = worldVelocity(first, trains[first].speed());
+    const auto secondVelocity = worldVelocity(second, trains[second].speed());
+    const double firstSpeed = std::abs(trains[first].speed());
+    const double secondSpeed = std::abs(trains[second].speed());
+    const auto firstMass = static_cast<double>(trains[first].vehicles().size());
+    const auto secondMass = static_cast<double>(trains[second].vehicles().size());
+    // Quantité de mouvement partagée : chaque véhicule pèse autant.
+    const core::Vec2 shared{
+        (firstMass * firstVelocity.x * firstSpeed + secondMass * secondVelocity.x * secondSpeed) /
+            (firstMass + secondMass),
+        (firstMass * firstVelocity.y * firstSpeed + secondMass * secondVelocity.y * secondSpeed) /
+            (firstMass + secondMass)};
+    // Écart latéral de part et d'autre de la ligne de choc : d'après l'angle des deux marches,
+    // ou la parité de l'identifiant de tête pour un choc dans l'axe.
+    const double cross = firstVelocity.x * secondVelocity.y - firstVelocity.y * secondVelocity.x;
+    double side = cross > 1e-3 ? 1.0 : (cross < -1e-3 ? -1.0 : 0.0);
+    if (side == 0.0) {
+        side = trains[first].vehicles().front().id.value % 2 == 0 ? 1.0 : -1.0;
+    }
+    const double violence = crashViolence(closing);
+    for (const auto &[train, sign] : {std::pair{first, side}, std::pair{second, -side}}) {
+        if (std::ranges::none_of(pending,
+                                 [train](const Derailing &item) { return item.train == train; })) {
+            pending.push_back({train, shared, violence, sign, impact, true});
+        }
+    }
+}
+
+/**
+ * @brief Cherche les caisses de convois différents qui se chevauchent.
+ * @param pending Déraillements du pas, complétés.
+ * @return Aucun (void).
+ */
+void Simulation::detectOverlaps(std::vector<Derailing> &pending) const {
+    const auto &trains = fleet_.trains;
+    std::vector<BodyBox> boxes;
+    for (std::size_t index = 0; index < trains.size() && index < views_.size(); ++index) {
+        const bool derailing = std::ranges::any_of(
+            pending, [index](const Derailing &item) { return item.train == index; });
+        if (views_[index].stranded || derailing) {
+            continue;
+        }
+        for (const auto &part : views_[index].parts) {
+            if (isBodyModel(part.model)) {
+                boxes.push_back(
+                    {index, {part.x, part.y, part.z}, part.yaw, overlapHalfLength(part.model)});
+            }
+        }
+    }
+    // Ordre explicite : chaque paire une fois, dans l'ordre de la flotte.
+    for (std::size_t a = 0; a < boxes.size(); ++a) {
+        for (std::size_t b = a + 1; b < boxes.size(); ++b) {
+            const auto &first = boxes[a];
+            const auto &second = boxes[b];
+            if (first.train == second.train) {
+                continue;
+            }
+            const double firstSpeed = std::abs(trains[first.train].speed());
+            const double secondSpeed = std::abs(trains[second.train].speed());
+            if ((firstSpeed < kMovingSpeed && secondSpeed < kMovingSpeed) ||
+                !overlap(first, second)) {
+                continue;
+            }
+            const auto firstVelocity = worldVelocity(first.train, trains[first.train].speed());
+            const auto secondVelocity = worldVelocity(second.train, trains[second.train].speed());
+            const double closing =
+                std::hypot(firstVelocity.x * firstSpeed - secondVelocity.x * secondSpeed,
+                           firstVelocity.y * firstSpeed - secondVelocity.y * secondSpeed);
+            const core::Vec3 impact{(first.center.x + second.center.x) * 0.5,
+                                    (first.center.y + second.center.y) * 0.5,
+                                    (first.center.z + second.center.z) * 0.5};
+            collide(first.train, second.train, closing, impact, pending);
+        }
+    }
+}
+
+/**
+ * @brief Fait dérailler les convois marqués.
+ * @param pending Déraillements du pas.
+ * @return Aucun (void).
+ */
+void Simulation::derail(std::vector<Derailing> pending) {
+    auto &trains = fleet_.trains;
+    std::ranges::sort(pending, std::greater<>{}, &Derailing::train);
+    const bool collision = std::ranges::any_of(pending, &Derailing::collision);
+    if (collision && !stepStart_.empty()) {
+        // Annuler revient au début du pas du choc, convois accidentés arrêtés.
+        Fleet before{stepStart_, stepStartActive_, fleet_.wrecks};
+        for (auto &train : before.trains) {
+            const bool involved = std::ranges::any_of(pending, [&](const Derailing &item) {
+                return std::ranges::any_of(trains[item.train].vehicles(),
+                                           [&](const Vehicle &vehicle) {
+                                               return train.findVehicle(vehicle.id).has_value();
+                                           });
+            });
+            if (involved) {
+                train.halt();
+            }
+        }
+        crashSnapshot_ = std::move(before);
+    }
+    std::vector<Wreck> fresh;
+    for (const auto &item : pending) {
+        const auto &train = trains[item.train];
+        const auto &view = views_[item.train];
+        const auto vehicles = train.vehicles();
+        if (view.bodies.size() != vehicles.size()) {
+            continue;
+        }
+        // Rang depuis le point de choc : le bout du convoi le plus proche du choc est le rang 0.
+        const auto &head = view.parts[view.bodies.front()];
+        const auto &tail = view.parts[view.bodies.back()];
+        const double headDistance = std::hypot(head.x - item.impact.x, head.z - item.impact.z);
+        const double tailDistance = std::hypot(tail.x - item.impact.x, tail.z - item.impact.z);
+        const bool fromHead = headDistance <= tailDistance;
+        const double speed = std::hypot(item.velocity.x, item.velocity.y);
+        const double forwardX = speed > 1e-9 ? item.velocity.x / speed : 0.0;
+        const double forwardZ = speed > 1e-9 ? item.velocity.y / speed : 0.0;
+        bool steam = false;
+        std::vector<Wreck> convoy;
+        for (std::size_t rank = 0; rank < vehicles.size(); ++rank) {
+            const std::size_t index = fromHead ? rank : vehicles.size() - 1 - rank;
+            const auto &vehicle = vehicles[index];
+            const auto &body = view.parts[view.bodies[index]];
+            // Sans élan (voie disparue à l'arrêt), chaque caisse tombe d'après son propre cap.
+            DerailKick kick{forwardX, forwardZ, speed, item.violence, item.side, rank};
+            if (speed <= 1e-9) {
+                kick.forwardX = std::sin(body.yaw);
+                kick.forwardZ = -std::cos(body.yaw);
+            }
+            convoy.push_back(makeWreck(vehicle.id, vehicle.kind, false, body, kick));
+            if (vehicle.kind == VehicleKind::Steam) {
+                steam = true;
+                const std::size_t tender = view.bodies[index] + kSteamLocomotiveParts;
+                if (tender < view.parts.size()) {
+                    kick.side = -kick.side;
+                    convoy.push_back(
+                        makeWreck(vehicle.id, vehicle.kind, true, view.parts[tender], kick));
+                }
+            }
+        }
+        // Les véhicules gardent l'ordre du convoi dans la liste des déraillés.
+        if (fromHead) {
+            fresh.insert(fresh.end(), convoy.begin(), convoy.end());
+        } else {
+            fresh.insert(fresh.end(), convoy.rbegin(), convoy.rend());
+        }
+        impacts_.push_back({item.impact, 2.0 + 10.0 * item.violence, steam});
+        trains.erase(trains.begin() + static_cast<std::ptrdiff_t>(item.train));
+        views_.erase(views_.begin() + static_cast<std::ptrdiff_t>(item.train));
+    }
+    fleet_.wrecks.insert(fleet_.wrecks.end(), fresh.begin(), fresh.end());
+    events_.push_back(SimulationEvent::Derailed);
 }
 
 /**
@@ -389,6 +786,7 @@ bool Simulation::placeTrain(core::InstanceId rail, const railway::RailCatalog &c
         return false;
     }
     placed->nameVehicles(nextVehicleId_);
+    fleet_.wrecks.clear();
     fleet_.trains.clear();
     fleet_.trains.push_back(std::move(*placed));
     fleet_.active = {};
@@ -472,6 +870,9 @@ void Simulation::restoreFleet(Fleet fleet) {
             nextVehicleId_ = std::max(nextVehicleId_, vehicle.id.value + 1);
         }
     }
+    for (const auto &wreck : fleet_.wrecks) {
+        nextVehicleId_ = std::max(nextVehicleId_, wreck.id.value + 1);
+    }
     views_.clear();
     resizeViews();
     ensureActive();
@@ -480,13 +881,16 @@ void Simulation::restoreFleet(Fleet fleet) {
 /**
  * @brief Compte les véhicules en jeu.
  * @param none Aucun paramètre.
- * @return Somme des véhicules de tous les convois.
+ * @return Somme des véhicules de tous les convois et des véhicules déraillés (une vapeur et
+ *         son tender comptent pour un).
  */
 std::size_t Simulation::vehicleCount() const noexcept {
     std::size_t count = 0;
     for (const auto &train : fleet_.trains) {
         count += train.vehicles().size();
     }
+    count += static_cast<std::size_t>(
+        std::ranges::count_if(fleet_.wrecks, [](const Wreck &wreck) { return !wreck.tender; }));
     return count;
 }
 
@@ -982,6 +1386,147 @@ std::span<const core::VehicleInstance> Simulation::parts(std::size_t train) cons
  */
 bool Simulation::stranded(std::size_t train) const noexcept {
     return train < views_.size() && views_[train].stranded;
+}
+
+/**
+ * @brief Expose les véhicules déraillés.
+ * @param none Aucun paramètre.
+ * @return Vue valable jusqu'à la prochaine modification de la flotte.
+ */
+std::span<const Wreck> Simulation::wrecks() const noexcept {
+    return fleet_.wrecks;
+}
+
+/**
+ * @brief Recherche le véhicule déraillé visé par un rayon.
+ * @param ray Rayon de visée du pointeur.
+ * @return Rang dans wrecks(), ou absence.
+ */
+std::optional<std::size_t> Simulation::pickWreck(const core::Ray &ray) const {
+    std::optional<std::size_t> best;
+    double bestDistance = std::numeric_limits<double>::infinity();
+    for (std::size_t index = 0; index < fleet_.wrecks.size(); ++index) {
+        const auto hit = rayWreck(fleet_.wrecks[index], ray);
+        if (hit && *hit < bestDistance) {
+            bestDistance = *hit;
+            best = index;
+        }
+    }
+    return best;
+}
+
+/**
+ * @brief Remet un véhicule déraillé sur la voie la plus proche.
+ * @param wreck Rang du véhicule dans wrecks().
+ * @param catalog Catalogue des pièces du circuit.
+ * @param rails Rails posés du circuit.
+ * @param network Graphe des raccords du circuit.
+ * @return Vrai si le véhicule est de nouveau sur la voie.
+ */
+bool Simulation::repairWreck(std::size_t wreck, const railway::RailCatalog &catalog,
+                             const railway::PlacedRailList &rails,
+                             const railway::RailNetwork &network) {
+    if (wreck >= fleet_.wrecks.size()) {
+        return false;
+    }
+    // La locomotive d'une vapeur porte la position et le cap ; son tender la suit.
+    const auto id = fleet_.wrecks[wreck].id;
+    const auto kind = fleet_.wrecks[wreck].kind;
+    const auto body = std::ranges::find_if(
+        fleet_.wrecks, [id](const Wreck &item) { return item.id == id && !item.tender; });
+    const Wreck &reference = body != fleet_.wrecks.end() ? *body : fleet_.wrecks[wreck];
+    const double x = reference.position.x;
+    const double z = reference.position.z;
+    const double headingX = std::sin(reference.orientation.yaw);
+    const double headingZ = -std::cos(reference.orientation.yaw);
+    // Rails les plus proches du véhicule, du plus près au plus loin (identifiant à égalité).
+    std::vector<std::pair<double, TrackCursor>> nearest;
+    for (const auto &rail : rails.rails()) {
+        const auto cursor = nearestCursor(rail.id, x, z, catalog, rails);
+        if (!cursor) {
+            continue;
+        }
+        const auto pose = sampleCursor(*cursor, catalog, rails);
+        if (!pose) {
+            continue;
+        }
+        nearest.emplace_back(std::hypot(pose->x - x, pose->z - z), *cursor);
+    }
+    std::ranges::stable_sort(nearest, {}, &std::pair<double, TrackCursor>::first);
+    if (nearest.size() > kRepairRails) {
+        nearest.resize(kRepairRails);
+    }
+    // Le véhicule quitte la liste des déraillés le temps de l'essai, pour ne pas compter deux
+    // fois dans la borne ; il y revient si aucune place ne convient.
+    const auto saved = fleet_.wrecks;
+    std::erase_if(fleet_.wrecks, [id](const Wreck &item) { return item.id == id; });
+    for (const auto &[distance, cursor] : nearest) {
+        const auto faced = faceCursor(cursor, headingX, headingZ, catalog, rails);
+        if (!faced) {
+            continue;
+        }
+        for (const double shift : {0.0, 1.0, -1.0, 2.0, -2.0, 4.0, -4.0}) {
+            TrackCursor front = *faced;
+            if (shift != 0.0) {
+                const auto moved = advanceCursor(front, shift, catalog, rails, network, &turnouts_);
+                if (!moved || moved->blocked) {
+                    continue;
+                }
+            }
+            const std::vector<Vehicle> group{Vehicle{id, kind}};
+            if (!planPlacement(group, front, catalog, rails, network).allowed) {
+                continue;
+            }
+            if (placeVehicles(group, front, catalog, rails, network)) {
+                return true;
+            }
+        }
+    }
+    fleet_.wrecks = saved;
+    return false;
+}
+
+/**
+ * @brief Supprime un véhicule déraillé.
+ * @param id Identifiant du véhicule.
+ * @return Vrai si un véhicule déraillé a été supprimé.
+ */
+bool Simulation::removeWreck(core::InstanceId id) {
+    return std::erase_if(fleet_.wrecks, [id](const Wreck &item) { return item.id == id; }) > 0;
+}
+
+/**
+ * @brief Indique si un convoi a perdu sa voie.
+ * @param catalog Catalogue des pièces du circuit.
+ * @param rails Rails posés du circuit.
+ * @param network Graphe des raccords du circuit.
+ * @return Vrai si au moins un convoi n'est plus entièrement sur la voie.
+ */
+bool Simulation::offTrack(const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                          const railway::RailNetwork &network) const {
+    return std::ranges::any_of(fleet_.trains, [&](const Train &train) {
+        return !train.vehicleInstances(catalog, rails, network, &turnouts_).has_value();
+    });
+}
+
+/**
+ * @brief Retire la flotte d'avant la dernière collision.
+ * @param none Aucun paramètre.
+ * @return Flotte d'avant le choc, ou absence.
+ */
+std::optional<Fleet> Simulation::takeCrashSnapshot() {
+    auto snapshot = std::move(crashSnapshot_);
+    crashSnapshot_.reset();
+    return snapshot;
+}
+
+/**
+ * @brief Retire et rend les chocs survenus depuis le dernier appel.
+ * @param none Aucun paramètre.
+ * @return Chocs dans l'ordre où ils sont survenus.
+ */
+std::vector<WreckImpact> Simulation::takeImpacts() {
+    return std::exchange(impacts_, {});
 }
 
 /**

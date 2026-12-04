@@ -40,6 +40,14 @@ struct VehicleInstance {
      *        déduisent l'arrière de chaque train.
      */
     std::uint32_t convoy{};
+    /**
+     * @brief Dévers en radians autour de l'axe avant du modèle (N3.6), appliqué après le roulis
+     *        et avant le tangage : un véhicule déraillé couché sur le flanc vaut plus ou moins
+     *        pi / 2 ; zéro sur la voie.
+     */
+    double bank{};
+    /** @brief Vrai pour la pièce d'un véhicule déraillé, hors de la voie (N3.6). */
+    bool derailed{};
 };
 
 } // namespace tinytracks::core

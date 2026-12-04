@@ -7,6 +7,7 @@
 #pragma once
 
 #include "core/geometry.hpp"
+#include "core/orientation.hpp"
 #include "rendering/toy_look.hpp"
 
 #include <array>
@@ -98,6 +99,13 @@ struct VehicleBody {
      *        train, dont la dernière porte les feux rouges s'il compte une locomotive.
      */
     std::uint32_t convoy{};
+    /**
+     * @brief Vrai pour une caisse déraillée (N3.6) : ses feux suivent tilt, cap, tangage et
+     *        dévers compris ; elle n'a pas de feux rouges.
+     */
+    bool derailed{};
+    /** @brief Orientation complète d'une caisse déraillée ; ignorée sur la voie. */
+    core::Orientation tilt;
 };
 
 /** @brief Couleur de la lueur du foyer, orangé chaud. */

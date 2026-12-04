@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -156,6 +157,9 @@ StockOutcome RollingStockTool::apply(bool consumed, const platform::InputActions
         } else if (const auto pick = simulation.pickVehicle(*ray)) {
             press.pick = pick;
             press_ = press;
+        } else if (const auto wreck = simulation.pickWreck(*ray)) {
+            press.wreck = simulation.wrecks()[*wreck].id;
+            press_ = press;
         }
     }
     if (press_ && actions.down &&
@@ -208,6 +212,8 @@ StockOutcome RollingStockTool::apply(bool consumed, const platform::InputActions
         outcome.claimed = true;
         if (!press_->dragging && press_->pick) {
             click(*press_->pick, scene);
+        } else if (!press_->dragging && press_->wreck) {
+            outcome.toast = clickWreck(*press_->wreck, actions.fine, scene);
         }
         press_.reset();
         return outcome;
@@ -219,6 +225,9 @@ StockOutcome RollingStockTool::apply(bool consumed, const platform::InputActions
     if (actions.tap && actions.touch && !consumed && ray) {
         if (const auto pick = simulation.pickVehicle(*ray)) {
             click(*pick, scene);
+            outcome.claimed = true;
+        } else if (const auto wreck = simulation.pickWreck(*ray)) {
+            outcome.toast = clickWreck(simulation.wrecks()[*wreck].id, false, scene);
             outcome.claimed = true;
         }
     }
@@ -357,6 +366,39 @@ void RollingStockTool::click(const simulation::VehiclePick &pick, const StockSce
 }
 
 /**
+ * @brief Traite un clic bref sur un véhicule déraillé.
+ * @param wreck Identifiant du véhicule déraillé.
+ * @param selectOnly Vrai pour seulement le sélectionner.
+ * @param scene Éditeur, simulation et caméra de l'image.
+ * @return Clé du message à afficher, vide si le véhicule est réparé ou sélectionné à dessein.
+ */
+std::string_view RollingStockTool::clickWreck(core::InstanceId wreck, bool selectOnly,
+                                              const StockScene &scene) {
+    auto &simulation = scene.simulation;
+    const auto wrecks = simulation.wrecks();
+    const auto found = std::ranges::find(wrecks, wreck, &simulation::Wreck::id);
+    if (found == wrecks.end()) {
+        return {};
+    }
+    // Un véhicule choisi remplace la sélection de rails : Supprimer vise le véhicule.
+    scene.editor.selectRails({}, false);
+    if (selectOnly) {
+        selected_ = wreck;
+        return {};
+    }
+    auto before = simulation.fleet();
+    const auto index = static_cast<std::size_t>(std::distance(wrecks.begin(), found));
+    if (simulation.repairWreck(index, scene.editor.catalog(), scene.editor.railList(),
+                               scene.editor.network())) {
+        scene.editor.rememberFleet(std::move(before));
+        selected_ = {};
+        return {};
+    }
+    selected_ = wreck;
+    return "ui.stock.no_track";
+}
+
+/**
  * @brief Rend à sa place le convoi soulevé.
  * @param simulation Simulation qui reprend le convoi soulevé.
  * @return Vrai si un convoi était soulevé.
@@ -417,6 +459,13 @@ bool RollingStockTool::removeSelected(const StockScene &scene) {
             return true;
         }
         return false;
+    }
+    // Véhicule déraillé (N3.6) : retiré avec son tender s'il en a un.
+    auto before = simulation.fleet();
+    if (simulation.removeWreck(selected_)) {
+        scene.editor.rememberFleet(std::move(before));
+        selected_ = {};
+        return true;
     }
     selected_ = {};
     return false;

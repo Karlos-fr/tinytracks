@@ -13,6 +13,8 @@
 #include "rendering/renderer.hpp"
 #include "rendering/snow_tracks.hpp"
 #include "settings/settings.hpp"
+#include "simulation/crash_effects.hpp"
+#include "simulation/derailment.hpp"
 #include "simulation/steam_exhaust.hpp"
 #include "simulation/traffic.hpp"
 #include "simulation/train.hpp"
@@ -122,6 +124,24 @@ public:
                 std::span<const rendering::LiftedRail> lifted, double animationSeconds,
                 const settings::Settings &current,
                 std::span<const SteamSource> steam = std::span<const SteamSource>());
+
+    /**
+     * @brief Fait avancer les effets des déraillements (N3.6) : poussière, étincelles, éclats,
+     *        vapeur et secousse de la caméra, au rythme de la simulation.
+     * @param seconds Durée simulée écoulée, en secondes.
+     * @param impacts Chocs survenus pendant ces pas.
+     * @param wrecks Véhicules déraillés.
+     * @return Aucun (void).
+     */
+    void stepCrash(double seconds, std::span<const simulation::WreckImpact> impacts,
+                   std::span<const simulation::Wreck> wrecks);
+
+    /**
+     * @brief Donne le décalage de la secousse de la caméra après un choc.
+     * @param animationSeconds Temps réel cumulé des animations, en secondes.
+     * @return Décalage sans unité, chaque composante dans [-1, 1], nul au calme.
+     */
+    [[nodiscard]] core::Vec3 shakeOffset(double animationSeconds) const noexcept;
 
     /**
      * @brief Donne l'heure montrée par l'horloge du ciel : celle du monde dans le cycle
@@ -242,6 +262,13 @@ private:
     void updateSnowTracks(double elapsed);
 
     /**
+     * @brief Ajoute les particules des déraillements aux bouffées et aux ampoules de l'image.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void appendCrashViews();
+
+    /**
      * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur (N2.4) et prépare leurs
      *        vues : bouffées au rythme des roues, poussées par le vent de la météo.
      * Chaque locomotive à vapeur a son échappement, retrouvé par son identifiant ; celui d'une
@@ -307,6 +334,8 @@ private:
     std::vector<std::pair<core::InstanceId, simulation::SteamExhaust>> exhausts_;
     /** @brief Bouffées de la vapeur à dessiner, réutilisées d'une image à l'autre. */
     std::vector<rendering::SmokeView> smokeViews_;
+    /** @brief Effets des déraillements (N3.6). */
+    simulation::CrashEffects crash_;
 };
 
 } // namespace tinytracks::app
