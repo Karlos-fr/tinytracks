@@ -94,15 +94,24 @@ const Model *railModel(const RenderFrame &frame, const ResourceCache &models,
     }
     const auto view = std::ranges::find(frame.turnouts, rail.id, &TurnoutView::rail);
     if (view == frame.turnouts.end() ||
-        (view->blend <= kRestTolerance && view->right <= kRestTolerance)) {
+        (view->blend <= kRestTolerance && view->right <= kRestTolerance &&
+         view->fourth <= kRestTolerance)) {
         return straight;
     }
-    if (view->blend < 1.0 - kRestTolerance && view->right < 1.0 - kRestTolerance) {
-        if (const Model *animated = animator.pose(rail.type.value, view->blend, view->right)) {
+    if (view->blend < 1.0 - kRestTolerance && view->right < 1.0 - kRestTolerance &&
+        view->fourth < 1.0 - kRestTolerance) {
+        if (const Model *animated =
+                animator.pose(rail.type.value, view->blend, view->right, view->fourth)) {
             return animated;
         }
     }
     // Pose déviée au repos, ou repli sans animation : la pose statique la plus proche.
+    if (view->fourth >= 0.5) {
+        if (const Model *fourth =
+                findModel(models, rail.type.value + std::string(kDivergingFarModelSuffix))) {
+            return fourth;
+        }
+    }
     if (view->right >= 0.5) {
         if (const Model *right =
                 findModel(models, rail.type.value + std::string(kDivergingRightModelSuffix))) {

@@ -28,6 +28,11 @@ enum class TurnoutPosition : std::uint8_t {
     Diverging,
     /** @brief Branche droite d'un aiguillage triple : route d'état « diverging_right ». */
     DivergingRight,
+    /**
+     * @brief Quatrième position d'une pièce en réseau (N6) : route d'état « diverging_far »,
+     *        par exemple les deux diagonales d'une communication double.
+     */
+    DivergingFar,
 };
 
 /** @brief Motifs de refus d'une bascule demandée par le joueur. */
@@ -79,7 +84,7 @@ struct TurnoutState {
 /**
  * @brief Retourne le nom d'état du catalogue correspondant à une position.
  * @param position Position commandée.
- * @return « straight », « diverging » ou « diverging_right », chaînes statiques.
+ * @return « straight », « diverging », « diverging_right » ou « diverging_far », chaînes statiques.
  */
 [[nodiscard]] std::string_view turnoutStateName(TurnoutPosition position) noexcept;
 
@@ -179,6 +184,15 @@ public:
      *         un aiguillage à deux positions.
      */
     [[nodiscard]] double blendRight(core::InstanceId rail) const noexcept;
+
+    /**
+     * @brief Retourne le poids de la quatrième pose (diverging_far_model) d'une pièce en réseau
+     *        dans le mécanisme affiché (N6).
+     * @param rail Instance posée.
+     * @return 1 en position diverging_far, 0 ailleurs, entre les deux en transition ; toujours 0
+     *         pour une pièce sans cette position.
+     */
+    [[nodiscard]] double blendFar(core::InstanceId rail) const noexcept;
 
     /**
      * @brief Bascule un aiguillage à la demande du joueur.

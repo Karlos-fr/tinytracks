@@ -51,12 +51,15 @@ namespace tinytracks::rendering {
  * @param diverging Modèle statique en voie déviée, déjà chargé.
  * @param straightPath Chemin du GLB en voie directe, rechargé comme copie de travail.
  * @param right Troisième pose d'un aiguillage triple, déjà chargée ; nullptr sinon.
+ * @param fourth Quatrième pose d'une pièce en réseau, déjà chargée ; nullptr sinon.
  * @return Vrai si les poses sont compatibles et la copie de travail chargée.
  */
 bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Model &diverging,
-                          const std::string &straightPath, const Model *right) {
+                          const std::string &straightPath, const Model *right,
+                          const Model *fourth) {
     if (straight.meshCount <= 0 || straight.meshCount != diverging.meshCount ||
-        (right != nullptr && right->meshCount != straight.meshCount)) {
+        (right != nullptr && right->meshCount != straight.meshCount) ||
+        (fourth != nullptr && fourth->meshCount != straight.meshCount)) {
         return false;
     }
     Entry entry;
@@ -81,8 +84,21 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
                 return false;
             }
         }
+        std::span<float> farPositions;
+        std::span<float> farNormals;
+        if (fourth != nullptr) {
+            const Mesh &extra = fourth->meshes[index];
+            farPositions = positionsOf(extra);
+            farNormals = normalsOf(extra);
+            if (extra.vertexCount != from.vertexCount ||
+                extra.triangleCount != from.triangleCount || farPositions.empty() ||
+                farNormals.empty()) {
+                return false;
+            }
+        }
         if (!posesDiffer(fromPositions, toPositions) &&
-            (right == nullptr || !posesDiffer(fromPositions, thirdPositions))) {
+            (right == nullptr || !posesDiffer(fromPositions, thirdPositions)) &&
+            (fourth == nullptr || !posesDiffer(fromPositions, farPositions))) {
             continue;
         }
         const auto fromNormals = normalsOf(from);
@@ -96,7 +112,9 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
                                 {fromNormals.begin(), fromNormals.end()},
                                 {toNormals.begin(), toNormals.end()},
                                 {thirdPositions.begin(), thirdPositions.end()},
-                                {thirdNormals.begin(), thirdNormals.end()}});
+                                {thirdNormals.begin(), thirdNormals.end()},
+                                {farPositions.begin(), farPositions.end()},
+                                {farNormals.begin(), farNormals.end()}});
     }
     if (entry.meshes.empty()) {
         return false;
@@ -125,18 +143,20 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
  * @param id Identifiant du type.
  * @param blend Poids de la voie déviée, de 0 (voie directe) à 1 (voie déviée).
  * @param right Poids de la troisième pose d'un aiguillage triple, 0 sinon.
+ * @param fourth Poids de la quatrième pose d'une pièce en réseau, 0 sinon.
  * @return Modèle valable jusqu'au prochain appel, ou nullptr si le type n'est pas animé.
  */
-const Model *TurnoutAnimator::pose(std::string_view id, double blend, double right) {
+const Model *TurnoutAnimator::pose(std::string_view id, double blend, double right, double fourth) {
     const auto found = entries_.find(id);
     if (found == entries_.end() || !found->second.work || !std::isfinite(blend) ||
-        !std::isfinite(right)) {
+        !std::isfinite(right) || !std::isfinite(fourth)) {
         return nullptr;
     }
     Entry &entry = found->second;
     Model &work = entry.work->editableModel();
     if (std::abs(entry.applied - blend) > kBlendEpsilon ||
-        std::abs(entry.appliedRight - right) > kBlendEpsilon) {
+        std::abs(entry.appliedRight - right) > kBlendEpsilon ||
+        std::abs(entry.appliedFar - fourth) > kBlendEpsilon) {
         for (const auto &moving : entry.meshes) {
             Mesh &mesh = work.meshes[moving.index];
             const auto positions = positionsOf(mesh);
@@ -151,6 +171,12 @@ const Model *TurnoutAnimator::pose(std::string_view id, double blend, double rig
                  !addThirdPose(moving.fromNormals, moving.rightNormals, right, true, normals))) {
                 return nullptr;
             }
+            if (!moving.farPositions.empty() &&
+                (!addThirdPose(moving.fromPositions, moving.farPositions, fourth, false,
+                               positions) ||
+                 !addThirdPose(moving.fromNormals, moving.farNormals, fourth, true, normals))) {
+                return nullptr;
+            }
             // Tampons 0 (positions) et 2 (normales) de Raylib : mise à jour immédiate, avant le
             // dessin de cette instance ; l'instance suivante peut réécrire une autre pose.
             const auto bytes = static_cast<int>(positions.size() * sizeof(float));
@@ -159,6 +185,7 @@ const Model *TurnoutAnimator::pose(std::string_view id, double blend, double rig
         }
         entry.applied = blend;
         entry.appliedRight = right;
+        entry.appliedFar = fourth;
     }
     return &work;
 }

@@ -182,6 +182,16 @@ struct CatalogPiece {
      *        JSON diverging_right_model) ; vide pour les aiguillages à deux positions.
      */
     std::string divergingRightModelPath;
+    /**
+     * @brief GLB statique de la quatrième pose d'une pièce en réseau (N6, champ JSON
+     *        diverging_far_model, état diverging_far) ; vide sans cet état.
+     */
+    std::string divergingFarModelPath;
+    /**
+     * @brief Vrai pour une section de dételage (N6.9, champ geometry.uncoupler d'une droite) :
+     *        les attelages arrêtés au-dessus sont défaits.
+     */
+    bool uncoupler{};
     /** @brief Chemin relatif de la vignette PNG (champ JSON thumbnail), sous assets/thumbnails/. */
     std::string thumbnailPath;
     /** @brief Ports nommés dans leur ordre stable. */

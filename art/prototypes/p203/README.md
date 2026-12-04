@@ -73,6 +73,26 @@ Les empreintes des courbes R32, R56 et R72 à R120 sont des bandes de 1 unité d
 - **Sens gauche** : symétrie exacte du sens droit (`mirror` de `animate_turnout.py`).
 - **Reproduction** : `python art/prototypes/p203/turnout_catalog.py --kinds wye,curved,three_way,crossover` puis `python art/prototypes/p203/turnout_kit.py assets/models --catalog assets/rail_catalog.json` ; `animate_turnout.py` ne produit plus que les aiguillages simples (sans `geometry.kind`).
 
+## Pièces de voie complexes N6 (4 décembre 2026)
+
+Les types de pièces viennent de la gamme TrixBrix (traversées-jonctions, communications, faisceau, embranchements, croisements, entraxe réduit, dételeur) ; leur géométrie suit uniquement la grille et les rayons du kit TinyTracks et leur aspect est celui du kit (traverses, patins, lames, boîtier), jamais celui d'un produit.
+
+- **Description** (`network_catalog.py`) : chaque pièce est un `geometry.kind` = `network` dont chaque route est une suite de tronçons du kit (`["line", longueur]`, `["arc", rayon, pas de 11,25°, ±1]`) partant d'un port ; `geometry.paths` donne ces tronçons dans l'ordre des routes et sert de définition unique au validateur (`network_layout` de `tools/validate_rail_catalog.py`), au lecteur C++ (`networkLayout`) et au générateur. Ports, routes, états et levier sont écrits explicitement ; chaque route doit aboutir exactement (1e-8) sur son port. Les états suivent l'ordre du tour du levier `straight`, `diverging`, `diverging_right`, `diverging_far` ; le quatrième état et son modèle `diverging_far_model` sont propres à N6.
+- **Construction** (`network_kit.py`) : générateur générique. Il échantillonne les routes (arcs tous les 3,75°), regroupe les files de rail confondues, détecte les lames (une file qui pénètre dans l'écartement d'une voie voisine ; pointe et talon là où l'écart passe sous 0,10, longueur bornée à 0,8–3,0), coupe les files qui se croisent (0,07 de part et d'autre, semelle de cœur), pose des traverses communes aux voies presque parallèles qui se touchent, puis propres à chaque voie, et place tringles et boîtier. Pour rester léger : patins en simples boîtes, sommets partagés par face pour les traverses, patins et le boîtier (ombrage plat), indices 16 bits ; le GLB animé ne contient que les nœuds mobiles.
+- **Simplifications** : pas de contre-rails ni de cœur mobile ; un seul levier par pièce (les combinaisons de plusieurs leviers réels deviennent des positions successives).
+- **Reproduction** : `python art/prototypes/p203/network_catalog.py --groups <groupes>` puis `python art/prototypes/p203/network_kit.py assets/models --piece <identifiant> ...` ; les GLB existants (N5 et antérieurs) ne sont pas régénérés.
+
+| Ressource | Valeur |
+|---|---|
+| Identifiants (N6.1) | `rail.slip_double_r40_left` / `_right` (traversées-jonctions doubles, TJD) ; `rail.slip_single_r40_left` / `_right` (traversées-jonctions simples, TJS) |
+| Fichiers (N6.1) | `assets/models/slip_<type>_r40_<sens>.glb`, `_diverging.glb`, `_animated.glb` (12 GLB, 1 325 580 octets) |
+| Origine | modèles originaux TinyTracks produits par `network_kit.py` ; aucune géométrie externe |
+| Paramètres (N6.1) | deux droits de 6 unités qui se croisent en leur milieu à 22,5° (2 pas) ; jonction : droit de 3 − 5 tan 11,25° ≈ 2,0054, arc R40 de 22,5°, droit identique ; la TJD a deux jonctions (une par voie), la TJS une seule ; levier à deux positions (voies directes, jonctions) à 0,49 de l'axe d'entrée, du côté opposé à la voie croisée, 0,46 après l'entrée. Le sens (`left`, `right`) est celui de la voie croisée vue depuis l'entrée |
+| Triangles (N6.1) | par pose : 4 568 / 4 540 (TJD), 3 360 (TJS) |
+| Licence | modèles 3D originaux : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; les scripts générateurs relèvent de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
+
+- **Adaptation à la grille (N6.1)** : les traversées-jonctions TrixBrix croisent à un angle propre à leur rayon ; ici l'angle est ramené à 22,5°, l'angle d'une courbe R40 du kit, pour que les quatre ports tombent sur le pas de cap de 11,25° et qu'une courbe R40 prolonge chaque voie.
+
 ## Reproduction
 
 Depuis la racine du dépôt, avec les versions épinglées de `tools/requirements-linux-assets.txt` :

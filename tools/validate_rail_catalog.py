@@ -125,6 +125,140 @@ def segment_length(segment):
     return segment[1] if segment[0] == "line" else segment[1] * segment[2] * math.pi / 16
 
 
+NETWORK_STATES = ("straight", "diverging", "diverging_right", "diverging_far")
+"""États de levier d'une pièce en réseau (N6), dans l'ordre du tour du levier."""
+POSE_MODELS = {"straight": "model", "diverging": "diverging_model",
+               "diverging_right": "diverging_right_model", "diverging_far": "diverging_far_model"}
+"""Champ du catalogue qui porte le modèle de chaque pose du levier."""
+MAX_NETWORK_PORTS = 12
+"""Nombre maximal de ports d'une pièce en réseau (N6)."""
+MAX_NETWORK_ROUTES = 16
+"""Nombre maximal de routes d'une pièce en réseau (N6)."""
+MAX_NETWORK_SEGMENTS = 16
+"""Nombre maximal de tronçons d'une route de pièce en réseau (N6)."""
+
+
+def network_segments(raw, context):
+    """Lit les tronçons d'une route en réseau : ["line", longueur] ou ["arc", rayon, pas, sens].
+
+    @param raw Liste JSON des tronçons, de 1 à MAX_NETWORK_SEGMENTS.
+    @param context Identifiant de la pièce, pour les diagnostics.
+    @return Tronçons au format de walk : ("line", l) ou ("arc", r, pas, sens).
+    """
+    require(type(raw) is list and 1 <= len(raw) <= MAX_NETWORK_SEGMENTS,
+            f"{context} : tronçons de route invalides")
+    segments = []
+    for item in raw:
+        require(type(item) is list and item, f"{context} : tronçon invalide")
+        number = lambda v: type(v) in (int, float) and math.isfinite(v) and 0 < v <= 64
+        if item[0] == "line":
+            require(len(item) == 2 and number(item[1]), f"{context} : droite invalide")
+            segments.append(("line", item[1]))
+        else:
+            require(item[0] == "arc" and len(item) == 4 and number(item[1]) and
+                    type(item[2]) is int and 1 <= item[2] <= 8 and item[3] in (1, -1) and
+                    type(item[3]) is int, f"{context} : arc invalide")
+            segments.append(("arc", item[1], item[2], item[3]))
+    return segments
+
+
+def network_layout(piece):
+    """Décrit une pièce en réseau (N6, geometry.kind = « network ») : ses routes sont des suites
+    de tronçons explicites (geometry.paths, une par route, dans l'ordre des routes) qui partent
+    du port from et doivent aboutir exactement sur le port to, au cap près.
+
+    Source unique partagée par le validateur, l'outil qui écrit le catalogue et le générateur des
+    modèles (art/prototypes/p203/network_kit.py) ; le lecteur C++ (rail_catalog.cpp) suit les
+    mêmes règles.
+    @param piece Définition de catalogue d'un aiguillage ou d'un croisement en réseau.
+    @return Dictionnaire : kind, ports [(id, x, z, cap)], routes [(id, from, to, état,
+    tronçons)] et lever (centre local du boîtier de manœuvre, ou None).
+    """
+    name = piece.get("id", "")
+    g = piece.get("geometry")
+    require(type(g) is dict and g.get("kind") == "network" and
+            set(g) <= {"kind", "paths", "lever"}, f"{name} : géométrie en réseau invalide")
+    ports = piece.get("ports")
+    require(type(ports) is list and 2 <= len(ports) <= MAX_NETWORK_PORTS,
+            f"{name} : nombre de ports")
+    table = {}
+    for port in ports:
+        require(type(port) is dict and set(port) == {"id", "point", "heading"} and
+                type(port["id"]) is str and port["id"] and port["id"] not in table and
+                type(port["heading"]) is int and 0 <= port["heading"] < 32,
+                f"{name} : port invalide")
+        point(port["point"], name)
+        table[port["id"]] = port
+    require(ports[0]["id"] == "entry" and ports[0]["point"] == [0, 0] and
+            ports[0]["heading"] == 16, f"{name} : entrée non canonique")
+    routes = piece.get("routes")
+    paths = g.get("paths")
+    require(type(routes) is list and type(paths) is list and len(routes) == len(paths) and
+            1 <= len(routes) <= MAX_NETWORK_ROUTES, f"{name} : routes absentes")
+    used = set()
+    result = []
+    for route, raw in zip(routes, paths):
+        require(type(route) is dict and set(route) == {"id", "from", "to", "state"} and
+                type(route["id"]) is str and route["id"] and
+                all(route["id"] != known[0] for known in result) and
+                route["from"] in table and route["to"] in table and route["from"] != route["to"],
+                f"{name} : route invalide")
+        segments = network_segments(raw, name)
+        start, end = table[route["from"]], table[route["to"]]
+        x, z, angle = walk(segments, start["point"][0], start["point"][1],
+                           ((start["heading"] + 16) % 32) * math.pi / 16)
+        steps = angle * 16 / math.pi
+        require(math.dist((x, z), end["point"]) < 1e-8 and abs(steps - round(steps)) < 1e-9 and
+                round(steps) % 32 == end["heading"],
+                f"{name} : la route {route['id']} n'aboutit pas sur son port")
+        used |= {route["from"], route["to"]}
+        result.append((route["id"], route["from"], route["to"], route["state"], segments))
+    require(used == set(table), f"{name} : port sans route")
+    lever = g.get("lever")
+    if lever is not None:
+        lever = tuple(point(lever, name))
+    return {"kind": "network", "ports": [(p["id"], p["point"][0], p["point"][1], p["heading"])
+                                         for p in ports],
+            "routes": result, "lever": lever}
+
+
+def validate_network_turnout(piece, name):
+    """Contrôle un aiguillage en réseau (N6) : routes qui aboutissent sur leurs ports, états du
+    levier dans l'ordre de NETWORK_STATES (voie directe et voie déviée au moins), un modèle par
+    état exactement, levier posé et nœuds mobiles."""
+    layout = network_layout(piece)
+    used = {route[3] for route in layout["routes"]}
+    require(used <= set(NETWORK_STATES) and {"straight", "diverging"} <= used,
+            f"{name} : états de routes invalides")
+    states = [state for state in NETWORK_STATES if state in used]
+    require(piece.get("states") == states, f"{name} : états invalides")
+    require(piece.get("initial_state") == "straight", f"{name} : état initial")
+    require(layout["lever"] is not None, f"{name} : levier absent")
+    models = [piece["animated_model"]]
+    for state, field in POSE_MODELS.items():
+        path = piece.get(field)
+        require((path is not None) == (state in states), f"{name} : modèle de pose {field}")
+        if path is not None:
+            require(type(path) is str and PATH.fullmatch(path) and path.endswith(".glb"),
+                    f"{name} : chemin {field} invalide")
+            models.append(path)
+    require(len(set(models)) == len(models), f"{name} : modèles de poses confondus")
+    nodes = piece.get("mobile_nodes")
+    require(type(nodes) is list and set(nodes) == MOBILE and len(nodes) == 4,
+            f"{name} : nœuds mobiles invalides")
+
+
+def validate_network_crossing(piece, name):
+    """Contrôle un croisement en réseau (N6) : routes permanentes (état always) qui aboutissent
+    sur leurs ports, au moins deux voies, ni état, ni levier, ni nœud mobile."""
+    layout = network_layout(piece)
+    require(len(layout["routes"]) >= 2 and all(route[3] == "always" for route in layout["routes"]),
+            f"{name} : routes du croisement")
+    require(layout["lever"] is None and piece.get("states", []) == [] and
+            "initial_state" not in piece and piece.get("mobile_nodes") == [],
+            f"{name} : un croisement n'a ni levier ni état")
+
+
 def turnout_layout(g):
     """Décrit un aiguillage à partir de sa géométrie : source unique des ports et des routes.
 
@@ -294,7 +428,7 @@ def validate(data):
                     f"{name} : modèles de poses confondus")
         else:
             require("animated_model" not in piece and "diverging_model" not in piece and
-                    "diverging_right_model" not in piece,
+                    "diverging_right_model" not in piece and "diverging_far_model" not in piece,
                     f"{name} : modèles mobiles inattendus")
         outline = piece.get("footprint")
         require(type(outline) is list and 3 <= len(outline) <= 64, f"{name} : empreinte invalide")
@@ -321,6 +455,10 @@ def validate(data):
         if family == "turnout":
             validate_turnout(piece, name, defaults)
             continue
+        if family == "crossing" and type(piece.get("geometry")) is dict and \
+                piece["geometry"].get("kind") == "network":
+            validate_network_crossing(piece, name)
+            continue
         port_count = {"crossing": 4}.get(family, 2)
         require(type(ports) is list and len(ports) == port_count, f"{name} : nombre de ports")
         ids = {}
@@ -344,6 +482,11 @@ def validate(data):
         if family == "straight":
             require(type(g.get("length")) in (float, int) and 0 < g["length"] <= 128,
                     f"{name} : longueur invalide")
+            # Section de dételage (N6.9) : un droit à plat, marqué au sol.
+            require(type(g.get("uncoupler", False)) is bool and
+                    (not g.get("uncoupler") or all(plates(p, "altitude_plates", name) == 0
+                                                   for p in ids.values())),
+                    f"{name} : section de dételage invalide")
             expected = (0, -g["length"], 0)
             require(set(ids) == {"entry", "exit"}, f"{name} : ports droits")
         elif family == "crossing":
@@ -436,6 +579,10 @@ def validate_turnout(piece, name, defaults):
     simple ; troisième modèle de pose réservé à l'aiguillage triple."""
     g = piece.get("geometry")
     require(type(g) is dict, f"{name} : géométrie absente")
+    if g.get("kind") == "network":
+        validate_network_turnout(piece, name)
+        return
+    require("diverging_far_model" not in piece, f"{name} : modèle de la quatrième pose")
     try:
         layout = turnout_layout(g)
     except (TypeError, KeyError) as error:

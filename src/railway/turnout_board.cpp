@@ -34,7 +34,7 @@ tinytracks::railway::TurnoutPosition nextPosition(const tinytracks::railway::Cat
 /**
  * @brief Poids d'une pose statique pour une position au repos.
  * @param position Position au repos.
- * @param target Pose dont on veut le poids (Diverging ou DivergingRight).
+ * @param target Pose dont on veut le poids (Diverging, DivergingRight ou DivergingFar).
  * @return 1 si la position montre cette pose, 0 sinon.
  */
 double poseWeight(tinytracks::railway::TurnoutPosition position,
@@ -50,7 +50,7 @@ namespace tinytracks::railway {
 /**
  * @brief Retourne le nom d'état du catalogue correspondant à une position.
  * @param position Position commandée.
- * @return « straight », « diverging » ou « diverging_right », chaînes statiques.
+ * @return « straight », « diverging », « diverging_right » ou « diverging_far », chaînes statiques.
  */
 std::string_view turnoutStateName(TurnoutPosition position) noexcept {
     switch (position) {
@@ -60,6 +60,8 @@ std::string_view turnoutStateName(TurnoutPosition position) noexcept {
         return "diverging";
     case TurnoutPosition::DivergingRight:
         return "diverging_right";
+    case TurnoutPosition::DivergingFar:
+        return "diverging_far";
     }
     return "straight";
 }
@@ -78,6 +80,9 @@ std::optional<TurnoutPosition> parseTurnoutState(std::string_view name) noexcept
     }
     if (name == "diverging_right") {
         return TurnoutPosition::DivergingRight;
+    }
+    if (name == "diverging_far") {
+        return TurnoutPosition::DivergingFar;
     }
     return std::nullopt;
 }
@@ -236,6 +241,21 @@ double TurnoutBoard::blendRight(core::InstanceId rail) const noexcept {
     const double travel = turnoutTravel(state->progress);
     const double from = poseWeight(state->from, TurnoutPosition::DivergingRight);
     return from + (poseWeight(state->position, TurnoutPosition::DivergingRight) - from) * travel;
+}
+
+/**
+ * @brief Retourne le poids de la quatrième pose (position diverging_far d'une pièce en réseau).
+ * @param rail Instance posée.
+ * @return 1 en position diverging_far, 0 ailleurs, entre les deux en transition.
+ */
+double TurnoutBoard::blendFar(core::InstanceId rail) const noexcept {
+    const auto *state = find(rail);
+    if (state == nullptr) {
+        return 0.0;
+    }
+    const double travel = turnoutTravel(state->progress);
+    const double from = poseWeight(state->from, TurnoutPosition::DivergingFar);
+    return from + (poseWeight(state->position, TurnoutPosition::DivergingFar) - from) * travel;
 }
 
 /**

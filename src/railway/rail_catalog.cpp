@@ -577,6 +577,136 @@ TurnoutLayout turnoutLayout(const nlohmann::json &geometry, std::uint32_t gauge)
     return layout;
 }
 
+/** @brief États de levier d'une pièce en réseau (N6), dans l'ordre du tour du levier. */
+constexpr std::array<std::string_view, 4> kNetworkStates{"straight", "diverging", "diverging_right",
+                                                         "diverging_far"};
+/** @brief Nombre maximal de ports d'une pièce en réseau. */
+constexpr std::size_t kMaxNetworkPorts{12};
+/** @brief Nombre maximal de routes d'une pièce en réseau. */
+constexpr std::size_t kMaxNetworkRoutes{16};
+/** @brief Nombre maximal de tronçons d'une route de pièce en réseau. */
+constexpr std::size_t kMaxNetworkSegments{16};
+
+/**
+ * @brief Indique si une géométrie de catalogue décrit une pièce en réseau (N6) : routes données
+ *        par leurs tronçons (geometry.paths), comme network_layout de
+ *        tools/validate_rail_catalog.py.
+ * @param geometry Objet JSON « geometry » d'une pièce.
+ * @return Vrai si geometry.kind vaut « network ».
+ */
+bool isNetworkGeometry(const nlohmann::json &geometry) {
+    return geometry.is_object() && geometry.value("kind", std::string{}) == "network";
+}
+
+/**
+ * @brief Décrit un aiguillage ou un croisement en réseau (N6) : ports lus tels quels, routes
+ *        dont les tronçons viennent de geometry.paths (une suite par route, dans l'ordre),
+ *        états du levier dans l'ordre de kNetworkStates et levier de geometry.lever. L'arrivée de
+ *        chaque route sur son port est contrôlée ensuite par completeRoutes.
+ * @param source Objet JSON de la pièce.
+ * @param gauge Écartement commun du catalogue, recopié dans les ports.
+ * @param turnout Vrai pour un aiguillage (états et levier), faux pour un croisement (always).
+ * @return Ports, routes avec leurs tronçons, états et levier attendus.
+ * @throws std::invalid_argument Si un champ manque, sort de son domaine ou si un port n'est
+ *         touché par aucune route.
+ */
+TurnoutLayout networkLayout(const nlohmann::json &source, std::uint32_t gauge, bool turnout) {
+    const auto fail = [](const char *reason) { throw std::invalid_argument(reason); };
+    const auto &geometry = source.at("geometry");
+    for (const auto &[key, value] : geometry.items()) {
+        if (key != "kind" && key != "paths" && (key != "lever" || !turnout)) {
+            fail("Unexpected network geometry field");
+        }
+    }
+    const auto &rawPorts = source.at("ports");
+    const auto &rawRoutes = source.at("routes");
+    const auto &paths = geometry.at("paths");
+    if (!rawPorts.is_array() || rawPorts.size() < 2 || rawPorts.size() > kMaxNetworkPorts ||
+        !rawRoutes.is_array() || !paths.is_array() || rawRoutes.size() != paths.size() ||
+        rawRoutes.empty() || rawRoutes.size() > kMaxNetworkRoutes) {
+        fail("Invalid network ports or routes");
+    }
+    TurnoutLayout layout;
+    for (const auto &raw : rawPorts) {
+        if (raw.contains("altitude_plates")) {
+            fail("Sloped network piece");
+        }
+        const auto &coords = raw.at("point");
+        const RailPoint point{coords.at(0).get<double>(), coords.at(1).get<double>()};
+        layout.ports.push_back({raw.at("id").get<std::string>(),
+                                {point, 0, raw.at("heading").get<unsigned>(), gauge}});
+    }
+    std::vector<std::string> used;
+    std::vector<std::string> touched;
+    for (std::size_t index = 0; index < rawRoutes.size(); ++index) {
+        const auto &raw = rawRoutes.at(index);
+        CatalogRoute route{raw.at("id").get<std::string>(), raw.at("from").get<std::string>(),
+                           raw.at("to").get<std::string>(), raw.at("state").get<std::string>()};
+        const auto &segments = paths.at(index);
+        if (!segments.is_array() || segments.empty() || segments.size() > kMaxNetworkSegments) {
+            fail("Invalid network path");
+        }
+        for (const auto &segment : segments) {
+            const auto kind = segment.at(0).get<std::string>();
+            const double size = segment.at(1).get<double>();
+            if (!std::isfinite(size) || size <= 0.0 || size > 64.0) {
+                fail("Invalid network segment");
+            }
+            if (kind == "line" && segment.size() == 2) {
+                route.segments.push_back({RouteSegmentKind::Line, size, 0.0, 0});
+                continue;
+            }
+            const auto steps = segment.at(2).get<int>();
+            const auto turn = segment.at(3).get<int>();
+            if (kind != "arc" || segment.size() != 4 || steps < 1 || steps > 8 ||
+                (turn != 1 && turn != -1)) {
+                fail("Invalid network segment");
+            }
+            route.segments.push_back(
+                {RouteSegmentKind::Arc, size * steps * std::numbers::pi / 16.0, size, turn});
+        }
+        if (std::ranges::find(used, route.state) == used.end()) {
+            used.push_back(route.state);
+        }
+        touched.push_back(route.from);
+        touched.push_back(route.to);
+        layout.routes.push_back(std::move(route));
+    }
+    for (const auto &port : layout.ports) {
+        if (std::ranges::find(touched, port.id) == touched.end()) {
+            fail("Network port without route");
+        }
+    }
+    if (!turnout) {
+        if (used != std::vector<std::string>{"always"} || layout.routes.size() < 2) {
+            fail("Invalid network crossing routes");
+        }
+        return layout;
+    }
+    for (const auto &state : used) {
+        if (std::ranges::find(kNetworkStates, state) == kNetworkStates.end()) {
+            fail("Invalid network state");
+        }
+    }
+    for (const auto state : kNetworkStates) {
+        if (std::ranges::find(used, state) != used.end()) {
+            layout.states.emplace_back(state);
+        }
+    }
+    if (layout.states.size() < 2 || layout.states[0] != "straight" ||
+        layout.states[1] != "diverging") {
+        fail("Invalid network states");
+    }
+    const auto &lever = geometry.at("lever");
+    layout.lever = {lever.at(0).get<double>(), lever.at(1).get<double>()};
+    if (lever.size() != 2 || !bounded(layout.lever, kLocalLimit)) {
+        fail("Invalid network lever");
+    }
+    layout.threePoses =
+        std::ranges::find(layout.states, std::string{"diverging_right"}) != layout.states.end();
+    return layout;
+}
+
 /**
  * @brief Remplit les tronçons de chaque route depuis « geometry » et vérifie leur arrivée.
  * @param piece Pièce dont les ports et routes ont déjà été lus et validés.
@@ -612,6 +742,11 @@ void completeRoutes(CatalogPiece &piece, const nlohmann::json &geometry) {
             // Tronçons déjà posés par turnoutLayout, comparés ci-dessous à leurs ports.
             if (route.segments.empty()) {
                 fail("Turnout route without segments");
+            }
+        } else if (isNetworkGeometry(geometry)) {
+            // Croisement en réseau (N6) : tronçons posés par networkLayout.
+            if (route.segments.empty()) {
+                fail("Network route without segments");
             }
         } else if (piece.family == "straight" || piece.family == "crossing" ||
                    piece.family == "level_crossing") {
@@ -766,27 +901,47 @@ RailCatalog parseRailCatalog(std::string_view text) {
         piece.modelPath = source.at("model").get<std::string>();
         piece.thumbnailPath = source.at("thumbnail").get<std::string>();
         std::optional<TurnoutLayout> layout;
+        // Pièce en réseau (N6) : aiguillage ou croisement dont chaque route est décrite.
+        const bool network = (piece.family == "turnout" || piece.family == "crossing") &&
+                             isNetworkGeometry(source.at("geometry"));
         if (piece.family == "turnout") {
             piece.animatedModelPath = source.at("animated_model").get<std::string>();
             piece.divergingModelPath = source.at("diverging_model").get<std::string>();
-            layout = turnoutLayout(source.at("geometry"), gauge);
-            // Troisième pose (aiguillage triple seulement) : modèle de la position droite.
-            if (layout->threePoses != source.contains("diverging_right_model")) {
+            layout = network ? networkLayout(source, gauge, true)
+                             : turnoutLayout(source.at("geometry"), gauge);
+            const bool farPose = std::ranges::find(layout->states, std::string{"diverging_far"}) !=
+                                 layout->states.end();
+            // Poses supplémentaires : un modèle par état diverging_right ou diverging_far présent.
+            if (layout->threePoses != source.contains("diverging_right_model") ||
+                farPose != source.contains("diverging_far_model")) {
                 fail("Invalid turnout pose models");
             }
             if (layout->threePoses) {
                 piece.divergingRightModelPath =
                     source.at("diverging_right_model").get<std::string>();
-                if (!validCatalogPath(piece.divergingRightModelPath, CatalogAssetKind::Model) ||
-                    piece.divergingRightModelPath == piece.modelPath ||
-                    piece.divergingRightModelPath == piece.animatedModelPath ||
-                    piece.divergingRightModelPath == piece.divergingModelPath) {
+            }
+            if (farPose) {
+                piece.divergingFarModelPath = source.at("diverging_far_model").get<std::string>();
+            }
+            for (const auto *extra :
+                 {&piece.divergingRightModelPath, &piece.divergingFarModelPath}) {
+                if (!extra->empty() &&
+                    (!validCatalogPath(*extra, CatalogAssetKind::Model) ||
+                     *extra == piece.modelPath || *extra == piece.animatedModelPath ||
+                     *extra == piece.divergingModelPath)) {
                     fail("Invalid turnout pose models");
                 }
             }
+            if (farPose && piece.divergingFarModelPath == piece.divergingRightModelPath) {
+                fail("Invalid turnout pose models");
+            }
         } else if (source.contains("animated_model") || source.contains("diverging_model") ||
-                   source.contains("diverging_right_model")) {
+                   source.contains("diverging_right_model") ||
+                   source.contains("diverging_far_model")) {
             fail("Unexpected animation assets for fixed rail");
+        }
+        if (network && piece.family == "crossing") {
+            layout = networkLayout(source, gauge, false);
         }
         const bool turnout = piece.family == "turnout";
         const bool crossing = piece.family == "crossing";
@@ -910,7 +1065,7 @@ RailCatalog parseRailCatalog(std::string_view text) {
             fail("Lights are reserved to decors");
         }
         const auto &rawPorts = source.at("ports");
-        const std::size_t portCount = turnout ? layout->ports.size() : (crossing ? 4U : 2U);
+        const std::size_t portCount = layout ? layout->ports.size() : (crossing ? 4U : 2U);
         if (!rawPorts.is_array() || rawPorts.size() != portCount) {
             fail("Invalid port count");
         }
@@ -934,8 +1089,8 @@ RailCatalog parseRailCatalog(std::string_view text) {
             }
             piece.ports.push_back({id, {point, *altitude, heading, gauge}});
         }
-        if (turnout) {
-            // Les ports d'un aiguillage sont exactement ceux que décrit sa géométrie.
+        if (layout) {
+            // Les ports d'un aiguillage ou d'un réseau sont exactement ceux de sa géométrie.
             for (std::size_t index = 0; index < piece.ports.size(); ++index) {
                 const auto &expected = layout->ports[index];
                 const auto &actual = piece.ports[index];
@@ -976,7 +1131,7 @@ RailCatalog parseRailCatalog(std::string_view text) {
             fail("Unexpected states for fixed rail");
         }
         const auto &rawRoutes = source.at("routes");
-        const std::size_t routeCount = turnout ? layout->routes.size() : (crossing ? 2U : 1U);
+        const std::size_t routeCount = layout ? layout->routes.size() : (crossing ? 2U : 1U);
         if (!rawRoutes.is_array() || rawRoutes.size() != routeCount) {
             fail("Invalid route count");
         }
@@ -994,7 +1149,7 @@ RailCatalog parseRailCatalog(std::string_view text) {
                 (!turnout && route.state != "always")) {
                 fail("Invalid route");
             }
-            if (turnout) {
+            if (layout) {
                 // Route décrite par la géométrie : même départ et même état, dans le même ordre ;
                 // une arrivée erronée est refusée par completeRoutes (fin de route hors du port).
                 const auto &expected = layout->routes[piece.routes.size()];
@@ -1017,7 +1172,9 @@ RailCatalog parseRailCatalog(std::string_view text) {
         // Les ports doivent suivre la trajectoire analytique du catalogue.
         const auto &geometry = source.at("geometry");
         if (crossing) {
-            validateCrossing(piece, geometry);
+            if (!network) {
+                validateCrossing(piece, geometry);
+            }
             completeRoutes(piece, geometry);
             catalog.pieces.push_back(std::move(piece));
             continue;
@@ -1037,6 +1194,10 @@ RailCatalog parseRailCatalog(std::string_view text) {
             if (!std::isfinite(length) || length <= 0 || length > kLocalLimit ||
                 piece.ports.back().id != "exit") {
                 fail("Invalid straight geometry");
+            }
+            // Section de dételage (N6.9) : simple drapeau booléen, absent par défaut.
+            if (geometry.contains("uncoupler")) {
+                piece.uncoupler = geometry.at("uncoupler").get<bool>();
             }
             expectedZ = -length;
         } else {

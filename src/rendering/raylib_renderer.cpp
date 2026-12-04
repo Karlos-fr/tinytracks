@@ -232,10 +232,26 @@ bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesyste
             return false;
         }
     }
+    // Quatrième pose d'une pièce en réseau (N6, position diverging_far), chargée de même.
+    const Model *fourth = nullptr;
+    if (!piece.divergingFarModelPath.empty()) {
+        const auto farPath = root / piece.divergingFarModelPath;
+        const std::string farKey = id + std::string(kDivergingFarModelSuffix);
+        if (!std::filesystem::is_regular_file(farPath, fileError) ||
+            !models_.acquire(farKey, farPath.string())) {
+            return false;
+        }
+        railModelIds_.push_back(farKey);
+        fourth = drawing::findModel(models_, farKey);
+        if (fourth == nullptr) {
+            return false;
+        }
+    }
     const Model *straight = drawing::findModel(models_, id);
     const Model *diverging = drawing::findModel(models_, key);
     if (straight == nullptr || diverging == nullptr ||
-        !turnouts_.add(id, *straight, *diverging, (root / piece.modelPath).string(), right)) {
+        !turnouts_.add(id, *straight, *diverging, (root / piece.modelPath).string(), right,
+                       fourth)) {
         TraceLog(LOG_WARNING, "TinyTracks: animation de l'aiguillage %s indisponible", id.c_str());
     }
     return true;

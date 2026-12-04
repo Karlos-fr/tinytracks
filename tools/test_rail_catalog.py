@@ -10,6 +10,9 @@ from pathlib import Path
 
 from validate_rail_catalog import validate
 
+PIECES = 67
+"""Nombre de définitions du catalogue livré (N6 compris)."""
+
 
 def ramp(data, rise):
     """Transforme le droit en rampe montant de rise plaques, port et route cohérents."""
@@ -31,7 +34,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 63
+    assert validate(data) == PIECES
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -153,10 +156,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 63
+    assert validate(sample) == PIECES
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 63
+    assert validate(descending) == PIECES
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -242,6 +245,18 @@ def main():
         lambda d: road(d, "rail.turnout_curved_r88_r72_right")["geometry"].update(angle_steps=4),
         lambda d: road(d, "rail.crossover_r40_right")["geometry"].update(spacing=2.5),
         lambda d: road(d, "rail.crossover_r40_left")["ports"][2]["point"].__setitem__(0, 2.0),
+        # Pièces en réseau (N6) : tronçon qui manque son port, état inconnu ou hors ordre,
+        # levier absent, pose manquante ou en trop, port sans route, champ inconnu.
+        lambda d: road(d, "rail.slip_double_r40_left")["geometry"]["paths"][2][0].__setitem__(1, 2.0),
+        lambda d: road(d, "rail.slip_double_r40_left")["routes"][2].update(state="left"),
+        lambda d: road(d, "rail.slip_double_r40_left").update(states=["diverging", "straight"]),
+        lambda d: road(d, "rail.slip_single_r40_right")["geometry"].pop("lever"),
+        lambda d: road(d, "rail.slip_single_r40_right").pop("diverging_model"),
+        lambda d: road(d, "rail.slip_single_r40_right").update(diverging_far_model="assets/models/x.glb"),
+        lambda d: road(d, "rail.slip_single_r40_right")["ports"].append(
+            {"id": "spare", "point": [4.0, -1.0], "heading": 8}),
+        lambda d: road(d, "rail.slip_single_r40_right")["geometry"].update(radius=5.0),
+        lambda d: road(d, "rail.slip_single_r40_left")["geometry"]["paths"][0].append(["arc", 5.0, 9, 1]),
     ]
     for index, mutate in enumerate(turnout_cases):
         sample = copy.deepcopy(data)
@@ -252,7 +267,7 @@ def main():
             continue
         raise AssertionError(f"Mutation d'aiguillage {index} acceptée à tort")
     cases.extend(turnout_cases)
-    print(f"Catalogue : 63 définitions valides dont les aiguillages simples R32 à R120 et leurs variantes (symétriques, courbes, triple, communications), la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
+    print(f"Catalogue : {PIECES} définitions valides dont les aiguillages simples R32 à R120 et leurs variantes (symétriques, courbes, triple, communications), les pièces complexes N6, la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 

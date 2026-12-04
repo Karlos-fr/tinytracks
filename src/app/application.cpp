@@ -86,7 +86,9 @@ tinytracks::simulation::LocomotiveKind preferredLocomotive() {
  * concentriques de la R40 à la R120 et le cercle de R32 (P6.J), roads la boucle routière à
  * rond-point, feux et stop autour d'un ovale R40 (P8.A2), crossings l'ancienne boucle de
  * présentation à trois croisements, n5 la recette de tous les aiguillages (N5) et n5_simple,
- * n5_wye, n5_curved, n5_three_way ou n5_crossover celle d'une seule variante ; toute autre valeur, ou son absence, charge la petite ville
+ * n5_wye, n5_curved, n5_three_way ou n5_crossover celle d'une seule variante, n6 la recette des
+ * pièces de voie complexes (N6) et n6_slips celle des traversées-jonctions ; toute autre valeur,
+ * ou son absence, charge la petite ville
  * complète (voie fermée avec pont et passage à niveau, routes sans impasse), circuit par défaut.
  * @param none Aucun paramètre.
  * @return Circuit à charger au démarrage.
@@ -121,13 +123,15 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
         return tinytracks::railway::DemoLayout::Crossings;
     }
     using tinytracks::railway::DemoLayout;
-    constexpr std::array<std::pair<std::string_view, DemoLayout>, 6> kTurnoutLayouts{
+    constexpr std::array<std::pair<std::string_view, DemoLayout>, 8> kTurnoutLayouts{
         {{"n5", DemoLayout::TurnoutFamily},
          {"n5_simple", DemoLayout::TurnoutsSimple},
          {"n5_wye", DemoLayout::TurnoutsWye},
          {"n5_curved", DemoLayout::TurnoutsCurved},
          {"n5_three_way", DemoLayout::TurnoutsThreeWay},
-         {"n5_crossover", DemoLayout::TurnoutsCrossover}}};
+         {"n5_crossover", DemoLayout::TurnoutsCrossover},
+         {"n6", DemoLayout::Network},
+         {"n6_slips", DemoLayout::NetworkSlips}}};
     for (const auto &[name, layout] : kTurnoutLayouts) {
         if (value != nullptr && std::string_view(value) == name) {
             return layout;

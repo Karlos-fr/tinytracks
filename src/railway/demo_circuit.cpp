@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1024,12 +1025,13 @@ std::expected<PlacedRailList, DemoCircuitError> makeTownDemoCircuit(const RailCa
  *        catalogue retenu par le filtre, entouré de ses bras de droits, les étoiles rangées par
  *        rangées sur le plateau.
  * @param catalog Catalogue validé contenant rail.straight et les aiguillages.
- * @param prefix Début des identifiants retenus (par exemple « rail.turnout_r »), vide pour
- *        tous les aiguillages.
+ * @param prefixes Débuts des identifiants retenus parmi les aiguillages et les croisements ;
+ *        un préfixe vide retient toutes ces pièces.
  * @return Liste des rails raccordés, ou motif d'échec.
  */
 std::expected<PlacedRailList, DemoCircuitError>
-makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog, std::string_view prefix) {
+makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog,
+                             std::span<const std::string_view> prefixes) {
     const auto *straight = findCatalogPiece(catalog, "rail.straight");
     if (straight == nullptr) {
         return std::unexpected(DemoCircuitError::MissingPiece);
@@ -1055,16 +1057,23 @@ makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog, std::string_view prefix
     };
     std::vector<Star> stars;
     for (const auto &turnout : catalog.pieces) {
-        if (turnout.family != "turnout" || !turnout.id.starts_with(prefix)) {
+        const bool retained = std::ranges::any_of(prefixes, [&turnout](std::string_view prefix) {
+            return turnout.id.starts_with(prefix);
+        });
+        if ((turnout.family != "turnout" && turnout.family != "crossing") || !retained) {
             continue;
         }
         Star star;
         for (const auto &port : turnout.ports) {
             auto open = positionPort(port.geometry, *origin);
-            // Aux ports de départ des routes (cap 16), le droit rejoint l'aiguillage par sa sortie :
-            // son sens Forward mène à l'aiguillage. Le bras de l'entrée est posé en premier, du
-            // plus éloigné au plus proche, pour que la locomotive y soit posée face à l'aiguillage.
-            const std::size_t local = port.geometry.heading == 16 ? 1 : 0;
+            // Aux ports de départ des routes, le droit rejoint l'aiguillage par sa sortie : son
+            // sens Forward mène à l'aiguillage. Le bras de l'entrée est posé en premier, du plus
+            // éloigné au plus proche, pour que la locomotive y soit posée face à l'aiguillage.
+            const bool source =
+                std::ranges::any_of(turnout.routes, [&port](const CatalogRoute &route) {
+                    return route.from == port.id;
+                });
+            const std::size_t local = source ? 1 : 0;
             std::vector<RailPose> arm;
             for (std::size_t count = 0; count < kTurnoutFamilyArm && open; ++count) {
                 const auto at = snapRailPose(straight->ports[local].geometry, *open);

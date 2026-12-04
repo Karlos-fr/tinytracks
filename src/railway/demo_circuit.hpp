@@ -9,9 +9,11 @@
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <span>
 #include <string_view>
 
 /** @brief Pièces de voie et de route : catalogue, poses, raccords, graphe et édition du circuit. */
@@ -73,25 +75,56 @@ enum class DemoLayout : std::uint8_t {
     TurnoutsThreeWay,
     /** @brief Recette des communications (N5.5). */
     TurnoutsCrossover,
+    /** @brief Recette de toutes les pièces de voie complexes (N6). */
+    Network,
+    /** @brief Recette des traversées-jonctions simples et doubles (N6.1). */
+    NetworkSlips,
 };
 
+/** @brief Préfixes des aiguillages de la recette complète N5 (sans les pièces N6). */
+inline constexpr std::array<std::string_view, 2> kTurnoutFamilyPrefixes{"rail.turnout_",
+                                                                        "rail.crossover_r40"};
+/** @brief Préfixe des aiguillages simples (N5.1). */
+inline constexpr std::array<std::string_view, 1> kTurnoutsSimplePrefixes{"rail.turnout_r"};
+/** @brief Préfixe des aiguillages symétriques (N5.2). */
+inline constexpr std::array<std::string_view, 1> kTurnoutsWyePrefixes{"rail.turnout_wye"};
+/** @brief Préfixe des aiguillages courbes (N5.3). */
+inline constexpr std::array<std::string_view, 1> kTurnoutsCurvedPrefixes{"rail.turnout_curved"};
+/** @brief Préfixe de l'aiguillage triple (N5.4). */
+inline constexpr std::array<std::string_view, 1> kTurnoutsThreeWayPrefixes{
+    "rail.turnout_three_way"};
+/** @brief Préfixe des communications simples (N5.5). */
+inline constexpr std::array<std::string_view, 1> kTurnoutsCrossoverPrefixes{"rail.crossover_r40"};
+/** @brief Préfixe des traversées-jonctions (N6.1). */
+inline constexpr std::array<std::string_view, 1> kNetworkSlipsPrefixes{"rail.slip_"};
+/** @brief Préfixes de toutes les pièces complexes N6, aiguillages et croisements. */
+inline constexpr std::array<std::string_view, 1> kNetworkPrefixes{"rail.slip_"};
+
 /**
- * @brief Donne le début des identifiants des aiguillages d'un circuit de recette N5.
+ * @brief Donne les débuts d'identifiants des pièces d'un circuit de recette N5 ou N6.
  * @param layout Circuit de recette de la famille des aiguillages.
- * @return Préfixe d'identifiant, vide pour tous les aiguillages (et pour un autre circuit).
+ * @return Préfixes retenus (une pièce est retenue si son identifiant commence par l'un d'eux) ;
+ *         vide pour un autre circuit.
  */
-[[nodiscard]] constexpr std::string_view turnoutFamilyPrefix(DemoLayout layout) noexcept {
+[[nodiscard]] constexpr std::span<const std::string_view>
+turnoutFamilyPrefixes(DemoLayout layout) noexcept {
     switch (layout) {
+    case DemoLayout::TurnoutFamily:
+        return kTurnoutFamilyPrefixes;
     case DemoLayout::TurnoutsSimple:
-        return "rail.turnout_r";
+        return kTurnoutsSimplePrefixes;
     case DemoLayout::TurnoutsWye:
-        return "rail.turnout_wye";
+        return kTurnoutsWyePrefixes;
     case DemoLayout::TurnoutsCurved:
-        return "rail.turnout_curved";
+        return kTurnoutsCurvedPrefixes;
     case DemoLayout::TurnoutsThreeWay:
-        return "rail.turnout_three_way";
+        return kTurnoutsThreeWayPrefixes;
     case DemoLayout::TurnoutsCrossover:
-        return "rail.crossover";
+        return kTurnoutsCrossoverPrefixes;
+    case DemoLayout::Network:
+        return kNetworkPrefixes;
+    case DemoLayout::NetworkSlips:
+        return kNetworkSlipsPrefixes;
     default:
         return {};
     }
@@ -159,18 +192,32 @@ inline constexpr std::size_t kTurnoutFamilyArm{4};
  * kTurnoutFamilyGap unités l'une de l'autre d'après l'encombrement de leurs rails.
  *
  * Réservé au développement (TINYTRACKS_DEMO_CIRCUIT=n5, n5_simple, n5_wye, n5_curved,
- * n5_three_way ou n5_crossover). Pour chaque aiguillage, les droits de l'entrée sont posés en
+ * n5_three_way, n5_crossover, n6 ou n6_slips) ; les croisements retenus (N6) sont posés de la
+ * même façon. Pour chaque aiguillage, les droits de l'entrée sont posés en
  * premier, du plus éloigné au plus proche, puis l'aiguillage, puis les droits des autres ports :
  * la locomotive est posée sur le bras d'entrée du premier aiguillage, face à lui. Chaque route
  * se parcourt d'un bout de bras à l'autre, dans les deux sens.
  * @param catalog Catalogue validé contenant rail.straight et les aiguillages.
- * @param prefix Début des identifiants retenus (par exemple « rail.turnout_r »), vide pour tous
- *        les aiguillages.
- * @return Liste des rails raccordés, ou motif d'échec (MissingPiece si aucun aiguillage,
+ * @param prefixes Débuts des identifiants retenus (par exemple « rail.turnout_r ») parmi les
+ *        aiguillages et les croisements ; un préfixe vide retient toutes ces pièces.
+ * @return Liste des rails raccordés, ou motif d'échec (MissingPiece si aucune pièce retenue,
  *         PlacementRejected si les étoiles débordent du plateau).
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
-makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog, std::string_view prefix);
+makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog,
+                             std::span<const std::string_view> prefixes);
+
+/**
+ * @brief Construit le circuit de recette d'un seul préfixe d'identifiant (une pièce, ou une
+ *        variante), comme makeTurnoutFamilyDemoCircuit.
+ * @param catalog Catalogue validé contenant rail.straight et les pièces retenues.
+ * @param prefix Début des identifiants retenus, vide pour tous les aiguillages et croisements.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] inline std::expected<PlacedRailList, DemoCircuitError>
+makeTurnoutFamilyDemoCircuit(const RailCatalog &catalog, std::string_view prefix) {
+    return makeTurnoutFamilyDemoCircuit(catalog, std::span<const std::string_view>(&prefix, 1));
+}
 
 /**
  * @brief Construit le circuit de recette du relief (P6.C) : un ovale posé à un étage

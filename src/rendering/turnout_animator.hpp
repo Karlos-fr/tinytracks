@@ -23,6 +23,8 @@ namespace tinytracks::rendering {
 inline constexpr std::string_view kDivergingModelSuffix{"@diverging"};
 /** @brief Suffixe de la clé de cache de la troisième pose d'un aiguillage triple. */
 inline constexpr std::string_view kDivergingRightModelSuffix{"@diverging_right"};
+/** @brief Suffixe de la clé de cache de la quatrième pose d'une pièce en réseau (N6). */
+inline constexpr std::string_view kDivergingFarModelSuffix{"@diverging_far"};
 
 /**
  * @brief Copie de travail d'un modèle d'aiguillage par type, posée entre voie directe et voie
@@ -72,20 +74,25 @@ public:
      * @param straightPath Chemin du GLB en voie directe, rechargé comme copie de travail.
      * @param right Troisième pose d'un aiguillage triple (position droite), déjà chargée ;
      *        nullptr pour un aiguillage à deux positions. Non possédé.
+     * @param fourth Quatrième pose d'une pièce en réseau (position diverging_far), déjà chargée ;
+     *        nullptr sans cette position. Non possédé.
      * @return Vrai si les poses sont compatibles et la copie de travail chargée.
      */
     bool add(const std::string &id, const Model &straight, const Model &diverging,
-             const std::string &straightPath, const Model *right = nullptr);
+             const std::string &straightPath, const Model *right = nullptr,
+             const Model *fourth = nullptr);
 
     /**
      * @brief Pose la copie de travail d'un type et la retourne pour un dessin immédiat.
      * @param id Identifiant du type.
      * @param blend Poids de la voie déviée, de 0 (voie directe) à 1 (voie déviée).
      * @param right Poids de la troisième pose d'un aiguillage triple, 0 sinon ; blend + right
-     *        reste dans [0, 1].
+     *        + fourth reste dans [0, 1].
+     * @param fourth Poids de la quatrième pose d'une pièce en réseau, 0 sinon.
      * @return Modèle valable jusqu'au prochain appel, ou nullptr si le type n'est pas animé.
      */
-    [[nodiscard]] const Model *pose(std::string_view id, double blend, double right = 0.0);
+    [[nodiscard]] const Model *pose(std::string_view id, double blend, double right = 0.0,
+                                    double fourth = 0.0);
 
     /**
      * @brief Libère toutes les copies de travail ; à appeler avant CloseWindow.
@@ -111,6 +118,10 @@ private:
         std::vector<float> rightPositions;
         /** @brief Normales XYZ de la troisième pose, vide pour deux positions. */
         std::vector<float> rightNormals;
+        /** @brief Positions XYZ de la quatrième pose, vide sans elle. */
+        std::vector<float> farPositions;
+        /** @brief Normales XYZ de la quatrième pose, vide sans elle. */
+        std::vector<float> farNormals;
     };
 
     /** @brief Copie de travail d'un type et ses maillages mobiles. */
@@ -123,6 +134,8 @@ private:
         double applied{-1.0};
         /** @brief Dernier poids de la troisième pose envoyé au GPU. */
         double appliedRight{};
+        /** @brief Dernier poids de la quatrième pose envoyé au GPU. */
+        double appliedFar{};
     };
 
     /** @brief Copies de travail indexées par identifiant de type. */

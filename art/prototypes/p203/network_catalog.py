@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""@file network_catalog.py
+@brief Écrit dans le catalogue les pièces de voie complexes N6 (traversées-jonctions,
+communications double et géante, faisceau, virage compact, embranchements, croisements, entraxe
+réduit, section de dételage) : routes explicites, ports, états, levier et emprises.
+
+Chaque pièce est décrite par ses routes : une suite de tronçons (droites et arcs du kit) qui part
+d'un port. Les ports d'arrivée sont calculés en parcourant les tronçons avec walk de
+tools/validate_rail_catalog.py ; network_layout (même module) contrôle ensuite que chaque route
+aboutit exactement sur son port. Cette description (geometry.paths) est la seule définition
+géométrique : le générateur des modèles (network_kit.py) et le lecteur C++ la relisent. Les
+pièces existantes (N5 et antérieures) ne sont jamais réécrites.
+"""
+import argparse
+import json
+import math
+from pathlib import Path
+
+from shapely import LineString, Polygon, unary_union
+from shapely.geometry import polygon as shapely_polygon
+
+from catalog_source import validator
+from turnout_catalog import FOOTPRINT_TRIM, MAX_FOOTPRINT, sample
+
+R40 = 5.0
+"""Rayon de la courbe R40 du kit, en unités (40 studs)."""
+R56 = 7.0
+"""Rayon de la courbe R56 du kit, en unités."""
+R72 = 9.0
+"""Rayon de la courbe R72 du kit, en unités."""
+STEP = math.pi / 16
+"""Pas de cap du kit, 11,25 degrés, en radians."""
+LEAD = 0.3
+"""Approche droite avant l'arc d'une branche, comme les aiguillages N5, en unités."""
+SPACING = 2.0
+"""Entraxe des voies parallèles du kit (communications, faisceau, virages concentriques)."""
+CLOSE_SPACING = 1.25
+"""Entraxe réduit des aiguillages de gare (N6.8), en unités (10 studs) : traverses écartées de
+0,25, caisses (0,9 de large) espacées de 0,35, au-delà des 0,72 de la détection des
+chevauchements entre convois."""
+LEVER_SIDE = 0.49
+"""Distance latérale du boîtier de manœuvre à l'axe de la voie d'entrée (comme N5)."""
+LEVER_SETBACK = 0.46
+"""Distance du boîtier à l'entrée, le long de la voie (pointe des lames N5 + 0,06)."""
+HANDS = (("left", -1), ("right", 1))
+"""Sens des pièces non symétriques et signe du virage correspondant."""
+
+
+def line(length):
+    """Tronçon droit de longueur donnée, au format du catalogue."""
+    return ["line", length]
+
+
+def arc(radius, steps, turn):
+    """Arc de rayon donné sur steps pas de 11,25°, turn = +1 vers la droite, -1 vers la gauche."""
+    return ["arc", radius, steps, turn]
+
+
+class Builder:
+    """Assemble les ports et les routes d'une pièce en réseau, dans l'ordre du catalogue."""
+
+    def __init__(self):
+        self.ports = [("entry", 0.0, 0.0, 16)]
+        self.routes = []
+
+    def port(self, name, x, z, travel):
+        """Déclare un port de départ : position et cap de déplacement en pas (cap sortant + 16)."""
+        self.ports.append((name, x, z, (travel + 16) % 32))
+
+    def route(self, key, source, segments, state, target):
+        """Ajoute une route depuis un port connu ; son port d'arrivée est créé ou vérifié."""
+        start = next(p for p in self.ports if p[0] == source)
+        x, z, angle = validator().walk([tuple(s) for s in segments], start[1], start[2],
+                                       ((start[3] + 16) % 32) * STEP)
+        heading = round(angle / STEP) % 32
+        assert abs(angle / STEP - round(angle / STEP)) < 1e-9, f"{key} : cap hors grille"
+        known = next((p for p in self.ports if p[0] == target), None)
+        if known is None:
+            self.ports.append((target, x, z, heading))
+        else:
+            assert math.dist((x, z), known[1:3]) < 1e-8 and known[3] == heading, \
+                f"{key} : la route manque le port {target}"
+        self.routes.append((key, source, target, state, segments))
+        return self
+
+
+def slip(hand, double):
+    """Traversée-jonction R40 (N6.1) : deux voies droites de 6 unités qui se croisent en leur
+    milieu à 22,5°, et une (simple) ou deux (double) courbes R40 de 22,5° qui passent de l'une à
+    l'autre ; levier à deux positions (voies directes, puis jonctions)."""
+    sign = dict(HANDS)[hand]
+    half = 3.0
+    # Distance du croisement au point où la courbe de 22,5° quitte une voie : R tan(11,25°).
+    tangent = R40 * math.tan(STEP)
+    b = Builder()
+    b.port("cross_entry", -sign * half * math.sin(2 * STEP), -half + half * math.cos(2 * STEP),
+           2 * sign)
+    b.route("main", "entry", [line(2 * half)], "straight", "exit")
+    b.route("cross", "cross_entry", [line(2 * half)], "straight", "cross_exit")
+    junction = [line(half - tangent), arc(R40, 2, sign), line(half - tangent)]
+    b.route("slip", "entry", junction, "diverging", "cross_exit")
+    if double:
+        back = [line(half - tangent), arc(R40, 2, -sign), line(half - tangent)]
+        b.route("slip_back", "cross_entry", back, "diverging", "exit")
+    # Levier du côté opposé à la voie croisée, qui passe près de l'entrée.
+    return b, (sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
+def diagonal(sign, spacing, length):
+    """Diagonale d'une communication : approche, arc R40 de 22,5°, droite, arc inverse et
+    approche, qui relie deux voies parallèles d'entraxe spacing sur length unités."""
+    tail = (spacing / 2 - R40 * (1 - math.cos(2 * STEP))) / math.sin(2 * STEP)
+    lead = length / 2 - R40 * math.sin(2 * STEP) - tail * math.cos(2 * STEP)
+    assert lead > 0 and tail > 0
+    return [line(lead), arc(R40, 2, sign), line(2 * tail), arc(R40, 2, -sign), line(lead)]
+
+
+def scissors():
+    """Communication double R40 (N6.2) : deux voies à 2 unités d'entraxe sur 8 unités reliées
+    par deux diagonales en X qui se croisent au milieu ; levier à quatre positions, les quatre
+    combinaisons des deux communications (voies directes, diagonale 1, diagonale 2, les deux)."""
+    b = Builder()
+    b.port("parallel_entry", SPACING, 0.0, 0)
+    b.route("main", "entry", [line(8.0)], "straight", "straight")
+    b.route("parallel", "parallel_entry", [line(8.0)], "straight", "parallel_exit")
+    b.route("cross", "entry", diagonal(1, SPACING, 8.0), "diverging", "parallel_exit")
+    b.route("cross_back", "parallel_entry", diagonal(-1, SPACING, 8.0), "diverging_right",
+            "straight")
+    b.route("cross_both", "entry", diagonal(1, SPACING, 8.0), "diverging_far", "parallel_exit")
+    b.route("cross_back_both", "parallel_entry", diagonal(-1, SPACING, 8.0), "diverging_far",
+            "straight")
+    return b, (-LEVER_SIDE, -LEVER_SETBACK)
+
+
+def giant(hand):
+    """Communication géante R40 (N6.2) : trois voies parallèles à 2 unités d'entraxe sur 8 unités,
+    une communication de la première à la deuxième et une de la deuxième à la troisième ; levier
+    à quatre positions, les quatre combinaisons des deux communications."""
+    sign = dict(HANDS)[hand]
+    b = Builder()
+    b.port("middle_entry", sign * SPACING, 0.0, 0)
+    b.port("outer_entry", 2 * sign * SPACING, 0.0, 0)
+    b.route("main", "entry", [line(8.0)], "straight", "straight")
+    b.route("middle", "middle_entry", [line(8.0)], "straight", "middle_exit")
+    b.route("outer", "outer_entry", [line(8.0)], "straight", "outer_exit")
+    b.route("cross", "entry", diagonal(sign, SPACING, 8.0), "diverging", "middle_exit")
+    b.route("cross_outer", "middle_entry", diagonal(sign, SPACING, 8.0), "diverging_right",
+            "outer_exit")
+    b.route("cross_both", "entry", diagonal(sign, SPACING, 8.0), "diverging_far", "middle_exit")
+    b.route("cross_outer_both", "middle_entry", diagonal(sign, SPACING, 8.0), "diverging_far",
+            "outer_exit")
+    return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
+def specs(groups):
+    """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
+    constructeur, levier)."""
+    result = []
+    if "slips" in groups:
+        for double, name in ((True, "double"), (False, "single")):
+            for hand, _ in HANDS:
+                b, lever = slip(hand, double)
+                result.append((f"rail.slip_{name}_r40_{hand}", "turnout", b, lever))
+    if "crossovers" in groups:
+        b, lever = scissors()
+        result.append(("rail.crossover_double_r40", "turnout", b, lever))
+        for hand, _ in HANDS:
+            b, lever = giant(hand)
+            result.append((f"rail.crossover_giant_r40_{hand}", "turnout", b, lever))
+    return result
+
+
+def footprint(builder):
+    """Emprise conservatrice : union des bandes de 1 unité de chaque route, raccourcies de
+    FOOTPRINT_TRIM à chaque port, trous comblés (entre deux diagonales en X), simplifiée jusqu'à
+    MAX_FOOTPRINT sommets."""
+    bands = []
+    ports = {port[0]: port for port in builder.ports}
+    for _, source, _, _, segments in builder.routes:
+        start = ports[source]
+        heading = ((start[3] + 16) % 32) * STEP
+        points = [(start[1] + px * math.cos(heading) - pz * math.sin(heading),
+                   start[2] + px * math.sin(heading) + pz * math.cos(heading))
+                  for px, pz in sample([tuple(s) for s in segments])]
+        path = LineString(points)
+        trimmed = LineString([path.interpolate(d) for d in
+                              [FOOTPRINT_TRIM + (path.length - 2 * FOOTPRINT_TRIM) * k / 400
+                               for k in range(401)]])
+        bands.append(trimmed.buffer(0.5, cap_style="flat", join_style="round", quad_segs=8))
+    shape = unary_union(bands)
+    assert shape.geom_type == "Polygon", "Emprise d'un seul tenant attendue"
+    shape = Polygon(shape.exterior)
+    tolerance = 0.002
+    simple = shape
+    while len(simple.exterior.coords) - 1 > MAX_FOOTPRINT:
+        simple = shape.simplify(tolerance, preserve_topology=True)
+        tolerance *= 1.25
+    simple = shapely_polygon.orient(simple, sign=-1.0)
+    return [[round(x, 6), round(z, 6)] for x, z in list(simple.exterior.coords)[:-1]]
+
+
+def entry(identifier, family, builder, lever):
+    """Compose la définition de catalogue d'une pièce en réseau."""
+    stem = identifier.removeprefix("rail.")
+    geometry = {"kind": "network", "paths": [segments for *_, segments in builder.routes]}
+    piece = {
+        "id": identifier, "family": family, "name_key": identifier, "pivot": [0, 0],
+        "model": f"assets/models/{stem}.glb", "thumbnail": f"assets/thumbnails/{stem}.png",
+        "geometry": geometry,
+        "ports": [{"id": key, "point": [x, z], "heading": heading}
+                  for key, x, z, heading in builder.ports],
+        "routes": [{"id": key, "from": source, "to": target, "state": state}
+                   for key, source, target, state, _ in builder.routes],
+    }
+    piece["ports"][0]["point"] = [0, 0]
+    if family == "turnout":
+        geometry["lever"] = [round(lever[0], 6), round(lever[1], 6)]
+        used = {state for *_, state, _ in builder.routes}
+        states = [s for s in validator().NETWORK_STATES if s in used]
+        piece["states"] = states
+        piece["initial_state"] = "straight"
+    piece["footprint"] = footprint(builder)
+    if family == "turnout":
+        piece["mobile_nodes"] = ["blade_direct", "blade_diverging", "lever", "throwbar"]
+        piece["animated_model"] = f"assets/models/{stem}_animated.glb"
+        for state in piece["states"][1:]:
+            piece[validator().POSE_MODELS[state]] = f"assets/models/{stem}_{state}.glb"
+    else:
+        piece["mobile_nodes"] = []
+    return piece
+
+
+def main():
+    """Ajoute ou remplace les pièces demandées à la fin du catalogue, puis le valide."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", type=Path,
+                        default=Path(__file__).resolve().parents[3] / "assets/rail_catalog.json")
+    parser.add_argument("--groups", default="slips,crossovers")
+    args = parser.parse_args()
+    data = json.loads(args.catalog.read_text(encoding="utf-8"))
+    pieces = data["pieces"]
+    for identifier, family, builder, lever in specs(set(args.groups.split(","))):
+        piece = entry(identifier, family, builder, lever)
+        index = next((i for i, p in enumerate(pieces) if p["id"] == identifier), None)
+        if index is None:
+            pieces.append(piece)
+        else:
+            pieces[index] = piece
+        print(identifier, len(piece["footprint"]), "sommets d'emprise")
+    validator().validate(data)
+    args.catalog.write_text(json.dumps(data, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

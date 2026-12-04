@@ -13,6 +13,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 /** @brief Fonctions locales de la recette du catalogue. */
 namespace {
@@ -58,7 +59,22 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 63, "expected sixty-three kit pieces");
+        // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
+        const std::size_t kitPieces = 67;
+        require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
+        // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
+        // positions ; la double a deux jonctions, la simple une seule.
+        for (std::size_t index = 63; index < 67; ++index) {
+            const auto &slip = catalog.pieces[index];
+            const bool twin = slip.id.starts_with("rail.slip_double");
+            require(slip.id.starts_with("rail.slip_") && tinytracks::railway::isTurnout(slip) &&
+                        slip.ports.size() == 4 && slip.routes.size() == (twin ? 4U : 3U) &&
+                        slip.states == std::vector<std::string>{"straight", "diverging"} &&
+                        slip.divergingRightModelPath.empty() &&
+                        slip.divergingFarModelPath.empty() && slip.lever.z < 0.0 &&
+                        slip.routes[1].from == "cross_entry" && slip.routes[1].segments.size() == 1,
+                    "slip contract");
+        }
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {
             const auto &turnout = catalog.pieces[index];
@@ -193,6 +209,23 @@ int main(int argc, char **argv) {
         json = nlohmann::json::parse(source);
         json["pieces"][4]["ports"].erase(3);
         mustReject(json, "three-port crossing accepted");
+        // Pièces en réseau (N6) : route qui manque son port, état inconnu, pose en trop, levier
+        // absent, champ de géométrie inconnu.
+        json = nlohmann::json::parse(source);
+        json["pieces"][63]["geometry"]["paths"][2][0][1] = 2.0;
+        mustReject(json, "network route missing its port accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][63]["routes"][2]["state"] = "left";
+        mustReject(json, "unknown network state accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][63]["diverging_far_model"] = "assets/models/x.glb";
+        mustReject(json, "extra network pose accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][63]["geometry"].erase("lever");
+        mustReject(json, "network turnout without lever accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][63]["geometry"]["radius"] = 5.0;
+        mustReject(json, "unknown network geometry field accepted");
         std::cout << "Rail catalog runtime: PASS\n";
         return 0;
     } catch (const std::exception &error) {

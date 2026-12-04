@@ -130,6 +130,11 @@ struct TurnoutView {
      *        toujours 0 pour un aiguillage à deux positions. blend + right reste dans [0, 1].
      */
     double right{};
+    /**
+     * @brief Poids de la quatrième pose (position diverging_far d'une pièce en réseau, N6), de
+     *        0 à 1 ; toujours 0 sans cette position. blend + right + fourth reste dans [0, 1].
+     */
+    double fourth{};
 };
 
 /** @brief Rayon d'une ampoule de guirlande, en unités du monde. */

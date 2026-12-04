@@ -658,7 +658,8 @@ void EditFeedback::updateLeverCues(double seconds, const editor::EditorControlle
                                     0.0,
                                     0.0,
                                     railway::plateHeight(rail.pose.altitude),
-                                    turnouts.blendRight(rail.id)};
+                                    turnouts.blendRight(rail.id),
+                                    turnouts.blendFar(rail.id)};
         const auto cue = std::ranges::find(leverCues_, rail.id, &LeverCue::rail);
         if (cue != leverCues_.end()) {
             view.hover = cue->hover;

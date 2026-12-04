@@ -197,19 +197,21 @@ Star makeStar(const railway::RailCatalog &catalog, const railway::CatalogPiece &
 }
 
 /**
- * @brief Vérifie le circuit de recette complet : chaque aiguillage du catalogue, tous ses ports
+ * @brief Vérifie un circuit de recette complet (N5 ou N6) : chaque pièce retenue, tous ses ports
  *        raccordés, aucune empreinte qui en chevauche une autre.
  * @param catalog Catalogue réel.
- * @param turnouts Nombre d'aiguillages du catalogue.
- * @return Aucun (void).
+ * @param layout Circuit de recette contrôlé.
+ * @return Nombre d'aiguillages et de croisements posés.
  */
-void checkRecipeCircuit(const railway::RailCatalog &catalog, std::size_t turnouts) {
-    const auto rails = requireValue(railway::makeTurnoutFamilyDemoCircuit(catalog, ""), "recipe");
+std::size_t checkRecipeCircuit(const railway::RailCatalog &catalog, railway::DemoLayout layout) {
+    const auto rails = requireValue(
+        railway::makeTurnoutFamilyDemoCircuit(catalog, railway::turnoutFamilyPrefixes(layout)),
+        "recipe");
     std::size_t found = 0;
     std::size_t ports = 0;
     for (const auto &rail : rails.rails()) {
         const auto &definition = piece(catalog, rail.type.value);
-        if (definition.family == "turnout") {
+        if (definition.family == "turnout" || definition.family == "crossing") {
             ++found;
             ports += definition.ports.size();
         }
@@ -220,8 +222,9 @@ void checkRecipeCircuit(const railway::RailCatalog &catalog, std::size_t turnout
                 rail.type.value + ": recipe piece overlaps another one");
     }
     const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
-    require(found == turnouts && network.externalCount() == ports * kArmLength,
-            "recipe circuit holds every turnout with all its arms joined");
+    require(found > 0 && network.externalCount() == ports * kArmLength,
+            "recipe circuit holds its pieces with all their arms joined");
+    return found;
 }
 
 /**
@@ -311,7 +314,8 @@ std::size_t checkRoutes(const railway::RailCatalog &catalog, const railway::Cata
             const auto &from = star.arms.at(route.from);
             const auto &to = star.arms.at(route.to);
             const auto start = forward ? from.back() : to[1];
-            require(simulation.placeTrain(start, catalog, star.rails, star.network), "placement");
+            require(simulation.placeTrain(start, catalog, star.rails, star.network),
+                    turnout.id + " route " + route.id + ": placement");
             for (int notch = 0; notch < 4; ++notch) {
                 if (forward) {
                     simulation.accelerateTrain();
@@ -400,14 +404,20 @@ void checkPersistence(const railway::RailCatalog &catalog, const railway::Catalo
             saved == restored->turnouts.end() ? railway::TurnoutPosition::Straight : saved->second;
         require(loaded == *position, turnout.id + ": lever position saved as " + state);
     }
-    if (turnout.states.size() == 2) {
+    // Toute position absente de la pièce est refusée au chargement (troisième ou quatrième).
+    for (const auto foreign :
+         {railway::TurnoutPosition::DivergingRight, railway::TurnoutPosition::DivergingFar}) {
+        if (std::ranges::find(turnout.states, railway::turnoutStateName(foreign)) !=
+            turnout.states.end()) {
+            continue;
+        }
         railway::TurnoutBoard board;
-        board.restore(star.turnout, railway::TurnoutPosition::DivergingRight);
+        board.restore(star.turnout, foreign);
         const auto text =
             persistence::serializeCircuit(persistence::captureCircuit(star.rails, board, nullptr));
         const auto file = requireValue(persistence::parseCircuit(text), "parse");
         require(!persistence::restoreCircuit(file, catalog).has_value(),
-                turnout.id + ": third position refused on a two-way turnout");
+                turnout.id + ": foreign position refused");
     }
 }
 
@@ -436,7 +446,19 @@ int main(int argc, char **argv) {
             checkPersistence(catalog, turnout);
             ++turnouts;
         }
-        checkRecipeCircuit(catalog, turnouts);
+        // Recettes N5 et N6 : chaque aiguillage du catalogue figure dans l'une des deux, avec
+        // les croisements de la recette N6 (N6.6 et N6.7).
+        const std::size_t crossings = static_cast<std::size_t>(
+            std::ranges::count_if(catalog.pieces, [](const railway::CatalogPiece &candidate) {
+                return candidate.family == "crossing" &&
+                       std::ranges::any_of(railway::kNetworkPrefixes, [&](std::string_view prefix) {
+                           return candidate.id.starts_with(prefix);
+                       });
+            }));
+        require(checkRecipeCircuit(catalog, railway::DemoLayout::TurnoutFamily) +
+                        checkRecipeCircuit(catalog, railway::DemoLayout::Network) ==
+                    turnouts + crossings,
+                "recipe circuits N5 and N6 hold every turnout");
         std::cout << "Turnout family: " << turnouts << " turnouts, " << passages
                   << " train passages, continuation by same-radius curves, lever cycle, saved "
                      "positions, recipe circuit: PASS\n";
