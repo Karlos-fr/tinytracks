@@ -30,6 +30,14 @@
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
 
+/** @brief Locomotive à vapeur dont la cheminée fume à cette image. */
+struct SteamSource {
+    /** @brief Identifiant du véhicule, qui retrouve son échappement d'une image à l'autre. */
+    core::InstanceId id;
+    /** @brief Caisse, distance parcourue et vitesses dans le sens de la locomotive. */
+    simulation::ExhaustInput input;
+};
+
 /**
  * @brief Monde vivant de la session et ses vues de l'image.
  *
@@ -106,13 +114,14 @@ public:
      * @param lifted Pièces en main, dont les lumières ne sont pas allumées.
      * @param animationSeconds Temps réel cumulé des animations, en secondes.
      * @param current Réglages du joueur (ambiance et durée d'une journée).
-     * @param train Train à cette image, ou nullptr ; la vapeur fume (N2.4).
+     * @param steam Locomotives à vapeur à cette image, qui fument (N2.4), une par identifiant.
      * @return Aucun (void).
      */
     void update(const editor::EditorController &editor,
                 std::span<const core::VehicleInstance> vehicles,
                 std::span<const rendering::LiftedRail> lifted, double animationSeconds,
-                const settings::Settings &current, const simulation::Train *train = nullptr);
+                const settings::Settings &current,
+                std::span<const SteamSource> steam = std::span<const SteamSource>());
 
     /**
      * @brief Donne l'heure montrée par l'horloge du ciel : celle du monde dans le cycle
@@ -235,13 +244,13 @@ private:
     /**
      * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur (N2.4) et prépare leurs
      *        vues : bouffées au rythme des roues, poussées par le vent de la météo.
+     * Chaque locomotive à vapeur a son échappement, retrouvé par son identifiant ; celui d'une
+     * locomotive disparue laisse vivre ses bouffées puis est oublié.
      * @param elapsed Durée d'animation écoulée depuis l'image précédente, en secondes.
-     * @param train Train à cette image, ou nullptr.
-     * @param vehicles Éléments du train à l'image, dont la caisse de la locomotive.
+     * @param steam Locomotives à vapeur à cette image.
      * @return Aucun (void).
      */
-    void updateExhaust(double elapsed, const simulation::Train *train,
-                       std::span<const core::VehicleInstance> vehicles);
+    void updateExhaust(double elapsed, std::span<const SteamSource> steam);
 
     /**
      * @brief Donne l'ambiance de l'image : celle de l'heure du monde dans le cycle jour/nuit,
@@ -291,8 +300,11 @@ private:
     double trackUploadClock_{};
     /** @brief Lignes des traces à envoyer au GPU pour cette image. */
     rendering::SnowTrackRows snowTrackRows_{};
-    /** @brief Échappement de la locomotive à vapeur : bouffées et jets des purgeurs (N2.4). */
-    simulation::SteamExhaust exhaust_;
+    /**
+     * @brief Échappements des locomotives à vapeur (bouffées et jets des purgeurs, N2.4), par
+     *        identifiant de véhicule, dans l'ordre de leur première apparition.
+     */
+    std::vector<std::pair<core::InstanceId, simulation::SteamExhaust>> exhausts_;
     /** @brief Bouffées de la vapeur à dessiner, réutilisées d'une image à l'autre. */
     std::vector<rendering::SmokeView> smokeViews_;
 };

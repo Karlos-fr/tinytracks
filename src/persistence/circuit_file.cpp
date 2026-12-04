@@ -535,18 +535,35 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
 }
 
 /**
+ * @brief Indique si un convoi tient dans le format de fichier actuel (un seul train).
+ * @param train Convoi à enregistrer.
+ * @return Vrai pour une locomotive en tête suivie de wagons porte-conteneurs, tous vers l'avant.
+ */
+bool fitsCircuitFile(const simulation::Train &train) noexcept {
+    const auto vehicles = train.vehicles();
+    if (vehicles.empty() || vehicles.size() > 1 + simulation::kMaxWagons ||
+        !simulation::isLocomotive(vehicles.front().kind)) {
+        return false;
+    }
+    return std::ranges::all_of(vehicles, [&](const simulation::Vehicle &vehicle) {
+        return !vehicle.reversed && (&vehicle == &vehicles.front() ||
+                                     vehicle.kind == simulation::VehicleKind::ContainerWagon);
+    });
+}
+
+/**
  * @brief Capture l'état du jeu à enregistrer : rails, aiguillages hors voie directe, train et
  *        effets des guirlandes.
  * @param rails Rails posés.
  * @param turnouts Positions commandées des aiguillages (une transition compte pour sa cible).
- * @param train Train, ou absence ; il est enregistré à l'arrêt.
+ * @param train Train, ou nullptr ; il est enregistré à l'arrêt s'il tient dans le format.
  * @param garlands Effets des guirlandes par décor ; seuls ceux hors du mode automatique et dont
  *        le décor est posé sont enregistrés.
  * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
  */
 CircuitFile
 captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
-               const std::optional<simulation::Train> &train,
+               const simulation::Train *train,
                std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands) {
     CircuitFile file;
     file.rails.reserve(rails.size());
@@ -560,7 +577,7 @@ captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard
             file.turnouts.push_back({state.rail.value, state.position});
         }
     }
-    if (train) {
+    if (train != nullptr && fitsCircuitFile(*train)) {
         const auto &cursor = train->cursor();
         SavedTrain saved{cursor.rail.value,   cursor.route, cursor.direction,   cursor.distance,
                          train->wagonCount(), {},           train->locomotive()};

@@ -17,6 +17,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -427,14 +428,23 @@ void checkSelectionGestures(const char *catalogPath) {
     };
     // Les identifiants de la liste miroir suivent l'ordre de pose : ils égalent ceux de la session.
     std::vector<core::InstanceId> locked;
+    // Simulation miroir du train de démonstration, pour viser un rail occupé hors des caisses :
+    // un appui sur une caisse soulève le convoi (N3.3) au lieu du rail.
+    simulation::Simulation mirror;
     for (const auto &rail : list.rails()) {
         const auto train = simulation::Train::placeOnRail(rail.id, catalog, list, network);
         if (train) {
             locked = train->occupiedRails(catalog, list, network);
+            require(mirror.placeTrain(rail.id, catalog, list, network, 1), "mirror train");
+            mirror.refreshViews(catalog, list, network);
             break;
         }
     }
     require(!locked.empty(), "rails under the locomotive");
+    const auto offVehicles = [&](core::Vec2 pixel) {
+        const auto ray = camera.pickRay(pixel, viewport);
+        return ray && !mirror.pickVehicle(*ray);
+    };
 
     // Rectangle tracé depuis le sol vide : les pièces dont le centre projeté y tombe.
     const std::array<core::Vec2, 4> corners{core::Vec2{780.0, 585.0}, core::Vec2{400.0, 590.0},
@@ -473,12 +483,26 @@ void checkSelectionGestures(const char *catalogPath) {
             "delete available with a selection");
 
     // Glisser une pièce sous la locomotive : refus animé, rien ne bouge.
-    const auto lockedRail = std::ranges::find_if(list.rails(), [&](const auto &rail) {
-        return std::ranges::find(locked, rail.id) != locked.end() &&
-               railUnder(railPixel(camera, catalog, rail)) == rail.id;
-    });
-    require(lockedRail != list.rails().end(), "pickable rail under the locomotive");
-    const auto lockedPixel = railPixel(camera, catalog, *lockedRail);
+    // Point d'un rail occupé visible à côté des caisses : on cherche autour de son centre.
+    std::optional<core::Vec2> lockedFound;
+    auto lockedRail = list.rails().end();
+    for (auto rail = list.rails().begin(); rail != list.rails().end() && !lockedFound; ++rail) {
+        if (std::ranges::find(locked, rail->id) == locked.end()) {
+            continue;
+        }
+        const auto center = railPixel(camera, catalog, *rail);
+        for (int dx = -60; dx <= 60 && !lockedFound; dx += 4) {
+            for (int dy = -60; dy <= 60 && !lockedFound; dy += 4) {
+                const core::Vec2 pixel{center.x + dx, center.y + dy};
+                if (railUnder(pixel) == rail->id && offVehicles(pixel)) {
+                    lockedFound = pixel;
+                    lockedRail = rail;
+                }
+            }
+        }
+    }
+    require(lockedFound.has_value(), "pickable rail under the locomotive");
+    const auto lockedPixel = *lockedFound;
     static_cast<void>(pointerFrame(session, raw, lockedPixel, false));
     static_cast<void>(pointerFrame(session, raw, lockedPixel, true));
     static_cast<void>(pointerFrame(session, raw, {lockedPixel.x + 30.0, lockedPixel.y}, true));
@@ -844,6 +868,114 @@ void checkSteamInSession(const char *catalogPath) {
                 parts[simulation::kSteamLocomotiveParts].model == simulation::kTenderModelId &&
                 parts[kSteamParts].model == simulation::kWagonModelId,
             "steam locomotive, tender and first wagon drawn");
+}
+
+/**
+ * @brief Envoie une image avec une commande clavier ponctuelle (Annuler, Rétablir, Tourner,
+ *        Échap), puis une image sans elle.
+ * @param session Session testée.
+ * @param raw Entrées brutes réutilisées.
+ * @param pointer Position du pointeur, en pixels logiques.
+ * @param command Champ de raw à lever pendant une image (raw.undo, raw.rotate…).
+ * @return Aucun (void).
+ */
+void commandFrame(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw,
+                  tinytracks::core::Vec2 pointer, bool &command) {
+    command = true;
+    static_cast<void>(pointerFrame(session, raw, pointer, false));
+    command = false;
+    static_cast<void>(pointerFrame(session, raw, pointer, false));
+}
+
+/**
+ * @brief Vérifie la pose d'un véhicule depuis le groupe « Matériel roulant » (N3.1) dans la
+ *        session : tuile et menu déroulant, fantôme sur la voie, sens retourné par Tourner, pose,
+ *        Annuler, Rétablir et Échap.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkRollingStockInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    const auto catalog = railway::parseRailCatalog(source);
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLayout(railway::DemoLayout::Crossings);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session for the rolling stock");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first stock frame");
+    const std::size_t initialParts = renderer.last.rollingStock.size();
+    require(initialParts == 2 * simulation::kTrainPartCount && !renderer.last.activeStock.empty(),
+            "demo train, active");
+    const auto layout = renderer.last.toolbar.layout;
+    clickAt(session, raw, layout.buttonCenter);
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    // La tuile du groupe prend la diesel en main et déroule les autres véhicules.
+    constexpr std::size_t kStockTile = ui::kPieceTileCount - 1;
+    clickAt(session, raw, layout.tiles[kStockTile].center());
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, layout.tiles[kStockTile].center(), false, 1.0 / 60.0));
+    }
+    require(renderer.last.toolbar.tiles[kStockTile].active &&
+                renderer.last.toolbar.flyout.count == ui::kStockPaletteSize &&
+                renderer.last.pieceModels[ui::kRailPaletteSize] == "stock.diesel" &&
+                renderer.last.pieceModels[ui::kRailPaletteSize + 3] == "stock.wagon_tank",
+            "stock tile holds the diesel and shows the six vehicles");
+    const auto flyout = ui::makeFlyoutLayout(layout, kStockTile);
+    clickAt(session, raw, flyout.items[3].center());
+    require(renderer.last.toolbar.tiles[kStockTile].active, "tank wagon held");
+    // Un rail libre du circuit, loin de la barre : le fantôme y est sauge.
+    rendering::CameraController camera;
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
+    railway::PlacedRailList list;
+    for (const auto &rail : renderer.last.rails) {
+        (void)testing::requireValue(list.add(rail.type, rail.pose), "mirror rail");
+    }
+    std::optional<core::Vec2> spot;
+    for (const auto &rail : list.rails()) {
+        const auto pixel = railPixel(camera, catalog, rail);
+        if (pixel.y < 120.0 || pixel.x < 20.0 || pixel.x > 780.0 || pixel.y > 590.0) {
+            continue;
+        }
+        static_cast<void>(pointerFrame(session, raw, pixel, false));
+        if (!renderer.last.vehicleGhost.empty() && renderer.last.vehicleGhostAllowed) {
+            spot = pixel;
+            break;
+        }
+    }
+    const auto target = testing::requireValue(spot, "free track for the tank wagon");
+    require(renderer.last.vehicleGhost.size() == simulation::kTrainPartCount &&
+                renderer.last.vehicleGhost.front().model == simulation::kTankWagonModelId,
+            "sage ghost of the tank wagon on the track");
+    // Tourner retourne le fantôme d'un demi-tour.
+    const double yaw = renderer.last.vehicleGhost.front().yaw;
+    commandFrame(session, raw, target, raw.rotate);
+    const double turned =
+        std::remainder(renderer.last.vehicleGhost.front().yaw - yaw, 2.0 * std::numbers::pi);
+    require(std::abs(std::abs(turned) - std::numbers::pi) < 1e-6, "rotate turns the ghost");
+    clickAt(session, raw, target);
+    require(renderer.last.rollingStock.size() == initialParts + simulation::kTrainPartCount,
+            "tank wagon placed");
+    commandFrame(session, raw, target, raw.undo);
+    require(renderer.last.rollingStock.size() == initialParts, "undo removes the placed wagon");
+    commandFrame(session, raw, target, raw.redo);
+    require(renderer.last.rollingStock.size() == initialParts + simulation::kTrainPartCount,
+            "redo places it again");
+    // Le même point est désormais occupé : le fantôme glisse jusqu'à une place libre, attelée.
+    static_cast<void>(pointerFrame(session, raw, {target.x + 1.0, target.y}, false));
+    static_cast<void>(pointerFrame(session, raw, target, false));
+    require(!renderer.last.vehicleGhost.empty() && renderer.last.vehicleGhostAllowed,
+            "ghost aimed at a placed wagon slides to a free coupled slot");
+    commandFrame(session, raw, target, raw.cancel);
+    require(renderer.last.vehicleGhost.empty() && !renderer.last.toolbar.tiles[kStockTile].active,
+            "escape puts the wagon down");
 }
 
 /**
@@ -1320,6 +1452,7 @@ int main(int argc, char **argv) {
         checkSettingsPersistence();
         checkContemplationInSession();
         checkSteamInSession(argv[1]);
+        checkRollingStockInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

@@ -226,7 +226,7 @@ void checkBridgeRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
     const auto rails = requireValue(railway::makeInfinityLoopDemoCircuit(catalog), "infinity");
     const railway::TurnoutBoard board;
     const auto text =
-        persistence::serializeCircuit(persistence::captureCircuit(rails, board, std::nullopt));
+        persistence::serializeCircuit(persistence::captureCircuit(rails, board, nullptr));
     const auto restored =
         requireValue(persistence::restoreCircuit(
                          requireValue(persistence::parseCircuit(text), "parse"), catalog),

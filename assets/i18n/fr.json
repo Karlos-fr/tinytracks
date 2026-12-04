@@ -149,5 +149,15 @@
     "ui.key.escape": "Échap",
     "ui.key.shift": "Maj",
     "ui.key.control": "Ctrl",
-    "ui.key.alt": "Alt"
+    "ui.key.alt": "Alt",
+    "stock.diesel": "Locomotive diesel (glisser le long de la voie pour choisir le sens)",
+    "stock.steam": "Locomotive à vapeur et son tender (glisser le long de la voie pour choisir le sens)",
+    "stock.wagon_container": "Wagon porte-conteneur",
+    "stock.wagon_tank": "Wagon-citerne",
+    "stock.wagon_coal": "Tombereau chargé de charbon",
+    "stock.coach": "Voiture de voyageurs",
+    "ui.stock.off_track": "Posez le véhicule sur une voie, sans dépasser son extrémité.",
+    "ui.stock.occupied": "Cette place est déjà prise par un autre véhicule.",
+    "ui.stock.too_many": "Trop de véhicules en jeu : supprimez-en avant d'en poser d'autres.",
+    "ui.stock.too_fast": "Trop vite pour atteler : le train s'est arrêté net."
 }

@@ -14,6 +14,7 @@
 #include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
 #include "railway/supports.hpp"
+#include "simulation/simulation.hpp"
 
 #include <array>
 #include <cstddef>
@@ -122,6 +123,11 @@ enum class HistoryStep : std::uint8_t {
      *        des deux circuits peuvent se recouvrir, les états qui en dépendent sont à oublier.
      */
     Replacement,
+    /**
+     * @brief Pose, suppression, déplacement ou dételage de véhicules (N3.1) : la flotte reprend
+     *        son état d'alors, le circuit ne change pas.
+     */
+    Fleet,
 };
 
 /**
@@ -157,24 +163,37 @@ public:
      * @brief Remplace le circuit entier en gardant le catalogue, comme une étape annulable
      *        (P7.B) : circuit vide, démonstration ou circuit chargé.
      * @param rails Nouveau circuit, déjà validé.
+     * @param fleet Flotte de véhicules d'avant le remplacement, rendue par Annuler ; absente si
+     *        l'appelant ne gère pas de véhicules.
      * @return Vrai si son graphe est cohérent ; faux laisse le circuit précédent intact.
      */
-    [[nodiscard]] bool replaceRails(railway::PlacedRailList rails);
+    [[nodiscard]] bool replaceRails(railway::PlacedRailList rails,
+                                    std::optional<simulation::Fleet> fleet = std::nullopt);
 
     /**
-     * @brief Annule la dernière modification du circuit, après avoir abandonné tout outil en
-     *        cours (déplacement, collage) et vidé la sélection.
-     * @param none Aucun paramètre.
+     * @brief Enregistre une modification de la flotte de véhicules (pose, suppression,
+     *        déplacement, dételage) comme une étape annulable ; le circuit ne change pas.
+     * @param before Flotte avant la modification.
+     * @return Aucun (void).
+     */
+    void rememberFleet(simulation::Fleet before);
+
+    /**
+     * @brief Annule la dernière modification du circuit ou de la flotte, après avoir abandonné
+     *        tout outil en cours (déplacement, collage) et vidé la sélection.
+     * @param fleet Flotte courante, échangée avec celle de l'étape si elle en porte une ; nullptr
+     *        si l'appelant ne gère pas de véhicules.
      * @return Nature de l'étape annulée, None s'il n'y en avait pas.
      */
-    HistoryStep undo();
+    HistoryStep undo(simulation::Fleet *fleet = nullptr);
 
     /**
      * @brief Rétablit la dernière modification annulée.
-     * @param none Aucun paramètre.
+     * @param fleet Flotte courante, échangée avec celle de l'étape si elle en porte une ; nullptr
+     *        si l'appelant ne gère pas de véhicules.
      * @return Nature de l'étape rétablie, None s'il n'y en avait pas.
      */
-    HistoryStep redo();
+    HistoryStep redo(simulation::Fleet *fleet = nullptr);
 
     /**
      * @brief Indique si une modification peut être annulée.
@@ -717,6 +736,8 @@ private:
         railway::PlacedRailList rails;
         /** @brief Vrai si la modification a remplacé le circuit entier. */
         bool replacement{};
+        /** @brief Flotte de véhicules avant (ou après) l'étape, absente pour une édition de rails. */
+        std::optional<simulation::Fleet> fleet;
     };
 
     /**
@@ -724,18 +745,23 @@ private:
      *        annulées, qui ne peuvent plus être rétablies.
      * @param before Rails avant la modification.
      * @param replacement Vrai pour un remplacement du circuit entier.
+     * @param fleet Flotte avant la modification, absente pour une édition de rails.
      * @return Aucun (void).
      */
-    void remember(railway::PlacedRailList before, bool replacement);
+    void remember(railway::PlacedRailList before, bool replacement,
+                  std::optional<simulation::Fleet> fleet = std::nullopt);
 
     /**
      * @brief Passe d'une pile de l'historique à l'autre : l'étape du sommet de from devient le
-     *        circuit courant, le circuit courant est empilé dans to.
+     *        circuit courant, le circuit courant est empilé dans to ; une flotte enregistrée est
+     *        échangée avec la flotte courante.
      * @param from Pile dont le sommet est restauré.
      * @param to Pile qui reçoit le circuit courant.
+     * @param fleet Flotte courante, ou nullptr.
      * @return Nature de l'étape, None si from est vide.
      */
-    HistoryStep travel(std::vector<HistoryEntry> &from, std::vector<HistoryEntry> &to);
+    HistoryStep travel(std::vector<HistoryEntry> &from, std::vector<HistoryEntry> &to,
+                       simulation::Fleet *fleet);
 
     /** @brief Étapes annulables, la plus récente à la fin, au plus kHistoryLimit. */
     std::vector<HistoryEntry> undo_;

@@ -11,20 +11,15 @@
 namespace {
 
 /**
- * @brief Énumère les pièces qui portent la locomotive et ne peuvent pas être soulevées.
+ * @brief Énumère les pièces qui portent un convoi et ne peuvent pas être soulevées.
  * @param editor Circuit courant.
- * @param simulation Simulation, dont le train.
- * @return Identifiants sans doublon, vide sans locomotive.
+ * @param simulation Simulation, dont la flotte.
+ * @return Identifiants sans doublon, vide sans convoi.
  */
 std::vector<tinytracks::core::InstanceId>
 lockedRails(const tinytracks::editor::EditorController &editor,
             const tinytracks::simulation::Simulation &simulation) {
-    const auto &train = simulation.train();
-    if (!train) {
-        return {};
-    }
-    return train->occupiedRails(editor.catalog(), editor.railList(), editor.network(),
-                                &simulation.turnouts());
+    return simulation.occupiedRails(editor.catalog(), editor.railList(), editor.network());
 }
 
 } // namespace

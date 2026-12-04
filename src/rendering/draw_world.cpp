@@ -36,6 +36,10 @@ constexpr double kBridgeHintGlow = 0.45;
 
 /** @brief Intensité maximale de la lueur rose terre d'une pièce qui refuse une commande. */
 constexpr double kRefusalGlow = 0.55;
+/** @brief Intensité du léger halo crème qui désigne le train actif (N3.4). */
+constexpr double kActiveTrainGlow = 0.16;
+/** @brief Opacité de la plaque miel pâle posée sous les caisses du train actif (N3.4). */
+constexpr double kActivePadAlpha = 0.55;
 
 /**
  * @brief Compose la transformation de DrawModelEx : échelle, rotation autour de Y, translation.
@@ -576,20 +580,22 @@ void drawPlacementCues(const RenderFrame &frame) {
 }
 
 /**
- * @brief Dessine les pièces de matériel roulant : caisse, bogies et essieux montés.
+ * @brief Dessine des pièces de matériel roulant avec une teinte et un style.
  *
  * Le lacet suit la convention des rails : un cap a se dessine avec l'angle Raylib -a autour de Y.
  * Le roulis est appliqué d'abord, autour de l'axe X local : la rotation Raylib d'angle -roulis
  * envoie le haut de la roue vers -Z, l'avant du modèle, donc la roue roule vers l'avant quand le
  * roulis croît. Le tangage d'une pente vient ensuite, avant le lacet.
- * @param frame Image contenant les pièces à dessiner.
- * @param models Cache contenant les modèles de la locomotive, du wagon, du bogie et de l'essieu
- *        monté.
+ * @param parts Pièces à dessiner.
+ * @param models Cache contenant leurs modèles ; une pièce sans modèle est ignorée.
  * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @param tint Teinte multipliée (ou ajoutée en passe additive).
+ * @param style Style d'éclairage de la passe.
  * @return Aucun (void).
  */
-void drawRollingStock(const RenderFrame &frame, const ResourceCache &models, ToyPipeline &painter) {
-    for (const auto &part : frame.rollingStock) {
+void drawStockParts(std::span<const core::VehicleInstance> parts, const ResourceCache &models,
+                    ToyPipeline &painter, Color tint, DrawStyle style) {
+    for (const auto &part : parts) {
         const Model *model = findModel(models, part.model);
         if (model == nullptr) {
             continue;
@@ -603,8 +609,110 @@ void drawRollingStock(const RenderFrame &frame, const ResourceCache &models, Toy
                            placement({static_cast<float>(part.x), static_cast<float>(part.y),
                                       static_cast<float>(part.z)},
                                      yawDegrees, {1.0F, 1.0F, 1.0F}));
-        painter.drawModel(*model, transform, WHITE, DrawStyle::VehicleLit);
+        painter.drawModel(*model, transform, tint, style);
     }
+}
+
+/**
+ * @brief Dessine sous chaque caisse une plaque translucide posée sur les rails : repère coloré
+ *        du fantôme d'un véhicule (sauge ou rose) ou du train actif, lisible quelle que soit la
+ *        couleur de la caisse.
+ * @param parts Pièces de matériel roulant ; seules les caisses reçoivent une plaque.
+ * @param color Couleur de la plaque, translucide.
+ * @return Aucun (void).
+ */
+void drawStockPads(std::span<const core::VehicleInstance> parts, Color color) {
+    if (parts.empty() || color.a == 0) {
+        return;
+    }
+    // Plaque juste au-dessus du dessus du rail (0,1), plus large et plus longue que la caisse ;
+    // elle n'écrit pas la profondeur pour ne masquer ni les roues ni les traverses.
+    constexpr float kPadHeight = 0.115F;
+    constexpr float kPadWidth = 1.12F;
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    for (const auto &part : parts) {
+        if (!simulation::isBodyModel(part.model)) {
+            continue;
+        }
+        float length = static_cast<float>(2.0 * simulation::kWagonHalfLength);
+        if (part.model == simulation::kSteamLocomotiveModelId) {
+            length = static_cast<float>(2.0 * simulation::kSteamHalfLength);
+        } else if (part.model == simulation::kTenderModelId) {
+            length = static_cast<float>(2.0 * simulation::kTenderHalfLength);
+        }
+        rlPushMatrix();
+        rlTranslatef(static_cast<float>(part.x), static_cast<float>(part.y) + kPadHeight,
+                     static_cast<float>(part.z));
+        rlRotatef(raylibYawDegrees(part.yaw), 0.0F, 1.0F, 0.0F);
+        rlRotatef(static_cast<float>(part.pitch * 180.0 / std::numbers::pi), 1.0F, 0.0F, 0.0F);
+        DrawCube({0.0F, 0.0F, 0.0F}, kPadWidth, 0.012F, length + 0.15F, color);
+        rlPopMatrix();
+    }
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+}
+
+/**
+ * @brief Dessine les pièces de matériel roulant : caisse, bogies et essieux montés.
+ * @param frame Image contenant les pièces à dessiner.
+ * @param models Cache contenant les modèles de la locomotive, du wagon, du bogie et de l'essieu
+ *        monté.
+ * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @return Aucun (void).
+ */
+void drawRollingStock(const RenderFrame &frame, const ResourceCache &models, ToyPipeline &painter) {
+    drawStockParts(frame.rollingStock, models, painter, WHITE, DrawStyle::VehicleLit);
+}
+
+/**
+ * @brief Dessine les retours du matériel roulant (N3.1, N3.4) : léger halo miel pâle pulsant
+ *        du train actif, halo miel du véhicule sélectionné, puis fantôme translucide du véhicule
+ *        en main ou du convoi soulevé (sauge s'il peut être posé, rose sinon).
+ *
+ * Chaque retour pose une plaque translucide de sa couleur sous les caisses (drawStockPads) ; les
+ * halos ajoutent une seconde passe additive, sans éclairage, des pièces déjà dessinées, qui
+ * éclaircit leurs couleurs sans les remplacer.
+ * @param frame Image contenant le matériel roulant, le train actif et le fantôme.
+ * @param models Cache contenant les modèles du matériel roulant.
+ * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @return Aucun (void).
+ */
+void drawStockOverlays(const RenderFrame &frame, const ResourceCache &models,
+                       ToyPipeline &painter) {
+    namespace theme = ui::theme;
+    const double wave = 0.5 + 0.5 * std::sin(2.0 * std::numbers::pi * theme::kSelectionPulseHz *
+                                             frame.animationSeconds);
+    if (!frame.activeStock.empty() || !frame.selectedStock.empty()) {
+        painter.flush();
+        // Plaques sous les caisses, puis seconde passe additive qui éclaircit les caisses.
+        drawStockPads(frame.activeStock,
+                      toColor(theme::kHoneyLight, kActivePadAlpha * (0.75 + 0.25 * wave)));
+        drawStockPads(frame.selectedStock, toColor(theme::kHoney, 0.6 + 0.3 * wave));
+        BeginBlendMode(BLEND_ADDITIVE);
+        drawStockParts(frame.activeStock, models, painter,
+                       toColor(theme::kHoneyLight, kActiveTrainGlow * (0.7 + 0.3 * wave)),
+                       DrawStyle::Flat);
+        drawStockParts(frame.selectedStock, models, painter,
+                       toColor(theme::kHoney, kSelectionGlow * (0.6 + 0.4 * wave)),
+                       DrawStyle::Flat);
+        painter.flush();
+        EndBlendMode();
+    }
+    if (frame.vehicleGhost.empty()) {
+        return;
+    }
+    const auto &hue = frame.vehicleGhostAllowed ? theme::kSage : theme::kRose;
+    painter.flush();
+    drawStockPads(frame.vehicleGhost, toColor(hue, 0.9));
+    drawStockParts(frame.vehicleGhost, models, painter, toColor(hue, theme::kGhostAlpha),
+                   DrawStyle::LitNoCast);
+    painter.flush();
+    BeginBlendMode(BLEND_ADDITIVE);
+    drawStockParts(frame.vehicleGhost, models, painter, toColor(hue, theme::kGhostGlow),
+                   DrawStyle::Flat);
+    painter.flush();
+    EndBlendMode();
 }
 
 /**
@@ -808,6 +916,9 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
             drawPlacementCues(frame);
         }
         drawRollingStock(frame, models, painter);
+        if (!shadowPass) {
+            drawStockOverlays(frame, models, painter);
+        }
         drawCars(frame, models, painter);
         if (!shadowPass) {
             drawCrossingBarriers(frame);

@@ -66,9 +66,11 @@ void EditorController::clear() noexcept {
 /**
  * @brief Remplace le circuit entier en gardant le catalogue, comme une étape annulable.
  * @param rails Nouveau circuit, déjà validé.
+ * @param fleet Flotte de véhicules d'avant le remplacement, ou absence.
  * @return Vrai si son graphe est cohérent ; faux laisse le circuit précédent intact.
  */
-bool EditorController::replaceRails(railway::PlacedRailList rails) {
+bool EditorController::replaceRails(railway::PlacedRailList rails,
+                                    std::optional<simulation::Fleet> fleet) {
     cancel();
     auto before = rails_;
     rails_.restoreSnapshot(rails);
@@ -77,26 +79,35 @@ bool EditorController::replaceRails(railway::PlacedRailList rails) {
         static_cast<void>(refreshNetwork());
         return false;
     }
-    remember(std::move(before), true);
+    remember(std::move(before), true, std::move(fleet));
     return true;
 }
 
 /**
- * @brief Annule la dernière modification du circuit.
- * @param none Aucun paramètre.
+ * @brief Enregistre une modification de la flotte de véhicules comme une étape annulable.
+ * @param before Flotte avant la modification.
+ * @return Aucun (void).
+ */
+void EditorController::rememberFleet(simulation::Fleet before) {
+    remember(rails_, false, std::move(before));
+}
+
+/**
+ * @brief Annule la dernière modification du circuit ou de la flotte.
+ * @param fleet Flotte courante, échangée avec celle de l'étape si elle en porte une.
  * @return Nature de l'étape annulée, None s'il n'y en avait pas.
  */
-HistoryStep EditorController::undo() {
-    return travel(undo_, redo_);
+HistoryStep EditorController::undo(simulation::Fleet *fleet) {
+    return travel(undo_, redo_, fleet);
 }
 
 /**
  * @brief Rétablit la dernière modification annulée.
- * @param none Aucun paramètre.
+ * @param fleet Flotte courante, échangée avec celle de l'étape si elle en porte une.
  * @return Nature de l'étape rétablie, None s'il n'y en avait pas.
  */
-HistoryStep EditorController::redo() {
-    return travel(redo_, undo_);
+HistoryStep EditorController::redo(simulation::Fleet *fleet) {
+    return travel(redo_, undo_, fleet);
 }
 
 /**
@@ -121,13 +132,15 @@ bool EditorController::canRedo() const noexcept {
  * @brief Enregistre l'état précédent d'une modification réussie.
  * @param before Rails avant la modification.
  * @param replacement Vrai pour un remplacement du circuit entier.
+ * @param fleet Flotte avant la modification, ou absence.
  * @return Aucun (void).
  */
-void EditorController::remember(railway::PlacedRailList before, bool replacement) {
+void EditorController::remember(railway::PlacedRailList before, bool replacement,
+                                std::optional<simulation::Fleet> fleet) {
     if (undo_.size() >= kHistoryLimit) {
         undo_.erase(undo_.begin());
     }
-    undo_.push_back({std::move(before), replacement});
+    undo_.push_back({std::move(before), replacement, std::move(fleet)});
     redo_.clear();
 }
 
@@ -135,10 +148,11 @@ void EditorController::remember(railway::PlacedRailList before, bool replacement
  * @brief Passe d'une pile de l'historique à l'autre.
  * @param from Pile dont le sommet est restauré.
  * @param to Pile qui reçoit le circuit courant.
+ * @param fleet Flotte courante, ou nullptr.
  * @return Nature de l'étape, None si from est vide.
  */
-HistoryStep EditorController::travel(std::vector<HistoryEntry> &from,
-                                     std::vector<HistoryEntry> &to) {
+HistoryStep EditorController::travel(std::vector<HistoryEntry> &from, std::vector<HistoryEntry> &to,
+                                     simulation::Fleet *fleet) {
     if (from.empty()) {
         return HistoryStep::None;
     }
@@ -153,11 +167,21 @@ HistoryStep EditorController::travel(std::vector<HistoryEntry> &from,
     resetMagnet();
     auto entry = std::move(from.back());
     from.pop_back();
-    to.push_back({rails_, entry.replacement});
+    // Une flotte enregistrée est échangée avec la flotte courante : l'autre pile reçoit celle
+    // qu'on quitte, pour que Rétablir (ou Annuler) la retrouve.
+    std::optional<simulation::Fleet> current;
+    const bool swapsFleet = entry.fleet.has_value() && fleet != nullptr;
+    if (swapsFleet) {
+        current = std::exchange(*fleet, std::move(*entry.fleet));
+    }
+    to.push_back({rails_, entry.replacement, std::move(current)});
     rails_.restoreSnapshot(entry.rails);
     // Chaque étape a été enregistrée avec un graphe cohérent : il se reconstruit à l'identique.
     static_cast<void>(refreshNetwork());
-    return entry.replacement ? HistoryStep::Replacement : HistoryStep::Edit;
+    if (entry.replacement) {
+        return HistoryStep::Replacement;
+    }
+    return swapsFleet ? HistoryStep::Fleet : HistoryStep::Edit;
 }
 
 /**

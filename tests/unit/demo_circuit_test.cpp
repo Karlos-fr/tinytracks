@@ -537,7 +537,7 @@ void checkDemoSession(const tinytracks::railway::RailCatalog &catalog) {
         const int steps = static_cast<int>(seconds / core::FrameClock::kStepSeconds);
         for (int step = 0; step < steps; ++step) {
             sim.step(catalog, rails, network);
-            require(sim.train().has_value(), "train removed from the demo circuit");
+            require((sim.train() != nullptr), "train removed from the demo circuit");
             requireCoupled(requireValue(
                 sim.train()->vehicleInstances(catalog, rails, network, &sim.turnouts()), "parts"));
             check(step);

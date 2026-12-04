@@ -27,7 +27,7 @@ namespace tinytracks::app {
 void WorldLife::reset() {
     traffic_ = {};
     garlands_.clear();
-    exhaust_.reset();
+    exhausts_.clear();
 }
 
 /**
@@ -160,13 +160,13 @@ void WorldLife::stepTraffic(double seconds, const editor::EditorController &edit
  * @param lifted Pièces en main.
  * @param animationSeconds Temps réel cumulé des animations, en secondes.
  * @param current Réglages du joueur.
- * @param train Train à cette image, ou nullptr ; la vapeur fume (N2.4).
+ * @param steam Locomotives à vapeur à cette image, qui fument (N2.4).
  * @return Aucun (void).
  */
 void WorldLife::update(const editor::EditorController &editor,
                        std::span<const core::VehicleInstance> vehicles,
                        std::span<const rendering::LiftedRail> lifted, double animationSeconds,
-                       const settings::Settings &current, const simulation::Train *train) {
+                       const settings::Settings &current, std::span<const SteamSource> steam) {
     // Durée écoulée depuis l'image précédente, pour les lisses, l'heure et les traces.
     const double elapsed = std::max(0.0, animationSeconds - barrierClock_);
     barrierClock_ = animationSeconds;
@@ -174,36 +174,44 @@ void WorldLife::update(const editor::EditorController &editor,
     advanceDayClock(elapsed, current);
     updateCarViews(animationSeconds);
     updateSnowTracks(elapsed);
-    updateExhaust(elapsed, train, vehicles);
+    updateExhaust(elapsed, steam);
 }
 
 /**
- * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur et prépare leurs vues.
+ * @brief Fait vivre la fumée et la vapeur des locomotives à vapeur et prépare leurs vues.
  * @param elapsed Durée d'animation écoulée depuis l'image précédente, en secondes.
- * @param train Train à cette image, ou nullptr.
- * @param vehicles Éléments du train à l'image, dont la caisse de la locomotive.
+ * @param steam Locomotives à vapeur à cette image.
  * @return Aucun (void).
  */
-void WorldLife::updateExhaust(double elapsed, const simulation::Train *train,
-                              std::span<const core::VehicleInstance> vehicles) {
-    const auto body = std::ranges::find(vehicles, simulation::kSteamLocomotiveModelId,
-                                        &core::VehicleInstance::model);
+void WorldLife::updateExhaust(double elapsed, std::span<const SteamSource> steam) {
     const auto &sky = weather_.state();
-    if (train != nullptr && train->locomotive() == simulation::LocomotiveKind::Steam &&
-        body != vehicles.end()) {
-        const simulation::ExhaustInput input{*body, train->odometer(), train->speed(),
-                                             train->targetSpeed()};
-        exhaust_.update(elapsed, &input, sky.windX, sky.windZ);
-    } else {
-        exhaust_.update(elapsed, nullptr, sky.windX, sky.windZ);
+    for (const auto &source : steam) {
+        if (std::ranges::find(exhausts_, source.id,
+                              &std::pair<core::InstanceId, simulation::SteamExhaust>::first) ==
+            exhausts_.end()) {
+            exhausts_.emplace_back(source.id, simulation::SteamExhaust{});
+        }
     }
+    for (auto &[id, exhaust] : exhausts_) {
+        const auto source = std::ranges::find(steam, id, &SteamSource::id);
+        exhaust.update(elapsed, source == steam.end() ? nullptr : &source->input, sky.windX,
+                       sky.windZ);
+    }
+    // L'échappement d'une locomotive disparue est oublié quand sa dernière bouffée s'est éteinte.
+    std::erase_if(exhausts_, [steam](const auto &entry) {
+        return entry.second.puffs().empty() &&
+               std::ranges::find(steam, entry.first, &SteamSource::id) == steam.end();
+    });
     smokeViews_.clear();
-    for (const auto &puff : exhaust_.puffs()) {
-        smokeViews_.push_back(
-            {static_cast<float>(puff.position.x), static_cast<float>(puff.position.y),
-             static_cast<float>(puff.position.z), static_cast<float>(simulation::puffRadius(puff)),
-             static_cast<float>(simulation::puffOpacity(puff)),
-             puff.kind == simulation::PuffKind::Steam});
+    for (const auto &entry : exhausts_) {
+        for (const auto &puff : entry.second.puffs()) {
+            smokeViews_.push_back({static_cast<float>(puff.position.x),
+                                   static_cast<float>(puff.position.y),
+                                   static_cast<float>(puff.position.z),
+                                   static_cast<float>(simulation::puffRadius(puff)),
+                                   static_cast<float>(simulation::puffOpacity(puff)),
+                                   puff.kind == simulation::PuffKind::Steam});
+        }
     }
 }
 

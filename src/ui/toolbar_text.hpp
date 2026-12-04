@@ -19,7 +19,8 @@ namespace tinytracks::ui {
 
 /**
  * @brief Clés de traduction des étiquettes de rayon des pièces groupées sous une même tuile,
- *        dans l'ordre de editor::kPalettePieces ; vide pour une pièce seule sur sa tuile.
+ *        dans l'ordre de la palette de la barre (pièces puis véhicules) ; vide pour une pièce
+ *        seule sur sa tuile et pour les véhicules.
  */
 inline constexpr std::array<std::string_view, kPaletteSize> kPaletteBadgeKeys{
     "",
@@ -48,7 +49,13 @@ inline constexpr std::array<std::string_view, kPaletteSize> kPaletteBadgeKeys{
     "ui.toolbar.badge.r88",
     "ui.toolbar.badge.r104",
     "ui.toolbar.badge.r120",
-    "ui.toolbar.badge.road_90"};
+    "ui.toolbar.badge.road_90",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""};
 
 /**
  * @brief Traduit les étiquettes de rayon des pièces groupées (R40, R56…).

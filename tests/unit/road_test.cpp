@@ -421,7 +421,7 @@ void checkSave(const tinytracks::railway::RailCatalog &catalog) {
         list.add(core::TypeId{"road.cross_lights"}, pose(0.0, -12.0, 0, 0)), "crossroads"));
     const railway::TurnoutBoard board;
     const auto text =
-        persistence::serializeCircuit(persistence::captureCircuit(list, board, std::nullopt, {}));
+        persistence::serializeCircuit(persistence::captureCircuit(list, board, nullptr, {}));
     const auto restored =
         requireValue(persistence::restoreCircuit(
                          requireValue(persistence::parseCircuit(text), "parse"), catalog),

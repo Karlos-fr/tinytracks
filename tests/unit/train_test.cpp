@@ -471,7 +471,7 @@ void checkCommands(const railway::RailCatalog &catalog) {
     // Rail supprimé sous la locomotive : elle est invalide et la simulation la retire.
     simulation::Simulation sim;
     require(sim.placeTrain(firstRail, track.catalog, track.rails, track.network) &&
-                sim.train().has_value(),
+                (sim.train() != nullptr),
             "simulation places the train");
     for (int index = 0; index < 6; ++index) {
         sim.accelerateTrain();
@@ -490,12 +490,20 @@ void checkCommands(const railway::RailCatalog &catalog) {
     sim.stopTrain();
     sim.decelerateTrain();
     require(sim.train()->targetSpeed() == -simulation::kTrainSpeedStep, "simulation commands");
+    sim.refreshViews(track.catalog, track.rails, track.network);
+    require(!sim.stranded(0) && !sim.parts(0).empty(), "views of the running train");
     require(track.rails.remove(firstRail).has_value(), "remove rail");
     rebuild(track);
     require(!train.step(kDt, track.catalog, track.rails, track.network),
             "train on a removed rail stays valid");
+    // N3.4 : le train dont la voie disparaît n'est plus retiré ni reposé ; il reste immobilisé,
+    // arrêté, à sa dernière pose, jusqu'au retour de sa voie (N3.6 le fera dérailler).
     sim.step(track.catalog, track.rails, track.network);
-    require(!sim.train().has_value(), "simulation removes the train");
+    sim.refreshViews(track.catalog, track.rails, track.network);
+    require(sim.train() != nullptr && sim.trains().size() == 1 && sim.stranded(0) &&
+                sim.train()->speed() == 0.0 && sim.train()->targetSpeed() == 0.0 &&
+                !sim.parts(0).empty(),
+            "simulation keeps the stranded train, stopped");
     sim.reset();
     require(sim.ticks() == 0, "reset ticks");
 }

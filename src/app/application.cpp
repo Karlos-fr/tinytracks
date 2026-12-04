@@ -48,8 +48,9 @@ std::string preferredLocale() {
 
 /**
  * @brief Lit la locomotive de développement demandée par TINYTRACKS_LOCOMOTIVE (N2) : steam pose
- *        le train à vapeur et son tender quand le circuit n'a pas de train ; toute autre valeur,
- *        ou son absence, garde la diesel. Le choix du joueur viendra avec N3.1.
+ *        le train à vapeur et son tender au premier lancement et par la démonstration ; toute
+ *        autre valeur, ou son absence, garde la diesel. Le joueur pose les siennes depuis la
+ *        barre d'outils (N3.1).
  * @param none Aucun paramètre.
  * @return Locomotive du train posé automatiquement.
  */

@@ -74,7 +74,7 @@ void GameSession::setDemoLayout(railway::DemoLayout layout) noexcept {
 }
 
 /**
- * @brief Choisit la locomotive du train posé automatiquement quand le circuit n'en a pas.
+ * @brief Choisit la locomotive du train posé au premier lancement et par la démonstration.
  * @param kind Diesel par défaut, ou vapeur avec son tender.
  * @return Aucun (void).
  */
@@ -112,6 +112,7 @@ bool GameSession::init(std::string_view locale, platform::HostServices services)
     toolbar_.reset();
     simulation_.reset();
     clearWorldViews();
+    // Premier lancement : un train comme avant N3, le joueur pose ensuite les siens.
     ensureTrain();
     suppressInput_ = false;
     return true;
@@ -124,7 +125,11 @@ bool GameSession::init(std::string_view locale, platform::HostServices services)
  */
 void GameSession::clearWorldViews() {
     selected_.reset();
-    vehicleCount_ = 0;
+    vehicles_.clear();
+    activeParts_ = {};
+    selectedParts_ = {};
+    steam_.clear();
+    stock_.reset();
     feedback_.reset();
     world_.forgetCircuit();
     gestures_.reset();
@@ -170,8 +175,8 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         simulation_.step(editor_.catalog(), editor_.railList(), editor_.network());
         world_.step(core::FrameClock::kStepSeconds, editor_, settings_.current().weather);
     }
-    // Un rail supprimé sous la locomotive la retire : on la repose sur la première voie libre.
-    ensureTrain();
+    // Un rail supprimé sous un convoi ne le repose plus ailleurs : il reste immobilisé (N3.4).
+    reportSimulationEvents();
     platform::RawInput effective = raw;
     if (suppressInput_) {
         suppressInput_ = raw.touchCount > 0 || raw.primaryDown || raw.panDown || raw.orbitDown;
@@ -192,11 +197,12 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         actions.pointer = kNowhere;
     }
     const bool hasSelection = !editor_.selection().empty();
-    const auto controls = toolbar_.update({editor_.activePiece(), hasSelection, hasSelection,
-                                           !editor_.clipboard().empty(), editor_.pasting(),
-                                           hasSelection && editor_.bridgeAvailable(), hasSelection,
-                                           editor_.canUndo(), editor_.canRedo(), carMode_},
-                                          actions, viewport, seconds);
+    const bool vehicleChosen = stock_.selected().valid();
+    const auto controls = toolbar_.update(
+        {toolbarChoice(), hasSelection || vehicleChosen, hasSelection, !editor_.clipboard().empty(),
+         editor_.pasting(), hasSelection && editor_.bridgeAvailable(), hasSelection,
+         editor_.canUndo(), editor_.canRedo(), carMode_},
+        actions, viewport, seconds);
     if (!modal) {
         if (actions.recenter) {
             camera_.recenter();
@@ -285,6 +291,8 @@ bool GameSession::updateContemplation(const platform::RawInput &raw,
     case ContemplationChange::Enter:
         editor_.releasePiece();
         editor_.cancelPaste();
+        stock_.cancel(simulation_);
+        stock_.release();
         carMode_ = false;
         contemplation_.enter(camera_.pose(), makeContemplationScene(editor_, vehicles()));
         return true;
@@ -301,7 +309,7 @@ bool GameSession::updateContemplation(const platform::RawInput &raw,
  */
 bool GameSession::toolActive() const noexcept {
     return editor_.activePiece().has_value() || editor_.pasting() || editor_.moving() ||
-           gestures_.dragging() || !editor_.selection().empty();
+           gestures_.dragging() || !editor_.selection().empty() || stock_.active();
 }
 
 /**
@@ -375,13 +383,13 @@ void GameSession::handleCircuitCommand(ui::CircuitCommand command) {
         serviceCircuit();
         break;
     case ui::CircuitCommand::Empty:
-        replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt, {});
+        replaceCircuit(railway::PlacedRailList{}, {}, std::nullopt, {}, false);
         options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitEmptied);
         break;
     case ui::CircuitCommand::Demo: {
         auto demo = circuits_.demoRails(editor_.catalog());
         if (demo) {
-            replaceCircuit(std::move(*demo), {}, std::nullopt, {});
+            replaceCircuit(std::move(*demo), {}, std::nullopt, {}, true);
             options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitDemo);
         }
         break;
@@ -397,10 +405,22 @@ void GameSession::handleCircuitCommand(ui::CircuitCommand command) {
 void GameSession::serviceCircuit() {
     if (const auto command = circuits_.takeRequest(settings_.busy())) {
         const bool saving = *command == ui::CircuitCommand::Save;
-        const bool accepted = saving ? circuits_.save(persistence::captureCircuit(
-                                           editor_.railList(), simulation_.turnouts(),
-                                           simulation_.train(), world_.savedGarlands()))
-                                     : circuits_.load();
+        // Le fichier garde un seul train (N3.7 viendra pour la flotte) : le train actif s'il
+        // tient dans le format, sinon le premier convoi qui y tient.
+        const simulation::Train *saved = simulation_.train();
+        if (saved == nullptr || !persistence::fitsCircuitFile(*saved)) {
+            saved = nullptr;
+            for (const auto &train : simulation_.trains()) {
+                if (persistence::fitsCircuitFile(train)) {
+                    saved = &train;
+                    break;
+                }
+            }
+        }
+        const bool accepted =
+            saving ? circuits_.save(persistence::captureCircuit(
+                         editor_.railList(), simulation_.turnouts(), saved, world_.savedGarlands()))
+                   : circuits_.load();
         if (!accepted) {
             options_.showCircuitNotice(saving ? ui::OptionsNoticeKind::CircuitSaveFailed
                                               : ui::OptionsNoticeKind::CircuitLoadFailed);
@@ -413,7 +433,7 @@ void GameSession::serviceCircuit() {
     if (result->restored) {
         auto &restored = *result->restored;
         replaceCircuit(std::move(restored.rails), restored.turnouts, std::move(restored.train),
-                       restored.garlands);
+                       restored.garlands, false);
     }
     options_.showCircuitNotice(result->notice);
 }
@@ -424,21 +444,26 @@ void GameSession::serviceCircuit() {
  * @param turnouts Positions des aiguillages hors voie directe.
  * @param train Train à l'arrêt, ou absence.
  * @param garlands Effets des guirlandes des décors.
+ * @param demoTrain Vrai pour poser le train de démonstration si le circuit n'en a pas.
  * @return Aucun (void).
  */
 void GameSession::replaceCircuit(
     railway::PlacedRailList rails,
     std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
     std::optional<simulation::Train> train,
-    std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands) {
-    // Étape annulable (P7.B) : Annuler retrouve le circuit remplacé.
-    if (!editor_.replaceRails(std::move(rails))) {
+    std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands, bool demoTrain) {
+    // Un convoi soulevé revient d'abord dans la flotte, que l'historique garde entière.
+    stock_.abortLift(simulation_);
+    // Étape annulable (P7.B) : Annuler retrouve le circuit remplacé et sa flotte.
+    if (!editor_.replaceRails(std::move(rails), simulation_.fleet())) {
         return;
     }
     simulation_.restore(turnouts, std::move(train));
     world_.restoreGarlands(garlands);
     clearWorldViews();
-    ensureTrain();
+    if (demoTrain) {
+        ensureTrain();
+    }
 }
 
 /**
@@ -458,16 +483,25 @@ void GameSession::cycleGarland(core::InstanceId decor) {
  * @return Aucun (void).
  */
 void GameSession::travelHistory(bool forward) {
+    // Un convoi soulevé revient d'abord dans la flotte, pour qu'elle soit enregistrée entière ;
+    // le véhicule en main reste en main (on annule une pose pour reposer aussitôt).
+    stock_.abortLift(simulation_);
+    stock_.clearSelection();
     const std::vector<railway::PlacedRail> before(editor_.rails().begin(), editor_.rails().end());
-    const auto step = forward ? editor_.redo() : editor_.undo();
+    auto fleet = simulation_.fleet();
+    const auto step = forward ? editor_.redo(&fleet) : editor_.undo(&fleet);
     if (step == editor::HistoryStep::None) {
+        return;
+    }
+    if (step == editor::HistoryStep::Fleet) {
+        simulation_.restoreFleet(std::move(fleet));
         return;
     }
     if (step == editor::HistoryStep::Replacement) {
         simulation_.reset();
+        simulation_.restoreFleet(std::move(fleet));
         world_.restoreGarlands({});
         clearWorldViews();
-        ensureTrain();
         return;
     }
     selected_.reset();
@@ -489,7 +523,7 @@ void GameSession::travelHistory(bool forward) {
  * @return Aucun (void).
  */
 void GameSession::ensureTrain() {
-    if (simulation_.train()) {
+    if (!simulation_.trains().empty()) {
         return;
     }
     const auto &catalog = editor_.catalog();
@@ -545,9 +579,9 @@ void GameSession::applyTrainControls(const platform::InputActions &actions) {
  * @return Aucun (void).
  */
 void GameSession::updateSpeedometer(core::Viewport viewport, double seconds) {
-    const auto &train = simulation_.train();
+    const auto *train = simulation_.train();
     ui::SpeedometerInput input{};
-    input.present = train.has_value();
+    input.present = train != nullptr;
     input.speed = train ? train->speed() : 0.0;
     input.targetSpeed = train ? train->targetSpeed() : 0.0;
     input.maxSpeed = simulation::kTrainMaxSpeed;
@@ -574,16 +608,39 @@ void GameSession::updateSkyClock(core::Viewport viewport) {
  * @return Aucun (void).
  */
 void GameSession::updateTrainView() {
-    vehicleCount_ = 0;
-    const auto &train = simulation_.train();
-    if (!train) {
-        return;
-    }
-    const auto parts = train->vehicleInstances(editor_.catalog(), editor_.railList(),
-                                               editor_.network(), &simulation_.turnouts());
-    if (parts) {
-        vehicleCount_ = std::min(parts->size(), vehicles_.size());
-        std::copy_n(parts->begin(), vehicleCount_, vehicles_.begin());
+    simulation_.refreshViews(editor_.catalog(), editor_.railList(), editor_.network());
+    vehicles_.clear();
+    activeParts_ = {};
+    selectedParts_ = {};
+    steam_.clear();
+    const auto active = simulation_.activeIndex();
+    const auto trains = simulation_.trains();
+    for (std::size_t index = 0; index < trains.size(); ++index) {
+        const auto &train = trains[index];
+        const auto parts = simulation_.parts(index);
+        const std::size_t begin = vehicles_.size();
+        vehicles_.insert(vehicles_.end(), parts.begin(), parts.end());
+        if (active == index) {
+            activeParts_ = {begin, vehicles_.size()};
+        }
+        std::size_t offset = begin;
+        for (const auto &vehicle : train.vehicles()) {
+            const std::size_t count = simulation::vehiclePartCount(vehicle.kind);
+            if (offset + count > vehicles_.size()) {
+                break;
+            }
+            if (vehicle.id == stock_.selected()) {
+                selectedParts_ = {offset, offset + count};
+            }
+            if (vehicle.kind == simulation::VehicleKind::Steam) {
+                // La fumée suit la marche de la locomotive elle-même, retournée ou non.
+                const double sign = vehicle.reversed ? -1.0 : 1.0;
+                steam_.push_back({vehicle.id,
+                                  {vehicles_[offset], vehicle.travel, sign * train.speed(),
+                                   sign * train.targetSpeed()}});
+            }
+            offset += count;
+        }
     }
 }
 
@@ -608,8 +665,10 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
     if (controls.piece || (controls.toggled && !toolbar_.isOpen())) {
         carMode_ = false;
     }
-    // Recliquer sur la pièce tenue, ou replier la barre d'outils, repose la pièce en main.
-    if (controls.piece) {
+    // Recliquer sur la pièce tenue, ou replier la barre d'outils, repose la pièce en main. Un
+    // véhicule du groupe « Matériel roulant » est pris en main par l'outil du matériel roulant.
+    if (controls.piece && !ui::stockIndex(*controls.piece)) {
+        stock_.release();
         if (editor_.activePiece() == *controls.piece) {
             editor_.releasePiece();
         } else {
@@ -633,7 +692,9 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
     // pendant un glissement, elles tournent le groupe soulevé autour du point saisi.
     const bool secondaryRotate =
         actions.secondaryTap && !controls.consumed && editor_.activePiece().has_value();
-    if (editor_.moving()) {
+    if (stock_.held() || stock_.lifting()) {
+        // Le véhicule en main ou le convoi soulevé se retourne (outil du matériel roulant).
+    } else if (editor_.moving()) {
         if (actions.secondaryTap || actions.rotate) {
             editor_.rotateMove(actions.fine);
         }
@@ -649,7 +710,8 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
             editor_.rotate();
         }
     }
-    if (!editor_.moving() && !editor_.pasting() && (controls.remove || actions.remove)) {
+    if (!editor_.moving() && !editor_.pasting() && !stock_.selected().valid() &&
+        (controls.remove || actions.remove)) {
         if (!editor_.removeSelected()) {
             return false;
         }
@@ -669,6 +731,7 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
     const auto pointer =
         controls.consumed ? std::nullopt : camera_.pickRay(actions.pointer, viewport);
     editor_.aimPreview(pointer);
+    const bool stockClaimed = applyStockControls(controls, actions, viewport);
     if (editor_.pasting() && pointer) {
         editor_.updateMoveAlong(*pointer);
     }
@@ -679,7 +742,9 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
         camera_.pan(actions.pan, viewport);
         camera_.orbit(actions.orbit);
         camera_.zoomAt(actions.zoom, actions.pointer, viewport);
-        if (actions.tap && editor_.pasting()) {
+        if (stockClaimed) {
+            // Pose, clic ou soulèvement d'un véhicule : l'éditeur ne voit pas ce geste.
+        } else if (actions.tap && editor_.pasting()) {
             // Le point visé est relu après le mouvement de caméra de cette image.
             const auto target = camera_.pickRay(actions.pointer, viewport);
             if (target) {
@@ -709,6 +774,7 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
                     selected_ = hit->point;
                 }
             }
+            stock_.clearSelection();
             const auto magnet = editor_.magnetPort();
             const auto railCount = editor_.rails().size();
             if (!editor_.tapAlong(target, actions.fine)) {
@@ -723,13 +789,13 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
             }
         }
     }
-    if (!gestures_.apply(controls.consumed, actions, viewport, editor_, simulation_, camera_,
-                         feedback_)) {
+    if (!gestures_.apply(controls.consumed || stockClaimed, actions, viewport, editor_, simulation_,
+                         camera_, feedback_)) {
         return false;
     }
     // Échap annule d'abord le glissement ou le rectangle en cours, puis le fantôme du collage
     // (la sélection reste), enfin la pièce en main et la sélection.
-    if (actions.cancel && !gestures_.cancel(editor_, feedback_)) {
+    if (actions.cancel && !gestures_.cancel(editor_, feedback_) && !stock_.cancel(simulation_)) {
         if (editor_.pasting()) {
             editor_.cancelPaste();
         } else {
@@ -839,7 +905,7 @@ void GameSession::finishPaste() {
  */
 bool GameSession::leverCommandAvailable() const noexcept {
     return !editor_.activePiece() && !editor_.pasting() && !editor_.moving() &&
-           !gestures_.dragging();
+           !gestures_.dragging() && !stock_.held() && !stock_.lifting();
 }
 
 /**
@@ -901,9 +967,8 @@ bool GameSession::toggleLeverAt(core::Vec2 pointer, core::Viewport viewport) {
  */
 void GameSession::prepareViews() {
     updateTrainView();
-    const auto &train = simulation_.train();
     world_.update(editor_, vehicles(), feedback_.lifted(), feedback_.animationSeconds(),
-                  settings_.current(), train ? &*train : nullptr);
+                  settings_.current(), steam_);
     const auto &bridgeTile = toolbar_.view().tiles[ui::kBridgeTile];
     feedback_.updateSupportViews(editor_, bridgeTile.hovered && bridgeTile.enabled);
 }
@@ -927,12 +992,23 @@ void GameSession::draw() {
     frame.selection = editor_.selection();
     frame.camera = camera_.view();
     frame.toolbar = toolbar;
-    frame.pieceModels = editor::kPalettePieces;
+    // Vignettes : pièces du catalogue, puis véhicules du groupe « Matériel roulant » (N3.1).
+    std::ranges::copy(editor::kPalettePieces, frame.pieceModels.begin());
+    for (std::size_t stock = 0; stock < simulation::kVehicleKinds.size(); ++stock) {
+        frame.pieceModels[ui::kRailPaletteSize + stock] =
+            simulation::vehicleKey(simulation::kVehicleKinds[stock]);
+    }
     frame.pieceBadges = ui::paletteBadges(catalogs);
     frame.tooltip = tooltipText_;
     frame.selectedGround = selected_;
     frame.simulationTicks = simulation_.ticks();
     frame.rollingStock = vehicles();
+    frame.vehicleGhost = stock_.ghost();
+    frame.vehicleGhostAllowed = stock_.ghostAllowed();
+    frame.activeStock = std::span<const core::VehicleInstance>(vehicles_).subspan(
+        activeParts_.first, activeParts_.second - activeParts_.first);
+    frame.selectedStock = std::span<const core::VehicleInstance>(vehicles_).subspan(
+        selectedParts_.first, selectedParts_.second - selectedParts_.first);
     feedback_.describe(frame, editor_);
     frame.selectionBox = gestures_.selectionBox();
     if (options_.isVisible()) {
@@ -962,7 +1038,79 @@ void GameSession::draw() {
  * @return Vue sur les vehicleCount_ premiers éléments de vehicles_.
  */
 std::span<const core::VehicleInstance> GameSession::vehicles() const noexcept {
-    return {vehicles_.data(), vehicleCount_};
+    return vehicles_;
+}
+
+/**
+ * @brief Applique l'outil du matériel roulant à l'image.
+ * @param controls Actions produites par la barre d'outils pour cette image.
+ * @param actions Gestes normalisés de cette image.
+ * @param viewport Dimensions de la surface, pour le picking.
+ * @return Vrai si le geste du pointeur appartient à l'outil.
+ */
+bool GameSession::applyStockControls(const ui::ToolbarActions &controls,
+                                     const platform::InputActions &actions,
+                                     core::Viewport viewport) {
+    if (controls.piece) {
+        if (const auto stock = ui::stockIndex(*controls.piece)) {
+            const auto kind = simulation::kVehicleKinds[*stock];
+            // Recliquer sur le véhicule en main le repose ; sinon il remplace la pièce en main.
+            if (stock_.held() == kind) {
+                stock_.release();
+            } else {
+                editor_.releasePiece();
+                editor_.cancelPaste();
+                editor_.selectRails({}, false);
+                stock_.hold(kind);
+            }
+        }
+    }
+    if (controls.toggled && !toolbar_.isOpen()) {
+        stock_.release();
+    }
+    const StockScene scene{editor_, simulation_, camera_, viewport};
+    if ((stock_.held() || stock_.lifting()) &&
+        (controls.rotate || actions.rotate || (actions.secondaryTap && !controls.consumed))) {
+        stock_.rotate();
+    }
+    if ((controls.remove || actions.remove) && stock_.selected().valid()) {
+        stock_.removeSelected(scene);
+    }
+    const auto outcome = stock_.apply(controls.consumed, actions, scene);
+    if (!outcome.toast.empty()) {
+        toast_.show(outcome.toast);
+    }
+    return outcome.claimed;
+}
+
+/**
+ * @brief Traduit les événements de la simulation.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::reportSimulationEvents() {
+    for (const auto event : simulation_.takeEvents()) {
+        if (event == simulation::SimulationEvent::TooFastToCouple) {
+            toast_.show("ui.stock.too_fast");
+        }
+    }
+}
+
+/**
+ * @brief Index de la palette de la barre à montrer comme choisi.
+ * @param none Aucun paramètre.
+ * @return Index dans la palette de la barre, ou absence.
+ */
+std::optional<std::size_t> GameSession::toolbarChoice() const noexcept {
+    if (const auto piece = editor_.activePiece()) {
+        return piece;
+    }
+    if (const auto kind = stock_.held()) {
+        const auto found = std::ranges::find(simulation::kVehicleKinds, *kind);
+        return ui::kRailPaletteSize +
+               static_cast<std::size_t>(found - simulation::kVehicleKinds.begin());
+    }
+    return std::nullopt;
 }
 
 } // namespace tinytracks::app

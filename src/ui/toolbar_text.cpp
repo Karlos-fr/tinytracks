@@ -8,20 +8,27 @@
 
 #include <optional>
 
-static_assert(tinytracks::editor::kPalettePieces.size() == tinytracks::ui::kPaletteSize,
-              "les groupes de la barre couvrent toute la palette");
+static_assert(tinytracks::editor::kPalettePieces.size() == tinytracks::ui::kRailPaletteSize,
+              "les groupes de la barre couvrent toutes les pièces");
+static_assert(tinytracks::simulation::kVehicleKinds.size() == tinytracks::ui::kStockPaletteSize,
+              "le groupe Matériel roulant couvre tous les véhicules");
 
 namespace {
 
 /**
- * @brief Donne le nom catalogue d'une pièce de la palette, qui sert aussi de clé de traduction.
- * @param piece Index dans editor::kPalettePieces.
- * @return Identifiant de la pièce, ou chaîne vide hors de la palette.
+ * @brief Donne le nom catalogue d'une pièce de la palette, ou la clé d'un véhicule, qui sert
+ *        aussi de clé de traduction.
+ * @param piece Index dans la palette de la barre (pièces puis véhicules).
+ * @return Identifiant de la pièce ou clé stock.<nom>, ou chaîne vide hors de la palette.
  */
 std::string_view paletteKey(std::size_t piece) noexcept {
-    return piece < tinytracks::editor::kPalettePieces.size()
-               ? tinytracks::editor::kPalettePieces[piece]
-               : std::string_view{};
+    if (piece < tinytracks::editor::kPalettePieces.size()) {
+        return tinytracks::editor::kPalettePieces[piece];
+    }
+    if (const auto stock = tinytracks::ui::stockIndex(piece)) {
+        return tinytracks::simulation::vehicleKey(tinytracks::simulation::kVehicleKinds[*stock]);
+    }
+    return {};
 }
 
 /**

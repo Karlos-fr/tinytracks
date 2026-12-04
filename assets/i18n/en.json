@@ -149,5 +149,15 @@
     "ui.key.escape": "Esc",
     "ui.key.shift": "Shift",
     "ui.key.control": "Ctrl",
-    "ui.key.alt": "Alt"
+    "ui.key.alt": "Alt",
+    "stock.diesel": "Diesel locomotive (drag along the track to choose its direction)",
+    "stock.steam": "Steam locomotive and tender (drag along the track to choose its direction)",
+    "stock.wagon_container": "Container wagon",
+    "stock.wagon_tank": "Tank wagon",
+    "stock.wagon_coal": "Open wagon loaded with coal",
+    "stock.coach": "Passenger coach",
+    "ui.stock.off_track": "Place the vehicle on a track, without going past its end.",
+    "ui.stock.occupied": "Another vehicle is already there.",
+    "ui.stock.too_many": "Too many vehicles: remove some before placing more.",
+    "ui.stock.too_fast": "Too fast to couple: the train stopped dead."
 }

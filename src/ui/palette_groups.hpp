@@ -12,10 +12,17 @@
 /** @brief Composants d'interface indépendants du moteur graphique. */
 namespace tinytracks::ui {
 
-/** @brief Nombre de pièces de la palette, dans l'ordre de editor::kPalettePieces. */
-inline constexpr std::size_t kPaletteSize{27};
+/** @brief Nombre de pièces de voie, routes et décors, dans l'ordre de editor::kPalettePieces. */
+inline constexpr std::size_t kRailPaletteSize{27};
+/**
+ * @brief Nombre de véhicules du groupe « Matériel roulant » (N3.1), dans l'ordre de
+ *        simulation::kVehicleKinds, placés après les pièces dans la palette de la barre.
+ */
+inline constexpr std::size_t kStockPaletteSize{6};
+/** @brief Nombre d'éléments de la palette de la barre : pièces puis véhicules. */
+inline constexpr std::size_t kPaletteSize{kRailPaletteSize + kStockPaletteSize};
 /** @brief Nombre de tuiles de pièces de la barre, une par groupe de la palette. */
-inline constexpr std::size_t kPieceTileCount{9};
+inline constexpr std::size_t kPieceTileCount{10};
 /** @brief Plus grand nombre de variantes d'un groupe, donc de tuiles d'un menu déroulant. */
 inline constexpr std::size_t kMaxFlyoutItems{8};
 
@@ -45,12 +52,15 @@ struct PieceGroup {
  *        P8.A1, montré par défaut, puis lampadaire, P8.B2), les routes (P8.A2 : droite montrée
  *        par défaut, carrefour à feux, intersection en T avec stop, rond-point, passage à
  *        niveau), puis les virages de route aux rayons des courbes ferroviaires (R32 à R120) et
- *        à 90 degrés, montré par défaut.
+ *        à 90 degrés, montré par défaut ; enfin le matériel roulant (N3.1) : diesel montrée par
+ *        défaut, vapeur, wagon porte-conteneur, wagon-citerne, tombereau et voiture.
  */
 inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
-    PieceGroup{0, 1},  PieceGroup{1, 1},  PieceGroup{2, 7, 1},
-    PieceGroup{9, 1},  PieceGroup{10, 1}, PieceGroup{11, 1},
-    PieceGroup{12, 2}, PieceGroup{14, 5}, PieceGroup{19, 8, 7}};
+    PieceGroup{0, 1},     PieceGroup{1, 1},
+    PieceGroup{2, 7, 1},  PieceGroup{9, 1},
+    PieceGroup{10, 1},    PieceGroup{11, 1},
+    PieceGroup{12, 2},    PieceGroup{14, 5},
+    PieceGroup{19, 8, 7}, PieceGroup{kRailPaletteSize, kStockPaletteSize}};
 
 /**
  * @brief Vérifie que les groupes couvrent la palette, dans l'ordre et sans trou.
@@ -71,6 +81,19 @@ inline constexpr std::array<PieceGroup, kPieceTileCount> kPieceGroups{
 }
 
 static_assert(groupsCoverPalette(), "les groupes de la barre doivent couvrir la palette");
+
+/**
+ * @brief Donne le rang d'un véhicule du groupe « Matériel roulant » d'après son index dans la
+ *        palette de la barre.
+ * @param piece Index dans la palette.
+ * @return Rang dans simulation::kVehicleKinds, ou absence pour une pièce de voie.
+ */
+[[nodiscard]] constexpr std::optional<std::size_t> stockIndex(std::size_t piece) noexcept {
+    if (piece < kRailPaletteSize || piece >= kPaletteSize) {
+        return std::nullopt;
+    }
+    return piece - kRailPaletteSize;
+}
 
 /**
  * @brief Retrouve la tuile de la barre qui porte une pièce de la palette.

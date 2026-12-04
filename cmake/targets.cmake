@@ -67,6 +67,7 @@ add_library(tinytracks_domain STATIC
     "${PROJECT_SOURCE_DIR}/src/railway/supports.cpp"
     "${PROJECT_SOURCE_DIR}/src/railway/turnout_board.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/steam_exhaust.cpp"
+    "${PROJECT_SOURCE_DIR}/src/simulation/simulation.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/steam_motion.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/traffic.cpp"
     "${PROJECT_SOURCE_DIR}/src/simulation/train.cpp"
@@ -129,6 +130,7 @@ add_library(tinytracks_session STATIC
     "${PROJECT_SOURCE_DIR}/src/app/edit_feedback.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/game_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/pointer_gestures.cpp"
+    "${PROJECT_SOURCE_DIR}/src/app/rolling_stock_tool.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/settings_session.cpp"
     "${PROJECT_SOURCE_DIR}/src/app/world_life.cpp")
 target_include_directories(tinytracks_session PUBLIC "${PROJECT_SOURCE_DIR}/src")
@@ -283,6 +285,14 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_train_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_train_tests)
     add_test(NAME tinytracks_train_tests COMMAND tinytracks_train_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Matériel roulant (N3) : pose, attelage, dételage, manœuvres, flotte et train actif.
+    add_executable(tinytracks_rolling_stock_tests
+        "${PROJECT_SOURCE_DIR}/tests/unit/rolling_stock_test.cpp")
+    target_link_libraries(tinytracks_rolling_stock_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_rolling_stock_tests)
+    add_test(NAME tinytracks_rolling_stock_tests COMMAND tinytracks_rolling_stock_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Relief (P6.C) : dénivelé du catalogue, échantillonnage 3D, train en pente, aimantation par

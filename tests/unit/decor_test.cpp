@@ -222,8 +222,8 @@ void checkSave(const tinytracks::railway::RailCatalog &catalog) {
     const railway::TurnoutBoard board;
     const std::array garlands{std::pair{first, world::GarlandMode::Twinkle},
                               std::pair{second, world::GarlandMode::Auto}};
-    const auto text = persistence::serializeCircuit(
-        persistence::captureCircuit(list, board, std::nullopt, garlands));
+    const auto text =
+        persistence::serializeCircuit(persistence::captureCircuit(list, board, nullptr, garlands));
     require(text.find("\"garlands\"") != std::string::npos &&
                 text.find("\"twinkle\"") != std::string::npos &&
                 text.find("\"auto\"") == std::string::npos,
@@ -237,8 +237,8 @@ void checkSave(const tinytracks::railway::RailCatalog &catalog) {
                 restored.rails.find(restored.garlands.front().first)->type.value == kTree,
             "effect restored on its tree");
     const std::array onRail{std::pair{rail, world::GarlandMode::Chase}};
-    const auto railText = persistence::serializeCircuit(
-        persistence::captureCircuit(list, board, std::nullopt, onRail));
+    const auto railText =
+        persistence::serializeCircuit(persistence::captureCircuit(list, board, nullptr, onRail));
     const auto refused = persistence::restoreCircuit(
         requireValue(persistence::parseCircuit(railText), "parse rail garland"), catalog);
     require(!refused && refused.error().code == persistence::CircuitErrorCode::NotADecor,

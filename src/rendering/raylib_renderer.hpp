@@ -260,6 +260,14 @@ private:
     bool renderThumbnails();
 
     /**
+     * @brief Rend une vignette 3D transparente de chaque véhicule du groupe « Matériel roulant »,
+     *        composé de ses pièces sur une voie droite (N3.1).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void renderVehicleThumbnails();
+
+    /**
      * @brief Libère la police et les vignettes de l'interface ; à appeler avant CloseWindow.
      * @param none Aucun paramètre.
      * @return Aucun (void).

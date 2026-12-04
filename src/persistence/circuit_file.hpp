@@ -195,16 +195,27 @@ struct CircuitError {
  *        effets des guirlandes.
  * @param rails Rails posés.
  * @param turnouts Positions commandées des aiguillages (une transition compte pour sa cible).
- * @param train Train, ou absence ; il est enregistré à l'arrêt.
+ * @param train Train, ou nullptr ; il est enregistré à l'arrêt s'il tient dans le format
+ *        (fitsCircuitFile), sinon le fichier n'a pas de train.
  * @param garlands Effets des guirlandes par décor ; seuls ceux hors du mode automatique et dont
  *        le décor est posé sont enregistrés.
  * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
  */
 [[nodiscard]] CircuitFile
 captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
-               const std::optional<simulation::Train> &train,
+               const simulation::Train *train,
                std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands =
                    std::span<const std::pair<core::InstanceId, world::GarlandMode>>());
+
+/**
+ * @brief Indique si un convoi tient dans le format de fichier actuel (un seul train) : une
+ *        locomotive en tête tournée vers l'avant, suivie d'au plus kMaxWagons wagons
+ *        porte-conteneurs dans le même sens. Les autres convois (wagons de N3.2, wagons garés,
+ *        plusieurs trains) seront enregistrés avec N3.7.
+ * @param train Convoi à enregistrer.
+ * @return Vrai si writeCircuit peut l'écrire sans rien perdre.
+ */
+[[nodiscard]] bool fitsCircuitFile(const simulation::Train &train) noexcept;
 
 /** @brief Circuit reconstruit et entièrement validé, prêt à remplacer la partie en cours. */
 struct RestoredCircuit {

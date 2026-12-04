@@ -255,8 +255,19 @@ struct RenderFrame {
      *        et à l'inspection de la cadence de la simulation.
      */
     std::uint64_t simulationTicks{};
-    /** @brief Matériel roulant à dessiner après les rails, vide sans locomotive. */
+    /** @brief Matériel roulant à dessiner après les rails : tous les convois, convoi par convoi. */
     std::span<const core::VehicleInstance> rollingStock;
+    /**
+     * @brief Fantôme du véhicule en main ou du convoi soulevé (N3.1), translucide : sauge si la
+     *        pose est possible, rose sinon ; vide sans fantôme.
+     */
+    std::span<const core::VehicleInstance> vehicleGhost;
+    /** @brief Vrai si le fantôme serait posé. */
+    bool vehicleGhostAllowed{};
+    /** @brief Pièces du train actif, entourées d'un léger halo (N3.4) ; vide sans train actif. */
+    std::span<const core::VehicleInstance> activeStock;
+    /** @brief Pièces du véhicule sélectionné, teintées de miel ; vide sans sélection. */
+    std::span<const core::VehicleInstance> selectedStock;
     /**
      * @brief Angle affiché de l'aperçu, en radians (0 vers -Z, sens horaire).
      *

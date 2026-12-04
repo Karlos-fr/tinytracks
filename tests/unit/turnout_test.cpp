@@ -234,8 +234,8 @@ Run drive(simulation::Simulation &simulation, const Junction &junction) {
     const double blend = board.blend(junction.turnout);
     for (int index = 0; index < kMaxSteps; ++index) {
         step(simulation, track);
-        const auto &train = simulation.train();
-        require(train.has_value(), "train lost");
+        const auto *train = simulation.train();
+        require(train != nullptr, "train lost");
         for (const auto &held : train->heldRoutes()) {
             if (held.rail == junction.turnout &&
                 std::ranges::find(run.heldRoutes, held.route) == run.heldRoutes.end()) {

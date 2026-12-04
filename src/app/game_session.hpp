@@ -10,6 +10,7 @@
 #include "app/edit_feedback.hpp"
 #include "app/frame_loop.hpp"
 #include "app/pointer_gestures.hpp"
+#include "app/rolling_stock_tool.hpp"
 #include "app/settings_session.hpp"
 #include "app/world_life.hpp"
 #include "core/vehicle_instance.hpp"
@@ -78,8 +79,9 @@ public:
     void setDemoLayout(railway::DemoLayout layout) noexcept;
 
     /**
-     * @brief Choisit la locomotive du train posé automatiquement quand le circuit n'en a pas
-     *        (développement et recette, en attendant le choix du joueur prévu en N3.1).
+     * @brief Choisit la locomotive du train posé au premier lancement et par la démonstration
+     *        (variable de développement TINYTRACKS_LOCOMOTIVE, tests) ; le joueur pose les
+     *        siennes depuis le groupe « Matériel roulant » (N3.1).
      * @param kind Diesel par défaut, ou vapeur avec son tender.
      * @return Aucun (void).
      */
@@ -203,18 +205,21 @@ private:
 
     /**
      * @brief Remplace le circuit en cours par un circuit déjà validé, avec ses aiguillages et son
-     *        train ; sans train, il est reposé automatiquement comme au démarrage.
+     *        train ; la flotte remplacée est gardée par l'historique (Annuler la rend).
      * @param rails Rails du nouveau circuit.
      * @param turnouts Positions des aiguillages hors voie directe.
      * @param train Train à l'arrêt, ou absence.
      * @param garlands Effets des guirlandes des décors, par instance du nouveau circuit.
+     * @param demoTrain Vrai pour poser le train de démonstration si le circuit n'en a pas
+     *        (démonstration) ; faux pour un circuit chargé ou vidé, qui reste sans train.
      * @return Aucun (void).
      */
     void
     replaceCircuit(railway::PlacedRailList rails,
                    std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
                    std::optional<simulation::Train> train,
-                   std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands);
+                   std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands,
+                   bool demoTrain);
 
     /**
      * @brief Passe la guirlande d'un décor à l'effet suivant : le sapin rebondit et un message
@@ -228,24 +233,54 @@ private:
      * @brief Annule ou rétablit une modification du circuit (P7.B) et fait rebondir les pièces
      *        qui réapparaissent ou reprennent leur place.
      *
-     * Après une étape ordinaire, aiguillages et train restent en place : les identifiants
-     * gardent leur sens (un train dont la voie disparaît est reposé automatiquement). Après un
-     * remplacement du circuit entier, la simulation repart comme au chargement d'un circuit.
+     * Après une étape ordinaire, aiguillages et convois restent en place : les identifiants
+     * gardent leur sens (un convoi dont la voie disparaît reste immobilisé jusqu'à son retour).
+     * Une étape de la flotte (pose, suppression, déplacement, dételage de véhicules) rend la
+     * flotte d'alors. Après un remplacement du circuit entier, les aiguillages repartent au repos
+     * et la flotte d'alors revient.
      * @param forward Vrai pour Rétablir, faux pour Annuler.
      * @return Aucun (void).
      */
     void travelHistory(bool forward);
 
     /**
-     * @brief Pose le train, locomotive et premier wagon, s'il est absent.
+     * @brief Pose le train de démonstration, locomotive et premier wagon, si la flotte est vide
+     *        (premier lancement et circuit de démonstration).
      *
      * Le premier rail qui peut le contenir sans couvrir d'aiguillage (marge kTurnoutClearance
      * comprise) est préféré, pour que le joueur puisse manœuvrer aussitôt ; à défaut, le premier
-     * rail qui le contient ; à défaut de place pour le wagon, la locomotive seule.
+     * rail qui le contient ; à défaut de place pour le wagon, la locomotive seule. Un train dont
+     * la voie disparaît n'est plus reposé ailleurs (N3.4).
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void ensureTrain();
+
+    /**
+     * @brief Applique l'outil du matériel roulant à l'image : choix d'un véhicule dans la barre,
+     *        Tourner, Supprimer, pose, clic et soulèvement (N3.1, N3.3).
+     * @param controls Actions produites par la barre d'outils pour cette image.
+     * @param actions Gestes normalisés de cette image.
+     * @param viewport Dimensions de la surface, pour le picking.
+     * @return Vrai si le geste du pointeur appartient à l'outil à cette image.
+     */
+    bool applyStockControls(const ui::ToolbarActions &controls,
+                            const platform::InputActions &actions, core::Viewport viewport);
+
+    /**
+     * @brief Traduit les événements de la simulation : message bref d'un accostage trop rapide.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void reportSimulationEvents();
+
+    /**
+     * @brief Index de la palette de la barre à montrer comme choisi : pièce en main, sinon
+     *        véhicule en main.
+     * @param none Aucun paramètre.
+     * @return Index dans la palette de la barre, ou absence.
+     */
+    [[nodiscard]] std::optional<std::size_t> toolbarChoice() const noexcept;
 
     /**
      * @brief Transmet les commandes clavier de conduite à la locomotive.
@@ -274,7 +309,8 @@ private:
     void updateSkyClock(core::Viewport viewport);
 
     /**
-     * @brief Prépare les éléments du train à dessiner (locomotive et wagons).
+     * @brief Prépare les éléments des convois à dessiner, ceux du train actif et ceux du
+     *        véhicule sélectionné, ainsi que les cheminées des locomotives à vapeur.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -375,9 +411,9 @@ private:
     void draw();
 
     /**
-     * @brief Expose les éléments du train préparés pour l'image.
+     * @brief Expose les éléments des convois préparés pour l'image.
      * @param none Aucun paramètre.
-     * @return Vue sur les vehicleCount_ premiers éléments de vehicles_.
+     * @return Vue sur vehicles_.
      */
     [[nodiscard]] std::span<const core::VehicleInstance> vehicles() const noexcept;
 
@@ -411,6 +447,8 @@ private:
     PointerGestures gestures_;
     /** @brief Mode contemplation (P8.B3). */
     ContemplationMode contemplation_;
+    /** @brief Outil du matériel roulant : pose, clic, soulèvement et suppression (N3.1). */
+    RollingStockTool stock_;
     /** @brief Menu Options : ouverture, navigation, capture et animations. */
     ui::OptionsMenuController options_{kOfferPseudoLocale};
     /** @brief Textes traduits du menu, recomposés à chaque image où il est visible. */
@@ -432,11 +470,15 @@ private:
      *        marqueur de picking.
      */
     std::optional<core::Vec3> selected_;
-    /** @brief Éléments du train à dessiner, valides sur les vehicleCount_ premiers. */
-    std::array<core::VehicleInstance, simulation::kMaxTrainParts> vehicles_{};
-    /** @brief Nombre d'éléments valides dans vehicles_, zéro sans locomotive. */
-    std::size_t vehicleCount_{};
-    /** @brief Locomotive du train posé automatiquement (développement, N2). */
+    /** @brief Éléments de tous les convois à dessiner, convoi après convoi. */
+    std::vector<core::VehicleInstance> vehicles_;
+    /** @brief Début et fin dans vehicles_ des éléments du train actif (halo). */
+    std::pair<std::size_t, std::size_t> activeParts_{};
+    /** @brief Début et fin dans vehicles_ des éléments du véhicule sélectionné. */
+    std::pair<std::size_t, std::size_t> selectedParts_{};
+    /** @brief Locomotives à vapeur de l'image, qui fument. */
+    std::vector<SteamSource> steam_;
+    /** @brief Locomotive du train de démonstration (développement et tests, N2). */
     simulation::LocomotiveKind demoLocomotive_{simulation::LocomotiveKind::Diesel};
     /** @brief Attend la fin des gestes maintenus pendant la suspension ou une fermeture. */
     bool suppressInput_{};

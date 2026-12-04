@@ -589,7 +589,73 @@ bool RaylibRenderer::renderThumbnails() {
         GenTextureMipmaps(&stored.texture);
         SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
     }
+    renderVehicleThumbnails();
     return true;
+}
+
+/**
+ * @brief Rend une vignette 3D transparente de chaque véhicule du groupe « Matériel roulant »
+ *        (N3.1), composé de ses pièces sur une voie droite et vu de trois-quarts.
+ *
+ * Un véhicule dont un modèle manque (modèle facultatif absent) n'a pas de vignette : sa tuile
+ * reste lisible par son info-bulle.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::renderVehicleThumbnails() {
+    constexpr int kThumbnailSize = 256;
+    // Trois-quarts avant, assez haut pour lire la caisse et ses roues.
+    constexpr float kYaw = 0.78F;
+    constexpr float kPitch = 0.5F;
+    for (const auto kind : simulation::kVehicleKinds) {
+        const auto parts = simulation::showcaseParts(kind);
+        std::vector<std::pair<const Model *, Matrix>> placed;
+        BoundingBox box{{1e9F, 0.0F, 1e9F}, {-1e9F, -1e9F, -1e9F}};
+        for (const auto &part : parts) {
+            const Model *model = drawing::findModel(models_, part.model);
+            if (model == nullptr) {
+                placed.clear();
+                break;
+            }
+            const Vector3 position{static_cast<float>(part.x), static_cast<float>(part.y),
+                                   static_cast<float>(part.z)};
+            // Mêmes conventions que le dessin du matériel roulant : roulis, puis cap Raylib -a.
+            const Matrix transform =
+                MatrixMultiply(MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
+                                              MatrixRotateY(-static_cast<float>(part.yaw))),
+                               MatrixTranslate(position.x, position.y, position.z));
+            placed.emplace_back(model, transform);
+            if (simulation::isBodyModel(part.model)) {
+                const BoundingBox local = GetModelBoundingBox(*model);
+                box.min = Vector3Min(box.min, Vector3Add(local.min, position));
+                box.max = Vector3Max(box.max, Vector3Add(local.max, position));
+            }
+        }
+        if (placed.empty() || box.max.x < box.min.x) {
+            continue;
+        }
+        box.min.y = 0.0F;
+        const Camera3D camera = frameBox(box, kYaw, kPitch);
+        const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
+        if (!IsRenderTextureValid(texture)) {
+            continue;
+        }
+        auto &stored =
+            thumbnails_.emplace(std::string(simulation::vehicleKey(kind)), texture).first->second;
+        BeginTextureMode(stored);
+        ClearBackground(drawing::toColor(ui::theme::kCreamLight, 0.0));
+        BeginMode3D(camera);
+        for (const auto &[model, transform] : placed) {
+            // Copie superficielle : seuls les maillages partagés sont dessinés, à leur place.
+            Model posed = *model;
+            posed.transform = MatrixMultiply(model->transform, transform);
+            DrawModel(posed, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
+        }
+        EndMode3D();
+        EndTextureMode();
+        GenTextureMipmaps(&stored.texture);
+        SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
+    }
 }
 
 /**

@@ -41,7 +41,7 @@ bool near(double actual, double expected, double tolerance = 1e-9) {
  * @brief Viewport de référence à l'échelle 1 : 600 pixels de haut, et assez large pour les dix-sept
  *        tuiles (1 232 pixels) ; la fenêtre native de 960 pixels réduit la barre d'environ 22 %.
  */
-constexpr tinytracks::core::Viewport kViewport{1300.0, 600.0};
+constexpr tinytracks::core::Viewport kViewport{1400.0, 600.0};
 
 /** @brief Banc d'essai pilotant la barre avec des entrées brutes, comme la session. */
 class Bench {
@@ -168,15 +168,17 @@ void checkLayout() {
                 tinytracks::ui::toolKind(kCopyTile) == tinytracks::ui::ToolKind::Copy &&
                 tinytracks::ui::toolKind(kPasteTile) == tinytracks::ui::ToolKind::Paste,
             "tile kinds in bar order");
-    // Assez large pour la barre à l'échelle maximale (1 232 × 1,6 = 1 971).
+    // Assez large pour la barre à l'échelle maximale (1 306 × 1,6 = 2 090, N3.1 : dix-huit
+    // tuiles).
     const auto tall = makeToolbarLayout({2100.0, 1200.0});
     require(near(tall.scale, theme::kMaxScale), "scale bounded on tall windows");
-    // Fenêtre basse, assez large pour les dix-sept tuiles à l'échelle minimale (1 166 × 0,75 = 875).
+    // Fenêtre basse, assez large pour les dix-huit tuiles à l'échelle minimale (1 306 × 0,75 = 980).
     const auto small = makeToolbarLayout({1000.0, 400.0});
     require(near(small.scale, theme::kMinScale), "scale bounded on short windows");
-    const auto narrow = makeToolbarLayout({400.0, 600.0});
+    // Étroite, mais assez large pour l'échelle la plus petite (1 306 × 0,32 = 418).
+    const auto narrow = makeToolbarLayout({440.0, 600.0});
     require(narrow.visible && narrow.scale < 1.0 &&
-                narrow.panel.x + narrow.panel.width <= 400.0 + 1e-9,
+                narrow.panel.x + narrow.panel.width <= 440.0 + 1e-9,
             "narrow window shrinks the bar to fit");
     // Juste assez large à l'échelle 1 : la barre de quatorze tuiles tient au pixel près.
     const auto snug = makeToolbarLayout({base.panel.x + base.panel.width + theme::kMargin, 600.0});
