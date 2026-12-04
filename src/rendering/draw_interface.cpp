@@ -1356,6 +1356,26 @@ void drawOnboardIcon(Vector2 center, float size, Color color) {
 }
 
 /**
+ * @brief Dessine l'icône Poursuite : une locomotive vue de dessus (rectangle arrondi) suivie de
+ *        deux chevrons, comme une caméra qui la talonne.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @return Aucun (void).
+ */
+void drawChaseIcon(Vector2 center, float size, Color color) {
+    const float bar = 2.6F * size;
+    DrawRectangleRounded(
+        {center.x - 4.5F * size, center.y - 11.0F * size, 9.0F * size, 10.0F * size}, 0.4F, 6,
+        color);
+    for (const float row : {3.5F, 9.0F}) {
+        const Vector2 tip{center.x, center.y + (row - 1.5F) * size};
+        drawRoundedLine({center.x - 6.0F * size, center.y + (row + 3.0F) * size}, tip, bar, color);
+        drawRoundedLine({center.x + 6.0F * size, center.y + (row + 3.0F) * size}, tip, bar, color);
+    }
+}
+
+/**
  * @brief Dessine l'icône d'un bouton de la colonne de caméra.
  * @param button Bouton dessiné.
  * @param center Centre du bouton.
@@ -1372,6 +1392,9 @@ void drawCameraIcon(ui::CameraButton button, Vector2 center, float size, Color c
         break;
     case ui::CameraButton::Onboard:
         drawOnboardIcon(center, size, color);
+        break;
+    case ui::CameraButton::Chase:
+        drawChaseIcon(center, size, color);
         break;
     }
 }

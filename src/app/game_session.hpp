@@ -199,6 +199,14 @@ private:
     void rideVehicle();
 
     /**
+     * @brief Poursuit la locomotive de tête du train actif (N8.3) ; un nouvel appui pendant la
+     *        poursuite rend la vue d'avant.
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void chaseActiveTrain();
+
+    /**
      * @brief Désigne la voiture touchée par un clic hors du mode voitures (N8.2).
      * @param ray Rayon du pointeur, ou absence hors du plateau.
      * @return Aucun (void).
@@ -495,7 +503,7 @@ private:
     PointerGestures gestures_;
     /** @brief Mode contemplation (P8.B3). */
     ContemplationMode contemplation_;
-    /** @brief Fonctions de caméra du joueur (N8) : vue d'ensemble, caméra embarquée, retours. */
+    /** @brief Fonctions de caméra du joueur (N8) : vue d'ensemble, à bord, poursuite, retours. */
     CameraModes cameraModes_;
     /** @brief Colonne des boutons de caméra (N8), au bord droit de l'écran. */
     ui::CameraBarController cameraBar_;

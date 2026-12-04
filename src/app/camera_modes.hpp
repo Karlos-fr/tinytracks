@@ -1,7 +1,7 @@
 /**
  * @file camera_modes.hpp
  * @brief Fonctions de caméra du joueur (N8) au-dessus de la caméra libre : vue d'ensemble,
- *        caméra embarquée, glissements entre deux vues et retour à la vue précédente. Sans
+ *        caméra embarquée, poursuite, glissements entre deux vues et retour à la vue précédente. Sans
  *        Raylib ; la session lui confie la caméra et les véhicules à chaque image.
  */
 #pragma once
@@ -25,6 +25,8 @@ enum class CameraMode {
     Free,
     /** @brief Caméra embarquée sur un véhicule (N8.2). */
     Onboard,
+    /** @brief Poursuite du train actif de loin, rotation et zoom libres (N8.3). */
+    Chase,
 };
 
 /** @brief Vitesse du regard autour en caméra embarquée, en radians par pixel. */
@@ -61,8 +63,8 @@ public:
      * @return Aucun (void).
      */
     void ride(const rendering::CameraController &camera, const rendering::RideMark &mark) {
-        if (mode_ == CameraMode::Free) {
-            previous_ = glide_.active() ? goal_ : camera.pose();
+        rememberView(camera);
+        if (mode_ != CameraMode::Onboard) {
             lookYaw_ = 0.0;
             lookPitch_ = rendering::kOnboardPitch;
             size_ = rendering::kOnboardSize;
@@ -70,6 +72,24 @@ public:
         mode_ = CameraMode::Onboard;
         subject_ = mark.ride;
         goal_ = rendering::onboardPose(mark, lookYaw_, lookPitch_, size_);
+        glide_.start(camera.displayedPose());
+    }
+
+    /**
+     * @brief Poursuit un train de loin (N8.3) : glissement vers une vue de trois quarts arrière,
+     *        puis la cible suit le véhicule à chaque image ; tourner et zoomer restent libres,
+     *        glisser rend la caméra libre.
+     * @param camera Caméra du joueur.
+     * @param mark Véhicule suivi (en général la locomotive de tête du train actif).
+     * @return Aucun (void).
+     */
+    void chase(const rendering::CameraController &camera, const rendering::RideMark &mark) {
+        rememberView(camera);
+        mode_ = CameraMode::Chase;
+        subject_ = mark.ride;
+        chaseYaw_ = std::remainder(-mark.yaw + rendering::kChaseYawOffset, 2.0 * std::numbers::pi);
+        goal_ =
+            rendering::chasePose(mark, chaseYaw_, rendering::kChasePitch, rendering::kChaseSize);
         glide_.start(camera.displayedPose());
     }
 
@@ -93,7 +113,7 @@ public:
     /**
      * @brief Indique si Échap a une vue à rendre.
      * @param none Aucun paramètre.
-     * @return Vrai en caméra embarquée.
+     * @return Vrai en caméra embarquée ou en poursuite.
      */
     [[nodiscard]] bool canGoBack() const noexcept {
         return mode_ != CameraMode::Free;
@@ -104,20 +124,35 @@ public:
      *
      * Caméra libre : le glissement en cours s'arrête là où il en est et la caméra reçoit les
      * gestes. Caméra embarquée : glisser ne déplace rien, tourner fait regarder autour, la
-     * molette rapproche ou éloigne la vue.
+     * molette rapproche ou éloigne la vue. Poursuite : tourner et zoomer agissent sur la caméra
+     * autour du train (sans zoom vers le pointeur, la cible restant le train) ; glisser rend la
+     * caméra libre, qui reçoit alors le geste.
+     * @param camera Caméra du joueur.
      * @param pan Déplacement écran demandé, en pixels.
      * @param orbit Rotation demandée, en pixels.
      * @param zoom Variation logarithmique du zoom, positive pour rapprocher.
      * @return Vrai si le mode a pris les gestes (la caméra libre ne doit pas les recevoir).
      */
-    bool steer(core::Vec2 pan, core::Vec2 orbit, double zoom) noexcept {
-        const bool moved =
-            pan.x != 0.0 || pan.y != 0.0 || orbit.x != 0.0 || orbit.y != 0.0 || zoom != 0.0;
+    bool steer(rendering::CameraController &camera, core::Vec2 pan, core::Vec2 orbit,
+               double zoom) noexcept {
+        const bool panned = pan.x != 0.0 || pan.y != 0.0;
+        const bool moved = panned || orbit.x != 0.0 || orbit.y != 0.0 || zoom != 0.0;
+        if (mode_ == CameraMode::Chase && panned) {
+            leaveRide();
+        }
         if (mode_ == CameraMode::Free) {
             if (moved) {
                 glide_.stop();
             }
             return false;
+        }
+        if (mode_ == CameraMode::Chase) {
+            if (moved) {
+                glide_.stop();
+            }
+            camera.orbit(orbit);
+            camera.zoom(zoom);
+            return true;
         }
         if (std::isfinite(orbit.x) && std::isfinite(orbit.y)) {
             lookYaw_ =
@@ -152,6 +187,19 @@ public:
                 if (!glide_.active()) {
                     camera.setPose(goal_);
                 }
+            }
+        } else if (mode_ == CameraMode::Chase) {
+            const auto found = std::ranges::find(marks, *subject_, &rendering::RideMark::ride);
+            if (found == marks.end()) {
+                lost = goBack(camera);
+            } else if (glide_.active()) {
+                goal_ = rendering::chasePose(*found, chaseYaw_, rendering::kChasePitch,
+                                             rendering::kChaseSize);
+            } else {
+                // Rotation et zoom restent ceux du joueur ; seule la cible suit le train.
+                const auto shown = camera.displayedPose();
+                camera.follow(
+                    rendering::chasePose(*found, shown.yaw, shown.pitch, shown.size).target);
             }
         }
         if (glide_.active()) {
@@ -198,6 +246,18 @@ public:
 
 private:
     /**
+     * @brief Mémorise la vue rendue par Échap en quittant la caméra libre ; d'un mode à
+     *        l'autre, la vue d'avant le premier reste mémorisée.
+     * @param camera Caméra du joueur.
+     * @return Aucun (void).
+     */
+    void rememberView(const rendering::CameraController &camera) {
+        if (mode_ == CameraMode::Free) {
+            previous_ = glide_.active() ? goal_ : camera.pose();
+        }
+    }
+
+    /**
      * @brief Quitte le véhicule accompagné sans glissement de retour (une autre vue le
      *        remplace).
      * @param none Aucun paramètre.
@@ -236,6 +296,8 @@ private:
     double lookPitch_{rendering::kOnboardPitch};
     /** @brief Hauteur de projection en caméra embarquée, en unités du monde. */
     double size_{rendering::kOnboardSize};
+    /** @brief Azimut d'arrivée de la poursuite, en radians. */
+    double chaseYaw_{};
 };
 
 } // namespace tinytracks::app

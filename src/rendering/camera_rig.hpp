@@ -1,7 +1,7 @@
 /**
  * @file camera_rig.hpp
  * @brief Calculs purs des fonctions de caméra (N8) : vue d'ensemble cadrée sur le circuit,
- *        caméra embarquée sur un véhicule, glissement borné et déterministe d'une pose vers
+ *        caméra embarquée sur un véhicule, poursuite, glissement borné et déterministe d'une pose vers
  *        une autre. Sans Raylib.
  */
 #pragma once
@@ -292,6 +292,29 @@ struct RideMark {
     return {
         anchorOnGround(point, yaw, pitch), yaw, pitch,
         std::clamp(std::isfinite(size) ? size : kOnboardSize, kOnboardMinSize, kOnboardMaxSize)};
+}
+
+/** @brief Inclinaison de la poursuite à l'entrée, en radians (environ 36°). */
+inline constexpr double kChasePitch{0.62};
+/** @brief Hauteur de projection de la poursuite à l'entrée, en unités du monde. */
+inline constexpr double kChaseSize{16.0};
+/** @brief Décalage d'azimut de la poursuite à l'entrée : vue de trois quarts arrière, en radians. */
+inline constexpr double kChaseYawOffset{0.5};
+
+/**
+ * @brief Pose de la poursuite (N8.3) : la cible est le véhicule, ramené au sol le long de l'axe
+ *        de visée ; azimut, inclinaison et hauteur de projection sont ceux demandés.
+ * @param mark Véhicule suivi.
+ * @param yaw Azimut de la caméra, en radians.
+ * @param pitch Inclinaison de la caméra, en radians, strictement positive.
+ * @param size Hauteur de projection, en unités du monde.
+ * @return Pose qui montre le véhicule au centre de l'écran.
+ */
+[[nodiscard]] inline CameraPose chasePose(const RideMark &mark, double yaw, double pitch,
+                                          double size) noexcept {
+    // Le centre de la caisse plutôt que ses roues.
+    const core::Vec3 body{mark.position.x, mark.position.y + 0.4, mark.position.z};
+    return {anchorOnGround(body, yaw, pitch), yaw, pitch, size};
 }
 
 } // namespace tinytracks::rendering

@@ -292,7 +292,7 @@ void checkOnboardCamera() {
                 near(free.displayedPose().yaw, riding.yaw, 1e-9),
             "camera rides along with the moving vehicle");
     // Gestes : glisser ne bouge rien, tourner regarde autour, la molette rapproche.
-    require(modes.steer({50.0, 0.0}, {100.0, 0.0}, 1.0), "onboard takes the gestures");
+    require(modes.steer(free, {50.0, 0.0}, {100.0, 0.0}, 1.0), "onboard takes the gestures");
     run(modes, free, marks, 1);
     const auto looked = onboardPose(marks.front(), -100.0 * tinytracks::app::kOnboardLookRate,
                                     kOnboardPitch, kOnboardSize * std::exp(-1.0));
@@ -329,6 +329,85 @@ void checkOnboardCamera() {
     static_cast<void>(modes.goBack(lostCamera));
     run(modes, lostCamera, marks, 70);
     require(near(lostCamera.pose().size, before.size), "switching keeps the first view");
+}
+
+/**
+ * @brief Vérifie la poursuite (N8.3) : le train au centre de l'écran, glissement d'entrée vers
+ *        une vue de trois quarts arrière, suivi d'un train en mouvement avec rotation et zoom
+ *        libres, glisser rend la caméra libre, train disparu : retour.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkChaseCamera() {
+    using namespace tinytracks::rendering;
+    using tinytracks::app::CameraMode;
+    using tinytracks::app::CameraModes;
+    const tinytracks::core::Viewport viewport{800.0, 600.0};
+    const RideMark train{{RideKind::Rail, 5}, {2.0, 1.0, 4.0}, 0.3, true, true};
+    CameraController shot;
+    shot.setPose(chasePose(train, 1.0, kChasePitch, kChaseSize));
+    const auto centre =
+        requireValue(shot.projectPoint({2.0, 1.4, 4.0}, viewport), "chased train pixel");
+    require(near(centre.x, 400.0, 1e-6) && near(centre.y, 300.0, 1e-6),
+            "chased train at the centre of the screen");
+    const auto run = [](CameraModes &modes, CameraController &camera, std::vector<RideMark> &marks,
+                        int frames) {
+        for (int frame = 0; frame < frames; ++frame) {
+            for (auto &mark : marks) {
+                mark.position.x += 0.05;
+                mark.position.z -= 0.02;
+            }
+            camera.update(1.0 / 60.0);
+            static_cast<void>(modes.update(1.0 / 60.0, camera, marks));
+        }
+    };
+    const auto trainPixel = [&](const CameraController &camera, const RideMark &mark) {
+        return requireValue(
+            camera.projectPoint({mark.position.x, mark.position.y + 0.4, mark.position.z},
+                                viewport),
+            "train pixel");
+    };
+    CameraModes modes;
+    CameraController camera;
+    std::vector<RideMark> marks{train};
+    modes.chase(camera, marks.front());
+    require(modes.mode() == CameraMode::Chase && modes.canGoBack() && modes.gliding(),
+            "chase glides in");
+    run(modes, camera, marks, 70);
+    const auto entered = camera.displayedPose();
+    const auto entry = trainPixel(camera, marks.front());
+    require(!modes.gliding() &&
+                near(entered.yaw, std::remainder(-0.3 + kChaseYawOffset, 2.0 * std::numbers::pi),
+                     1e-9) &&
+                near(entered.pitch, kChasePitch, 1e-9) && near(entered.size, kChaseSize, 1e-9),
+            "three-quarter rear view from afar");
+    require(near(entry.x, 400.0, 1e-6) && near(entry.y, 300.0, 1e-6), "train followed");
+    // Rotation et zoom libres : la caméra tourne et se rapproche, le train reste au centre.
+    require(modes.steer(camera, {}, {60.0, -20.0}, 0.5), "chase takes orbit and zoom");
+    run(modes, camera, marks, 60);
+    const auto turned = camera.displayedPose();
+    const auto still = trainPixel(camera, marks.front());
+    require(std::abs(turned.yaw - entered.yaw) > 0.3 && turned.size < kChaseSize - 1.0 &&
+                near(still.x, 400.0, 1e-6) && near(still.y, 300.0, 1e-6),
+            "rotation and zoom stay free while the train is followed");
+    // Glisser : la caméra redevient libre, le train s'éloigne.
+    require(!modes.steer(camera, {10.0, 0.0}, {}, 0.0) && modes.mode() == CameraMode::Free &&
+                !modes.canGoBack(),
+            "panning leaves the chase");
+    const auto left = camera.pose().target;
+    run(modes, camera, marks, 10);
+    require(near(camera.pose().target.x, left.x) && near(camera.pose().target.z, left.z),
+            "free camera no longer follows");
+    // Train disparu : retour à la vue d'avant la poursuite.
+    const auto view = camera.pose();
+    modes.chase(camera, marks.front());
+    run(modes, camera, marks, 20);
+    std::vector<RideMark> none;
+    require(modes.update(1.0 / 60.0, camera, none) && modes.mode() == CameraMode::Free,
+            "lost train reported");
+    run(modes, camera, none, 70);
+    require(near(camera.pose().size, view.size) && near(camera.pose().target.x, view.target.x),
+            "lost train: back to the previous view");
 }
 
 /**
@@ -1333,6 +1412,7 @@ int main(int argc, char **argv) {
         checkOverviewFraming();
         checkCameraGlide();
         checkOnboardCamera();
+        checkChaseCamera();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

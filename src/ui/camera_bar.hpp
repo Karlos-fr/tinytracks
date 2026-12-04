@@ -28,10 +28,12 @@ enum class CameraButton : std::uint8_t {
     Overview,
     /** @brief Caméra embarquée sur le véhicule choisi, ou le suivant (N8.2). */
     Onboard,
+    /** @brief Poursuite du train actif de loin (N8.3). */
+    Chase,
 };
 
 /** @brief Nombre de boutons de la colonne de caméra. */
-inline constexpr std::size_t kCameraButtonCount{2};
+inline constexpr std::size_t kCameraButtonCount{3};
 
 /** @brief Diamètre d'un bouton de caméra, à l'échelle 1, en pixels logiques. */
 inline constexpr double kCameraButtonSize{40.0};

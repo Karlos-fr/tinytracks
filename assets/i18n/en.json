@@ -238,7 +238,9 @@
     "ui.stock.no_track": "No free track nearby to put this vehicle back on.",
     "ui.camera.overview": "Overview: the whole layout from above ({key})",
     "ui.camera.onboard": "Onboard: click a train or a car, then here; again for the next one (Esc)",
+    "ui.camera.chase": "Chase: follow the active train from afar, turn and zoom freely (Esc)",
     "ui.camera.car_chosen": "Car chosen: the onboard camera button takes you to the driver's seat.",
     "ui.camera.no_vehicle": "No train or car to ride: place a vehicle first.",
-    "ui.camera.lost": "The vehicle is gone: back to the previous view."
+    "ui.camera.lost": "The vehicle is gone: back to the previous view.",
+    "ui.camera.no_train": "No train to follow: place a locomotive first."
 }

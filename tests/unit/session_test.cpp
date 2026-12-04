@@ -1960,6 +1960,37 @@ void checkCameraInSession(const char *catalogPath) {
     require(ahead, "the onboard camera rides the chosen car");
     escapeFrame(session, raw);
     idleFrames(session, raw, 70);
+    // Poursuite (N8.3) : le train actif reste au centre, rotation et zoom libres.
+    const auto chaseButton =
+        renderer.last.cameraBar->layout.buttons[ui::cameraButtonIndex(ui::CameraButton::Chase)];
+    clickAt(session, raw, chaseButton.center());
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 70);
+    const auto chasing = poseOf(renderer.last.camera);
+    require(std::abs(chasing.pitch - rendering::kChasePitch) < 1e-6 &&
+                std::abs(chasing.size - rendering::kChaseSize) < 1e-6,
+            "chase view from afar");
+    const auto centred = [&] {
+        rendering::CameraController check;
+        check.setPose(poseOf(renderer.last.camera));
+        const auto &part = renderer.last.rollingStock.front();
+        const auto pixel = testing::requireValue(
+            check.projectPoint({part.x, part.y + 0.4, part.z}, screen), "chased train");
+        return std::abs(pixel.x - 400.0) < 2.0 && std::abs(pixel.y - 300.0) < 2.0;
+    };
+    require(centred(), "chased train at the centre");
+    commandFrame(session, raw, raw.pointer, raw.trainAccelerate);
+    raw.wheel = 1.0;
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.wheel = 0.0;
+    idleFrames(session, raw, 90);
+    require(centred() && poseOf(renderer.last.camera).size < rendering::kChaseSize - 1.0,
+            "zoom stays free while the moving train is followed");
+    commandFrame(session, raw, raw.pointer, raw.trainStop);
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 70);
+    require(std::abs(poseOf(renderer.last.camera).pitch - rendering::kChasePitch) > 0.1,
+            "escape leaves the chase");
 }
 
 } // namespace

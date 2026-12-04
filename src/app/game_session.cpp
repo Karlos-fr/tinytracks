@@ -88,6 +88,8 @@ std::string cameraTooltipText(tinytracks::ui::CameraButton button,
             "ui.camera.overview", bindings.chords(Action::OverviewCamera), catalogs, glyphs);
     case tinytracks::ui::CameraButton::Onboard:
         return std::string{catalogs.text("ui.camera.onboard")};
+    case tinytracks::ui::CameraButton::Chase:
+        return std::string{catalogs.text("ui.camera.chase")};
     }
     return {};
 }
@@ -254,6 +256,8 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
     cameraContext.hidden = options_.isVisible();
     cameraContext.active[ui::cameraButtonIndex(ui::CameraButton::Onboard)] =
         cameraModes_.mode() == CameraMode::Onboard;
+    cameraContext.active[ui::cameraButtonIndex(ui::CameraButton::Chase)] =
+        cameraModes_.mode() == CameraMode::Chase;
     const auto cameraControls = cameraBar_.update(cameraContext, actions, viewport, seconds);
     if (cameraControls.consumed) {
         stripPointer(actions);
@@ -885,7 +889,7 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
     if (!controls.consumed) {
         // Caméra libre : un geste arrête le glissement en cours et mène la caméra ; caméra
         // embarquée : les gestes orientent le regard depuis le véhicule.
-        if (!cameraModes_.steer(actions.pan, actions.orbit, actions.zoom)) {
+        if (!cameraModes_.steer(camera_, actions.pan, actions.orbit, actions.zoom)) {
             camera_.pan(actions.pan, viewport);
             camera_.orbit(actions.orbit);
             camera_.zoomAt(actions.zoom, actions.pointer, viewport);
@@ -1235,6 +1239,30 @@ void GameSession::applyCameraControls(const ui::CameraBarActions &controls,
     if (controls.clicked == ui::CameraButton::Onboard) {
         rideVehicle();
     }
+    if (controls.clicked == ui::CameraButton::Chase) {
+        chaseActiveTrain();
+    }
+}
+
+/**
+ * @brief Poursuit la locomotive de tête du train actif (N8.3) ; un nouvel appui pendant la
+ *        poursuite rend la vue d'avant.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void GameSession::chaseActiveTrain() {
+    if (cameraModes_.mode() == CameraMode::Chase) {
+        static_cast<void>(cameraModes_.goBack(camera_));
+        return;
+    }
+    const auto lead = std::ranges::find_if(rideMarks_, [](const rendering::RideMark &mark) {
+        return mark.lead && mark.active && mark.ride.kind == rendering::RideKind::Rail;
+    });
+    if (lead == rideMarks_.end()) {
+        toast_.show("ui.camera.no_train");
+        return;
+    }
+    cameraModes_.chase(camera_, *lead);
 }
 
 /**

@@ -104,6 +104,21 @@ public:
     }
 
     /**
+     * @brief Place la cible sur un point qui bouge (poursuite d'un train, N8.3) sans toucher à
+     *        l'azimut, à l'inclinaison ni au zoom, qui gardent leur lissage ; la cible n'est pas
+     *        lissée pour que le véhicule reste immobile à l'écran.
+     * @param target Point du sol visé ; une valeur non finie est ignorée.
+     * @return Aucun (void).
+     */
+    void follow(core::Vec3 target) noexcept {
+        if (!std::isfinite(target.x) || !std::isfinite(target.z)) {
+            return;
+        }
+        desiredTarget_ = {target.x, 0.0, target.z};
+        target_ = desiredTarget_;
+    }
+
+    /**
      * @brief Borne la cible de la caméra dans un carré centré sur l'origine.
      * @param halfExtent Demi-côté strictement positif en unités du monde.
      * @return Aucun (void).
