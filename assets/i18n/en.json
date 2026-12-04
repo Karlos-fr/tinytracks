@@ -242,5 +242,8 @@
     "ui.camera.car_chosen": "Car chosen: the onboard camera button takes you to the driver's seat.",
     "ui.camera.no_vehicle": "No train or car to ride: place a vehicle first.",
     "ui.camera.lost": "The vehicle is gone: back to the previous view.",
-    "ui.camera.no_train": "No train to follow: place a locomotive first."
+    "ui.camera.no_train": "No train to follow: place a locomotive first.",
+    "ui.camera.view": "View {slot}: click to glide there, hold to save the current view (keys {slot} and Ctrl+{slot})",
+    "ui.camera.view_saved": "View saved: its button or its number key brings you back here.",
+    "ui.camera.view_empty": "This view is empty: hold its button or press Ctrl and its number to save one."
 }

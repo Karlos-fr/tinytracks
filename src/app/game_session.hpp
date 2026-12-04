@@ -16,6 +16,7 @@
 #include "app/world_life.hpp"
 #include "core/vehicle_instance.hpp"
 #include "editor/editor_controller.hpp"
+#include "persistence/circuit_file.hpp"
 #include "platform/common/host_services.hpp"
 #include "railway/demo_circuit.hpp"
 #include "rendering/camera.hpp"
@@ -205,6 +206,36 @@ private:
      * @return Aucun (void).
      */
     void chaseActiveTrain();
+
+    /**
+     * @brief Enregistre la vue actuelle dans un emplacement de point de vue (N8.5).
+     * @param slot Emplacement, de 1 à persistence::kMaxCameraViews.
+     * @return Aucun (void).
+     */
+    void saveView(int slot);
+
+    /**
+     * @brief Revient en glissant au point de vue d'un emplacement, ou signale qu'il est vide
+     *        (N8.5).
+     * @param slot Emplacement, de 1 à persistence::kMaxCameraViews.
+     * @return Aucun (void).
+     */
+    void recallView(int slot);
+
+    /**
+     * @brief Traduit les points de vue de la session pour le fichier de circuit (N8.5).
+     * @param none Aucun paramètre.
+     * @return Points de vue enregistrés, par emplacement croissant, bornés aux limites du
+     *         format.
+     */
+    [[nodiscard]] std::vector<persistence::SavedView> savedViews() const;
+
+    /**
+     * @brief Remplace les points de vue de la session par ceux d'un fichier déjà validé.
+     * @param views Points de vue lus, emplacements de 1 à persistence::kMaxCameraViews.
+     * @return Aucun (void).
+     */
+    void restoreViews(std::span<const persistence::SavedView> views);
 
     /**
      * @brief Désigne la voiture touchée par un clic hors du mode voitures (N8.2).

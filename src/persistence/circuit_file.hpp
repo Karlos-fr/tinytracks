@@ -36,12 +36,19 @@
  *   et `yaw`, `pitch`, `bank` (radians, au plus 4 pi en valeur absolue)) et `active` (facultatif :
  *   `id` de la locomotive du train actif). Au plus simulation::kMaxRollingStock véhicules (une
  *   vapeur et son tender comptent pour un) ; les wagons garés sont des convois sans locomotive.
+ * - `camera_views` (facultatif, N8.5) : points de vue mémorisés par le joueur, au plus
+ *   kMaxCameraViews objets `slot` (entier de 1 à kMaxCameraViews, unique), `x` et `z` (cible au
+ *   sol, en unités du monde, sur le plateau), `yaw` (azimut, radians, au plus 2 pi en valeur
+ *   absolue), `pitch` (inclinaison, radians, de 0,05 à 1,5) et `size` (hauteur de projection
+ *   orthographique, unités du monde, de 2 à 80).
  *
  * Compatibilité : `format_version` reste 1. Un fichier sans arbre s'écrit comme avant N4.2 ; un
  * arbre sans `seed` a la graine nulle ; un fichier dont un arbre porte `seed` n'est pas lisible
  * par une version antérieure à N4.2 (propriété inconnue). Un fichier antérieur à N3.7 (champ `train` seul, ou
  * aucun) est lu comme avant ; un fichier sans véhicule s'écrit à l'identique ; un fichier qui
- * porte `fleet` n'est pas lisible par une version antérieure à N3.7 (propriété inconnue).
+ * porte `fleet` n'est pas lisible par une version antérieure à N3.7 (propriété inconnue). Un
+ * fichier sans point de vue s'écrit comme avant N8.5 ; un fichier qui porte `camera_views`
+ * n'est pas lisible par une version antérieure à N8.5 (propriété inconnue).
  *
  * Les identifiants du fichier ne servent qu'à relier ses éléments entre eux : la restauration
  * repose les rails dans l'ordre du fichier et leur attribue de nouveaux identifiants.
@@ -191,6 +198,33 @@ struct SavedGarland {
     world::GarlandMode mode{world::GarlandMode::Auto};
 };
 
+/** @brief Nombre maximal de points de vue mémorisés dans un circuit (N8.5). */
+inline constexpr std::size_t kMaxCameraViews{4};
+/** @brief Inclinaison minimale d'un point de vue relu, en radians (celle de la caméra). */
+inline constexpr double kMinViewPitch{0.05};
+/** @brief Inclinaison maximale d'un point de vue relu, en radians (celle de la caméra). */
+inline constexpr double kMaxViewPitch{1.5};
+/** @brief Hauteur de projection minimale d'un point de vue relu, en unités du monde. */
+inline constexpr double kMinViewSize{2.0};
+/** @brief Hauteur de projection maximale d'un point de vue relu, en unités du monde. */
+inline constexpr double kMaxViewSize{80.0};
+
+/** @brief Point de vue mémorisé par le joueur (N8.5), indépendant du rendu. */
+struct SavedView {
+    /** @brief Emplacement, de 1 à kMaxCameraViews. */
+    int slot{1};
+    /** @brief Abscisse X de la cible au sol, en unités du monde. */
+    double x{};
+    /** @brief Ordonnée Z de la cible au sol, en unités du monde. */
+    double z{};
+    /** @brief Azimut de la caméra, en radians. */
+    double yaw{};
+    /** @brief Inclinaison de la caméra, en radians. */
+    double pitch{};
+    /** @brief Hauteur de projection orthographique, en unités du monde. */
+    double size{};
+};
+
 /** @brief Contenu d'un fichier de circuit, sans référence au moteur ni au rendu. */
 struct CircuitFile {
     /** @brief Pièces posées, dans l'ordre de pose. */
@@ -203,6 +237,8 @@ struct CircuitFile {
     std::vector<SavedGarland> garlands;
     /** @brief Flotte entière (N3.7), ou absence ; exclusive de train. */
     std::optional<SavedFleet> fleet;
+    /** @brief Points de vue mémorisés (N8.5), triés par emplacement. */
+    std::vector<SavedView> views;
 };
 
 /** @brief Motifs de refus d'un fichier de circuit. */
@@ -322,6 +358,8 @@ struct RestoredCircuit {
     std::optional<simulation::Fleet> fleet;
     /** @brief Effets des guirlandes, par nouvel identifiant de décor. */
     std::vector<std::pair<core::InstanceId, world::GarlandMode>> garlands;
+    /** @brief Points de vue mémorisés (N8.5), déjà validés. */
+    std::vector<SavedView> views;
 };
 
 /**

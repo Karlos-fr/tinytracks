@@ -639,6 +639,71 @@ void checkFleetRestoreRefusals(const tinytracks::railway::RailCatalog &catalog,
             "convoy on a missing route refused");
 }
 
+/**
+ * @brief Vérifie les points de vue mémorisés (N8.5) : champ facultatif (un fichier sans point de
+ *        vue s'écrit comme avant), aller-retour exact et trié, restauration, refus typés des
+ *        valeurs hors bornes, non finies, en double ou en trop.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkCameraViews(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    using persistence::CircuitErrorCode;
+    const auto plain = requireValue(persistence::parseCircuit(oneStraight()), "plain file");
+    require(plain.views.empty() &&
+                persistence::serializeCircuit(plain).find("camera_views") == std::string::npos,
+            "files without views are written as before");
+    auto file = plain;
+    file.views.push_back({3, -4.5, 6.25, -2.5, 1.3, 30.0});
+    file.views.push_back({1, 1.0, 2.0, 0.785, 0.96, 12.0});
+    std::ranges::sort(file.views, {}, &persistence::SavedView::slot);
+    const auto text = persistence::serializeCircuit(file);
+    require(text.find("\"camera_views\"") != std::string::npos, "views written");
+    const auto read = requireValue(persistence::parseCircuit(text), "views read back");
+    require(read.views.size() == 2 && read.views[0].slot == 1 && read.views[1].slot == 3 &&
+                read.views[1].x == -4.5 && read.views[1].z == 6.25 && read.views[1].yaw == -2.5 &&
+                read.views[1].pitch == 1.3 && read.views[1].size == 30.0,
+            "views round trip exactly, sorted by slot");
+    require(persistence::serializeCircuit(read) == text, "same text after a round trip");
+    const auto restored = requireValue(persistence::restoreCircuit(read, catalog), "restore");
+    require(restored.views.size() == 2 && restored.views[1].slot == 3, "views restored");
+    // Ordre libre dans le fichier : relu trié.
+    const auto view = [](int slot, const std::string &extra) {
+        return "{\"slot\": " + std::to_string(slot) +
+               ", \"x\": 1.0, \"z\": 2.0, \"yaw\": 0.5, \"pitch\": 0.9, \"size\": 10.0" + extra +
+               "}";
+    };
+    const auto withViews = [](const std::string &views) {
+        return replaced(oneStraight(), "\"turnouts\": []",
+                        "\"turnouts\": [],\n    \"camera_views\": [" + views + "]");
+    };
+    const auto unordered = requireValue(
+        persistence::parseCircuit(withViews(view(4, "") + ", " + view(2, ""))), "unordered views");
+    require(unordered.views.size() == 2 && unordered.views[0].slot == 2, "views sorted");
+    requireParseError(withViews(view(0, "")), CircuitErrorCode::OutOfRange, "slot zero refused");
+    requireParseError(withViews(view(5, "")), CircuitErrorCode::OutOfRange, "slot five refused");
+    requireParseError(withViews(view(2, "") + ", " + view(2, "")), CircuitErrorCode::DuplicateId,
+                      "duplicate slot refused");
+    requireParseError(withViews(view(1, "") + ", " + view(2, "") + ", " + view(3, "") + ", " +
+                                view(4, "") + ", " + view(4, "")),
+                      CircuitErrorCode::OutOfRange, "too many views refused");
+    requireParseError(withViews(view(1, ", \"zoom\": 2")), CircuitErrorCode::UnknownField,
+                      "unknown view field refused");
+    requireParseError(replaced(withViews(view(1, "")), "\"size\": 10.0", "\"size\": 500.0"),
+                      CircuitErrorCode::OutOfRange, "zoom out of range refused");
+    requireParseError(replaced(withViews(view(1, "")), "\"pitch\": 0.9", "\"pitch\": 1.6"),
+                      CircuitErrorCode::OutOfRange, "pitch out of range refused");
+    requireParseError(replaced(withViews(view(1, "")), "\"x\": 1.0", "\"x\": 900.0"),
+                      CircuitErrorCode::OutOfRange, "target off the board refused");
+    requireParseError(replaced(withViews(view(1, "")), "\"x\": 1.0", "\"x\": \"1\""),
+                      CircuitErrorCode::WrongType, "text coordinate refused");
+    requireParseError(replaced(withViews(view(1, "")), "\"slot\": 1", "\"slot\": 1.5"),
+                      CircuitErrorCode::WrongType, "fractional slot refused");
+    requireParseError(
+        replaced(oneStraight(), "\"turnouts\": []", "\"turnouts\": [],\n    \"camera_views\": {}"),
+        CircuitErrorCode::WrongType, "views must be an array");
+}
+
 } // namespace
 
 /**
@@ -662,6 +727,7 @@ int main(int argc, char **argv) {
         const auto fleet = checkFleetRoundTrip(catalog);
         checkFleetParseRefusals();
         checkFleetRestoreRefusals(catalog, fleet);
+        checkCameraViews(catalog);
         std::cout << "Circuit file: round trip, typed refusals, transactional restore: PASS\n";
         return 0;
     } catch (const std::exception &error) {

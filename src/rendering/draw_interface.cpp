@@ -18,7 +18,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <numbers>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -1376,16 +1378,55 @@ void drawChaseIcon(Vector2 center, float size, Color color) {
 }
 
 /**
+ * @brief Dessine l'icône d'un point de vue mémorisé (N8.5) : son chiffre dans un petit cadre
+ *        arrondi, plein si le point de vue est enregistré, en pointillé sinon.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param slot Emplacement, de 1 à 4.
+ * @param marked Vrai si un point de vue est enregistré dans l'emplacement.
+ * @param font Police de l'interface, pour le chiffre.
+ * @return Aucun (void).
+ */
+void drawViewIcon(Vector2 center, float size, Color color, int slot, bool marked,
+                  const Font &font) {
+    const float half = 11.0F * size;
+    const Rectangle frame{center.x - half, center.y - half, 2.0F * half, 2.0F * half};
+    Color ink = color;
+    if (marked) {
+        // Cadre plein : l'emplacement garde un point de vue, le chiffre se détache en clair.
+        DrawRectangleRounded(frame, 0.35F, 6, color);
+        ink = toColor(ui::theme::kCreamLight, static_cast<double>(color.a) / 255.0);
+    } else {
+        // Cadre en pointillé : quatre coins seulement, l'emplacement attend un point de vue.
+        const float arm = 4.0F * size;
+        for (const float sx : {-1.0F, 1.0F}) {
+            for (const float sy : {-1.0F, 1.0F}) {
+                const Vector2 corner{center.x + sx * half, center.y + sy * half};
+                drawRoundedLine(corner, {corner.x - sx * arm, corner.y}, 2.0F * size, color);
+                drawRoundedLine(corner, {corner.x, corner.y - sy * arm}, 2.0F * size, color);
+            }
+        }
+    }
+    drawFittedText(font, std::to_string(slot), frame, 19.0F * size, 8.0F, ink, TextAlign::Center);
+}
+
+/**
  * @brief Dessine l'icône d'un bouton de la colonne de caméra.
  * @param button Bouton dessiné.
  * @param center Centre du bouton.
  * @param size Échelle d'affichage de l'icône.
  * @param color Couleur de l'icône.
- * @param background Couleur du fond du bouton, pour évider certaines formes.
+ * @param marked Vrai pour un point de vue enregistré (boutons de points de vue).
+ * @param font Police de l'interface, pour les chiffres des points de vue.
  * @return Aucun (void).
  */
-void drawCameraIcon(ui::CameraButton button, Vector2 center, float size, Color color,
-                    [[maybe_unused]] Color background) {
+void drawCameraIcon(ui::CameraButton button, Vector2 center, float size, Color color, bool marked,
+                    const Font &font) {
+    if (const auto slot = ui::cameraViewSlot(button)) {
+        drawViewIcon(center, size, color, *slot, marked, font);
+        return;
+    }
     switch (button) {
     case ui::CameraButton::Overview:
         drawOverviewIcon(center, size, color);
@@ -1395,6 +1436,11 @@ void drawCameraIcon(ui::CameraButton button, Vector2 center, float size, Color c
         break;
     case ui::CameraButton::Chase:
         drawChaseIcon(center, size, color);
+        break;
+    case ui::CameraButton::View1:
+    case ui::CameraButton::View2:
+    case ui::CameraButton::View3:
+    case ui::CameraButton::View4:
         break;
     }
 }
@@ -1424,7 +1470,8 @@ void drawCameraTooltip(const RenderFrame &frame, const Font &font) {
     const float width = measured.x + 2.0F * padX;
     const float height = measured.y + 2.0F * padY;
     const auto &bounds = view.layout.buttons[ui::cameraButtonIndex(*view.tooltip)];
-    const auto anchorX = static_cast<float>(view.layout.panel.x) - 2.0F * scale;
+    // L'info-bulle s'ouvre à gauche des deux colonnes pour ne masquer aucun bouton.
+    const auto anchorX = static_cast<float>(view.layout.viewsPanel.x) - 2.0F * scale;
     const auto anchorY = static_cast<float>(bounds.center().y);
     const float bottom = std::max(margin, static_cast<float>(GetScreenHeight()) - height - margin);
     const Rectangle bubble{std::round(std::max(margin, anchorX - tip - width)),
@@ -1457,10 +1504,13 @@ void drawCameraBar(const RenderFrame &frame, const Font &font) {
     }
     const auto scale = static_cast<float>(view.layout.scale);
     const double alpha = view.alpha;
-    const Rectangle panel = toRaylib(view.layout.panel);
-    const float panelRadius = panel.width * 0.5F;
-    drawSoftShadow(panel, panelRadius, scale, alpha);
-    fillRounded(panel, panelRadius, toColor(theme::kCream, alpha));
+    // Deux panneaux : fonctions de caméra au bord, points de vue mémorisés à leur gauche.
+    for (const auto &bounds : {view.layout.panel, view.layout.viewsPanel}) {
+        const Rectangle panel = toRaylib(bounds);
+        const float panelRadius = panel.width * 0.5F;
+        drawSoftShadow(panel, panelRadius, scale, alpha);
+        fillRounded(panel, panelRadius, toColor(theme::kCream, alpha));
+    }
     for (std::size_t index = 0; index < view.buttons.size(); ++index) {
         const auto &button = view.buttons[index];
         const auto middle = button.bounds.center();
@@ -1481,7 +1531,7 @@ void drawCameraBar(const RenderFrame &frame, const Font &font) {
                          : button.hovered ? theme::kSageDark
                                           : theme::kTextBrown;
         drawCameraIcon(static_cast<ui::CameraButton>(index), center, scale * zoom * 0.8F,
-                       toColor(ink, alpha), toColor(background, alpha));
+                       toColor(ink, alpha), button.marked, font);
     }
     drawCameraTooltip(frame, font);
 }

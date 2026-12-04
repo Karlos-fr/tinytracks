@@ -109,6 +109,30 @@ public:
     }
 
     /**
+     * @brief Revient en glissant à un point de vue mémorisé (N8.5) ; Échap rend ensuite la vue
+     *        d'avant.
+     * @param camera Caméra du joueur.
+     * @param pose Point de vue enregistré, déjà borné.
+     * @return Aucun (void).
+     */
+    void recall(const rendering::CameraController &camera, const rendering::CameraPose &pose) {
+        rememberView(camera);
+        leaveRide();
+        glideTo(camera, pose);
+    }
+
+    /**
+     * @brief Donne la vue à enregistrer comme point de vue (N8.5) : l'arrivée d'un glissement en
+     *        cours, sinon la pose de la caméra, y compris à bord ou en poursuite.
+     * @param camera Caméra du joueur.
+     * @return Pose à mémoriser.
+     */
+    [[nodiscard]] rendering::CameraPose
+    viewToSave(const rendering::CameraController &camera) const noexcept {
+        return glide_.active() ? goal_ : camera.pose();
+    }
+
+    /**
      * @brief Monte à bord d'un véhicule (N8.2) : glissement depuis la vue affichée, puis la
      *        caméra suit le véhicule ; d'un véhicule à l'autre, la vue d'avant reste mémorisée.
      * @param camera Caméra du joueur.

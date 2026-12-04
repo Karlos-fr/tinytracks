@@ -16,6 +16,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <numbers>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 
@@ -90,6 +96,21 @@ std::string cameraTooltipText(tinytracks::ui::CameraButton button,
         return std::string{catalogs.text("ui.camera.onboard")};
     case tinytracks::ui::CameraButton::Chase:
         return std::string{catalogs.text("ui.camera.chase")};
+    case tinytracks::ui::CameraButton::View1:
+    case tinytracks::ui::CameraButton::View2:
+    case tinytracks::ui::CameraButton::View3:
+    case tinytracks::ui::CameraButton::View4: {
+        // Le numéro de l'emplacement est aussi sa touche : il remplace chaque {slot}.
+        std::string text{catalogs.text("ui.camera.view")};
+        const std::string digit =
+            std::to_string(tinytracks::ui::cameraViewSlot(button).value_or(1));
+        constexpr std::string_view kSlot{"{slot}"};
+        for (auto at = text.find(kSlot); at != std::string::npos; at = text.find(kSlot, at)) {
+            text.replace(at, kSlot.size(), digit);
+            at += digit.size();
+        }
+        return text;
+    }
     }
     return {};
 }
@@ -266,6 +287,10 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         stripPointer(actions);
     }
     const bool hasSelection = !editor_.selection().empty();
+    for (std::size_t slot = 0; slot < views_.size(); ++slot) {
+        cameraContext.marked[ui::cameraButtonIndex(ui::CameraButton::View1) + slot] =
+            views_[slot].has_value();
+    }
     const bool vehicleChosen = stock_.selected().valid();
     const auto controls = toolbar_.update(
         {toolbarChoice(), hasSelection || vehicleChosen, hasSelection, !editor_.clipboard().empty(),
@@ -474,12 +499,15 @@ void GameSession::handleCircuitCommand(ui::CircuitCommand command) {
     case ui::CircuitCommand::Demo: {
         auto demo = circuits_.demoRails(editor_.catalog());
         if (demo) {
+        // Les points de vue appartiennent au circuit (N8.5) : un nouveau plateau les oublie.
+        views_ = {};
             replaceCircuit(std::move(*demo), {}, std::nullopt, {}, true);
             options_.showCircuitNotice(ui::OptionsNoticeKind::CircuitDemo);
         }
         break;
     }
     }
+            views_ = {};
 }
 
 /**
@@ -495,10 +523,16 @@ void GameSession::serviceCircuit() {
         if (saving) {
             stock_.abortLift(simulation_);
         }
-        const bool accepted = saving ? circuits_.save(persistence::captureCircuit(
-                                           editor_.railList(), simulation_.turnouts(),
-                                           simulation_.fleet(), world_.savedGarlands()))
-                                     : circuits_.load();
+        bool accepted = false;
+        if (saving) {
+            auto file = persistence::captureCircuit(editor_.railList(), simulation_.turnouts(),
+                                                    simulation_.fleet(), world_.savedGarlands());
+            // Champ facultatif camera_views (N8.5) : absent si aucun point de vue.
+            file.views = savedViews();
+            accepted = circuits_.save(file);
+        } else {
+            accepted = circuits_.load();
+        }
         if (!accepted) {
             options_.showCircuitNotice(saving ? ui::OptionsNoticeKind::CircuitSaveFailed
                                               : ui::OptionsNoticeKind::CircuitLoadFailed);
@@ -517,6 +551,7 @@ void GameSession::serviceCircuit() {
 }
 
 /**
+        restoreViews(restored.views);
  * @brief Remplace le circuit en cours par un circuit déjà validé.
  * @param rails Rails du nouveau circuit.
  * @param turnouts Positions des aiguillages hors voie directe.
@@ -1259,6 +1294,94 @@ void GameSession::applyCameraControls(const ui::CameraBarActions &controls,
 /**
  * @brief Poursuit la locomotive de tête du train actif (N8.3) ; un nouvel appui pendant la
  *        poursuite rend la vue d'avant.
+    // Points de vue (N8.5) : clic ou chiffre pour revenir, appui long ou Ctrl+chiffre pour
+    // enregistrer. Une combinaison affectée à une commande du joueur garde sa commande.
+    const auto chord = actions.key;
+    const bool free = chord && !settings_.current().bindings.actionFor(*chord);
+    for (int slot = 1; slot <= static_cast<int>(views_.size()); ++slot) {
+        const auto button = static_cast<ui::CameraButton>(
+            ui::cameraButtonIndex(ui::CameraButton::View1) + static_cast<std::size_t>(slot - 1));
+        const auto digit =
+            static_cast<settings::Key>(static_cast<int>(settings::Key::Digit1) + slot - 1);
+        const bool pressed = free && chord->key == digit;
+        if (controls.held == button || (pressed && chord->control)) {
+            saveView(slot);
+        } else if (controls.clicked == button || (pressed && !chord->control)) {
+            recallView(slot);
+        }
+    }
+}
+
+/**
+ * @brief Enregistre la vue actuelle dans un emplacement de point de vue (N8.5).
+ * @param slot Emplacement, de 1 à persistence::kMaxCameraViews.
+ * @return Aucun (void).
+ */
+void GameSession::saveView(int slot) {
+    if (slot < 1 || slot > static_cast<int>(views_.size())) {
+        return;
+    }
+    views_[static_cast<std::size_t>(slot - 1)] = cameraModes_.viewToSave(camera_);
+    toast_.show("ui.camera.view_saved");
+}
+
+/**
+ * @brief Revient en glissant au point de vue d'un emplacement, ou signale qu'il est vide
+ *        (N8.5).
+ * @param slot Emplacement, de 1 à persistence::kMaxCameraViews.
+ * @return Aucun (void).
+ */
+void GameSession::recallView(int slot) {
+    if (slot < 1 || slot > static_cast<int>(views_.size())) {
+        return;
+    }
+    const auto &view = views_[static_cast<std::size_t>(slot - 1)];
+    if (!view) {
+        toast_.show("ui.camera.view_empty");
+        return;
+    }
+    cameraModes_.recall(camera_, *view);
+}
+
+/**
+ * @brief Traduit les points de vue de la session pour le fichier de circuit (N8.5).
+ * @param none Aucun paramètre.
+ * @return Points de vue enregistrés, par emplacement croissant, bornés aux limites du
+ *         format.
+ */
+std::vector<persistence::SavedView> GameSession::savedViews() const {
+    constexpr double kHalf = core::FlatBoard::kHalfExtent;
+    std::vector<persistence::SavedView> views;
+    for (std::size_t index = 0; index < views_.size(); ++index) {
+        if (!views_[index]) {
+            continue;
+        }
+        const auto &pose = *views_[index];
+        // Bornes du format : le fichier écrit est toujours relisible.
+        views.push_back(
+            {static_cast<int>(index) + 1, std::clamp(pose.target.x, -kHalf, kHalf),
+             std::clamp(pose.target.z, -kHalf, kHalf),
+             std::remainder(pose.yaw, 2.0 * std::numbers::pi),
+             std::clamp(pose.pitch, persistence::kMinViewPitch, persistence::kMaxViewPitch),
+             std::clamp(pose.size, persistence::kMinViewSize, persistence::kMaxViewSize)});
+    }
+    return views;
+}
+
+/**
+ * @brief Remplace les points de vue de la session par ceux d'un fichier déjà validé.
+ * @param views Points de vue lus, emplacements de 1 à persistence::kMaxCameraViews.
+ * @return Aucun (void).
+ */
+void GameSession::restoreViews(std::span<const persistence::SavedView> views) {
+    views_ = {};
+    for (const auto &view : views) {
+        if (view.slot < 1 || view.slot > static_cast<int>(views_.size())) {
+            continue;
+        }
+        views_[static_cast<std::size_t>(view.slot - 1)] =
+            rendering::CameraPose{{view.x, 0.0, view.z}, view.yaw, view.pitch, view.size};
+    }
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */

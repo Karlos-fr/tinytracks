@@ -64,6 +64,12 @@ constexpr std::string_view kWagonsField{"wagons"};
 constexpr std::string_view kLocomotiveField{"locomotive"};
 /** @brief Clé JSON « held_routes » : routes couvertes par le train. */
 constexpr std::string_view kHeldField{"held_routes"};
+/** @brief Clé JSON « camera_views » : points de vue mémorisés, facultatifs (N8.5). */
+constexpr std::string_view kViewsField{"camera_views"};
+/** @brief Clé JSON « slot » d'un point de vue : emplacement de 1 à 4. */
+constexpr std::string_view kSlotField{"slot"};
+/** @brief Clé JSON « size » d'un point de vue : hauteur de projection. */
+constexpr std::string_view kSizeField{"size"};
 /** @brief Clé JSON « garlands » : effets des guirlandes, facultatifs. */
 constexpr std::string_view kGarlandsField{"garlands"};
 /** @brief Clé JSON « decor » : référence à un décor du fichier. */
@@ -674,6 +680,61 @@ readFleet(const nlohmann::json &node, const std::set<std::uint64_t> &rails) {
     return fleet;
 }
 
+/**
+ * @brief Lit les points de vue mémorisés (N8.5) : au plus kMaxCameraViews, emplacements uniques
+ *        de 1 à kMaxCameraViews, cible sur le plateau, angles et zoom dans les bornes de la
+ *        caméra.
+ * @param node Valeur JSON de camera_views.
+ * @return Points de vue triés par emplacement, ou refus typé.
+ */
+std::expected<std::vector<tinytracks::persistence::SavedView>, CircuitError>
+readViews(const nlohmann::json &node) {
+    using tinytracks::persistence::kMaxCameraViews;
+    if (!node.is_array()) {
+        return fail(CircuitErrorCode::WrongType, kViewsField);
+    }
+    if (node.size() > kMaxCameraViews) {
+        return fail(CircuitErrorCode::OutOfRange, kViewsField);
+    }
+    constexpr double kHalf = tinytracks::core::FlatBoard::kHalfExtent;
+    constexpr std::array<std::string_view, 6> kViewFields{kSlotField, kWorldXField, kWorldZField,
+                                                          kYawField,  kPitchField,  kSizeField};
+    std::vector<tinytracks::persistence::SavedView> views;
+    for (const auto &item : node) {
+        if (auto checked = checkFields(item, kViewsField, kViewFields, {}); !checked) {
+            return std::unexpected(checked.error());
+        }
+        if (!item[kSlotField].is_number_integer()) {
+            return fail(CircuitErrorCode::WrongType, kSlotField);
+        }
+        const auto slot = item[kSlotField].get<std::int64_t>();
+        if (slot < 1 || slot > static_cast<std::int64_t>(kMaxCameraViews)) {
+            return fail(CircuitErrorCode::OutOfRange, kSlotField);
+        }
+        if (std::ranges::any_of(views, [slot](const auto &view) { return view.slot == slot; })) {
+            return fail(CircuitErrorCode::DuplicateId, kSlotField);
+        }
+        const auto x = readNumber(item[kWorldXField], kWorldXField, -kHalf, kHalf);
+        const auto z = readNumber(item[kWorldZField], kWorldZField, -kHalf, kHalf);
+        const auto yaw =
+            readNumber(item[kYawField], kYawField, -2.0 * std::numbers::pi, 2.0 * std::numbers::pi);
+        const auto pitch =
+            readNumber(item[kPitchField], kPitchField, tinytracks::persistence::kMinViewPitch,
+                       tinytracks::persistence::kMaxViewPitch);
+        const auto size =
+            readNumber(item[kSizeField], kSizeField, tinytracks::persistence::kMinViewSize,
+                       tinytracks::persistence::kMaxViewSize);
+        for (const auto *value : {&x, &z, &yaw, &pitch, &size}) {
+            if (!*value) {
+                return std::unexpected(value->error());
+            }
+        }
+        views.push_back({static_cast<int>(slot), *x, *z, *yaw, *pitch, *size});
+    }
+    std::ranges::sort(views, {}, &tinytracks::persistence::SavedView::slot);
+    return views;
+}
+
 } // namespace
 
 /** @brief Persistance versionnée des circuits : document JSON et stockage, sans moteur. */
@@ -794,6 +855,20 @@ std::string serializeCircuit(const CircuitFile &file) {
         entry[std::string(kWrecksField)] = std::move(wrecks);
         document[std::string(kFleetField)] = std::move(entry);
     }
+    if (!file.views.empty()) {
+        nlohmann::ordered_json views = nlohmann::ordered_json::array();
+        for (const auto &view : file.views) {
+            nlohmann::ordered_json entry;
+            entry[std::string(kSlotField)] = view.slot;
+            entry[std::string(kWorldXField)] = view.x;
+            entry[std::string(kWorldZField)] = view.z;
+            entry[std::string(kYawField)] = view.yaw;
+            entry[std::string(kPitchField)] = view.pitch;
+            entry[std::string(kSizeField)] = view.size;
+            views.push_back(std::move(entry));
+        }
+        document[std::string(kViewsField)] = std::move(views);
+    }
     return document.dump(4) + "\n";
 }
 
@@ -846,7 +921,8 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
         return fail(CircuitErrorCode::UnsupportedVersion, kVersionField);
     }
     constexpr std::array<std::string_view, 3> kRequired{kVersionField, kRailsField, kTurnoutsField};
-    constexpr std::array<std::string_view, 3> kOptional{kTrainField, kGarlandsField, kFleetField};
+    constexpr std::array<std::string_view, 4> kOptional{kTrainField, kGarlandsField, kFleetField,
+                                                        kViewsField};
     if (auto checked = checkFields(document, "document", kRequired, kOptional); !checked) {
         return std::unexpected(checked.error());
     }
@@ -960,6 +1036,13 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
             return std::unexpected(saved.error());
         }
         file.fleet = std::move(*saved);
+    }
+    if (const auto views = document.find(kViewsField); views != document.end()) {
+        auto saved = readViews(*views);
+        if (!saved) {
+            return std::unexpected(saved.error());
+        }
+        file.views = std::move(*saved);
     }
     return file;
 }
@@ -1196,6 +1279,7 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
         }
         restored.garlands.emplace_back(id, garland.mode);
     }
+    restored.views = file.views;
     const auto network = railway::buildRailNetwork(catalog, restored.rails);
     if (!network) {
         return fail(CircuitErrorCode::InvalidNetwork, {});

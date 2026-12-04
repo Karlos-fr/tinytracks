@@ -242,5 +242,8 @@
     "ui.camera.car_chosen": "Voiture choisie : le bouton de caméra embarquée vous met à la place du conducteur.",
     "ui.camera.no_vehicle": "Aucun train ni voiture à bord duquel monter : posez d'abord un véhicule.",
     "ui.camera.lost": "Le véhicule a disparu : retour à la vue précédente.",
-    "ui.camera.no_train": "Aucun train à suivre : posez d'abord une locomotive."
+    "ui.camera.no_train": "Aucun train à suivre : posez d'abord une locomotive.",
+    "ui.camera.view": "Point de vue {slot} : clic pour y glisser, appui long pour enregistrer la vue actuelle (touches {slot} et Ctrl+{slot})",
+    "ui.camera.view_saved": "Point de vue enregistré : son bouton ou sa touche chiffrée vous y ramène.",
+    "ui.camera.view_empty": "Ce point de vue est vide : appui long sur son bouton ou Ctrl et son chiffre pour l'enregistrer."
 }

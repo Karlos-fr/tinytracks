@@ -30,10 +30,22 @@ enum class CameraButton : std::uint8_t {
     Onboard,
     /** @brief Poursuite du train actif de loin (N8.3). */
     Chase,
+    /** @brief Point de vue mémorisé 1 : clic pour y revenir, appui long pour l'enregistrer. */
+    View1,
+    /** @brief Point de vue mémorisé 2. */
+    View2,
+    /** @brief Point de vue mémorisé 3. */
+    View3,
+    /** @brief Point de vue mémorisé 4. */
+    View4,
 };
 
 /** @brief Nombre de boutons de la colonne de caméra. */
-inline constexpr std::size_t kCameraButtonCount{3};
+inline constexpr std::size_t kCameraButtonCount{7};
+/** @brief Nombre de boutons de points de vue, dans la colonne de gauche (N8.5). */
+inline constexpr std::size_t kCameraViewButtons{4};
+/** @brief Durée d'un appui long sur un bouton (enregistrement d'un point de vue), en secondes. */
+inline constexpr double kCameraHoldSeconds{0.6};
 
 /** @brief Diamètre d'un bouton de caméra, à l'échelle 1, en pixels logiques. */
 inline constexpr double kCameraButtonSize{40.0};
@@ -57,24 +69,42 @@ inline constexpr double kCameraFadeSeconds{0.2};
     return static_cast<std::size_t>(button);
 }
 
+/**
+ * @brief Donne l'emplacement de point de vue d'un bouton (N8.5).
+ * @param button Bouton connu.
+ * @return Emplacement de 1 à kCameraViewButtons, ou absence pour les autres boutons.
+ */
+[[nodiscard]] constexpr std::optional<int> cameraViewSlot(CameraButton button) noexcept {
+    const auto index = cameraButtonIndex(button);
+    const auto first = cameraButtonIndex(CameraButton::View1);
+    if (index < first || index >= first + kCameraViewButtons) {
+        return std::nullopt;
+    }
+    return static_cast<int>(index - first) + 1;
+}
+
 /** @brief Géométrie de la colonne de caméra, recalculée selon le viewport. */
 struct CameraBarLayout {
     /** @brief Faux si la surface est trop petite pour l'afficher. */
     bool visible{};
     /** @brief Facteur d'échelle appliqué aux dimensions de référence. */
     double scale{1.0};
-    /** @brief Panneau arrondi qui contient les boutons. */
+    /** @brief Panneau arrondi des trois fonctions de caméra, au bord droit. */
     Rect panel{};
-    /** @brief Carré de chaque bouton rond, de haut en bas. */
+    /** @brief Panneau arrondi des points de vue mémorisés, à gauche du premier (N8.5). */
+    Rect viewsPanel{};
+    /** @brief Carré de chaque bouton rond, dans l'ordre de CameraButton. */
     std::array<Rect, kCameraButtonCount> buttons{};
 };
 
 /**
- * @brief Place la colonne au bord droit, au-dessus du compteur de vitesse et sous la bande de
- *        la barre d'outils.
+ * @brief Place les colonnes de caméra au bord droit, au-dessus du compteur de vitesse et sous la
+ *        bande de la barre d'outils : les trois fonctions contre le bord, les quatre points de
+ *        vue juste à gauche, toutes deux alignées en bas.
  *
- * L'échelle est celle de la hauteur de la fenêtre (theme::heightScale), réduite si la colonne
- * ne tient pas entre la barre d'outils et le compteur.
+ * Les bandes réservées suivent l'échelle de la barre d'outils et du compteur
+ * (theme::heightScale) ; seule l'échelle des colonnes est réduite si la plus haute ne tient pas
+ * entre les deux.
  * @param viewport Dimensions de la surface affichée, en pixels logiques.
  * @return Disposition visible, ou invisible sur une surface trop petite ou invalide.
  */
@@ -83,29 +113,42 @@ struct CameraBarLayout {
         viewport.width < 120.0 || viewport.height < 80.0) {
         return {};
     }
-    constexpr auto kCount = static_cast<double>(kCameraButtonCount);
-    constexpr double kColumnHeight =
-        2.0 * kCameraPanelPadding + kCount * kCameraButtonSize + (kCount - 1.0) * kCameraButtonGap;
+    constexpr auto kMainCount = static_cast<double>(kCameraButtonCount - kCameraViewButtons);
+    constexpr auto kViewCount = static_cast<double>(kCameraViewButtons);
+    constexpr double kMainHeight = 2.0 * kCameraPanelPadding + kMainCount * kCameraButtonSize +
+                                   (kMainCount - 1.0) * kCameraButtonGap;
+    constexpr double kViewsHeight = 2.0 * kCameraPanelPadding + kViewCount * kCameraButtonSize +
+                                    (kViewCount - 1.0) * kCameraButtonGap;
+    constexpr double kTallest = std::max(kMainHeight, kViewsHeight);
     // Bandes réservées à l'échelle 1 : barre d'outils en haut, compteur de vitesse en bas.
     constexpr double kTopBand =
         2.0 * theme::kMargin + theme::kTileSize + 2.0 * theme::kPanelPadding + theme::kMargin;
     constexpr double kBottomBand = 2.0 * (theme::kMargin + kDialInset + kDialRadius);
-    double scale = theme::heightScale(viewport.height);
-    scale = std::min(scale, viewport.height / (kTopBand + kColumnHeight + kBottomBand));
+    // La barre d'outils et le compteur ne dépassent jamais cette échelle.
+    const double bandScale = std::max(theme::heightScale(viewport.height), theme::kNarrowScale);
+    const double top = kTopBand * bandScale;
+    const double bottom = viewport.height - kBottomBand * bandScale;
+    double scale = std::min(bandScale, (bottom - top) / kTallest);
     scale = std::max(scale, theme::kNarrowScale);
     CameraBarLayout layout{};
     layout.visible = true;
     layout.scale = scale;
     const double width = (kCameraButtonSize + 2.0 * kCameraPanelPadding) * scale;
-    const double height = kColumnHeight * scale;
     const double x = viewport.width - theme::kMargin * scale - width;
-    const double y = std::max(kTopBand * scale, viewport.height - kBottomBand * scale - height);
-    layout.panel = {x, y, width, height};
+    const double mainHeight = kMainHeight * scale;
+    layout.panel = {x, std::max(top, bottom - mainHeight), width, mainHeight};
+    const double viewsHeight = kViewsHeight * scale;
+    layout.viewsPanel = {x - kCameraButtonGap * scale - width, std::max(top, bottom - viewsHeight),
+                         width, viewsHeight};
     const double size = kCameraButtonSize * scale;
-    double top = y + kCameraPanelPadding * scale;
-    for (auto &button : layout.buttons) {
-        button = {x + kCameraPanelPadding * scale, top, size, size};
-        top += size + kCameraButtonGap * scale;
+    const double step = size + kCameraButtonGap * scale;
+    const double inset = kCameraPanelPadding * scale;
+    for (std::size_t index = 0; index < kCameraButtonCount; ++index) {
+        const bool view = cameraViewSlot(static_cast<CameraButton>(index)).has_value();
+        const Rect &owner = view ? layout.viewsPanel : layout.panel;
+        const std::size_t row = view ? index - cameraButtonIndex(CameraButton::View1) : index;
+        layout.buttons[index] = {owner.x + inset, owner.y + inset + static_cast<double>(row) * step,
+                                 size, size};
     }
     return layout;
 }
@@ -131,6 +174,8 @@ struct CameraBarContext {
     std::array<bool, kCameraButtonCount> enabled{allCameraButtons()};
     /** @brief Bouton entouré de miel : mode de caméra en cours. */
     std::array<bool, kCameraButtonCount> active{};
+    /** @brief Bouton au cadre plein : point de vue enregistré (N8.5). */
+    std::array<bool, kCameraButtonCount> marked{};
 };
 
 /** @brief Commandes produites par la colonne pendant une image. */
@@ -139,6 +184,11 @@ struct CameraBarActions {
     bool consumed{};
     /** @brief Bouton cliqué (appui puis relâchement sur lui), ou absence. */
     std::optional<CameraButton> clicked;
+    /**
+     * @brief Bouton tenu kCameraHoldSeconds sans quitter le disque (équivalent tactile de
+     *        Ctrl+chiffre), ou absence ; le relâchement qui suit n'est pas un clic.
+     */
+    std::optional<CameraButton> held;
 };
 
 /** @brief Apparence animée d'un bouton pour l'image courante. */
@@ -153,6 +203,8 @@ struct CameraButtonView {
     bool active{};
     /** @brief Faux pour une commande indisponible, dessinée grisée. */
     bool enabled{true};
+    /** @brief Vrai pour un point de vue enregistré, dessiné en cadre plein. */
+    bool marked{};
 };
 
 /** @brief Vue en lecture seule de la colonne, transmise au renderer. */
@@ -197,16 +249,26 @@ public:
         if (input.pressed && hit.inside) {
             capturing_ = true;
             capture_ = hit.button;
+            holdSeconds_ = 0.0;
+            held_ = false;
         }
         if (capturing_) {
             result.consumed = true;
+            const bool onCapture =
+                capture_ && hit.button == capture_ && context.enabled[cameraButtonIndex(*capture_)];
+            // Appui long : le doigt ou le bouton reste sur le disque ; le quitter recommence.
+            holdSeconds_ = onCapture && input.down ? holdSeconds_ + dt : 0.0;
+            if (!held_ && holdSeconds_ >= kCameraHoldSeconds) {
+                held_ = true;
+                result.held = capture_;
+            }
             if (input.released || !input.down) {
-                if (input.released && capture_ && hit.button == capture_ &&
-                    context.enabled[cameraButtonIndex(*capture_)]) {
+                if (input.released && onCapture && !held_) {
                     result.clicked = capture_;
                 }
                 capturing_ = false;
                 capture_.reset();
+                held_ = false;
             }
         } else if (hit.inside && !input.down && !input.released) {
             // Survol sans geste en cours : la molette et l'aperçu ne traversent pas la colonne.
@@ -227,6 +289,7 @@ public:
             view.hovered = hit.button == button;
             view.active = context.active[index];
             view.enabled = context.enabled[index];
+            view.marked = context.marked[index];
         }
         view_.layout = layout;
         view_.alpha = alpha_;
@@ -268,7 +331,7 @@ private:
      */
     [[nodiscard]] static Hit hitTest(const CameraBarLayout &layout, core::Vec2 pointer) noexcept {
         Hit hit{};
-        if (!layout.panel.contains(pointer)) {
+        if (!layout.panel.contains(pointer) && !layout.viewsPanel.contains(pointer)) {
             return hit;
         }
         hit.inside = true;
@@ -326,6 +389,10 @@ private:
     bool capturing_{};
     /** @brief Bouton où le geste capté a commencé, ou absence (fond du panneau). */
     std::optional<CameraButton> capture_;
+    /** @brief Durée de l'appui en cours sur le bouton capté, en secondes. */
+    double holdSeconds_{};
+    /** @brief Vrai si l'appui en cours a déjà émis un appui long. */
+    bool held_{};
     /** @brief Bouton survolé à l'image précédente. */
     std::optional<CameraButton> hovered_;
     /** @brief Durée de survol continu de hovered_, en secondes. */

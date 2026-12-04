@@ -1935,7 +1935,7 @@ void checkCameraInSession(const char *catalogPath) {
     core::Vec2 otherPixel{};
     for (const auto &car : renderer.last.cars) {
         const auto pixel = above.projectPoint({car.x, car.y, car.z}, screen);
-        if (pixel && pixel->x > 60.0 && pixel->x < 700.0 && pixel->y > 140.0 && pixel->y < 520.0) {
+        if (pixel && pixel->x > 60.0 && pixel->x < 670.0 && pixel->y > 140.0 && pixel->y < 520.0) {
             other = car;
             otherPixel = *pixel;
             break;
@@ -2023,6 +2023,137 @@ void checkCameraInSession(const char *catalogPath) {
             "double click in the void glides back to the previous view");
 }
 
+/**
+ * @brief Vérifie les points de vue mémorisés dans la session (N8.5) : Ctrl+chiffre et appui
+ *        long enregistrent, chiffre et clic reviennent en glissant, emplacement vide signalé,
+ *        sauvegarde avec le circuit, oubli au plateau vidé et retour au chargement.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkCameraViewsInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    std::map<std::string, std::string, std::less<>> documents;
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLayout(railway::DemoLayout::Crossings);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    services.storage = std::make_unique<MemoryStorage>(documents);
+    require(session.init("fr-FR", std::move(services)), "views session");
+    platform::RawInput raw{};
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 2);
+    const auto viewButton = [&renderer](int slot) {
+        return renderer.last.cameraBar->buttons[ui::cameraButtonIndex(ui::CameraButton::View1) +
+                                                static_cast<std::size_t>(slot - 1)];
+    };
+    require(!viewButton(1).marked && !viewButton(4).marked, "no saved view at start");
+    // Vue rapprochée, enregistrée par Ctrl+1.
+    raw.wheel = 2.0;
+    idleFrames(session, raw, 1);
+    raw.wheel = 0.0;
+    idleFrames(session, raw, 90);
+    const auto saved = poseOf(renderer.last.camera);
+    keyFrame(session, raw, {settings::Key::Digit1, true});
+    idleFrames(session, raw, 2);
+    require(viewButton(1).marked && !viewButton(2).marked &&
+                renderer.last.toast.find("enregistr") != std::string_view::npos,
+            "ctrl+1 saves the current view");
+    // Vue d'ensemble, puis 1 : retour en glissant, jamais d'un coup.
+    keyFrame(session, raw, {settings::Key::Home, false});
+    idleFrames(session, raw, 70);
+    const double far = renderer.last.camera.verticalSize;
+    keyFrame(session, raw, {settings::Key::Digit1, false});
+    const double first = renderer.last.camera.verticalSize;
+    require(std::abs(first - saved.size) > 0.1 &&
+                std::abs(first - far) < std::abs(far - saved.size),
+            "recall glides from the current view");
+    idleFrames(session, raw, 70);
+    const auto back = poseOf(renderer.last.camera);
+    require(std::abs(back.size - saved.size) < 1e-6 &&
+                std::abs(back.target.x - saved.target.x) < 1e-6 &&
+                std::abs(back.target.z - saved.target.z) < 1e-6 &&
+                std::abs(back.yaw - saved.yaw) < 1e-6,
+            "recall reaches the saved view");
+    // Échap rend la vue d'avant le rappel (la vue d'ensemble).
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 70);
+    require(!session.optionsOpen() && std::abs(renderer.last.camera.verticalSize - far) < 1e-6,
+            "escape goes back to the view before the recall");
+    // Emplacement vide : message, la caméra ne bouge pas.
+    keyFrame(session, raw, {settings::Key::Digit3, false});
+    idleFrames(session, raw, 2);
+    require(renderer.last.toast.find("vide") != std::string_view::npos &&
+                std::abs(renderer.last.camera.verticalSize - far) < 1e-6,
+            "empty view reported, camera kept");
+    // Appui long sur le bouton 2 : enregistre la vue d'ensemble sans y revenir.
+    const auto second = viewButton(2).bounds.center();
+    static_cast<void>(pointerFrame(session, raw, second, false, 1.0 / 60.0));
+    for (int frame = 0; frame < 50; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, second, true, 1.0 / 60.0));
+    }
+    static_cast<void>(pointerFrame(session, raw, second, false, 1.0 / 60.0));
+    require(viewButton(2).marked, "long press saves view 2");
+    // Clic sur le bouton 1 : retour à la vue rapprochée.
+    clickAt(session, raw, viewButton(1).bounds.center());
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 70);
+    require(std::abs(renderer.last.camera.verticalSize - saved.size) < 1e-6,
+            "clicking view 1 recalls it");
+
+    // Sauvegarde avec le circuit, champ facultatif, format inchangé.
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    require(session.optionsOpen(), "menu open for the circuit section");
+    const auto layout = renderer.last.options->layout;
+    const auto press = [&](ui::CircuitCommand command, int clicks) {
+        for (int click = 0; click < clicks; ++click) {
+            clickAt(session, raw,
+                    layout.circuitButtons[static_cast<std::size_t>(command)].center());
+        }
+        idleFrames(session, raw, 3);
+    };
+    press(ui::CircuitCommand::Save, 1);
+    const std::string file = documents["circuit"];
+    require(file.find("\"format_version\": 1") != std::string::npos &&
+                file.find("\"camera_views\"") != std::string::npos &&
+                file.find("\"slot\": 2") != std::string::npos &&
+                file.find("\"slot\": 3") == std::string::npos,
+            "views saved with the circuit");
+    press(ui::CircuitCommand::Empty, 2);
+    require(!viewButton(1).marked && !viewButton(2).marked, "emptied board forgets the views");
+    press(ui::CircuitCommand::Load, 2);
+    require(viewButton(1).marked && viewButton(2).marked && !viewButton(3).marked,
+            "loaded circuit brings its views back");
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    require(!session.optionsOpen(), "menu closed after loading");
+    keyFrame(session, raw, {settings::Key::Digit1, false});
+    idleFrames(session, raw, 70);
+    require(std::abs(renderer.last.camera.verticalSize - saved.size) < 1e-6,
+            "loaded view 1 recalled");
+    // Vue invalide dans le fichier : refusée, la partie et ses vues restent intactes.
+    std::string invalid = file;
+    const std::string slot = "\"slot\": 2";
+    invalid.replace(invalid.find(slot), slot.size(), "\"slot\": 9");
+    documents["circuit"] = invalid;
+    // Le premier Échap rend la vue d'avant le rappel, le second ouvre le menu.
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    escapeFrame(session, raw);
+    idleFrames(session, raw, 30);
+    require(session.optionsOpen(), "menu open again");
+    press(ui::CircuitCommand::Empty, 2);
+    press(ui::CircuitCommand::Load, 2);
+    require(renderer.last.rails.empty() && !viewButton(1).marked,
+            "invalid view refused without touching the board");
+}
+
 } // namespace
 
 /**
@@ -2050,6 +2181,7 @@ int main(int argc, char **argv) {
         checkActiveTrainInSession(argv[1]);
         checkDerailmentInSession(argv[1]);
         checkCameraInSession(argv[1]);
+        checkCameraViewsInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

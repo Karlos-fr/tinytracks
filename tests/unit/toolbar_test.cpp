@@ -10,6 +10,8 @@
 #include "ui/tween.hpp"
 
 #include <cmath>
+#include <cstddef>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -605,8 +607,9 @@ tinytracks::ui::CameraBarActions cameraFrame(tinytracks::ui::CameraBarController
 }
 
 /**
- * @brief Vérifie la colonne de caméra (N8) : place au bord droit entre la barre d'outils et le
- *        compteur, clic, capture, geste venu d'ailleurs, bouton grisé, effacement et info-bulle.
+ * @brief Vérifie les colonnes de caméra (N8) : place au bord droit entre la barre d'outils et le
+ *        compteur, clic, capture, geste venu d'ailleurs, bouton grisé, appui long des points de
+ *        vue, marque, effacement et info-bulle.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -619,12 +622,19 @@ void checkCameraBar() {
         const auto toolbar = makeToolbarLayout(viewport);
         const auto speedometer = makeSpeedometerLayout(viewport);
         require(layout.visible && layout.panel.x + layout.panel.width < viewport.width &&
-                    layout.panel.y >= toolbar.panel.y + toolbar.panel.height &&
-                    layout.panel.y + layout.panel.height <= speedometer.bounds.y,
-                "camera column on the right, between toolbar and speedometer");
-        for (const auto &button : layout.buttons) {
-            require(button.x >= layout.panel.x && button.y >= layout.panel.y &&
-                        button.y + button.height <= layout.panel.y + layout.panel.height,
+                    layout.viewsPanel.x + layout.viewsPanel.width < layout.panel.x,
+                "camera column on the right, views column on its left");
+        for (const auto &panel : {layout.panel, layout.viewsPanel}) {
+            require(panel.y >= toolbar.panel.y + toolbar.panel.height &&
+                        panel.y + panel.height <= speedometer.bounds.y,
+                    "camera columns between toolbar and speedometer");
+        }
+        for (std::size_t index = 0; index < kCameraButtonCount; ++index) {
+            const auto &button = layout.buttons[index];
+            const auto &panel =
+                cameraViewSlot(static_cast<CameraButton>(index)) ? layout.viewsPanel : layout.panel;
+            require(button.x >= panel.x && button.x + button.width <= panel.x + panel.width &&
+                        button.y >= panel.y && button.y + button.height <= panel.y + panel.height,
                     "camera buttons inside their panel");
         }
     }
@@ -664,6 +674,31 @@ void checkCameraBar() {
     require(bar.view().tooltip == CameraButton::Overview && near(bar.view().tooltipAlpha, 1.0) &&
                 near(bar.view().alpha, 1.0),
             "tooltip after the hover delay");
+    // Points de vue (N8.5) : clic court pour revenir, appui long pour enregistrer, sans clic.
+    require(cameraViewSlot(CameraButton::View1) == 1 && cameraViewSlot(CameraButton::View4) == 4 &&
+                !cameraViewSlot(CameraButton::Chase),
+            "view slots of the buttons");
+    const auto second =
+        makeCameraBarLayout(kViewport).buttons[cameraButtonIndex(CameraButton::View2)].center();
+    static_cast<void>(cameraFrame(bar, context, second, true, true, false));
+    require(cameraFrame(bar, context, second, false, false, true).clicked == CameraButton::View2,
+            "short press on a view recalls it");
+    static_cast<void>(cameraFrame(bar, context, second, true, true, false, 0.0));
+    int heldCount = 0;
+    for (int frame = 0; frame < 60; ++frame) {
+        const auto held = cameraFrame(bar, context, second, false, true, false, 0.02);
+        heldCount += held.held == CameraButton::View2 ? 1 : 0;
+        require(!held.clicked, "holding does not click");
+    }
+    require(heldCount == 1, "long press saves once");
+    require(!cameraFrame(bar, context, second, false, false, true).clicked,
+            "release after a long press does not recall");
+    context.marked[cameraButtonIndex(CameraButton::View2)] = true;
+    static_cast<void>(cameraFrame(bar, context, {200.0, 300.0}, false, false, false));
+    require(bar.view().buttons[cameraButtonIndex(CameraButton::View2)].marked &&
+                !bar.view().buttons[cameraButtonIndex(CameraButton::View1)].marked,
+            "saved view is marked");
+    context.marked = {};
     context.hidden = true;
     for (int frame = 0; frame < 20; ++frame) {
         require(!cameraFrame(bar, context, overview, frame == 0, frame == 0, false).consumed,
