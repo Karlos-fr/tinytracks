@@ -814,7 +814,13 @@ bool RaylibRenderer::openWindow() {
     // lignes du chargement des modèles ralentissent le démarrage.
     SetTraceLogLevel(LOG_WARNING);
 #endif
+#ifdef __ANDROID__
+    // Taille nulle : Raylib prend tout l'écran. Une taille fixe 960 × 600 garderait son rapport
+    // 1,6 et laisserait des bandes latérales sur un écran plus allongé (20:9, 16:9).
+    InitWindow(0, 0, "TinyTracks");
+#else
     InitWindow(960, 600, "TinyTracks");
+#endif
     open_ = IsWindowReady();
     if (!open_) {
         return false;
@@ -1159,6 +1165,7 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     }
     platform::RawInput raw{};
     raw.touchCount = GetTouchPointCount();
+    raw.seconds = GetTime();
     const Vector2 position = raw.touchCount > 0 ? GetTouchPosition(0) : GetMousePosition();
     raw.pointer = {position.x, position.y};
     if (raw.touchCount > 1) {
@@ -1179,7 +1186,12 @@ platform::RawInput RaylibRenderer::sampleInput() const noexcept {
     }
     keys.control = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
     keys.shift = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+#if defined(__ANDROID__)
+    // Bouton Retour d'Android : même effet qu'Échap (N7.3).
+    keys.escape = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACK);
+#else
     keys.escape = IsKeyPressed(KEY_ESCAPE);
+#endif
     platform::applyKeyboard(bindings_, keys, raw);
     // Première touche connue de la file de l'image, pour la navigation et la capture du menu.
     for (int code = GetKeyPressed(); code != KEY_NULL; code = GetKeyPressed()) {

@@ -36,18 +36,16 @@ std::uint32_t littleEndian(const unsigned char *bytes) noexcept {
  * @return Document JSON validé superficiellement ou absence de valeur.
  */
 std::optional<nlohmann::json> readMetadata(const std::string &path) {
-    if (!path.ends_with(".glb") || !FileExists(path.c_str())) {
+    // Ni FileExists ni GetFileLength : sous Android, seul LoadFileData (fopen de Raylib redirigé
+    // vers l'AAssetManager) atteint les assets de l'APK.
+    if (!path.ends_with(".glb")) {
         return std::nullopt;
     }
     const int sizeLimit = 32 * 1024 * 1024;
-    const int size = GetFileLength(path.c_str());
-    if (size < 20 || size > sizeLimit) {
-        return std::nullopt;
-    }
-    int length = 0;
+    int size = 0;
     const std::unique_ptr<unsigned char, decltype(&UnloadFileData)> bytes(
-        LoadFileData(path.c_str(), &length), UnloadFileData);
-    if (!bytes || length != size || littleEndian(bytes.get()) != 0x46546C67U ||
+        LoadFileData(path.c_str(), &size), UnloadFileData);
+    if (!bytes || size < 20 || size > sizeLimit || littleEndian(bytes.get()) != 0x46546C67U ||
         littleEndian(bytes.get() + 4) != 2 ||
         littleEndian(bytes.get() + 8) != std::uint32_t(size) ||
         littleEndian(bytes.get() + 16) != 0x4E4F534AU) {

@@ -22,6 +22,8 @@ struct RawInput {
     core::Vec2 secondTouch{};
     /** @brief Nombre de contacts actifs. */
     int touchCount{};
+    /** @brief Horloge monotone de l'échantillon, en secondes (appui long tactile, N7.3). */
+    double seconds{};
     /** @brief Bouton principal de la souris. */
     bool primaryDown{};
     /** @brief Bouton de déplacement de la caméra. */
@@ -115,7 +117,19 @@ struct InputActions {
     std::optional<settings::KeyChord> key;
 };
 
-/** @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher. */
+/** @brief Durée d'un appui long tactile immobile, en secondes (N7.3). */
+inline constexpr double kLongPressSeconds = 0.5;
+
+/** @brief Déplacement d'orbite équivalent à un radian de rotation à deux doigts, en pixels. */
+inline constexpr double kTwistOrbitPixels = 180.0;
+
+/**
+ * @brief Reconnaît les gestes sans déclencher de clic synthétique après un toucher.
+ *
+ * Tactile (N7.3) : un doigt glisse la caméra, deux doigts la déplacent, la pincent (zoom) et la
+ * tournent (orbite) ; un appui long immobile devient un appui de souris, si bien que le glissement
+ * qui suit soulève la pièce visée comme à la souris.
+ */
 class InputMapper {
 public:
     /**
@@ -157,14 +171,30 @@ public:
         if (result.pressed) {
             origin_ = result.pointer;
             tapCandidate_ = true;
+            pressSeconds_ = raw.seconds;
         }
         if (raw.touchCount > 1 || previous_.touchCount > 1 ||
             (down &&
              std::hypot(result.pointer.x - origin_.x, result.pointer.y - origin_.y) > 6.0)) {
             tapCandidate_ = false;
         }
+        // Appui long immobile d'un seul doigt : nouvel appui, traité dès lors comme la souris.
+        // Le relâchement sans glissement reste un tap : un toucher lent (ou une image lente,
+        // comme sur l'émulateur) active donc toujours un bouton, comme un clic de souris.
+        if (touch && raw.touchCount == 1 && tapCandidate_ && !longPress_ &&
+            raw.seconds - pressSeconds_ >= kLongPressSeconds) {
+            longPress_ = true;
+            result.pressed = true;
+        }
+        // Un second doigt annule l'appui long : le geste redevient pincement et orbite.
+        if (raw.touchCount > 1) {
+            longPress_ = false;
+        }
+        if (longPress_) {
+            result.touch = false;
+        }
         if (touch && wasTouch && raw.touchCount == 1 && previous_.touchCount == 1 &&
-            !tapCandidate_) {
+            !tapCandidate_ && !longPress_) {
             result.pan = delta;
         }
         if (raw.touchCount == 2 && previous_.touchCount == 2) {
@@ -176,6 +206,14 @@ public:
                 std::hypot(raw.pointer.x - raw.secondTouch.x, raw.pointer.y - raw.secondTouch.y);
             if (before > 1.0 && after > 1.0) {
                 result.zoom = std::clamp(std::log(after / before), -0.5, 0.5);
+                // Rotation de la droite qui joint les deux doigts : orbite horizontale.
+                const double turn =
+                    std::remainder(std::atan2(raw.secondTouch.y - raw.pointer.y,
+                                              raw.secondTouch.x - raw.pointer.x) -
+                                       std::atan2(previous_.secondTouch.y - previous_.pointer.y,
+                                                  previous_.secondTouch.x - previous_.pointer.x),
+                                   2.0 * std::acos(-1.0));
+                result.orbit = {std::clamp(turn, -0.5, 0.5) * kTwistOrbitPixels, 0.0};
             }
         } else if (!touch && !wasTouch && !suppressMouse_) {
             if (raw.panDown && previous_.panDown) {
@@ -204,6 +242,7 @@ public:
             result.tap = tapCandidate_ && std::hypot(result.pointer.x - origin_.x,
                                                      result.pointer.y - origin_.y) <= 6.0;
             tapCandidate_ = false;
+            longPress_ = false;
         }
         previous_ = raw;
         wasDown_ = down;
@@ -228,6 +267,10 @@ private:
     bool wasDown_{};
     /** @brief Geste pouvant encore être interprété comme un tap. */
     bool tapCandidate_{};
+    /** @brief Instant de l'appui principal, en secondes de l'horloge des échantillons. */
+    double pressSeconds_{};
+    /** @brief Appui long tactile en cours : le geste est traité comme celui de la souris. */
+    bool longPress_{};
     /** @brief Ignore les boutons souris émulés par le tactile. */
     bool suppressMouse_{};
     /** @brief Position où le clic secondaire a commencé. */

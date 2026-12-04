@@ -44,7 +44,9 @@ public:
         if (!validAssetPath(path)) {
             return std::unexpected(ServiceError::InvalidKey);
         }
-        const std::string owned(path);
+        // L'APK range les ressources sous assets/assets/ (voir build.gradle) : mêmes chemins
+        // « assets/... » que sur le bureau pour le renderer, préfixe ajouté ici pour le cœur.
+        const std::string owned = "assets/" + std::string(path);
         std::unique_ptr<AAsset, decltype(&AAsset_close)> asset(
             AAssetManager_open(&manager_, owned.c_str(), AASSET_MODE_STREAMING), AAsset_close);
         if (!asset) {

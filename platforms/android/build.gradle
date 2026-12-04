@@ -16,6 +16,7 @@ if (!gameBuild && raylibDir.isEmpty()) {
 }
 def probeTarget = gameBuild ? 'tinytracks' : (graphicsProbe ? 'graphics_probe' : 'scene_probe')
 def graphicsAssets = layout.buildDirectory.dir('generated/graphics-assets')
+def gameAssets = layout.buildDirectory.dir('generated/game-assets')
 
 android {
     namespace = 'org.tinytracks.probe'
@@ -57,7 +58,9 @@ android {
     }
 
     if (gameBuild) {
-        sourceSets.main.assets.srcDir(file('../../assets'))
+        // Les ressources sont rangées sous assets/ dans les assets de l'APK : le jeu les lit par
+        // l'AAssetManager avec les mêmes chemins « assets/... » que sur le bureau.
+        sourceSets.main.assets.srcDir(gameAssets.get().asFile)
     }
     if (graphicsProbe) {
         sourceSets.main.assets.srcDir(graphicsAssets.get().asFile)
@@ -74,5 +77,15 @@ if (graphicsProbe) {
     }
     tasks.named('preBuild') {
         dependsOn(generateGraphicsFixture)
+    }
+}
+
+if (gameBuild) {
+    def syncGameAssets = tasks.register('syncGameAssets', Sync) {
+        from(file('../../assets'))
+        into(gameAssets.map { it.dir('assets') })
+    }
+    tasks.named('preBuild') {
+        dependsOn(syncGameAssets)
     }
 }

@@ -128,6 +128,52 @@ void checkInput() {
     require(!mapper.map(raw).secondaryTap, "secondary drag is not a click");
     raw.fine = true;
     require(mapper.map(raw).fine, "precision modifier");
+    // Deux doigts qui tournent (N7.3) : orbite horizontale, en plus du pincement.
+    mapper.reset();
+    raw = RawInput{};
+    raw.touchCount = 2;
+    raw.pointer = {100.0, 100.0};
+    raw.secondTouch = {200.0, 100.0};
+    static_cast<void>(mapper.map(raw));
+    raw.secondTouch = {200.0, 120.0};
+    require(mapper.map(raw).orbit.x > 0.0, "two-finger twist orbits");
+    raw.touchCount = 0;
+    require(!mapper.map(raw).tap, "twist must not select");
+    // Appui long immobile : nouvel appui « souris », sans glissement de caméra ensuite.
+    mapper.reset();
+    raw = RawInput{};
+    raw.touchCount = 1;
+    raw.pointer = {300.0, 300.0};
+    raw.seconds = 10.0;
+    const auto first = mapper.map(raw);
+    require(first.pressed && first.touch, "long press starts as touch");
+    raw.seconds = 10.2;
+    require(!mapper.map(raw).pressed, "short hold is not a long press");
+    raw.seconds = 10.6;
+    const auto held = mapper.map(raw);
+    require(held.pressed && !held.touch && held.down, "long press becomes a mouse press");
+    raw.pointer.x = 340.0;
+    const auto drag = mapper.map(raw);
+    require(drag.pan.x == 0.0 && !drag.touch, "long press drag lifts instead of panning");
+    raw.touchCount = 0;
+    const auto lifted = mapper.map(raw);
+    require(lifted.released && !lifted.touch && !lifted.tap, "long press release");
+    raw.touchCount = 1;
+    raw.seconds = 20.0;
+    static_cast<void>(mapper.map(raw));
+    raw.pointer.x = 380.0;
+    require(mapper.map(raw).pan.x == 40.0, "next touch drag pans again");
+    // Toucher lent sans glissement : le relâchement reste un tap (bouton de l'interface).
+    raw.touchCount = 0;
+    static_cast<void>(mapper.map(raw));
+    raw.touchCount = 1;
+    raw.seconds = 30.0;
+    static_cast<void>(mapper.map(raw));
+    raw.seconds = 31.0;
+    require(mapper.map(raw).pressed, "slow touch becomes a long press");
+    raw.touchCount = 0;
+    const auto slowTap = mapper.map(raw);
+    require(slowTap.released && slowTap.tap && !slowTap.touch, "slow touch still taps");
 }
 
 /**

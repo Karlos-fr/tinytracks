@@ -59,12 +59,26 @@ inline constexpr Rgba kCreamDeep{250, 238, 218, 255};
 /** @brief Gris tendre de l'interrupteur éteint. */
 inline constexpr Rgba kSwitchOff{214, 200, 182, 255};
 
+#if defined(__ANDROID__)
+/**
+ * @brief Hauteur d'écran, en pixels, pour laquelle l'échelle de l'interface vaut 1 ; plus basse
+ *        sous Android (N7.3) pour que tuiles, boutons et menu aient la taille d'un doigt sur un
+ *        écran dense (environ 140 pixels par tuile sur 1 080 pixels de haut).
+ */
+inline constexpr double kReferenceHeight{440.0};
+#else
 /** @brief Hauteur de fenêtre, en pixels, pour laquelle l'échelle de l'interface vaut 1. */
 inline constexpr double kReferenceHeight{600.0};
+#endif
 /** @brief Échelle minimale de l'interface sur une petite fenêtre. */
 inline constexpr double kMinScale{0.75};
+#if defined(__ANDROID__)
+/** @brief Échelle maximale de l'interface sur un écran tactile dense (N7.3). */
+inline constexpr double kMaxScale{2.6};
+#else
 /** @brief Échelle maximale de l'interface sur une grande fenêtre. */
 inline constexpr double kMaxScale{1.6};
+#endif
 /**
  * @brief Échelle plancher imposée par une fenêtre trop étroite : la barre de 17 tuiles tient dans
  *        400 pixels.

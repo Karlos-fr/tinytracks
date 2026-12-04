@@ -489,6 +489,12 @@ if(TINYTRACKS_BUILD_APP)
     target_include_directories(tinytracks_render PUBLIC "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(tinytracks_render PUBLIC tinytracks_render_logic tinytracks_core)
     target_link_libraries(tinytracks_render PRIVATE raylib nlohmann_json::nlohmann_json)
+    if(ANDROID)
+        # Lecture des assets de l'APK par l'AAssetManager (asset_files.cpp, N7.3).
+        target_include_directories(tinytracks_render PRIVATE
+            "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
+        target_link_libraries(tinytracks_render PRIVATE android)
+    endif()
     if(WIN32)
         target_link_libraries(tinytracks_render PRIVATE winmm)
     endif()

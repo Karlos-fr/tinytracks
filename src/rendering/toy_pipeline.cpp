@@ -3,6 +3,7 @@
  * @brief Implémente la chaîne d'image « jouet » : ombres PCF, MSAA, tilt-shift et étalonnage.
  */
 #include "rendering/toy_pipeline.hpp"
+#include "rendering/asset_files.hpp"
 
 #include "rendering/instance_data.hpp"
 #include "rendering/palette_mesh.hpp"
@@ -174,9 +175,8 @@ void unloadShader(Shader &shader) noexcept {
 Shader loadPair(const std::filesystem::path &directory, const char *vertex, const char *fragment) {
     const auto vertexPath = directory / vertex;
     const auto fragmentPath = directory / fragment;
-    std::error_code error;
-    if (!std::filesystem::is_regular_file(vertexPath, error) ||
-        !std::filesystem::is_regular_file(fragmentPath, error)) {
+    if (!tinytracks::rendering::assetExists(vertexPath) ||
+        !tinytracks::rendering::assetExists(fragmentPath)) {
         TraceLog(LOG_WARNING, "TinyTracks: shader absent dans %s", directory.string().c_str());
         return {};
     }
