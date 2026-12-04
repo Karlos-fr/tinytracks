@@ -1155,6 +1155,8 @@ void GameSession::reportSimulationEvents() {
     for (const auto event : simulation_.takeEvents()) {
         if (event == simulation::SimulationEvent::Derailed) {
             toast_.show("ui.stock.derailed");
+        } else if (event == simulation::SimulationEvent::Uncoupled) {
+            toast_.show("ui.stock.uncoupled");
         }
     }
 }

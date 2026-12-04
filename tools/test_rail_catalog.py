@@ -10,7 +10,7 @@ from pathlib import Path
 
 from validate_rail_catalog import validate
 
-PIECES = 92
+PIECES = 93
 """Nombre de définitions du catalogue livré (N6 compris)."""
 
 
@@ -285,6 +285,9 @@ def main():
         lambda d: road(d, "rail.close_turnout_r40_left")["geometry"]["paths"][1][4].__setitem__(1, 0.9),
         lambda d: road(d, "rail.close_crossover_r40_right")["ports"][2]["point"].__setitem__(0, 2.0),
         lambda d: road(d, "rail.close_three_way_r40").update(states=["straight", "diverging"]),
+        # Section de dételage N6.9 : drapeau non booléen, dételeur hors des droits.
+        lambda d: road(d, "rail.uncoupler")["geometry"].update(uncoupler="yes"),
+        lambda d: road(d, "rail.curve_r40")["geometry"].update(uncoupler=True),
     ]
     for index, mutate in enumerate(turnout_cases):
         sample = copy.deepcopy(data)

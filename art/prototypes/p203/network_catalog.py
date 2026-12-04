@@ -481,6 +481,20 @@ def entry(identifier, family, builder, lever):
     return piece
 
 
+UNCOUPLER = {
+    "id": "rail.uncoupler", "family": "straight", "name_key": "rail.uncoupler", "pivot": [0, 0],
+    "model": "assets/models/uncoupler.glb", "thumbnail": "assets/thumbnails/uncoupler.png",
+    "geometry": {"length": 2, "uncoupler": True},
+    "ports": [{"id": "entry", "point": [0, 0], "heading": 16},
+              {"id": "exit", "point": [0, -2], "heading": 0}],
+    "routes": [{"id": "main", "from": "entry", "to": "exit", "state": "always"}],
+    "footprint": [[0.5, -1.99], [-0.5, -1.99], [-0.5, -0.01], [0.5, -0.01]],
+    "mobile_nodes": [],
+}
+"""Section de dételage (N6.9) : droit du kit de 2 unités marqué au sol ; les convois qui s'y
+arrêtent sont dételés à chaque attelage situé au-dessus."""
+
+
 def main():
     """Ajoute ou remplace les pièces demandées à la fin du catalogue, puis le valide."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -490,8 +504,12 @@ def main():
     args = parser.parse_args()
     data = json.loads(args.catalog.read_text(encoding="utf-8"))
     pieces = data["pieces"]
-    for identifier, family, builder, lever in specs(set(args.groups.split(","))):
-        piece = entry(identifier, family, builder, lever)
+    groups = set(args.groups.split(","))
+    built = [entry(*spec) for spec in specs(groups)]
+    if "uncoupler" in groups:
+        built.append(UNCOUPLER)
+    for piece in built:
+        identifier = piece["id"]
         index = next((i for i, p in enumerate(pieces) if p["id"] == identifier), None)
         if index is None:
             pieces.append(piece)

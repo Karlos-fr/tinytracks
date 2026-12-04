@@ -125,6 +125,7 @@
     "rail.close_three_way_r40": "Aiguillage triple serré R40",
     "rail.close_crossover_r40_left": "Communication serrée R40 gauche",
     "rail.close_crossover_r40_right": "Communication serrée R40 droite",
+    "rail.uncoupler": "Section de dételage",
     "rail.crossing_90": "Croisement 90°",
     "rail.ramp": "Rampe (10 %)",
     "ui.options.title": "Options",
@@ -232,5 +233,6 @@
     "ui.stock.occupied": "Cette place est déjà prise par un autre véhicule.",
     "ui.stock.too_many": "Trop de véhicules en jeu : supprimez-en avant d'en poser d'autres.",
     "ui.stock.derailed": "Déraillement ! Cliquez sur un véhicule pour le remettre sur la voie, Suppr pour l'enlever, Annuler pour revenir en arrière.",
+    "ui.stock.uncoupled": "Dételé : les véhicules arrêtés sur la section de dételage sont séparés.",
     "ui.stock.no_track": "Aucune voie libre à proximité pour y remettre ce véhicule."
 }

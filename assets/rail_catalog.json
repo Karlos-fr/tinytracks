@@ -23631,6 +23631,66 @@
             ],
             "animated_model": "assets/models/close_crossover_r40_right_animated.glb",
             "diverging_model": "assets/models/close_crossover_r40_right_diverging.glb"
+        },
+        {
+            "id": "rail.uncoupler",
+            "family": "straight",
+            "name_key": "rail.uncoupler",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/uncoupler.glb",
+            "thumbnail": "assets/thumbnails/uncoupler.png",
+            "geometry": {
+                "length": 2,
+                "uncoupler": true
+            },
+            "ports": [
+                {
+                    "id": "entry",
+                    "point": [
+                        0,
+                        0
+                    ],
+                    "heading": 16
+                },
+                {
+                    "id": "exit",
+                    "point": [
+                        0,
+                        -2
+                    ],
+                    "heading": 0
+                }
+            ],
+            "routes": [
+                {
+                    "id": "main",
+                    "from": "entry",
+                    "to": "exit",
+                    "state": "always"
+                }
+            ],
+            "footprint": [
+                [
+                    0.5,
+                    -1.99
+                ],
+                [
+                    -0.5,
+                    -1.99
+                ],
+                [
+                    -0.5,
+                    -0.01
+                ],
+                [
+                    0.5,
+                    -0.01
+                ]
+            ],
+            "mobile_nodes": []
         }
     ]
 }

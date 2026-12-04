@@ -904,6 +904,10 @@ RailCatalog parseRailCatalog(std::string_view text) {
         // Pièce en réseau (N6) : aiguillage ou croisement dont chaque route est décrite.
         const bool network = (piece.family == "turnout" || piece.family == "crossing") &&
                              isNetworkGeometry(source.at("geometry"));
+        // Section de dételage (N6.9) : réservée aux droits.
+        if (piece.family != "straight" && source.at("geometry").contains("uncoupler")) {
+            fail("Uncoupler outside a straight");
+        }
         if (piece.family == "turnout") {
             piece.animatedModelPath = source.at("animated_model").get<std::string>();
             piece.divergingModelPath = source.at("diverging_model").get<std::string>();

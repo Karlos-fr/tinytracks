@@ -2,7 +2,8 @@
  * @file rolling_stock_test.cpp
  * @brief Vérifie sans GPU la pose des véhicules (N3.1), l'attelage, le dételage et les
  *        manœuvres (N3.3), la flotte de plusieurs trains et le train actif (N3.4), le monde
- *        partagé entre tous les trains (N3.5), les collisions et le déraillement (N3.6).
+ *        partagé entre tous les trains (N3.5), les collisions et le déraillement (N3.6), la
+ *        section de dételage (N6.9).
  */
 #include "core/flat_board.hpp"
 #include "editor/editor_controller.hpp"
@@ -31,6 +32,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -1104,6 +1106,114 @@ void checkDerailment(const railway::RailCatalog &catalog) {
     }
 }
 
+/**
+ * @brief Construit une ligne droite de droits dont une pièce est une section de dételage.
+ * @param catalog Catalogue réel.
+ * @param count Nombre de pièces de deux unités.
+ * @param uncoupler Rang de la section de dételage dans la ligne.
+ * @return Circuit complet.
+ */
+Track makeUncouplerLine(const railway::RailCatalog &catalog, int count, int uncoupler) {
+    Track track{catalog, {}, {}};
+    const auto &straight = piece(catalog, "rail.straight");
+    auto pose = requireValue(railway::makeRailPose({0.0, 20.0}, 0, 0), "line start");
+    for (int index = 0; index < count; ++index) {
+        const std::string type = index == uncoupler ? "rail.uncoupler" : straight.id;
+        static_cast<void>(requireValue(track.rails.add(core::TypeId{type}, pose), "piece add"));
+        const auto exit =
+            requireValue(railway::positionPort(straight.ports[1].geometry, pose), "exit");
+        pose = requireValue(railway::snapRailPose(straight.ports[0].geometry, exit), "next");
+    }
+    track.network =
+        requireValue(railway::buildRailNetwork(track.catalog, track.rails), "network build");
+    return track;
+}
+
+/**
+ * @brief Conduit le convoi actif d'un cran puis le rearrête, jusqu'à l'arrêt complet.
+ * @param sim Simulation commandée.
+ * @param track Circuit parcouru.
+ * @param rolling Nombre de pas parcourus avant de couper la traction.
+ * @return Aucun (void).
+ */
+void creepAndStop(simulation::Simulation &sim, const Track &track, int rolling) {
+    sim.accelerateTrain();
+    run(sim, track, rolling);
+    sim.decelerateTrain();
+    for (int step = 0; step < 1200; ++step) {
+        sim.step(track.catalog, track.rails, track.network);
+        if (std::ranges::all_of(sim.trains(), [](const auto &train) {
+                return train.speed() == 0.0 && train.targetSpeed() == 0.0;
+            })) {
+            return;
+        }
+    }
+    throw std::runtime_error("train never stopped");
+}
+
+/**
+ * @brief Vérifie la section de dételage (N6.9) : un convoi qui s'arrête avec un attelage
+ *        au-dessus est dételé à cet endroit ; arrêté ailleurs, ou qui la franchit sans s'arrêter,
+ *        il reste entier ; la section est un droit de deux unités pour la pose.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkUncoupler(const railway::RailCatalog &catalog) {
+    using simulation::VehicleKind;
+    const auto &section = piece(catalog, "rail.uncoupler");
+    require(section.uncoupler && section.family == "straight" && section.routes.size() == 1 &&
+                !piece(catalog, "rail.straight").uncoupler,
+            "uncoupler piece flagged, plain straight not");
+    // Section aux distances 20 à 22 de la ligne.
+    const auto track = makeUncouplerLine(catalog, 30, 10);
+    double gap = 0.0;
+    {
+        simulation::Simulation probe;
+        place(probe, track, {VehicleKind::Diesel, VehicleKind::Coach, VehicleKind::Coach}, 12.0);
+        gap = probe.trains()[0].vehicleOffset(1);
+    }
+    // Attelage locomotive-voiture posé un peu avant le milieu de la section : le convoi avance
+    // au pas puis s'arrête, l'attelage reste au-dessus.
+    const auto stopAt = [&](double joint) {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::Coach, VehicleKind::Coach},
+              joint + gap / 2.0);
+        static_cast<void>(sim.takeEvents());
+        creepAndStop(sim, track, 10);
+        const auto events = sim.takeEvents();
+        return std::pair{sim.trains().size(),
+                         std::ranges::count(events, simulation::SimulationEvent::Uncoupled)};
+    };
+    const auto [over, overEvents] = stopAt(20.6);
+    require(over == 2 && overEvents == 1, "train stopped over the uncoupler is uncoupled");
+    const auto [away, awayEvents] = stopAt(26.0);
+    require(away == 1 && awayEvents == 0, "train stopped elsewhere stays whole");
+    // Placé à l'arrêt au-dessus de la section : rien ne se passe tant qu'il ne roule pas.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::Coach}, 20.6 + gap / 2.0);
+        run(sim, track, 60);
+        require(sim.trains().size() == 1, "train placed at rest over the uncoupler stays whole");
+    }
+    // Franchissement sans arrêt : le convoi passe la section à vitesse de ligne et reste entier.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::Coach, VehicleKind::Coach}, 12.0);
+        static_cast<void>(sim.takeEvents());
+        drive(sim, 4);
+        double front = 0.0;
+        for (int step = 0; step < 1200 && front < 40.0; ++step) {
+            sim.step(track.catalog, track.rails, track.network);
+            front = vehicleAt(sim, track, 0, 0);
+        }
+        const auto events = sim.takeEvents();
+        require(front >= 40.0 && sim.trains().size() == 1 &&
+                    sim.trains()[0].vehicles().size() == 3 &&
+                    std::ranges::count(events, simulation::SimulationEvent::Uncoupled) == 0,
+                "train crossing the uncoupler without stopping stays whole");
+    }
+}
+
 } // namespace
 
 /**
@@ -1123,8 +1233,9 @@ int main(int argc, char **argv) {
         checkFleet(catalog);
         checkSharedWorld(catalog);
         checkDerailment(catalog);
+        checkUncoupler(catalog);
         std::cout << "Rolling stock: kinds, aiming, placement, undo, coupling, fleet, shared "
-                     "world, derailment: PASS\n";
+                     "world, derailment, uncoupling section: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

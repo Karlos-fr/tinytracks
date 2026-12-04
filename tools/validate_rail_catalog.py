@@ -479,6 +479,8 @@ def validate(data):
                 f"{name} : aiguillage ou croisement en pente")
         g = piece.get("geometry")
         require(type(g) is dict, f"{name} : géométrie absente")
+        require(family == "straight" or "uncoupler" not in g,
+                f"{name} : section de dételage hors d'un droit")
         if family == "straight":
             require(type(g.get("length")) in (float, int) and 0 < g["length"] <= 128,
                     f"{name} : longueur invalide")

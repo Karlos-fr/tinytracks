@@ -89,7 +89,8 @@ tinytracks::simulation::LocomotiveKind preferredLocomotive() {
  * n5_wye, n5_curved, n5_three_way ou n5_crossover celle d'une seule variante, n6 la recette des
  * pièces de voie complexes (N6) et n6_slips, n6_crossovers, n6_yard, n6_forks, n6_crossings ou
  * n6_close celle des traversées-jonctions, des communications, des faisceaux, des virages
- * compacts et embranchements, des croisements ou des aiguillages à entraxe réduit N6 ; toute autre valeur,
+ * compacts et embranchements, des croisements ou des aiguillages à entraxe réduit N6,
+ * n6_uncoupler l'ovale des aiguillages avec deux sections de dételage ; toute autre valeur,
  * ou son absence, charge la petite ville
  * complète (voie fermée avec pont et passage à niveau, routes sans impasse), circuit par défaut.
  * @param none Aucun paramètre.
@@ -125,7 +126,7 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
         return tinytracks::railway::DemoLayout::Crossings;
     }
     using tinytracks::railway::DemoLayout;
-    constexpr std::array<std::pair<std::string_view, DemoLayout>, 13> kTurnoutLayouts{
+    constexpr std::array<std::pair<std::string_view, DemoLayout>, 14> kTurnoutLayouts{
         {{"n5", DemoLayout::TurnoutFamily},
          {"n5_simple", DemoLayout::TurnoutsSimple},
          {"n5_wye", DemoLayout::TurnoutsWye},
@@ -138,7 +139,8 @@ tinytracks::railway::DemoLayout preferredDemoLayout() {
          {"n6_yard", DemoLayout::NetworkYard},
          {"n6_forks", DemoLayout::NetworkForks},
          {"n6_crossings", DemoLayout::NetworkCrossings},
-         {"n6_close", DemoLayout::NetworkClose}}};
+         {"n6_close", DemoLayout::NetworkClose},
+         {"n6_uncoupler", DemoLayout::NetworkUncoupler}}};
     for (const auto &[name, layout] : kTurnoutLayouts) {
         if (value != nullptr && std::string_view(value) == name) {
             return layout;

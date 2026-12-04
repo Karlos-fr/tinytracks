@@ -125,6 +125,7 @@
     "rail.close_three_way_r40": "Close R40 three-way turnout",
     "rail.close_crossover_r40_left": "Close R40 crossover left",
     "rail.close_crossover_r40_right": "Close R40 crossover right",
+    "rail.uncoupler": "Uncoupling section",
     "rail.crossing_90": "90° crossing",
     "rail.ramp": "Ramp (10%)",
     "ui.options.title": "Options",
@@ -232,5 +233,6 @@
     "ui.stock.occupied": "Another vehicle is already there.",
     "ui.stock.too_many": "Too many vehicles: remove some before placing more.",
     "ui.stock.derailed": "Derailment! Click a vehicle to put it back on the track, Delete to remove it, Undo to go back.",
+    "ui.stock.uncoupled": "Uncoupled: vehicles stopped on the uncoupling section are separated.",
     "ui.stock.no_track": "No free track nearby to put this vehicle back on."
 }

@@ -50,6 +50,8 @@ CircuitService::demoRails(const railway::RailCatalog &catalog) const {
         switch (demoLayout_) {
         case railway::DemoLayout::Turnouts:
             return railway::makeTurnoutDemoCircuit(catalog);
+        case railway::DemoLayout::NetworkUncoupler:
+            return railway::makeUncouplerDemoCircuit(catalog);
         case railway::DemoLayout::Storey:
             return railway::makeStoreyDemoCircuit(catalog);
         case railway::DemoLayout::Ramp:

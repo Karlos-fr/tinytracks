@@ -54,6 +54,8 @@ Les empreintes des courbes R32, R56 et R72 à R120 sont des bandes de 1 unité d
 | Fichiers (N6.7) | `assets/models/crossing_curve_r40.glb`, `crossing_curve_r56.glb`, `crossing_arcs_r40.glb`, `crossing_arcs_r56.glb` (4 GLB, 352 800 octets) |
 | Identifiants (N6.8) | `rail.close_turnout_r40_left` / `_right`, `rail.close_three_way_r40`, `rail.close_crossover_r40_left` / `_right` (entraxe réduit) |
 | Fichiers (N6.8) | `<stem>.glb`, `_diverging.glb`, `_animated.glb`, et `_diverging_right.glb` pour le triple (16 GLB, 1 444 852 octets) |
+| Identifiant (N6.9) | `rail.uncoupler` (section de dételage, famille `straight`, `geometry.uncoupler` = `true`) |
+| Fichier (N6.9) | `assets/models/uncoupler.glb` (1 GLB, 20 984 octets, 368 triangles) : droit de 2 unités produit par `network_kit.py` (`export_uncoupler`) et plaque orange de 0,46 × 1,2 entre les files avec trois chevrons sombres |
 | Origine | modèles originaux TinyTracks produits par `animate_turnout.py`, le même générateur que l'aiguillage R40 ; aucune géométrie externe |
 | Paramètres | entrées du catalogue écrites par `turnout_catalog.py --kinds simple` : approche `lead` 0,3, arc du rayon de la courbe du même nom sur son angle (22,5° pour R32 et R56, 11,25° pour R72 à R120), alignement final `tail` calculé pour que la sortie déviée tombe sur z = -`main_length` ; voie directe 4 unités (R32), 6 (R56) ou 8 (R72 à R120), multiple de 2 pour se raccorder aux droits ; `toe` 0,4, `heel` 1,6, `frog_half` 0,3 comme le R40 |
 | Sorties déviées | à 1,2030 (R32), 1,7843 (R56), 1,3553 (R72), 1,3161 (R88), 1,2769 (R104) et 1,2378 (R120) unité de la voie directe, au cap de la courbe du même rayon : une courbe du même rayon et du même sens prolonge la branche |

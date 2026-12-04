@@ -89,6 +89,8 @@ enum class DemoLayout : std::uint8_t {
     NetworkCrossings,
     /** @brief Recette des aiguillages à entraxe réduit (N6.8). */
     NetworkClose,
+    /** @brief Ovale des aiguillages avec deux sections de dételage (N6.9). */
+    NetworkUncoupler,
 };
 
 /** @brief Préfixes des aiguillages de la recette complète N5 (sans les pièces N6). */
@@ -213,6 +215,26 @@ makeDemoCircuit(const RailCatalog &catalog);
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
 makeTurnoutDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit l'ovale des aiguillages avec deux sections de dételage (N6.9) : l'une sur la
+ *        ligne nord après l'aiguillage gauche, l'autre sur la voie en impasse nord, pour laisser
+ *        des wagons en arrêtant le train dessus.
+ * @param catalog Catalogue validé contenant aussi rail.uncoupler.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeUncouplerDemoCircuit(const RailCatalog &catalog);
+
+/**
+ * @brief Construit l'ovale des aiguillages dont deux droits (ligne nord, impasse nord) sont
+ *        remplacés par une pièce de même longueur.
+ * @param catalog Catalogue validé.
+ * @param section Type de droit de deux unités posé à ces deux places.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+[[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
+makeTurnoutOval(const RailCatalog &catalog, std::string_view section);
 
 /** @brief Écart libre entre deux aiguillages voisins du circuit de recette, en unités. */
 inline constexpr double kTurnoutFamilyGap{3.0};

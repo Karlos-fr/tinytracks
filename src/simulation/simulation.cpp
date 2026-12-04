@@ -246,6 +246,13 @@ void Simulation::step(const railway::RailCatalog &catalog, const railway::Placed
     } else {
         stepStart_.clear();
     }
+    // Convois en marche au début du pas : seuls ceux-là peuvent s'arrêter sur un dételeur.
+    std::vector<core::InstanceId> rolling;
+    for (const auto &train : trains) {
+        if (std::abs(train.speed()) > 0.0 && !train.vehicles().empty()) {
+            rolling.push_back(train.vehicles().front().id);
+        }
+    }
     std::vector<std::vector<TrackSpan>> spans;
     spans.reserve(trains.size());
     for (const auto &train : trains) {
@@ -359,7 +366,58 @@ void Simulation::step(const railway::RailCatalog &catalog, const railway::Placed
     if (!pending.empty()) {
         derail(std::move(pending));
     }
+    uncoupleStopped(rolling, catalog, rails, network);
     ensureActive();
+}
+
+/**
+ * @brief Dételle les convois arrêtés sur une section de dételage.
+ * @param stopping Premiers véhicules des convois qui roulaient au début du pas.
+ * @param catalog Catalogue des pièces du circuit.
+ * @param rails Rails posés du circuit.
+ * @param network Graphe des raccords du circuit.
+ * @return Aucun (void).
+ */
+void Simulation::uncoupleStopped(std::span<const core::InstanceId> stopping,
+                                 const railway::RailCatalog &catalog,
+                                 const railway::PlacedRailList &rails,
+                                 const railway::RailNetwork &network) {
+    const auto onUncoupler = [&](const TrackCursor &cursor) {
+        const auto *rail = rails.find(cursor.rail);
+        const auto *piece =
+            rail == nullptr ? nullptr : railway::findCatalogPiece(catalog, rail->type.value);
+        return piece != nullptr && piece->uncoupler;
+    };
+    // Du dernier convoi au premier : dételer insère les parties juste après leur convoi, sans
+    // décaler les rangs restant à examiner.
+    for (std::size_t index = fleet_.trains.size(); index-- > 0;) {
+        const Train &train = fleet_.trains[index];
+        const auto vehicles = train.vehicles();
+        if (vehicles.size() < 2 || train.speed() != 0.0 || train.targetSpeed() != 0.0 ||
+            std::ranges::find(stopping, vehicles.front().id) == stopping.end()) {
+            continue;
+        }
+        // Attelages au-dessus d'un dételeur, mesurés au milieu des centres de deux voisins.
+        std::vector<std::size_t> joints;
+        for (std::size_t joint = 0; joint + 1 < vehicles.size(); ++joint) {
+            auto middle = train.vehicleCursor(joint, catalog, rails, network, &turnouts_);
+            const double gap = train.vehicleOffset(joint + 1) - train.vehicleOffset(joint);
+            if (middle &&
+                advanceCursor(*middle, -gap / 2.0, catalog, rails, network, &turnouts_,
+                              train.heldRoutes()) &&
+                onUncoupler(*middle)) {
+                joints.push_back(joint);
+            }
+        }
+        // Du dernier attelage au premier : le convoi avant garde son rang à chaque coupure.
+        bool cut = false;
+        for (auto joint = joints.rbegin(); joint != joints.rend(); ++joint) {
+            cut = uncouple(index, *joint, catalog, rails, network) || cut;
+        }
+        if (cut) {
+            events_.push_back(SimulationEvent::Uncoupled);
+        }
+    }
 }
 
 /**

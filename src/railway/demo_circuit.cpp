@@ -369,6 +369,29 @@ std::expected<PlacedRailList, DemoCircuitError> makeDemoCircuit(const RailCatalo
  * @return Liste des rails raccordés, ou motif d'échec.
  */
 std::expected<PlacedRailList, DemoCircuitError> makeTurnoutDemoCircuit(const RailCatalog &catalog) {
+    return makeTurnoutOval(catalog, "rail.straight");
+}
+
+/**
+ * @brief Construit l'ovale des aiguillages avec une section de dételage sur la ligne nord et
+ *        une sur la voie en impasse nord (N6.9).
+ * @param catalog Catalogue validé contenant aussi rail.uncoupler.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError>
+makeUncouplerDemoCircuit(const RailCatalog &catalog) {
+    return makeTurnoutOval(catalog, "rail.uncoupler");
+}
+
+/**
+ * @brief Construit l'ovale des aiguillages dont la pièce du milieu de la ligne nord, après
+ *        l'aiguillage gauche, et l'avant-dernière de l'impasse nord sont du type section.
+ * @param catalog Catalogue validé.
+ * @param section Type de droit de deux unités posé à ces deux places.
+ * @return Liste des rails raccordés, ou motif d'échec.
+ */
+std::expected<PlacedRailList, DemoCircuitError> makeTurnoutOval(const RailCatalog &catalog,
+                                                                std::string_view section) {
     // Port virtuel de départ : extrémité ouest de la ligne nord, sortie vers l'est (cap 8).
     Builder builder{catalog, {}, {{-8.0, -5.0}, 0, 8, catalog.gauge}};
     std::optional<DemoCircuitError> error;
@@ -381,7 +404,9 @@ std::expected<PlacedRailList, DemoCircuitError> makeTurnoutDemoCircuit(const Rai
     repeat(3, "rail.straight", "entry", "exit");
     repeat(1, "rail.turnout_r40_left", "entry", "straight");
     const auto northSpur = builder.lastPort("rail.turnout_r40_left", "diverging");
-    repeat(3, "rail.straight", "entry", "exit");
+    repeat(1, "rail.straight", "entry", "exit");
+    repeat(1, section, "entry", "exit");
+    repeat(1, "rail.straight", "entry", "exit");
     repeat(8, "rail.curve_r40", "entry", "exit");
     repeat(2, "rail.straight", "entry", "exit");
     repeat(1, "rail.turnout_r40_right", "straight", "entry");
@@ -405,7 +430,9 @@ std::expected<PlacedRailList, DemoCircuitError> makeTurnoutDemoCircuit(const Rai
     // Voie déviée nord : elle part vers le nord-est, une courbe à droite la redresse vers l'est.
     builder.open = *northSpur;
     repeat(1, "rail.curve_r40", "entry", "exit");
-    repeat(3, "rail.straight", "entry", "exit");
+    repeat(1, "rail.straight", "entry", "exit");
+    repeat(1, section, "entry", "exit");
+    repeat(1, "rail.straight", "entry", "exit");
     // Voie déviée sud : l'aiguillage pris en talon la lance vers l'est-sud-est ; une courbe à
     // gauche (raccordée par sa sortie) la redresse vers l'est.
     builder.open = *southSpur;

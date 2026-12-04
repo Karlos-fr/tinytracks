@@ -130,6 +130,8 @@ enum class SimulationEvent : std::uint8_t {
      *        ou voie disparue sous un convoi.
      */
     Derailed,
+    /** @brief Un convoi arrêté sur une section de dételage vient d'y être dételé (N6.9). */
+    Uncoupled,
 };
 
 /**
@@ -654,6 +656,20 @@ private:
      * @return Aucun (void).
      */
     void derail(std::vector<Derailing> pending);
+
+    /**
+     * @brief Dételle les convois qui viennent de s'arrêter sur une section de dételage (N6.9) :
+     *        chaque attelage dont le milieu est au-dessus d'une pièce de dételage est ouvert ; un
+     *        convoi qui la franchit sans s'arrêter n'est jamais touché.
+     * @param stopping Premiers véhicules des convois qui roulaient au début du pas.
+     * @param catalog Catalogue des pièces du circuit.
+     * @param rails Rails posés du circuit.
+     * @param network Graphe des raccords du circuit.
+     * @return Aucun (void).
+     */
+    void uncoupleStopped(std::span<const core::InstanceId> stopping,
+                         const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+                         const railway::RailNetwork &network);
 
     /**
      * @brief Aligne les vues sur la flotte après une modification de sa composition.

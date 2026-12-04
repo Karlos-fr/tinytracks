@@ -62,7 +62,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 92;
+        const std::size_t kitPieces = 93;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -174,6 +174,12 @@ int main(int argc, char **argv) {
                         close.states.size() == (close.id == "rail.close_three_way_r40" ? 3U : 2U),
                     "close spacing contract");
         }
+        // Section de dételage N6.9 : droit de deux unités marqué comme dételeur.
+        const auto &uncoupler = catalog.pieces[92];
+        require(uncoupler.id == "rail.uncoupler" && uncoupler.family == "straight" &&
+                    uncoupler.uncoupler && uncoupler.ports.size() == 2 &&
+                    !catalog.pieces.front().uncoupler,
+                "uncoupler contract");
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {
             const auto &turnout = catalog.pieces[index];
@@ -269,6 +275,12 @@ int main(int argc, char **argv) {
         auto json = nlohmann::json::parse(source);
         json["pieces"][5]["routes"][0]["rise_plates"] = 3;
         mustReject(json, "ramp rise differing from its ports accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][92]["geometry"]["uncoupler"] = "yes";
+        mustReject(json, "non boolean uncoupler accepted");
+        json = nlohmann::json::parse(source);
+        json["pieces"][1]["geometry"]["uncoupler"] = true;
+        mustReject(json, "uncoupler outside a straight accepted");
         json = nlohmann::json::parse(source);
         json["pieces"][0]["model"] = "../outside.glb";
         mustReject(json, "path traversal accepted");
