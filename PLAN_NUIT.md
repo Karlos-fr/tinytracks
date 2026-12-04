@@ -276,3 +276,20 @@ Travaux à mener en autonomie, sujet par sujet. Les règles d'AGENTS.md et le su
   - `docs/BUILD.md` mis à jour avec les commandes réellement exécutées et les versions des outils ; aucune réussite supposée pour une plateforme non lancée.
 
 **Recette du sujet** : tableau par plateforme (build, tests, lancement, captures, écarts, blocages consignés), mis à jour aussi dans PLAN_DE_REALISATION.md (P9.A pour la partie Android et Web).
+
+## N8 — Caméra
+
+**Objectif** : donner au joueur plus de façons de regarder son circuit, demande du propriétaire du 4 décembre 2026, réalisée en parallèle de N7.
+
+**Choix du propriétaire** : vue d'ensemble, caméra embarquée, poursuite, retour en douceur, vues mémorisées et zoom vers le pointeur ; mode photo et mini-carte écartés.
+
+- [ ] N8.1 — Vue d'ensemble : une touche et un bouton cadrent tout le circuit vu du dessus, en glissement doux, selon la taille du circuit et de la fenêtre ; plateau vide : vue par défaut.
+- [ ] N8.2 — Caméra embarquée : sur un train (cabine ou juste derrière la locomotive) ou sur une voiture (place du conducteur), choisie par clic sur le véhicule puis un bouton ; passage d'un véhicule à l'autre ; Échap revient à la caméra libre ; véhicule supprimé ou déraillé : retour propre.
+- [ ] N8.3 — Caméra de poursuite : suit le train actif de loin en gardant rotation et zoom libres.
+- [ ] N8.4 — Retour en douceur : Échap ou double-clic dans le vide ramène à la vue précédente par un glissement, jamais une coupure.
+- [ ] N8.5 — Vues mémorisées : Ctrl+1 à Ctrl+4 enregistrent un point de vue, 1 à 4 y reviennent en glissant ; sauvegardées avec le circuit (champ facultatif, fichiers anciens toujours lus).
+- [ ] N8.6 — Zoom vers le pointeur : la molette (et le pincement) zoome vers le point visé et non vers le centre de l'écran.
+
+Pour toutes : textes traduits, tests sans GPU de la logique de caméra (cadrage, poses, transitions bornées et déterministes), commandes équivalentes au toucher pour Android.
+
+**Recette du sujet** : captures en jeu de chaque mode, courte vidéo, tests verts, plateformes testées consignées.
