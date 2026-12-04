@@ -232,6 +232,26 @@ struct TreeView {
     float swayZ{};
 };
 
+/** @brief Feuille ou pétale qui tombe d'un arbre (N4.4), dessiné en petit losange non éclairé. */
+struct LeafView {
+    /** @brief Abscisse monde du centre. */
+    float x{};
+    /** @brief Hauteur monde du centre. */
+    float y{};
+    /** @brief Ordonnée monde (Z) du centre. */
+    float z{};
+    /** @brief Composante rouge, de 0 à 255. */
+    std::uint8_t red{};
+    /** @brief Composante verte, de 0 à 255. */
+    std::uint8_t green{};
+    /** @brief Composante bleue, de 0 à 255. */
+    std::uint8_t blue{};
+    /** @brief Rotation autour de la verticale, en radians. */
+    float spin{};
+    /** @brief Demi-longueur du losange, en unités du monde. */
+    float size{};
+};
+
 /** @brief Voiture jouet à dessiner (P8.A3) : carrosserie teintée et détails. */
 struct CarDraw {
     /** @brief Identifiant de la carrosserie dans le cache. */
@@ -432,6 +452,8 @@ struct RenderFrame {
     std::span<const CarDraw> cars;
     /** @brief Arbres posés (N4.2), chacun relié à sa pièce de rails par son index. */
     std::span<const TreeView> trees;
+    /** @brief Feuilles d'automne et pétales de printemps qui tombent des arbres (N4.4). */
+    std::span<const LeafView> fallingLeaves;
     /**
      * @brief Ambiance de l'image (cycle jour/nuit, P8.B1) ; absente, le renderer garde celle de
      *        ses réglages.

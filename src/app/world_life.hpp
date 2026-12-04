@@ -20,6 +20,7 @@
 #include "simulation/train.hpp"
 #include "world/garland.hpp"
 #include "world/seasons.hpp"
+#include "world/trees.hpp"
 #include "world/weather.hpp"
 
 #include <array>
@@ -281,12 +282,14 @@ private:
     void appendCrashViews();
 
     /**
-     * @brief Prépare la vue de chaque arbre posé (N4.2) : variante et variété tirées de sa
-     *        graine, aspect de la saison.
+     * @brief Prépare la vue de chaque arbre posé : variante et variété tirées de sa graine
+     *        (N4.2), aspect de la saison, neige de la météo, balancement dans le vent, feuilles
+     *        et pétales qui tombent (N4.4).
      * @param editor Circuit courant.
+     * @param animationSeconds Temps réel cumulé des animations, en secondes.
      * @return Aucun (void).
      */
-    void updateTrees(const editor::EditorController &editor);
+    void updateTrees(const editor::EditorController &editor, double animationSeconds);
 
     /**
      * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur (N2.4) et prépare leurs
@@ -343,6 +346,10 @@ private:
     std::vector<rendering::CarDraw> carViews_;
     /** @brief Arbres à dessiner (N4.2), un par arbre posé, dans l'ordre des pièces. */
     std::vector<rendering::TreeView> treeViews_;
+    /** @brief Feuilles et pétales qui tombent (N4.4), liste de travail réutilisée. */
+    std::vector<world::FallingLeaf> fallingLeaves_;
+    /** @brief Feuilles et pétales à dessiner (N4.4), transmis au renderer. */
+    std::vector<rendering::LeafView> leafViews_;
     /** @brief Traces des roues dans la neige. */
     rendering::SnowTrackMap snowTracks_{core::FlatBoard::kHalfExtent};
     /** @brief Roues arrière de chaque voiture à l'image précédente (x, z gauche puis droite). */

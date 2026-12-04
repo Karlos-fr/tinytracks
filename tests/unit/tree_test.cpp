@@ -1,7 +1,8 @@
 /**
  * @file tree_test.cpp
  * @brief Recette sans GPU des arbres (N4) : essences et modèles, graine et variété, graines
- *        sauvegardées avec le circuit.
+ *        sauvegardées avec le circuit, aspect selon la saison, balancement et feuilles qui
+ *        tombent.
  */
 #include "persistence/circuit_file.hpp"
 #include "railway/placed_rail_list.hpp"
@@ -10,6 +11,7 @@
 #include "require_value.hpp"
 #include "world/trees.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -239,6 +241,214 @@ void checkSeedInCircuitFile(const tinytracks::railway::RailCatalog &catalog) {
             "seed on a lamp refused");
 }
 
+/**
+ * @brief Vérifie l'aspect de chaque saison au milieu d'une saison figée, pour toutes les
+ *        essences et de nombreuses graines (décalage propre compris).
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkSeasonLooks() {
+    using namespace tinytracks::world;
+    for (const auto species : treeSpeciesList()) {
+        const auto &traits = treeTraits(species);
+        for (std::uint32_t seed = 1; seed < 400; seed += 3) {
+            const auto shape = treeShape(species, seed * 2654435761U);
+            const auto spring = seasonalLook(species, shape, 0.5);
+            const auto summer = seasonalLook(species, shape, 1.5);
+            const auto autumn = seasonalLook(species, shape, 2.5);
+            const auto winter = seasonalLook(species, shape, 3.5);
+            const auto reference = summerLook(species, shape);
+            // Été : identique à l'aspect d'été de N4.2.
+            require(summer.leaves == 1.0 && summer.fruit == reference.fruit &&
+                        summer.blossom == 0.0 && summer.snow == 0.0 && summer.carpet == 0.0 &&
+                        std::abs(summer.leafColor.green - reference.leafColor.green) < 1e-12 &&
+                        std::abs(summer.leafColor.red - reference.leafColor.red) < 1e-12 &&
+                        summer.leafFall == 0.0 && summer.petalFall == 0.0,
+                    "mid-summer is the summer look");
+            require(spring.snow == 0.0 && winter.snow == 1.0, "snow belongs to winter");
+            if (traits.evergreen) {
+                require(spring.leaves == 1.0 && autumn.leaves == 1.0 && winter.leaves == 1.0 &&
+                            winter.carpet == 0.0 && autumn.leafFall == 0.0 &&
+                            winter.leafColor.green < summer.leafColor.green,
+                        "evergreens keep their needles, darker under the snow");
+                continue;
+            }
+            // Printemps : vert tendre, plus clair que l'été ; fleurs des fruitiers.
+            require(spring.leaves == 1.0 && spring.leafColor.green > summer.leafColor.green &&
+                        spring.leafColor.green > spring.leafColor.red,
+                    "tender spring green");
+            require(!traits.flowering || (spring.blossom == 1.0 && spring.fruit == 0.0),
+                    "blossoms in spring");
+            // Automne : feuillage orangé, roux ou jaune, qui tombe ; tapis au pied.
+            require(autumn.leaves == 1.0 && autumn.leafColor.red > autumn.leafColor.green &&
+                        autumn.leafColor.red > 2.0 * autumn.leafColor.blue && autumn.carpet > 0.5 &&
+                        autumn.leafFall > 0.3 && autumn.blossom == 0.0,
+                    "orange autumn, falling leaves, carpet");
+            // Hiver : feuillus nus, sans tapis ni fruit.
+            require(winter.leaves == 0.0 && winter.carpet == 0.0 && winter.fruit == 0.0 &&
+                        winter.blossom == 0.0,
+                    "bare deciduous trees in winter");
+        }
+    }
+    // La nuance d'automne dépend de chaque arbre.
+    const auto yellow = autumnLeaves(TreeSpecies::Oak, {.shade = 1.0});
+    const auto russet = autumnLeaves(TreeSpecies::Oak, {.shade = -1.0});
+    require(yellow.green > russet.green + 0.2, "each tree its own autumn shade");
+}
+
+/**
+ * @brief Vérifie le fondu progressif, arbre par arbre, et la continuité des aspects.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkSeasonFade() {
+    using namespace tinytracks::world;
+    constexpr int kTrees = 200;
+    std::vector<double> previous(kTrees, 1.0);
+    int earlyBare = 0;
+    int lateFull = 0;
+    for (int step = 0; step <= 100; ++step) {
+        const double position = 2.5 + step * 0.01;
+        for (int tree = 0; tree < kTrees; ++tree) {
+            const auto seed = static_cast<std::uint32_t>(tree * 7919 + 3);
+            const auto shape = treeShape(TreeSpecies::Oak, seed);
+            const auto look = seasonalLook(TreeSpecies::Oak, shape, position);
+            // Les feuilles ne font que tomber, sans saut brusque d'un centième de saison.
+            require(look.leaves <= previous[tree] + 1e-12 && previous[tree] - look.leaves < 0.08,
+                    "leaves fall progressively");
+            previous[tree] = look.leaves;
+            if (step == 50) {
+                earlyBare += look.leaves < 0.5 ? 1 : 0;
+                lateFull += look.leaves > 0.5 ? 1 : 0;
+            }
+        }
+    }
+    require(earlyBare > kTrees / 10 && lateFull > kTrees / 10,
+            "mid-transition, some trees are already bare and others still full");
+    // Toute l'année : aucune grandeur ne saute d'un centième de saison à l'autre.
+    const auto shape = treeShape(TreeSpecies::Fruit, 99U);
+    auto last = seasonalLook(TreeSpecies::Fruit, shape, 0.0);
+    for (int step = 1; step <= 400; ++step) {
+        const auto look = seasonalLook(TreeSpecies::Fruit, shape, step * 0.01);
+        require(std::abs(look.leaves - last.leaves) < 0.08 &&
+                    std::abs(look.blossom - last.blossom) < 0.08 &&
+                    std::abs(look.fruit - last.fruit) < 0.08 &&
+                    std::abs(look.carpet - last.carpet) < 0.08 &&
+                    std::abs(look.snow - last.snow) < 0.08 &&
+                    std::abs(look.leafColor.red - last.leafColor.red) < 0.05,
+                "smooth all year long");
+        last = look;
+    }
+    require(treeSeasonPosition(shape, 3.95) >= 0.0 && treeSeasonPosition(shape, 3.95) < 4.0 &&
+                std::abs(treeSeasonPosition({.phase = 0.5}, 1.25) - 1.25) < 1e-12 &&
+                std::abs(treeSeasonPosition({.phase = 1.0}, 1.0) - 1.2) < 1e-12,
+            "per-tree offset within a fifth of a season");
+}
+
+/**
+ * @brief Vérifie le balancement dans le vent : nul sans vent, borné, dans le sens du vent, plus
+ *        souple pour un bouleau que pour un sapin.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkSway() {
+    using namespace tinytracks::world;
+    const auto shape = treeShape(TreeSpecies::Birch, 12U);
+    const auto still = treeSway(TreeSpecies::Birch, shape, 0.0, 0.0, 3.0);
+    require(still.x == 0.0 && still.z == 0.0, "no wind, no sway");
+    const auto nan = treeSway(TreeSpecies::Birch, shape, std::nan(""), 1.0, 3.0);
+    require(nan.x == 0.0 && nan.z == 0.0, "invalid wind ignored");
+    double birchMean = 0.0;
+    double firMean = 0.0;
+    double calmMean = 0.0;
+    double low = 1.0;
+    double high = -1.0;
+    for (int step = 0; step < 400; ++step) {
+        const double seconds = step * 0.05;
+        const auto birch = treeSway(TreeSpecies::Birch, shape, 4.0, 0.0, seconds);
+        const auto fir = treeSway(TreeSpecies::Fir, shape, 4.0, 0.0, seconds);
+        const auto calm = treeSway(TreeSpecies::Birch, shape, 0.8, 0.0, seconds);
+        const auto storm = treeSway(TreeSpecies::Birch, shape, 0.0, 500.0, seconds);
+        require(std::hypot(storm.x, storm.z) <= 0.08 + 1e-12, "sway bounded");
+        birchMean += birch.x;
+        firMean += fir.x;
+        calmMean += calm.x;
+        low = std::min(low, birch.x);
+        high = std::max(high, birch.x);
+    }
+    require(birchMean > 0.0 && birchMean > 1.5 * firMean && birchMean > 3.0 * calmMean &&
+                high - low > 0.01,
+            "leans with the wind, birch more than fir, stronger wind more");
+}
+
+/**
+ * @brief Vérifie les feuilles et pétales qui tombent : absents hors saison, reproductibles, nés
+ *        dans le houppier, posés au sol au plus bas, bornés en nombre.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkFallingLeaves() {
+    using namespace tinytracks::world;
+    FallingSource source;
+    source.x = 3.0;
+    source.y = 0.5;
+    source.z = -2.0;
+    source.species = TreeSpecies::Oak;
+    source.seed = 77U;
+    source.shape = treeShape(TreeSpecies::Oak, 77U);
+    source.look = seasonalLook(TreeSpecies::Oak, source.shape, 1.5);
+    std::vector<FallingLeaf> leaves;
+    for (int step = 0; step < 100; ++step) {
+        appendFallingLeaves(source, step * 0.1, 1.0, 0.0, leaves);
+    }
+    require(leaves.empty(), "no falling leaves in summer");
+    source.look = seasonalLook(TreeSpecies::Oak, source.shape, 2.9);
+    std::size_t total = 0;
+    const auto &traits = treeTraits(TreeSpecies::Oak);
+    for (int step = 0; step < 200; ++step) {
+        leaves.clear();
+        appendFallingLeaves(source, step * 0.1, 0.0, 0.0, leaves);
+        std::vector<FallingLeaf> again;
+        appendFallingLeaves(source, step * 0.1, 0.0, 0.0, again);
+        require(again.size() == leaves.size() &&
+                    (leaves.empty() || (again[0].x == leaves[0].x && again[0].y == leaves[0].y)),
+                "falling leaves are reproducible");
+        require(leaves.size() <= kMaxFallingPerTree, "a few leaves per tree");
+        for (const auto &leaf : leaves) {
+            const double reach = std::hypot(leaf.x - source.x, leaf.z - source.z);
+            require(reach <= traits.crownRadius * source.shape.spread + 0.2 && leaf.y >= source.y &&
+                        leaf.y <= source.y + traits.crownHigh * source.shape.height + 1e-9 &&
+                        leaf.color.red > leaf.color.blue && leaf.size > 0.0,
+                    "leaves fall from the crown to the ground");
+        }
+        total += leaves.size();
+    }
+    require(total > 100, "autumn leaves keep falling");
+    // Printemps : pétales blancs ou roses du fruitier, plus rares.
+    source.species = TreeSpecies::Fruit;
+    source.shape = treeShape(TreeSpecies::Fruit, 77U);
+    source.look = seasonalLook(TreeSpecies::Fruit, source.shape, 0.8);
+    std::size_t petals = 0;
+    for (int step = 0; step < 200; ++step) {
+        leaves.clear();
+        appendFallingLeaves(source, step * 0.1, 0.0, 0.0, leaves);
+        for (const auto &petal : leaves) {
+            require(petal.color.red > 0.9 && petal.color.green > 0.7, "white or pink petals");
+        }
+        petals += leaves.size();
+    }
+    require(petals > 0 && petals < total, "a few petals fly");
+    // Plafond global du monde.
+    leaves.assign(kMaxFallingLeaves - 1, FallingLeaf{});
+    source.species = TreeSpecies::Oak;
+    source.shape = treeShape(TreeSpecies::Oak, 77U);
+    source.look = seasonalLook(TreeSpecies::Oak, source.shape, 2.9);
+    for (int step = 0; step < 50; ++step) {
+        appendFallingLeaves(source, step * 0.3, 0.0, 0.0, leaves);
+    }
+    require(leaves.size() == kMaxFallingLeaves, "world-wide cap");
+}
+
 } // namespace
 
 /**
@@ -258,7 +468,12 @@ int main(int argc, char **argv) {
         checkSeedVariety();
         checkSeedInRailList();
         checkSeedInCircuitFile(catalog);
-        std::cout << "Trees: species, seed variety, saved seeds: PASS\n";
+        checkSeasonLooks();
+        checkSeasonFade();
+        checkSway();
+        checkFallingLeaves();
+        std::cout << "Trees: species, seed variety, saved seeds, seasons, fades, sway, falling "
+                     "leaves: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

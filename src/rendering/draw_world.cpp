@@ -212,7 +212,7 @@ bool drawTree(const TreeView &view, const TreeVariantModels &variant, const Mode
         return true;
     }
     // Tapis au pied, droit même sous un arbre penché : il grandit depuis le tronc.
-    const float radius = variant.reach * view.spread * view.carpet;
+    const float radius = 0.85F * variant.reach * view.spread * view.carpet;
     const Color ground{view.carpetColor[0], view.carpetColor[1], view.carpetColor[2], 255};
     painter.drawModel(
         *carpet,
@@ -883,6 +883,42 @@ void drawBulbs(const RenderFrame &frame, const ViewVolume &volume) {
 }
 
 /**
+ * @brief Dessine les feuilles et pétales qui tombent (N4.4) : petits losanges des deux faces,
+ *        couleur assombrie la nuit (ils ne sont pas éclairés par le shader).
+ * @param frame Image contenant les feuilles.
+ * @param volume Volume vu par la passe ; une feuille hors de lui n'est pas envoyée.
+ * @param night Part de nuit de l'ambiance, de 0 (jour) à 1 (pleine nuit).
+ * @return Aucun (void).
+ */
+void drawFallingLeaves(const RenderFrame &frame, const ViewVolume &volume, float night) {
+    const float light = 1.0F - 0.7F * std::clamp(night, 0.0F, 1.0F);
+    const auto channel = [light](std::uint8_t value) {
+        return static_cast<unsigned char>(std::lround(static_cast<float>(value) * light));
+    };
+    for (const auto &leaf : frame.fallingLeaves) {
+        if (!volume.mayContain({leaf.x, leaf.y, leaf.z, leaf.size})) {
+            continue;
+        }
+        const Color color{channel(leaf.red), channel(leaf.green), channel(leaf.blue), 255};
+        // Losange penché qui tourne sur lui-même pendant la chute.
+        const float c = std::cos(leaf.spin);
+        const float s = std::sin(leaf.spin);
+        const Vector3 center{leaf.x, leaf.y, leaf.z};
+        const Vector3 along{c * leaf.size, 0.35F * leaf.size, s * leaf.size};
+        const Vector3 across{-s * leaf.size * 0.55F, 0.0F, c * leaf.size * 0.55F};
+        const Vector3 tip = Vector3Add(center, along);
+        const Vector3 tail = Vector3Subtract(center, along);
+        const Vector3 left = Vector3Add(center, across);
+        const Vector3 right = Vector3Subtract(center, across);
+        // Les deux sens de parcours : la feuille reste visible de dessus comme de dessous.
+        DrawTriangle3D(tip, left, tail, color);
+        DrawTriangle3D(tail, right, tip, color);
+        DrawTriangle3D(tip, tail, left, color);
+        DrawTriangle3D(tail, tip, right, color);
+    }
+}
+
+/**
  * @brief Dessine les lisses des passages à niveau : barreau à bandes rouges et blanches, tourné
  *        selon sa direction puis levé autour de son axe.
  * @param frame Image contenant les lisses.
@@ -1049,6 +1085,7 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
         if (!shadowPass) {
             drawCrossingBarriers(frame);
             drawBulbs(frame, painter.passVolume());
+            drawFallingLeaves(frame, painter.passVolume(), painter.ambience().nightGlow);
         }
     } else {
         if (!shadowPass) {

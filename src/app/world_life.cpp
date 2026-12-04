@@ -209,28 +209,51 @@ void WorldLife::update(const editor::EditorController &editor,
     updateSnowTracks(elapsed);
     updateExhaust(elapsed, steam);
     appendCrashViews();
-    updateTrees(editor);
+    updateTrees(editor, animationSeconds);
 }
 
 /**
- * @brief Prépare la vue de chaque arbre posé (N4.2) : variante et variété tirées de sa graine,
- *        aspect de la saison.
+ * @brief Prépare la vue de chaque arbre posé : variante et variété tirées de sa graine (N4.2),
+ *        aspect de la saison, neige de la météo, balancement dans le vent, feuilles et pétales
+ *        qui tombent (N4.4).
  * @param editor Circuit courant.
+ * @param animationSeconds Temps réel cumulé des animations, en secondes.
  * @return Aucun (void).
  */
-void WorldLife::updateTrees(const editor::EditorController &editor) {
+void WorldLife::updateTrees(const editor::EditorController &editor, double animationSeconds) {
     treeViews_.clear();
+    fallingLeaves_.clear();
+    leafViews_.clear();
     const auto rails = editor.rails();
     const auto byte = [](double value) {
         return static_cast<std::uint8_t>(std::lround(core::clamp01(value) * 255.0));
     };
+    const auto &sky = weather_.state();
     for (std::size_t index = 0; index < rails.size(); ++index) {
         const auto species = world::treeSpeciesOf(rails[index].type.value);
         if (!species) {
             continue;
         }
-        const auto shape = world::treeShape(*species, rails[index].seed);
-        const auto look = world::summerLook(*species, shape);
+        const auto &rail = rails[index];
+        const auto shape = world::treeShape(*species, rail.seed);
+        auto look = world::seasonalLook(*species, shape, seasons_.position());
+        // Neige de la météo ajoutée à celle de la saison. Sur les branches nues d'un feuillu,
+        // la neige ne peut pas se rassembler vers le houppier sans flotter : elle est posée ou
+        // non, arbre par arbre (le décalage de saison de chacun étale l'apparition).
+        look.snow = std::max(look.snow, sky.snowCover);
+        if (!world::treeTraits(*species).evergreen) {
+            look.snow = look.snow >= 0.5 ? 1.0 : 0.0;
+        }
+        const auto sway = world::treeSway(*species, shape, sky.windX, sky.windZ, animationSeconds);
+        world::FallingSource source;
+        source.x = static_cast<double>(rail.pose.x) / static_cast<double>(railway::kPoseScale);
+        source.z = static_cast<double>(rail.pose.z) / static_cast<double>(railway::kPoseScale);
+        source.y = railway::plateHeight(static_cast<double>(rail.pose.altitude));
+        source.species = *species;
+        source.seed = rail.seed;
+        source.shape = shape;
+        source.look = look;
+        world::appendFallingLeaves(source, animationSeconds, sky.windX, sky.windZ, fallingLeaves_);
         rendering::TreeView view;
         view.rail = index;
         view.species = static_cast<std::uint8_t>(*species);
@@ -249,7 +272,15 @@ void WorldLife::updateTrees(const editor::EditorController &editor) {
         view.carpet = static_cast<float>(look.carpet);
         view.carpetColor = {byte(look.carpetColor.red), byte(look.carpetColor.green),
                             byte(look.carpetColor.blue)};
+        view.swayX = static_cast<float>(sway.x);
+        view.swayZ = static_cast<float>(sway.z);
         treeViews_.push_back(view);
+    }
+    for (const auto &leaf : fallingLeaves_) {
+        leafViews_.push_back({static_cast<float>(leaf.x), static_cast<float>(leaf.y),
+                              static_cast<float>(leaf.z), byte(leaf.color.red),
+                              byte(leaf.color.green), byte(leaf.color.blue),
+                              static_cast<float>(leaf.spin), static_cast<float>(leaf.size)});
     }
 }
 
@@ -658,6 +689,7 @@ void WorldLife::describe(rendering::RenderFrame &frame, const settings::Settings
     frame.barriers = barrierViews_;
     frame.cars = carViews_;
     frame.trees = treeViews_;
+    frame.fallingLeaves = leafViews_;
     frame.ambience = frameAmbience(current);
     frame.lamps = lampViews_;
     frame.rain = static_cast<float>(sky.rain);
