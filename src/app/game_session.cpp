@@ -611,6 +611,8 @@ void GameSession::updateSkyClock(core::Viewport viewport) {
     const auto ambience = settings_.current().ambience;
     skyClock_ = ui::makeSkyClockView(world_.displayHours(ambience),
                                      ambience != settings::Ambience::DayCycle, viewport);
+    skyClock_.season = static_cast<std::size_t>(world_.seasons().season());
+    skyClock_.seasonKey = ui::skyClockSeasonKey(skyClock_.season);
 }
 
 /**
@@ -1073,6 +1075,7 @@ void GameSession::draw() {
     } else {
         // Horloge du ciel cachée avec le compteur quand le menu est ouvert.
         frame.skyClock = &skyClock_;
+        frame.seasonLabel = catalogs.text(skyClock_.seasonKey);
     }
     frame.toast = toast_.key().empty() ? std::string_view{} : catalogs.text(toast_.key());
     frame.toastAlpha = toast_.alpha();

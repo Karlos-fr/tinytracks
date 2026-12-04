@@ -83,6 +83,14 @@ public:
     void setMode(WeatherMode mode) noexcept;
 
     /**
+     * @brief Règle la part de neige des intempéries automatiques (N4.3, selon la saison).
+     * @param share Part de 0 (jamais de neige) à 1 (toujours) ; bornée, ignorée si non finie.
+     *        L'épisode en cours n'est pas modifié, seul le tirage du suivant en dépend.
+     * @return Aucun (void).
+     */
+    void setSnowShare(double share) noexcept;
+
+    /**
      * @brief Fait avancer la météo : épisodes automatiques, fondus, vent (direction qui oscille,
      *        force qui suit l'averse, rafales), neige tenue sur le dessus des objets, séchage.
      * @param seconds Durée écoulée, en secondes ; négative ou non finie : rien ne change.
@@ -127,7 +135,7 @@ private:
 
     /**
      * @brief Commence l'épisode automatique suivant : éclaircie après une averse, sinon pluie
-     *        ou neige à parts égales ; durées tirées entre des bornes.
+     *        ou neige selon la part de neige ; durées tirées entre des bornes.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -143,6 +151,8 @@ private:
     WeatherState state_{};
     /** @brief État du générateur pseudo-aléatoire. */
     std::uint64_t seed_{0xC0FFEE1234567ULL};
+    /** @brief Part de neige des intempéries automatiques, de 0 à 1 (moitié avant N4.3). */
+    double snowShare_{0.5};
     /** @brief Temps écoulé depuis le début, en secondes : fait tourner et souffler le vent. */
     double clock_{};
     /** @brief Direction dominante du vent, en radians depuis +X vers +Z. */

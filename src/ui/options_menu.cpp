@@ -34,18 +34,20 @@ constexpr std::size_t kAmbienceRow{2};
 constexpr std::size_t kDayLengthRow{3};
 /** @brief Ligne de navigation des météos (Graphismes, P8.B4). */
 constexpr std::size_t kWeatherRow{4};
+/** @brief Ligne de navigation des saisons (Graphismes, N4.3). */
+constexpr std::size_t kSeasonRow{5};
 /** @brief Ligne de navigation des qualités (Graphismes). */
-constexpr std::size_t kQualityRow{5};
+constexpr std::size_t kQualityRow{6};
 /** @brief Ligne de navigation des styles d'ouvrage (Graphismes). */
-constexpr std::size_t kStructureRow{6};
+constexpr std::size_t kStructureRow{7};
 /** @brief Ligne de navigation du flou de profondeur (Graphismes). */
-constexpr std::size_t kDepthBlurRow{7};
+constexpr std::size_t kDepthBlurRow{8};
 /** @brief Ligne de navigation Enregistrer / Charger (Général, section Circuit). */
-constexpr std::size_t kCircuitRow{8};
+constexpr std::size_t kCircuitRow{9};
 /** @brief Ligne de navigation Circuit vide / Démonstration (Général, section Circuit). */
-constexpr std::size_t kCircuitResetRow{9};
+constexpr std::size_t kCircuitResetRow{10};
 /** @brief Première ligne de navigation des touches, une par action (Touches). */
-constexpr std::size_t kFirstBindingRow{10};
+constexpr std::size_t kFirstBindingRow{11};
 /** @brief Ligne de navigation du bouton « Réinitialiser les touches » (Touches). */
 constexpr std::size_t kResetRow{kFirstBindingRow + kActionCount};
 /** @brief Ligne de navigation du bouton Fermer, dernière ligne de chaque onglet. */
@@ -58,9 +60,9 @@ constexpr std::array<std::size_t, 5> kGeneralRows{kTabsRow, kLanguageRow, kCircu
                                                   kCircuitResetRow, kCloseRow};
 
 /** @brief Lignes de l'onglet Graphismes, dans l'ordre de navigation. */
-constexpr std::array<std::size_t, 8> kGraphicsRows{kTabsRow,      kAmbienceRow, kDayLengthRow,
-                                                   kWeatherRow,   kQualityRow,  kStructureRow,
-                                                   kDepthBlurRow, kCloseRow};
+constexpr std::array<std::size_t, 9> kGraphicsRows{kTabsRow,      kAmbienceRow,  kDayLengthRow,
+                                                   kWeatherRow,   kSeasonRow,    kQualityRow,
+                                                   kStructureRow, kDepthBlurRow, kCloseRow};
 
 /**
  * @brief Construit les lignes de l'onglet Touches : onglets, une par action, Réinitialiser,
@@ -84,7 +86,7 @@ constexpr auto kKeysRows = makeKeysRows();
 
 /** @brief Ligne de navigation de chaque liste déroulante, dans l'ordre de OptionsDropdown. */
 constexpr std::array<std::size_t, tinytracks::ui::kOptionsDropdownCount> kDropdownRows{
-    kLanguageRow, kAmbienceRow, kDayLengthRow, kWeatherRow, kQualityRow};
+    kLanguageRow, kAmbienceRow, kDayLengthRow, kWeatherRow, kSeasonRow, kQualityRow};
 
 /**
  * @brief Donne la liste déroulante d'une ligne de navigation.
@@ -289,6 +291,10 @@ std::pair<std::string_view, bool> describeChoice(OptionsDropdown dropdown, std::
         const auto value = settings::weatherChoices()[entry];
         return {settings::weatherLabelKey(value), value == current.weather};
     }
+    case OptionsDropdown::Season: {
+        const auto value = settings::seasonChoices()[entry];
+        return {settings::seasonLabelKey(value), value == current.season};
+    }
     case OptionsDropdown::Quality: {
         const auto value = settings::qualityChoices()[entry];
         return {settings::qualityLabelKey(value), value == current.quality};
@@ -333,6 +339,8 @@ bool applyChoice(OptionsDropdown dropdown, std::size_t entry,
         return assignChoice(settings.dayLength, choices::dayLengthChoices()[entry]);
     case OptionsDropdown::Weather:
         return assignChoice(settings.weather, choices::weatherChoices()[entry]);
+    case OptionsDropdown::Season:
+        return assignChoice(settings.season, choices::seasonChoices()[entry]);
     case OptionsDropdown::Quality:
         return assignChoice(settings.quality, choices::qualityChoices()[entry]);
     case OptionsDropdown::Language:
@@ -929,6 +937,8 @@ OptionsMenuController::currentChoice(OptionsDropdown dropdown,
         return choiceIndex(settings::dayLengthChoices(), settings.dayLength);
     case OptionsDropdown::Weather:
         return choiceIndex(settings::weatherChoices(), settings.weather);
+    case OptionsDropdown::Season:
+        return choiceIndex(settings::seasonChoices(), settings.season);
     case OptionsDropdown::Quality:
         return choiceIndex(settings::qualityChoices(), settings.quality);
     case OptionsDropdown::Language:

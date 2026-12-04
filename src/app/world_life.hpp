@@ -19,6 +19,7 @@
 #include "simulation/traffic.hpp"
 #include "simulation/train.hpp"
 #include "world/garland.hpp"
+#include "world/seasons.hpp"
 #include "world/weather.hpp"
 
 #include <array>
@@ -152,6 +153,16 @@ public:
     [[nodiscard]] double displayHours(settings::Ambience ambience) const noexcept;
 
     /**
+     * @brief Donne le cycle des saisons (N4.3), pour l'étiquette de l'horloge et l'aspect des
+     *        arbres.
+     * @param none Aucun paramètre.
+     * @return Saisons du monde.
+     */
+    [[nodiscard]] const world::SeasonClock &seasons() const noexcept {
+        return seasons_;
+    }
+
+    /**
      * @brief Complète l'image avec les vues du monde : lumières, barrières, voitures, ambiance,
      *        météo et traces dans la neige.
      * @param frame Image en préparation, dont seuls les champs du monde sont écrits ; elle
@@ -237,7 +248,8 @@ private:
 
     /**
      * @brief Fait avancer l'heure du monde (P8.B1) quand l'ambiance suit le cycle jour/nuit ;
-     *        une heure figée garde l'horloge arrêtée.
+     *        une heure figée garde l'horloge arrêtée. Les saisons (N4.3) avancent avec les
+     *        journées écoulées, ou rejoignent la saison figée par le joueur.
      * @param elapsed Durée d'animation écoulée depuis l'image précédente, en secondes.
      * @param current Réglages du joueur.
      * @return Aucun (void).
@@ -309,6 +321,8 @@ private:
     double dayHours_{rendering::kDayStartHours};
     /** @brief Météo du monde (P8.B4). */
     world::WeatherController weather_;
+    /** @brief Saisons du monde (N4.3), conservées d'un circuit à l'autre comme l'heure. */
+    world::SeasonClock seasons_;
     /** @brief Circulation des voitures sur les routes (P8.A3). */
     simulation::Traffic traffic_;
     /** @brief Effet de la guirlande de chaque décor, par identifiant ; absent = automatique. */

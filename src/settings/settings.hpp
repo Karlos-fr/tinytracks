@@ -68,6 +68,20 @@ enum class Weather : std::uint8_t {
     Snow,
 };
 
+/** @brief Saison choisie par le joueur (N4.3). */
+enum class Season : std::uint8_t {
+    /** @brief Les saisons défilent avec les journées du jeu (par défaut). */
+    Automatic,
+    /** @brief Printemps figé. */
+    Spring,
+    /** @brief Été figé. */
+    Summer,
+    /** @brief Automne figé. */
+    Autumn,
+    /** @brief Hiver figé. */
+    Winter,
+};
+
 /** @brief Niveau de qualité graphique demandé au rendu. */
 enum class GraphicsQuality : std::uint8_t {
     /** @brief Haute (défaut sur bureau) : ombres 2048², 12 échantillons PCF, MSAA 4×. */
@@ -108,6 +122,11 @@ struct Settings {
      *        épisodes automatiques si elle est absente.
      */
     Weather weather{Weather::Automatic};
+    /**
+     * @brief Saison ; propriété facultative « season » de settings.json (format 1 inchangé),
+     *        saisons qui défilent si elle est absente.
+     */
+    Season season{Season::Automatic};
     /** @brief Qualité graphique. */
     GraphicsQuality quality{GraphicsQuality::High};
     /**
@@ -240,6 +259,27 @@ struct SettingsError {
  * @return Vue statique : automatique, beau temps, pluie, neige.
  */
 [[nodiscard]] std::span<const Weather> weatherChoices() noexcept;
+
+/**
+ * @brief Donne le nom stable d'une saison.
+ * @param season Saison connue.
+ * @return « automatic », « spring », « summer », « autumn » ou « winter » ; vide si inconnue.
+ */
+[[nodiscard]] std::string_view seasonName(Season season) noexcept;
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une saison.
+ * @param season Saison connue.
+ * @return Clé « ui.options.season.<nom> », vide si inconnue.
+ */
+[[nodiscard]] std::string_view seasonLabelKey(Season season) noexcept;
+
+/**
+ * @brief Énumère les saisons dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique : automatique, printemps, été, automne, hiver.
+ */
+[[nodiscard]] std::span<const Season> seasonChoices() noexcept;
 
 /**
  * @brief Donne le nom stable d'un style d'ouvrage.

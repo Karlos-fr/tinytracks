@@ -9,7 +9,9 @@
 #include "core/geometry.hpp"
 #include "ui/rect.hpp"
 
+#include <cstddef>
 #include <string>
+#include <string_view>
 
 /** @brief Interface du jeu indépendante du moteur. */
 namespace tinytracks::ui {
@@ -43,6 +45,10 @@ struct SkyClockView {
     bool frozen{};
     /** @brief Heure affichée « HH:MM », minutes par pas de kSkyClockMinuteStep. */
     std::string text;
+    /** @brief Saison du monde (N4.3), de 0 (printemps) à 3 (hiver) : couleur de sa pastille. */
+    std::size_t season{};
+    /** @brief Clé de traduction du nom de la saison, affiché discrètement près de l'heure. */
+    std::string_view seasonKey;
 };
 
 /**
@@ -67,5 +73,12 @@ struct SkyClockView {
  * @return Vue complète de l'étiquette.
  */
 [[nodiscard]] SkyClockView makeSkyClockView(double hours, bool frozen, core::Viewport viewport);
+
+/**
+ * @brief Donne la clé de traduction du nom d'une saison affiché près de l'heure (N4.3).
+ * @param season Saison, de 0 (printemps) à 3 (hiver) ; bornée à l'hiver au-delà.
+ * @return Clé « ui.options.season.<nom> », partagée avec la liste du menu Options.
+ */
+[[nodiscard]] std::string_view skyClockSeasonKey(std::size_t season) noexcept;
 
 } // namespace tinytracks::ui

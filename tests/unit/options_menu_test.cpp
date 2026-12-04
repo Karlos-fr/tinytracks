@@ -5,6 +5,7 @@
  */
 #include "i18n/catalog_data.hpp"
 #include "ui/options_menu.hpp"
+#include "ui/sky_clock.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -555,6 +556,17 @@ void testKeyboard() {
                 itemView(menu.view(), {OptionsItemKind::Dropdown, 3, 0}).labelKey ==
                     "ui.options.weather.rain",
             "right twice selects rain");
+    // Saison (N4.3), sous la météo : automatique par défaut, puis une saison figée.
+    static_cast<void>(press(menu, settings, Key::Down));
+    require(itemView(menu.view(), {OptionsItemKind::Dropdown, 4, 0}).focused &&
+                itemView(menu.view(), {OptionsItemKind::Dropdown, 4, 0}).labelKey ==
+                    "ui.options.season.automatic",
+            "season row, automatic by default");
+    const auto spring = press(menu, settings, Key::Right);
+    require(spring.changed && settings.season == tinytracks::settings::Season::Spring,
+            "right freezes the spring");
+    static_cast<void>(press(menu, settings, Key::Left));
+    require(settings.season == tinytracks::settings::Season::Automatic, "left back to automatic");
     static_cast<void>(press(menu, settings, Key::Tab));
     static_cast<void>(press(menu, settings, Key::Down));
     require(itemView(menu.view(), {OptionsItemKind::Structure, 0, 0}).focused,
@@ -680,7 +692,7 @@ void testTabs() {
                 view.contentOffset == 0.0,
             "pill and content settle");
     require(isShown(view, {OptionsItemKind::ResetKeys, 0, 0}) &&
-                !isShown(view, {OptionsItemKind::Dropdown, 4, 0}),
+                !isShown(view, {OptionsItemKind::Dropdown, 5, 0}),
             "keys content only");
 
     // Un élément d'un autre onglet n'est pas cliquable : à sa place, rien ne change.
@@ -773,7 +785,7 @@ void testMouseAndCapture() {
     Settings settings;
     openFully(menu, settings);
     clickTab(menu, settings, OptionsTab::Graphics);
-    const OptionsItem qualityField{OptionsItemKind::Dropdown, 4, 0};
+    const OptionsItem qualityField{OptionsItemKind::Dropdown, 5, 0};
     OptionsMenuInput hoverField{};
     hoverField.pointer = optionsItemBounds(menu.view().layout, qualityField).center();
     for (int frame = 0; frame < 20; ++frame) {
@@ -783,7 +795,7 @@ void testMouseAndCapture() {
                 itemView(menu.view(), qualityField).scale > 1.01,
             "hover grows the field");
     static_cast<void>(clickItem(menu, settings, qualityField));
-    const OptionsItem low{OptionsItemKind::DropdownEntry, 4, 2};
+    const OptionsItem low{OptionsItemKind::DropdownEntry, 5, 2};
     OptionsMenuInput hover{};
     hover.pointer = optionsItemBounds(menu.view().layout, low).center();
     static_cast<void>(menu.update(settings, hover, kDesktop, kFrame));
@@ -954,6 +966,12 @@ void testTranslations() {
     for (const auto weather : weatherChoices()) {
         requireTranslated(weatherLabelKey(weather));
     }
+    for (const auto season : seasonChoices()) {
+        requireTranslated(seasonLabelKey(season));
+    }
+    for (std::size_t season = 0; season < 4; ++season) {
+        requireTranslated(tinytracks::ui::skyClockSeasonKey(season));
+    }
     OptionsMenuController menu(true);
     Settings settings;
     openFully(menu, settings);
@@ -987,7 +1005,7 @@ void testTranslations() {
         }
     }
     require(entries == 4 + kOptionsAmbienceCount + kOptionsDayLengthCount + kOptionsWeatherCount +
-                           kOptionsQualityCount,
+                           kOptionsSeasonCount + kOptionsQualityCount,
             "every list unfolds its entries, pseudo adds a language");
 
     using namespace tinytracks::i18n;
@@ -1059,6 +1077,12 @@ void testComposedText() {
     static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 3, 0}));
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
     require(label({OptionsItemKind::DropdownEntry, 3, 3}) == "Neige", "weather entry");
+    static_cast<void>(press(menu, settings, Key::Escape));
+    static_cast<void>(clickItem(menu, settings, {OptionsItemKind::Dropdown, 4, 0}));
+    composeOptionsMenuText(menu.view(), catalogs, azerty, text);
+    require(label({OptionsItemKind::Dropdown, 4, 0}) == "Automatique" &&
+                label({OptionsItemKind::DropdownEntry, 4, 3}) == "Automne",
+            "season field and entry");
     static_cast<void>(press(menu, settings, Key::Escape));
     composeOptionsMenuText(menu.view(), catalogs, azerty, text);
     require(label({OptionsItemKind::Structure, 0, 0}) == "Bois et laiton" &&

@@ -53,6 +53,8 @@ std::string_view optionsSectionLabelKey(OptionsSection section) noexcept {
         return "ui.options.section.day_length";
     case OptionsSection::Weather:
         return "ui.options.section.weather";
+    case OptionsSection::Season:
+        return "ui.options.section.season";
     }
     return {};
 }

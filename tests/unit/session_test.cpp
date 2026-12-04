@@ -1421,8 +1421,8 @@ void checkOptionsInSession() {
                 renderer.active->ambience == rendering::AmbiencePreset::LateDay &&
                 renderer.applied == 1,
             "evening ambience applied as late day");
-    clickAt(session, raw, layout.dropdownFields[4].center());
-    clickAt(session, raw, layout.dropdownEntries[4][2].center());
+    clickAt(session, raw, layout.dropdownFields[5].center());
+    clickAt(session, raw, layout.dropdownEntries[5][2].center());
     require(renderer.active->quality == rendering::RenderQuality::Low && renderer.applied == 2,
             "low quality applied");
     require(renderer.active->depthBlur, "depth blur on by default");
@@ -1601,8 +1601,8 @@ void checkSettingsPersistence() {
         idleFrames(session, raw, 30);
         escapeFrame(session, raw);
         idleFrames(session, raw, 30);
-        clickAt(session, raw, layout.dropdownFields[4].center());
-        clickAt(session, raw, layout.dropdownEntries[4][2].center());
+        clickAt(session, raw, layout.dropdownFields[5].center());
+        clickAt(session, raw, layout.dropdownEntries[5][2].center());
         clickAt(session, raw, layout.depthBlurSwitch.center());
         session.shutdown();
         require(documents.at("settings").find("\"low\"") != std::string::npos &&

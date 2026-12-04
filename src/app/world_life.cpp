@@ -17,6 +17,34 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
+
+namespace {
+
+/**
+ * @brief Traduit le réglage de saison du joueur en saison figée du monde.
+ * @param season Réglage du joueur.
+ * @return Saison figée, ou absence en mode automatique.
+ */
+std::optional<tinytracks::world::Season>
+frozenSeason(tinytracks::settings::Season season) noexcept {
+    using tinytracks::settings::Season;
+    switch (season) {
+    case Season::Spring:
+        return tinytracks::world::Season::Spring;
+    case Season::Summer:
+        return tinytracks::world::Season::Summer;
+    case Season::Autumn:
+        return tinytracks::world::Season::Autumn;
+    case Season::Winter:
+        return tinytracks::world::Season::Winter;
+    case Season::Automatic:
+        break;
+    }
+    return std::nullopt;
+}
+
+} // namespace
 
 /** @brief Orchestration commune du socle applicatif. */
 namespace tinytracks::app {
@@ -132,6 +160,8 @@ void WorldLife::stepWeather(double seconds, settings::Weather weather) {
         break;
     }
     weather_.setMode(mode);
+    // N4.3 : neige plus fréquente en hiver, absente en été.
+    weather_.setSnowShare(world::seasonSnowShare(seasons_.season()));
     weather_.update(seconds);
     const auto &sky = weather_.state();
     traffic_.setCaution(simulation::weatherCaution(sky.rain, sky.snow));
@@ -503,10 +533,13 @@ void WorldLife::appendLevelCrossing(const railway::CatalogPiece &piece,
  * @return Aucun (void).
  */
 void WorldLife::advanceDayClock(double elapsed, const settings::Settings &current) {
+    double days = 0.0;
     if (current.ambience == settings::Ambience::DayCycle) {
-        dayHours_ = rendering::advanceDayClock(dayHours_, elapsed,
-                                               settings::dayLengthSeconds(current.dayLength));
+        const double dayLength = settings::dayLengthSeconds(current.dayLength);
+        dayHours_ = rendering::advanceDayClock(dayHours_, elapsed, dayLength);
+        days = elapsed / dayLength;
     }
+    seasons_.update(days, elapsed, frozenSeason(current.season));
 }
 
 /**

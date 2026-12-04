@@ -80,6 +80,7 @@ OptionsTab optionsSectionTab(OptionsSection section) noexcept {
     case OptionsSection::Ambience:
     case OptionsSection::DayLength:
     case OptionsSection::Weather:
+    case OptionsSection::Season:
     case OptionsSection::Quality:
     case OptionsSection::Structures:
     case OptionsSection::DepthBlur:
@@ -106,6 +107,8 @@ OptionsSection optionsDropdownSection(OptionsDropdown dropdown) noexcept {
         return OptionsSection::DayLength;
     case OptionsDropdown::Weather:
         return OptionsSection::Weather;
+    case OptionsDropdown::Season:
+        return OptionsSection::Season;
     case OptionsDropdown::Quality:
         return OptionsSection::Quality;
     case OptionsDropdown::Language:
@@ -128,6 +131,8 @@ std::size_t optionsDropdownEntryCount(OptionsDropdown dropdown, bool includePseu
         return kOptionsDayLengthCount;
     case OptionsDropdown::Weather:
         return kOptionsWeatherCount;
+    case OptionsDropdown::Season:
+        return kOptionsSeasonCount;
     case OptionsDropdown::Quality:
         return kOptionsQualityCount;
     case OptionsDropdown::Language:
@@ -147,8 +152,8 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
         viewport.width <= 0.0 || viewport.height <= 0.0) {
         return {};
     }
-    // Onglet Graphismes : six lignes de réglage.
-    constexpr double kGraphicsHeight = 6.0 * kOptionsSettingRowHeight + 5.0 * kOptionsRowGap;
+    // Onglet Graphismes : sept lignes de réglage.
+    constexpr double kGraphicsHeight = 7.0 * kOptionsSettingRowHeight + 6.0 * kOptionsRowGap;
     // Onglet Touches (le plus haut) : une ligne par action, puis le bouton.
     constexpr double kKeysHeight =
         static_cast<double>(settings::kActionCount) * (kOptionsRowHeight + kOptionsRowGap) +
@@ -226,11 +231,12 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
         circuitTop += row + rowGap;
     }
 
-    // Onglet Graphismes : quatre listes, le sélecteur d'ouvrage puis l'interrupteur du flou.
+    // Onglet Graphismes : cinq listes, le sélecteur d'ouvrage puis l'interrupteur du flou.
     double y = contentTop;
     const double pitch = settingRow + rowGap;
-    for (const auto which : {OptionsDropdown::Ambience, OptionsDropdown::DayLength,
-                             OptionsDropdown::Weather, OptionsDropdown::Quality}) {
+    for (const auto which :
+         {OptionsDropdown::Ambience, OptionsDropdown::DayLength, OptionsDropdown::Weather,
+          OptionsDropdown::Season, OptionsDropdown::Quality}) {
         dropdownLine(which, y);
         y += pitch;
     }
@@ -259,7 +265,7 @@ OptionsMenuLayout makeOptionsMenuLayout(core::Viewport viewport, bool includePse
     const double header = (contentTop - layout.panel.y);
     const double footer = (kOptionsNoticeGap + kOptionsButtonHeight) * scale + padding;
     const double general = circuitTop - rowGap - contentTop;
-    const double graphics = 6.0 * settingRow + 5.0 * rowGap;
+    const double graphics = 7.0 * settingRow + 6.0 * rowGap;
     layout.tabPanelHeights = {header + general + footer, header + graphics + footer, height};
     // Les listes se déplient dans le panneau de leur onglet, plus court que l'enveloppe.
     for (std::size_t index = 0; index < kOptionsDropdownCount; ++index) {

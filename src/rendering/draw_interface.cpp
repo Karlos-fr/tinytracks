@@ -732,6 +732,20 @@ void drawOptionsIcon(ui::OptionsSection section, Vector2 center, float size, Col
         DrawRectangleRounded({center.x - r * 0.72F, center.y + r * 0.05F, r * 1.48F, r * 0.44F},
                              1.0F, 12, ink);
         break;
+    case OptionsSection::Season: {
+        // Feuille : limbe en amande, nervure et pétiole.
+        const Vector2 tip{center.x + r * 0.62F, center.y - r * 0.62F};
+        const Vector2 base{center.x - r * 0.5F, center.y + r * 0.5F};
+        const Vector2 side{-(tip.y - base.y) * 0.32F, (tip.x - base.x) * 0.32F};
+        const Vector2 middle{(tip.x + base.x) * 0.5F, (tip.y + base.y) * 0.5F};
+        // Sommets dans le sens trigonométrique à l'écran (y vers le bas), sinon Raylib les élimine.
+        DrawTriangle(tip, base, {middle.x + side.x, middle.y + side.y}, ink);
+        DrawTriangle(tip, {middle.x - side.x, middle.y - side.y}, base, ink);
+        DrawCircleV({middle.x + side.x * 0.55F, middle.y + side.y * 0.55F}, r * 0.3F, ink);
+        DrawCircleV({middle.x - side.x * 0.55F, middle.y - side.y * 0.55F}, r * 0.3F, ink);
+        stroke(base, {center.x - r * 0.82F, center.y + r * 0.82F});
+        break;
+    }
     case OptionsSection::Quality: {
         // Étincelles : une grande étoile à quatre branches et une petite.
         const auto sparkle = [&](Vector2 at, float radius) {
@@ -795,6 +809,8 @@ ui::theme::Rgba optionsIconTint(ui::OptionsSection section) noexcept {
         return theme::kRose;
     case OptionsSection::Weather:
         return theme::kSky;
+    case OptionsSection::Season:
+        return theme::kSage;
     case OptionsSection::Quality:
         return theme::kBrass;
     case OptionsSection::Structures:
@@ -1680,6 +1696,26 @@ void drawSkyClock(const RenderFrame &frame, const Font &font, bool fontReady) {
                             {pip.x + side * scale, pip.y + 4.5F * scale}, 2.2F * scale,
                             Color{ink.r, ink.g, ink.b, 190});
         }
+    }
+    if (fontReady && !frame.seasonLabel.empty()) {
+        // Saison (N4.3) : petite étiquette crème à droite de l'heure, pastille de sa couleur.
+        constexpr std::array<Color, 4> kSeasonDots{
+            Color{236, 150, 176, 255}, Color{104, 168, 84, 255}, Color{222, 128, 52, 255},
+            Color{150, 190, 226, 255}};
+        const std::string label(frame.seasonLabel);
+        const float size = uiTextSize(14.0, scale);
+        const Vector2 measured = MeasureTextEx(font, label.c_str(), size, 0.0F);
+        const float height = panel.height * 0.66F;
+        const float dot = 4.0F * scale;
+        const Rectangle tag{panel.x + panel.width + 6.0F * scale,
+                            panel.y + (panel.height - height) * 0.5F,
+                            measured.x + 4.0F * dot + 12.0F * scale, height};
+        fillRounded(tag, height * 0.5F, toColor(theme::kCreamLight, 0.82));
+        const Vector2 dotCenter{tag.x + 5.0F * scale + dot, tag.y + height * 0.5F};
+        DrawCircleV(dotCenter, dot, kSeasonDots[std::min<std::size_t>(view.season, 3)]);
+        drawCenteredText(font, label,
+                         {dotCenter.x + dot + 4.0F * scale + measured.x * 0.5F, dotCenter.y}, size,
+                         toColor(theme::kTextBrown, 0.85));
     }
 }
 

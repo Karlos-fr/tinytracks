@@ -87,16 +87,18 @@ inline constexpr std::size_t kOptionsAmbienceCount{5};
 inline constexpr std::size_t kOptionsDayLengthCount{3};
 /** @brief Nombre de météos proposées (P8.B4) : automatique, beau temps, pluie, neige. */
 inline constexpr std::size_t kOptionsWeatherCount{4};
+/** @brief Nombre de saisons proposées (N4.3) : automatique et les quatre saisons figées. */
+inline constexpr std::size_t kOptionsSeasonCount{5};
 /** @brief Nombre de niveaux de qualité proposés. */
 inline constexpr std::size_t kOptionsQualityCount{3};
 /** @brief Nombre de styles d'ouvrage proposés. */
 inline constexpr std::size_t kOptionsStructureCount{2};
-/** @brief Nombre de listes déroulantes : langue, ambiance, durée, météo, qualité. */
-inline constexpr std::size_t kOptionsDropdownCount{5};
+/** @brief Nombre de listes déroulantes : langue, ambiance, durée, météo, saison, qualité. */
+inline constexpr std::size_t kOptionsDropdownCount{6};
 /** @brief Plus grand nombre d'entrées d'une liste déroulante (les cinq ambiances). */
 inline constexpr std::size_t kOptionsMaxDropdownEntries{
     std::max({kOptionsMaxLanguages, kOptionsAmbienceCount, kOptionsDayLengthCount,
-              kOptionsWeatherCount, kOptionsQualityCount})};
+              kOptionsWeatherCount, kOptionsSeasonCount, kOptionsQualityCount})};
 /** @brief Hauteur d'une ligne de réglage « libellé / contrôle » à l'échelle 1. */
 inline constexpr double kOptionsSettingRowHeight{48.0};
 /** @brief Largeur du contrôle à droite d'une ligne de réglage à l'échelle 1. */
@@ -122,11 +124,11 @@ inline constexpr std::size_t kOptionsCircuitPerRow{2};
 /** @brief Durée pendant laquelle un bouton de circuit attend son second clic, en secondes. */
 inline constexpr double kOptionsConfirmSeconds{4.0};
 /**
- * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, sept lignes de
- *        réglage (cinq listes, sélecteur d'ouvrage, interrupteur), deux rangées de circuit, une
+ * @brief Nombre total de lignes navigables, tous onglets confondus : onglets, huit lignes de
+ *        réglage (six listes, sélecteur d'ouvrage, interrupteur), deux rangées de circuit, une
  *        par action, Réinitialiser, Fermer ; chaque onglet n'en parcourt qu'une partie.
  */
-inline constexpr std::size_t kOptionsRowCount{10 + settings::kActionCount + 2};
+inline constexpr std::size_t kOptionsRowCount{11 + settings::kActionCount + 2};
 /**
  * @brief Nombre d'éléments de la grille de navigation, tous onglets confondus : onglets, champs
  *        des listes, segments d'ouvrage, interrupteur, boutons de circuit, cases de touche,
@@ -181,10 +183,12 @@ enum class OptionsSection : std::uint8_t {
     DayLength,
     /** @brief Météo (onglet Graphismes, sous la durée d'une journée, P8.B4). */
     Weather,
+    /** @brief Saison (onglet Graphismes, sous la météo, N4.3). */
+    Season,
 };
 
 /** @brief Nombre de sections du menu. */
-inline constexpr std::size_t kOptionsSectionCount{9};
+inline constexpr std::size_t kOptionsSectionCount{10};
 
 /** @brief Listes déroulantes du menu, dans l'ordre d'affichage. */
 enum class OptionsDropdown : std::uint8_t {
@@ -196,6 +200,8 @@ enum class OptionsDropdown : std::uint8_t {
     DayLength,
     /** @brief Météo (onglet Graphismes). */
     Weather,
+    /** @brief Saison (onglet Graphismes, N4.3). */
+    Season,
     /** @brief Qualité graphique (onglet Graphismes). */
     Quality,
 };

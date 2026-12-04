@@ -83,4 +83,16 @@ SkyClockView makeSkyClockView(double hours, bool frozen, core::Viewport viewport
     return view;
 }
 
+/**
+ * @brief Donne la clé de traduction du nom d'une saison affiché près de l'heure (N4.3).
+ * @param season Saison, de 0 (printemps) à 3 (hiver) ; bornée à l'hiver au-delà.
+ * @return Clé « ui.options.season.<nom> », partagée avec la liste du menu Options.
+ */
+std::string_view skyClockSeasonKey(std::size_t season) noexcept {
+    constexpr std::array<std::string_view, 4> kKeys{
+        "ui.options.season.spring", "ui.options.season.summer", "ui.options.season.autumn",
+        "ui.options.season.winter"};
+    return kKeys[std::min(season, kKeys.size() - 1)];
+}
+
 } // namespace tinytracks::ui

@@ -76,6 +76,7 @@ add_library(tinytracks_domain STATIC
     "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/seasons.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/trees.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/weather.cpp")
 target_include_directories(tinytracks_domain PUBLIC "${PROJECT_SOURCE_DIR}/src")

@@ -19,6 +19,7 @@ using tinytracks::settings::Ambience;
 using tinytracks::settings::DayLength;
 using tinytracks::settings::GraphicsQuality;
 using tinytracks::settings::LanguagePreference;
+using tinytracks::settings::Season;
 using tinytracks::settings::SettingsError;
 using tinytracks::settings::SettingsErrorCode;
 using tinytracks::settings::StructureStyle;
@@ -77,6 +78,19 @@ constexpr std::array<NamedValue<Weather>, 4> kWeathers{{
 constexpr std::array<Weather, 4> kWeatherValues{Weather::Automatic, Weather::Clear, Weather::Rain,
                                                 Weather::Snow};
 
+/** @brief Saisons dans l'ordre du menu (N4.3). */
+constexpr std::array<NamedValue<Season>, 5> kSeasons{{
+    {Season::Automatic, "automatic", "ui.options.season.automatic"},
+    {Season::Spring, "spring", "ui.options.season.spring"},
+    {Season::Summer, "summer", "ui.options.season.summer"},
+    {Season::Autumn, "autumn", "ui.options.season.autumn"},
+    {Season::Winter, "winter", "ui.options.season.winter"},
+}};
+
+/** @brief Valeurs seules des saisons, pour seasonChoices. */
+constexpr std::array<Season, 5> kSeasonValues{Season::Automatic, Season::Spring, Season::Summer,
+                                              Season::Autumn, Season::Winter};
+
 /** @brief Niveaux de qualité dans l'ordre du menu. */
 constexpr std::array<NamedValue<GraphicsQuality>, 3> kQualities{{
     {GraphicsQuality::High, "high", "ui.options.quality.high"},
@@ -122,6 +136,8 @@ constexpr std::string_view kStructureStyleField{"structure_style"};
 constexpr std::string_view kDayLengthField{"day_length"};
 /** @brief Propriété facultative de la météo. */
 constexpr std::string_view kWeatherField{"weather"};
+/** @brief Propriété facultative de la saison (N4.3). */
+constexpr std::string_view kSeasonField{"season"};
 /** @brief Propriété facultative du flou de profondeur (booléen JSON). */
 constexpr std::string_view kDepthBlurField{"depth_blur"};
 /** @brief Propriété des affectations de touches. */
@@ -359,6 +375,35 @@ std::span<const Weather> weatherChoices() noexcept {
 }
 
 /**
+ * @brief Donne le nom stable d'une saison.
+ * @param season Saison connue.
+ * @return Nom stable, vide si inconnue.
+ */
+std::string_view seasonName(Season season) noexcept {
+    const auto *entry = findValue(kSeasons, season);
+    return entry ? entry->name : std::string_view{};
+}
+
+/**
+ * @brief Donne la clé de traduction du libellé d'une saison.
+ * @param season Saison connue.
+ * @return Clé de traduction, vide si inconnue.
+ */
+std::string_view seasonLabelKey(Season season) noexcept {
+    const auto *entry = findValue(kSeasons, season);
+    return entry ? entry->labelKey : std::string_view{};
+}
+
+/**
+ * @brief Énumère les saisons dans l'ordre du menu.
+ * @param none Aucun paramètre.
+ * @return Vue statique des cinq saisons.
+ */
+std::span<const Season> seasonChoices() noexcept {
+    return kSeasonValues;
+}
+
+/**
  * @brief Donne la clé de traduction du libellé d'un style d'ouvrage.
  * @param style Style connu.
  * @return Clé de traduction, vide si inconnu.
@@ -467,6 +512,7 @@ std::string serializeSettings(const Settings &settings) {
     document[std::string(kAmbienceField)] = std::string(ambienceName(settings.ambience));
     document[std::string(kDayLengthField)] = std::string(dayLengthName(settings.dayLength));
     document[std::string(kWeatherField)] = std::string(weatherName(settings.weather));
+    document[std::string(kSeasonField)] = std::string(seasonName(settings.season));
     document[std::string(kQualityField)] = std::string(qualityName(settings.quality));
     document[std::string(kStructureStyleField)] =
         std::string(structureStyleName(settings.structureStyle));
@@ -528,7 +574,8 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
     for (const auto &[name, value] : document.items()) {
         if (name != kVersionField && name != kLanguageField && name != kAmbienceField &&
             name != kQualityField && name != kStructureStyleField && name != kDepthBlurField &&
-            name != kDayLengthField && name != kWeatherField && name != kBindingsField) {
+            name != kDayLengthField && name != kWeatherField && name != kSeasonField &&
+            name != kBindingsField) {
             return fail(SettingsErrorCode::UnknownField, name);
         }
     }
@@ -570,6 +617,13 @@ std::expected<Settings, SettingsError> parseSettings(std::string_view text,
             return std::unexpected(value.error());
         }
         result.weather = *value;
+    }
+    if (const auto node = document.find(kSeasonField); node != document.end()) {
+        const auto value = readEnum(*node, kSeasons, kSeasonField);
+        if (!value) {
+            return std::unexpected(value.error());
+        }
+        result.season = *value;
     }
     if (const auto node = document.find(kQualityField); node != document.end()) {
         const auto value = readEnum(*node, kQualities, kQualityField);

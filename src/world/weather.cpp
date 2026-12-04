@@ -12,6 +12,17 @@
 namespace tinytracks::world {
 
 /**
+ * @brief Règle la part de neige des intempéries automatiques (N4.3, selon la saison).
+ * @param share Part de 0 (jamais de neige) à 1 (toujours) ; bornée, ignorée si non finie.
+ * @return Aucun (void).
+ */
+void WeatherController::setSnowShare(double share) noexcept {
+    if (std::isfinite(share)) {
+        snowShare_ = std::clamp(share, 0.0, 1.0);
+    }
+}
+
+/**
  * @brief Choisit le pilotage.
  * @param mode Pilotage voulu.
  * @return Aucun (void).
@@ -62,7 +73,8 @@ void WeatherController::nextEpisode() noexcept {
         remaining_ = 150.0 + 150.0 * random();
         return;
     }
-    kind_ = random() < 0.5 ? WeatherKind::Rain : WeatherKind::Snow;
+    // Pluie sous 1 - part de neige : avec la part 0,5, même suite d'épisodes qu'avant N4.3.
+    kind_ = random() < 1.0 - snowShare_ ? WeatherKind::Rain : WeatherKind::Snow;
     remaining_ = 90.0 + 90.0 * random();
 }
 

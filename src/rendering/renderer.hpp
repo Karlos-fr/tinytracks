@@ -385,6 +385,8 @@ struct RenderFrame {
     std::string_view speedUnit;
     /** @brief Libellé traduit de la pastille de marche arrière. */
     std::string_view reverseLabel;
+    /** @brief Nom traduit de la saison, affiché près de l'heure du monde (N4.3), ou vide. */
+    std::string_view seasonLabel;
     /**
      * @brief Aiguillages posés et pose de leur mécanisme ; un aiguillage absent est dessiné en
      *        voie directe (aperçu, fantôme de collage, vignettes).

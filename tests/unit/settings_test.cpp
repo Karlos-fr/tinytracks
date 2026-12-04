@@ -438,6 +438,22 @@ void testDayCycle() {
     require(!parseSettings(R"({"format_version": 1, "weather": "hail"})", Settings{}) &&
                 !parseSettings(R"({"format_version": 1, "weather": true})", Settings{}),
             "unknown weather refused");
+    // Saison (N4.3) : automatique par défaut, écrite, relue, absente ou refusée.
+    require(Settings{}.season == Season::Automatic && seasonChoices().size() == 5 &&
+                seasonChoices()[4] == Season::Winter && seasonName(Season::Autumn) == "autumn" &&
+                seasonLabelKey(Season::Spring) == "ui.options.season.spring",
+            "automatic season first, winter last");
+    Settings wintry;
+    wintry.season = Season::Winter;
+    const std::string winterText = serializeSettings(wintry);
+    require(winterText.find("    \"season\": \"winter\"") != std::string::npos, "season written");
+    const auto winterParsed = parseSettings(winterText, Settings{});
+    require(winterParsed && winterParsed->season == Season::Winter, "season round-trip");
+    const auto noSeason = parseSettings(R"({"format_version": 1})", wintry);
+    require(noSeason && noSeason->season == Season::Winter, "absent season keeps fallback");
+    require(!parseSettings(R"({"format_version": 1, "season": "monsoon"})", Settings{}) &&
+                !parseSettings(R"({"format_version": 1, "season": 2})", Settings{}),
+            "unknown season refused");
 }
 
 /**

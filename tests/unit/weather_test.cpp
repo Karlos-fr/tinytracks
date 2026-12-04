@@ -3,18 +3,21 @@
  * @brief Recette sans GPU de la météo (P8.B4) : pilotage manuel, épisodes automatiques à graine
  *        fixe, fondus, neige qui tient puis fond, sol qui sèche, voile de l'ambiance, gouttes et
  *        flocons ancrés dans le monde et poussés par le vent, clapotis, traces des roues dans la
- *        neige, prudence des voitures.
+ *        neige, prudence des voitures ; cycle des saisons et neige selon la saison (N4.3).
  */
 #include "rendering/snow_tracks.hpp"
 #include "rendering/weather_look.hpp"
 #include "simulation/traffic.hpp"
+#include "world/seasons.hpp"
 #include "world/weather.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -118,6 +121,97 @@ void checkAutomatic() {
     manual.setMode(WeatherMode::Automatic);
     require(manual.current() == WeatherKind::Clear && manual.remaining() >= 120.0,
             "automatic mode restarts from a clear spell");
+}
+
+/**
+ * @brief Compte les épisodes de pluie et de neige de dix heures de météo automatique.
+ * @param snowShare Part de neige réglée avant le premier épisode.
+ * @return Nombre d'épisodes de pluie puis de neige.
+ */
+std::pair<int, int> countShowers(double snowShare) {
+    using namespace tinytracks::world;
+    WeatherController weather;
+    weather.setSnowShare(snowShare);
+    int rain = 0;
+    int snow = 0;
+    WeatherKind previous = weather.current();
+    for (int step = 0; step < static_cast<int>(36000.0 / kStep); ++step) {
+        weather.update(kStep);
+        if (weather.current() != previous) {
+            previous = weather.current();
+            rain += previous == WeatherKind::Rain ? 1 : 0;
+            snow += previous == WeatherKind::Snow ? 1 : 0;
+        }
+    }
+    return {rain, snow};
+}
+
+/**
+ * @brief Vérifie le cycle des saisons (N4.3) : avancée avec les journées, saison figée rejointe
+ *        en douceur, lien avec la neige de la météo.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkSeasons() {
+    using namespace tinytracks::world;
+    SeasonClock clock;
+    require(clock.season() == Season::Spring && clock.position() == kStartSeasonPosition,
+            "the game starts in spring");
+    // Journées du jeu : une saison toutes les kSeasonDays journées, l'année boucle.
+    clock.update(kSeasonDays * 0.5, 0.0, std::nullopt);
+    require(clock.season() == Season::Summer && std::abs(clock.position() - 1.0) < 1e-12,
+            "one day later, summer begins");
+    for (int day = 0; day < 4; ++day) {
+        clock.update(1.0, 0.0, std::nullopt);
+    }
+    require(clock.season() == Season::Winter, "four days later, winter");
+    clock.update(kSeasonDays, 0.0, std::nullopt);
+    require(clock.season() == Season::Spring && std::abs(clock.position() - 1.0) > 0.5,
+            "the year loops back to spring");
+    // Temps arrêté ou valeurs absurdes : rien ne bouge.
+    const double still = clock.position();
+    clock.update(0.0, 10.0, std::nullopt);
+    clock.update(std::numeric_limits<double>::quiet_NaN(), 1.0, std::nullopt);
+    clock.update(-3.0, 1.0, std::nullopt);
+    require(clock.position() == still, "frozen time keeps the season");
+    // Saison figée : rejointe par le plus court chemin, en kSeasonBlendSeconds par saison.
+    clock.jumpTo(0.5);
+    clock.update(100.0, kSeasonBlendSeconds * 0.5, Season::Summer);
+    require(std::abs(clock.position() - 1.0) < 1e-9, "half way to the summer, days ignored");
+    clock.update(0.0, kSeasonBlendSeconds, Season::Summer);
+    require(std::abs(clock.position() - 1.5) < 1e-9 && clock.season() == Season::Summer,
+            "summer reached and held");
+    clock.update(0.0, 60.0, Season::Summer);
+    require(std::abs(clock.position() - 1.5) < 1e-9, "a frozen season stays put");
+    clock.jumpTo(0.25);
+    clock.update(0.0, kSeasonBlendSeconds * 0.5, Season::Winter);
+    require(std::abs(clock.position() - 3.75) < 1e-9, "spring to winter goes backwards");
+    clock.update(0.0, 100.0, Season::Winter);
+    require(std::abs(clock.position() - 3.5) < 1e-9, "winter reached");
+    require(wrapSeasonPosition(-0.25) == 3.75 && wrapSeasonPosition(8.5) == 0.5 &&
+                wrapSeasonPosition(std::numeric_limits<double>::infinity()) ==
+                    kStartSeasonPosition &&
+                seasonAt(3.999) == Season::Winter && seasonAt(4.0) == Season::Spring &&
+                seasonName(Season::Autumn) == "autumn",
+            "positions wrap around the year");
+    // Neige : plus fréquente en hiver, jamais en été ; la part 0,5 garde la météo d'avant.
+    require(seasonSnowShare(Season::Summer) == 0.0 &&
+                seasonSnowShare(Season::Winter) > seasonSnowShare(Season::Autumn) &&
+                seasonSnowShare(Season::Winter) > 0.5,
+            "snow shares by season");
+    const auto [summerRain, summerSnow] = countShowers(seasonSnowShare(Season::Summer));
+    const auto [winterRain, winterSnow] = countShowers(seasonSnowShare(Season::Winter));
+    require(summerSnow == 0 && summerRain > 10, "no snow in summer");
+    require(winterSnow > 2 * winterRain, "mostly snow in winter");
+    WeatherController reference;
+    WeatherController halved;
+    halved.setSnowShare(0.5);
+    halved.setSnowShare(std::numeric_limits<double>::quiet_NaN());
+    for (int step = 0; step < static_cast<int>(7200.0 / kStep); ++step) {
+        reference.update(kStep);
+        halved.update(kStep);
+        require(reference.current() == halved.current(), "half share, same episodes as before");
+    }
 }
 
 /**
@@ -368,9 +462,10 @@ int main() {
         checkParticles();
         checkSnowTracks();
         checkCaution();
+        checkSeasons();
         std::cout << "Weather: manual rain and snow, fades, settling and melting snow, drying "
                      "ground, seeded episodes, veil, wind, particles, splashes, snow tracks, "
-                     "careful cars: PASS\n";
+                     "careful cars, seasons: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
