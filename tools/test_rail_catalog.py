@@ -10,7 +10,7 @@ from pathlib import Path
 
 from validate_rail_catalog import validate
 
-PIECES = 74
+PIECES = 76
 """Nombre de définitions du catalogue livré (N6 compris)."""
 
 
@@ -264,6 +264,9 @@ def main():
         # Faisceau N6.3 : diagonale raccourcie, troisième pose absente.
         lambda d: road(d, "rail.yard_r40_left")["geometry"]["paths"][2][2].__setitem__(1, 8.0),
         lambda d: road(d, "rail.yard_r40_right").pop("diverging_right_model"),
+        # Virage compact N6.4 : quart de cercle raccourci, droit final qui manque sa sortie.
+        lambda d: road(d, "rail.compact_curve_r40_r88_left")["geometry"]["paths"][1][0].__setitem__(2, 7),
+        lambda d: road(d, "rail.compact_curve_r40_r88_right")["geometry"]["paths"][0][2].__setitem__(1, 5.0),
     ]
     for index, mutate in enumerate(turnout_cases):
         sample = copy.deepcopy(data)

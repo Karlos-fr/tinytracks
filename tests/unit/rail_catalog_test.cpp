@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
 #include <iostream>
@@ -60,7 +61,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 74;
+        const std::size_t kitPieces = 76;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -100,6 +101,20 @@ int main(int argc, char **argv) {
                         yard.states.size() == (ladder ? 3U : 2U) &&
                         yard.divergingRightModelPath.empty() != ladder,
                     "yard contract");
+        }
+        // Virages compacts (N6.4) : quatre voies en quart de cercle, sorties parallèles au cap
+        // 8 (droite) ou 24 (gauche), levier à quatre positions.
+        for (std::size_t index = 74; index < 76; ++index) {
+            const auto &compact = catalog.pieces[index];
+            const bool right = compact.id.ends_with("_right");
+            require(compact.id.starts_with("rail.compact_curve") &&
+                        tinytracks::railway::isTurnout(compact) && compact.ports.size() == 5 &&
+                        compact.states.size() == 4 &&
+                        std::ranges::all_of(compact.ports.begin() + 1, compact.ports.end(),
+                                            [right](const auto &port) {
+                                                return port.geometry.heading == (right ? 8U : 24U);
+                                            }),
+                    "compact curve contract");
         }
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {

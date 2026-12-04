@@ -107,6 +107,8 @@
     "rail.yard_r40_right": "Right yard ladder R40",
     "rail.yard_turnout_r40_left": "Left yard turnout R40",
     "rail.yard_turnout_r40_right": "Right yard turnout R40",
+    "rail.compact_curve_r40_r88_left": "Left compact curve R40 to R88",
+    "rail.compact_curve_r40_r88_right": "Right compact curve R40 to R88",
     "rail.crossing_90": "90° crossing",
     "rail.ramp": "Ramp (10%)",
     "ui.options.title": "Options",

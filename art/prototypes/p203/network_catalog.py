@@ -190,6 +190,33 @@ def yard_turnout(hand):
     return b, (sign * LEVER_SIDE, -LEVER_SETBACK)
 
 
+COMPACT_RADII = (11.0, 9.0, 7.0, 5.0)
+"""Rayons des quatre voies du virage compact (R88, R72, R56, R40), de l'extérieur vers
+l'intérieur du départ ; chacune tourne d'un quart de cercle (8 pas)."""
+
+
+def compact_curve(hand):
+    """Virage compact à 90° (N6.4) : trois aiguillages successifs sur la voie d'entrée, tous les
+    4 unités, détachent un quart de cercle R88, R72 puis R56 ; la voie qui continue tourne en R40.
+    Chaque voie se termine par un droit qui amène sa sortie sur x = ±11 : quatre sorties
+    parallèles à 2 unités d'entraxe (z = -11, -13, -15, -17). Levier à quatre positions :
+    `straight` (R40, la voie qui traverse les trois aiguillages), puis R88, R72 et R56."""
+    sign = dict(HANDS)[hand]
+    outer = COMPACT_RADII[0]
+    b = Builder()
+    names = ("r88", "r72", "r56", "r40")
+    states = ("diverging", "diverging_right", "diverging_far", "straight")
+    order = (3, 0, 1, 2)
+    for index in order:
+        radius = COMPACT_RADII[index]
+        lead = 4.0 * index
+        segments = ([line(lead)] if lead else []) + [arc(radius, 8, sign)]
+        if outer - radius:
+            segments.append(line(outer - radius))
+        b.route(names[index], "entry", segments, states[index], f"track_{names[index]}")
+    return b, (-sign * LEVER_SIDE, -LEVER_SETBACK)
+
+
 def specs(groups):
     """Liste les pièces N6 à écrire, dans l'ordre stable du catalogue : (identifiant, famille,
     constructeur, levier)."""
@@ -212,6 +239,10 @@ def specs(groups):
         for hand, _ in HANDS:
             b, lever = yard_turnout(hand)
             result.append((f"rail.yard_turnout_r40_{hand}", "turnout", b, lever))
+    if "compact" in groups:
+        for hand, _ in HANDS:
+            b, lever = compact_curve(hand)
+            result.append((f"rail.compact_curve_r40_r88_{hand}", "turnout", b, lever))
     return result
 
 

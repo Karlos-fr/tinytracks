@@ -107,6 +107,8 @@
     "rail.yard_r40_right": "Faisceau droit R40",
     "rail.yard_turnout_r40_left": "Aiguillage de faisceau gauche R40",
     "rail.yard_turnout_r40_right": "Aiguillage de faisceau droit R40",
+    "rail.compact_curve_r40_r88_left": "Virage compact gauche R40 à R88",
+    "rail.compact_curve_r40_r88_right": "Virage compact droit R40 à R88",
     "rail.crossing_90": "Croisement 90°",
     "rail.ramp": "Rampe (10 %)",
     "ui.options.title": "Options",
