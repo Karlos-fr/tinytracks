@@ -1,0 +1,5 @@
+# @file requirements-branding.txt
+# @brief Dépendances épinglées de art/branding/make_branding.py (logo et icônes dérivés des sources PNG).
+Pillow==12.1.0
+numpy==2.3.5
+scipy==1.17.0

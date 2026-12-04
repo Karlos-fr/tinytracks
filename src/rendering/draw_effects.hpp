@@ -130,13 +130,16 @@ void drawSmoke(const RenderFrame &frame, const Camera3D &camera, const Texture2D
 
 /**
  * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,
- *        train qui tourne en crachant de la vapeur, nom du jeu qui ondule et trois points qui
- *        sautillent ; légère prise de recul pendant le fondu.
+ *        train qui tourne en crachant de la vapeur, logo du jeu (ou, sans lui, nom du jeu qui
+ *        ondule) et trois points qui sautillent ; légère prise de recul pendant le fondu.
  * @param animation État de l'animation.
  * @param font Police de l'interface.
  * @param fontReady Vrai si la police est chargée (sinon police par défaut de Raylib).
+ * @param logo Texture du logo détouré (assets/branding/logo_wordmark.png) ; identifiant nul :
+ *        titre en texte.
  * @return Aucun (void).
  */
-void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool fontReady);
+void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool fontReady,
+                       const Texture2D &logo);
 
 } // namespace tinytracks::rendering::drawing

@@ -1,11 +1,13 @@
 /**
  * @file loading_screen_test.cpp
  * @brief Recette sans GPU de l'animation de chargement : avancement lissé et monotone, durée
- *        minimale, pièces du rond qui se posent dans l'ordre, train, vapeur et fondu final.
+ *        minimale, pièces du rond qui se posent dans l'ordre, train, vapeur, placement du logo
+ *        et fondu final.
  */
 #include "rendering/loading_screen.hpp"
 
 #include <cmath>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -121,6 +123,35 @@ void checkTrainAndSteam() {
             "a long frame advances by one bounded step");
 }
 
+/**
+ * @brief Vérifie le placement du logo : centré, proportions conservées, largeur bornée par
+ *        l'écran et refus des valeurs invalides.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkLogoBox() {
+    using namespace tinytracks::rendering;
+    constexpr float kAspect{720.0F / 220.0F};
+    const auto box = loadingLogoBox(960.0F, 340.0F, 1.0F, kAspect);
+    require(std::abs(box.width - kLoadingLogoWidth) < 1e-3F &&
+                std::abs(box.x + box.width * 0.5F - 480.0F) < 1e-3F && box.y == 340.0F,
+            "logo centred at its nominal width");
+    require(std::abs(box.width / box.height - kAspect) < 1e-3F, "logo keeps its proportions");
+    const auto narrow = loadingLogoBox(300.0F, 10.0F, 2.0F, kAspect);
+    require(narrow.x >= 0.0F && narrow.x + narrow.width <= 300.0F &&
+                std::abs(narrow.width - 300.0F * kLoadingLogoMaxShare) < 1e-3F,
+            "logo never wider than a narrow screen");
+    const auto large = loadingLogoBox(3840.0F, 0.0F, 2.0F, kAspect);
+    require(std::abs(large.width - 2.0F * kLoadingLogoWidth) < 1e-3F, "logo grows with the scale");
+    for (const auto &invalid :
+         {loadingLogoBox(960.0F, 0.0F, 1.0F, 0.0F), loadingLogoBox(0.0F, 0.0F, 1.0F, kAspect),
+          loadingLogoBox(960.0F, 0.0F, -1.0F, kAspect),
+          loadingLogoBox(960.0F, 0.0F, 1.0F, std::numeric_limits<float>::quiet_NaN()),
+          loadingLogoBox(960.0F, std::numeric_limits<float>::infinity(), 1.0F, kAspect)}) {
+        require(invalid.width == 0.0F && invalid.height == 0.0F, "invalid values give no logo");
+    }
+}
+
 } // namespace
 
 /**
@@ -133,8 +164,9 @@ int main() {
         checkInstantLoad();
         checkSlowLoad();
         checkTrainAndSteam();
+        checkLogoBox();
         std::cout << "Loading screen: minimum duration, ring built piece by piece, monotonic "
-                     "progress, train, steam, fade: PASS\n";
+                     "progress, train, steam, logo placement, fade: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

@@ -6,6 +6,7 @@
 #include "app/game_session.hpp"
 #include "core/project_info.hpp"
 #include "platform/common/key_glyphs.hpp"
+#include "platform/desktop/window_icon.hpp"
 #include "rendering/backend_info.hpp"
 #include "rendering/raylib_renderer.hpp"
 
@@ -271,6 +272,11 @@ int runApplication(rendering::SceneKind scene) {
     emscripten_set_main_loop_arg(frameWeb, session.release(), 0, false);
 #else
     rendering::RaylibRenderer renderer;
+    // Fenêtre d'abord, pour lui donner son icône avant le chargement par étapes qu'open() achève.
+    if (!renderer.openWindow()) {
+        return EXIT_FAILURE;
+    }
+    static_cast<void>(platform::applyWindowIcon());
     if (!renderer.open()) {
         return EXIT_FAILURE;
     }

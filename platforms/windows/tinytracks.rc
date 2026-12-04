@@ -1,0 +1,13 @@
+/**
+ * @file tinytracks.rc
+ * @brief Ressources Windows de tinytracks.exe : icône de l'exécutable dans l'Explorateur et icône
+ *        de classe de la fenêtre GLFW (Raylib la cherche sous le nom GLFW_ICON).
+ */
+
+// Fichier en UTF-8 (commentaires accentués).
+#pragma code_page(65001)
+
+// Seul groupe d'icônes du module : l'Explorateur et la barre des tâches le prennent pour
+// l'exécutable, GLFW pour la classe de fenêtre dès sa création. Fichier produit par
+// art/branding/make_branding.py (16 à 256 pixels).
+GLFW_ICON ICON "tinytracks.ico"

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Couleur crème de la tuile du logo, fond de l'icône adaptative.
+     Fichier produit par art/branding/make_branding.py. -->
+<resources>
+    <color name="ic_launcher_background">#FDF0D6</color>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône adaptative du lanceur (API 26+) : locomotive détourée, inscrite dans le disque sûr
+     de 66 dp, sur le crème de la tuile du logo. Calques produits par
+     art/branding/make_branding.py ; voir art/branding/README.md. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>

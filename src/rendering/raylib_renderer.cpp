@@ -606,6 +606,27 @@ bool RaylibRenderer::loadFont(std::string_view applicationDirectory) {
 }
 
 /**
+ * @brief Charge le logo détouré de l'écran de chargement, avec ses mipmaps pour une réduction
+ *        douce ; son absence laisse le titre en texte.
+ * @param none Aucun paramètre.
+ * @return Vrai si la texture du logo est prête.
+ */
+bool RaylibRenderer::loadLogo() {
+    const auto path = assetRoot_ / "assets/branding/logo_wordmark.png";
+    if (!assetExists(path)) {
+        return false;
+    }
+    logoTexture_ = LoadTexture(path.string().c_str());
+    if (logoTexture_.id == 0) {
+        logoTexture_ = {};
+        return false;
+    }
+    GenTextureMipmaps(&logoTexture_);
+    SetTextureFilter(logoTexture_, TEXTURE_FILTER_TRILINEAR);
+    return true;
+}
+
+/**
  * @brief Rend une vignette 3D transparente de chaque pièce du catalogue chargée.
  * @param none Aucun paramètre.
  * @return Vrai si toutes les vignettes ont été créées.
@@ -729,7 +750,8 @@ void RaylibRenderer::renderVehicleThumbnails() {
 }
 
 /**
- * @brief Libère la police et les vignettes de l'interface ; à appeler avant CloseWindow.
+ * @brief Libère la police, le logo et les vignettes de l'interface ; à appeler avant
+ *        CloseWindow.
  * @param none Aucun paramètre.
  * @return Aucun (void).
  */
@@ -742,6 +764,10 @@ void RaylibRenderer::releaseInterface() noexcept {
         UnloadFont(font_);
         font_ = {};
         fontReady_ = false;
+    }
+    if (logoTexture_.id != 0) {
+        UnloadTexture(logoTexture_);
+        logoTexture_ = {};
     }
 }
 
@@ -832,6 +858,10 @@ bool RaylibRenderer::openWindow() {
         TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
         close();
         return false;
+    }
+    // Le logo est facultatif : sans lui, l'écran de chargement écrit le nom du jeu.
+    if (!loadLogo()) {
+        TraceLog(LOG_WARNING, "TinyTracks: logo de l'ecran de chargement indisponible");
     }
 #ifndef __EMSCRIPTEN__
     // La mesure du temps par image exige une boucle non bridée.
@@ -1421,7 +1451,7 @@ void RaylibRenderer::presentLoadingStep(double progress) {
     loading_.update(GetFrameTime());
     BeginDrawing();
     ClearBackground(drawing::toColor(ui::theme::kBackground));
-    drawing::drawLoadingScreen(loading_, font_, fontReady_);
+    drawing::drawLoadingScreen(loading_, font_, fontReady_, logoTexture_);
     EndDrawing();
 }
 
@@ -1436,7 +1466,7 @@ void RaylibRenderer::drawLoadingOverlay() {
         return;
     }
     loading_.update(GetFrameTime());
-    drawing::drawLoadingScreen(loading_, font_, fontReady_);
+    drawing::drawLoadingScreen(loading_, font_, fontReady_, logoTexture_);
 }
 
 } // namespace tinytracks::rendering

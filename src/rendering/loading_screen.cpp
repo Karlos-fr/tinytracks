@@ -1,7 +1,7 @@
 /**
  * @file loading_screen.cpp
  * @brief Implémente l'animation de l'écran de chargement : avancement lissé, pièces qui se
- *        posent, train, vapeur et fondu.
+ *        posent, train, vapeur, placement du logo et fondu.
  */
 #include "rendering/loading_screen.hpp"
 
@@ -11,6 +11,23 @@
 
 /** @brief Rendu du jeu : contrat de présentation, calculs d'image sans GPU et backend Raylib. */
 namespace tinytracks::rendering {
+
+/**
+ * @brief Place le logo de l'écran de chargement, centré et proportionné.
+ * @param screenWidth Largeur de l'écran, en pixels.
+ * @param top Bord haut voulu du logo, en pixels.
+ * @param scale Échelle de l'écran de chargement.
+ * @param aspect Largeur divisée par la hauteur de l'image.
+ * @return Rectangle du logo, vide si une valeur est invalide.
+ */
+LoadingLogoBox loadingLogoBox(float screenWidth, float top, float scale, float aspect) noexcept {
+    if (!std::isfinite(screenWidth) || !std::isfinite(top) || !std::isfinite(scale) ||
+        !std::isfinite(aspect) || screenWidth <= 0.0F || scale <= 0.0F || aspect <= 0.0F) {
+        return {};
+    }
+    const float width = std::min(kLoadingLogoWidth * scale, kLoadingLogoMaxShare * screenWidth);
+    return {(screenWidth - width) * 0.5F, top, width, width / aspect};
+}
 
 /**
  * @brief Donne l'avancement réel du chargement.

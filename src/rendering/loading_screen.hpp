@@ -2,7 +2,8 @@
  * @file loading_screen.hpp
  * @brief Déclare l'animation de l'écran de chargement : un rond de rails qui se pose pièce par
  *        pièce au rythme du chargement, un petit train qui en fait le tour en crachant des
- *        bouffées de vapeur, puis un fondu vers le plateau. Logique pure, sans Raylib.
+ *        bouffées de vapeur, le logo du jeu dessous, puis un fondu vers le plateau. Logique pure,
+ *        sans Raylib.
  */
 #pragma once
 
@@ -30,6 +31,36 @@ inline constexpr double kLoadingPopSeconds{0.4};
 /** @brief Pas de temps maximal pris en compte, en secondes : un long chargement ne fait pas sauter
  *         l'animation. */
 inline constexpr double kLoadingMaxStep{0.1};
+
+/** @brief Largeur du logo sous le rond, en pixels pour une fenêtre de 600 pixels de haut. */
+inline constexpr float kLoadingLogoWidth{440.0F};
+/** @brief Part maximale de la largeur de l'écran occupée par le logo (écrans étroits). */
+inline constexpr float kLoadingLogoMaxShare{0.9F};
+
+/** @brief Rectangle du logo à l'écran, en pixels, origine en haut à gauche. */
+struct LoadingLogoBox {
+    /** @brief Bord gauche, en pixels. */
+    float x{};
+    /** @brief Bord haut, en pixels. */
+    float y{};
+    /** @brief Largeur, en pixels ; nulle si le logo ne peut pas être placé. */
+    float width{};
+    /** @brief Hauteur, en pixels ; nulle si le logo ne peut pas être placé. */
+    float height{};
+};
+
+/**
+ * @brief Place le logo de l'écran de chargement : centré horizontalement, kLoadingLogoWidth ×
+ *        scale de large sans dépasser kLoadingLogoMaxShare de l'écran, proportions de l'image
+ *        conservées.
+ * @param screenWidth Largeur de l'écran, en pixels.
+ * @param top Bord haut voulu du logo, en pixels.
+ * @param scale Échelle de l'écran de chargement (1 pour 600 pixels de haut).
+ * @param aspect Largeur divisée par la hauteur de l'image du logo.
+ * @return Rectangle du logo ; vide si une valeur est non finie ou non positive.
+ */
+[[nodiscard]] LoadingLogoBox loadingLogoBox(float screenWidth, float top, float scale,
+                                            float aspect) noexcept;
 
 /** @brief Bouffée de vapeur sortie de la cheminée. */
 struct SteamPuff {

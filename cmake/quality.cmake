@@ -22,10 +22,12 @@ endif()
 # @param target Nom de la cible à instrumenter.
 # @return Aucun (void).
 function(tinytracks_apply_quality target)
+    # Options réservées au C et au C++ : le compilateur de ressources Windows (icône de
+    # l'exécutable, platforms/windows/tinytracks.rc) les refuserait.
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 /utf-8)
+        target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/W4;/utf-8>")
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:-Wall;-Wextra;-Wpedantic>")
     endif()
     if(TINYTRACKS_FORMAT_CHECK)
         add_dependencies(${target} check_format)

@@ -318,6 +318,14 @@ private:
     bool loadFont(std::string_view applicationDirectory);
 
     /**
+     * @brief Charge le logo détouré de l'écran de chargement, avec ses mipmaps pour une
+     *        réduction douce ; son absence laisse le titre en texte.
+     * @param none Aucun paramètre.
+     * @return Vrai si la texture du logo est prête.
+     */
+    bool loadLogo();
+
+    /**
      * @brief Rend une vignette 3D transparente de chaque pièce du catalogue chargée.
      *
      * Chaque pièce est cadrée par sa boîte englobante sous une caméra orthographique de
@@ -336,7 +344,8 @@ private:
     void renderVehicleThumbnails();
 
     /**
-     * @brief Libère la police et les vignettes de l'interface ; à appeler avant CloseWindow.
+     * @brief Libère la police, le logo et les vignettes de l'interface ; à appeler avant
+     *        CloseWindow.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
@@ -461,6 +470,11 @@ private:
     Font font_{};
     /** @brief Vrai si font_ a été chargée et doit être libérée. */
     bool fontReady_{};
+    /**
+     * @brief Logo du jeu de l'écran de chargement (assets/branding/logo_wordmark.png), possédé
+     *        ici ; identifiant nul s'il manque.
+     */
+    Texture2D logoTexture_{};
     /** @brief Vignettes des pièces, indexées par identifiant catalogue, possédées ici. */
     std::map<std::string, RenderTexture2D, std::less<>> thumbnails_;
     /**

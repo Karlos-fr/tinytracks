@@ -504,7 +504,8 @@ if(TINYTRACKS_BUILD_APP)
     add_library(tinytracks_app STATIC
         "${PROJECT_SOURCE_DIR}/src/app/application.cpp"
         "${PROJECT_SOURCE_DIR}/src/platform/common/host_services.cpp"
-        "${PROJECT_SOURCE_DIR}/src/platform/desktop/key_glyphs.cpp")
+        "${PROJECT_SOURCE_DIR}/src/platform/desktop/key_glyphs.cpp"
+        "${PROJECT_SOURCE_DIR}/src/platform/desktop/window_icon.cpp")
     target_include_directories(tinytracks_app PUBLIC "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(tinytracks_app PRIVATE tinytracks_session tinytracks_render raylib)
     if(ANDROID)
@@ -528,6 +529,11 @@ if(TINYTRACKS_BUILD_APP)
             else()
                 target_link_options(tinytracks PRIVATE "-mwindows")
             endif()
+            # Icône de l'exécutable et de la classe de fenêtre (art/branding/make_branding.py).
+            enable_language(RC)
+            target_sources(tinytracks PRIVATE "${PROJECT_SOURCE_DIR}/platforms/windows/tinytracks.rc")
+            set_property(SOURCE "${PROJECT_SOURCE_DIR}/platforms/windows/tinytracks.rc"
+                APPEND PROPERTY OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/platforms/windows/tinytracks.ico")
         endif()
         if(EMSCRIPTEN)
             set_target_properties(tinytracks PROPERTIES SUFFIX ".html")
@@ -633,6 +639,14 @@ if(TINYTRACKS_BUILD_APP)
             -sALLOW_MEMORY_GROWTH=1
             # ENV exporté : le gabarit HTML y recopie les paramètres d'URL TINYTRACKS_*.
             -sEXPORTED_RUNTIME_METHODS=ENV)
+        # Favicon, icône Apple et logo de la page d'attente, servis à côté de tinytracks.html.
+        add_custom_command(TARGET tinytracks POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_directory
+                "${PROJECT_SOURCE_DIR}/platforms/web/branding" "$<TARGET_FILE_DIR:tinytracks>/branding"
+            COMMAND "${CMAKE_COMMAND}" -E copy
+                "${PROJECT_SOURCE_DIR}/assets/branding/logo_wordmark.png"
+                "$<TARGET_FILE_DIR:tinytracks>/branding/logo_wordmark.png"
+            VERBATIM)
     elseif(NOT ANDROID)
         set_property(TARGET tinytracks APPEND PROPERTY LINK_DEPENDS ${tinytracksAssets})
         add_custom_command(TARGET tinytracks POST_BUILD

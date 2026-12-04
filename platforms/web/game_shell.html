@@ -1,12 +1,14 @@
 <!doctype html>
 <!-- @file game_shell.html
-     @brief Héberge le canevas de la scène WebAssembly et le chargeur Emscripten. -->
+     @brief Héberge le canevas de la scène WebAssembly et le chargeur Emscripten ; affiche le
+            logo et l'icône du jeu (fichiers de branding/, copiés à côté de la page par CMake). -->
 <html lang="fr">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>TinyTracks</title>
-    <link rel="icon" href="data:,">
+    <link rel="icon" href="branding/favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="apple-touch-icon" href="branding/apple-touch-icon.png">
     <style>
         body {
             margin: 0;
@@ -16,21 +18,50 @@
             background: #e6e3db;
         }
 
+        #stage {
+            display: grid;
+        }
+
         canvas {
+            grid-area: 1 / 1;
             display: block;
             width: min(100vw, 160dvh, 960px);
             height: auto;
             touch-action: none;
         }
+
+        /* Pendant le téléchargement du module : logo sur le crème de l'écran de chargement du
+           jeu, retiré dès que le module démarre et dessine lui-même cet écran. */
+        #splash {
+            grid-area: 1 / 1;
+            display: grid;
+            place-items: center;
+            background: #f0e4d0;
+            pointer-events: none;
+        }
+
+        #splash img {
+            width: 46%;
+            height: auto;
+        }
     </style>
 </head>
 <body>
-    <canvas id="canvas" width="960" height="600" aria-label="TinyTracks"></canvas>
+    <div id="stage">
+        <canvas id="canvas" width="960" height="600" aria-label="TinyTracks"></canvas>
+        <div id="splash"><img src="branding/logo_wordmark.png" alt="TinyTracks"></div>
+    </div>
     <script>
         // Les paramètres d'URL TINYTRACKS_* deviennent des variables d'environnement de
         // développement, comme sur le bureau (recette N7.2, ex. ?TINYTRACKS_AMBIENCE=night).
         var Module = {
             canvas: document.getElementById("canvas"),
+            onRuntimeInitialized: function () {
+                var splash = document.getElementById("splash");
+                if (splash) {
+                    splash.remove();
+                }
+            },
             preRun: [function () {
                 // ENV est exporté sur Module si l'option de liaison est prise en compte, sinon il
                 // reste une variable globale du script Emscripten (sortie non modularisée).

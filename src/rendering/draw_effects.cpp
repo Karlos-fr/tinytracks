@@ -1,6 +1,7 @@
 /**
  * @file draw_effects.cpp
- * @brief Dessine les lumières de nuit, les halos, la pluie, la neige et l'écran de chargement.
+ * @brief Dessine les lumières de nuit, les halos, la pluie, la neige et l'écran de chargement
+ *        (rond de rails, petit train et logo du jeu).
  */
 #include "rendering/draw_effects.hpp"
 
@@ -24,6 +25,7 @@
 #include <numbers>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 /** @brief Fonctions de dessin Raylib internes au backend, partagées par ses unités de traduction. */
 namespace tinytracks::rendering::drawing {
@@ -87,6 +89,77 @@ void drawLoadingLocomotive(double seconds, double alpha) {
             hub, {hub.x + radius * 0.85F * std::cos(spin), hub.y + radius * 0.85F * std::sin(spin)},
             2.0F, toColor(theme::kCream, alpha));
     }
+}
+
+/**
+ * @brief Écrit le nom du jeu, chaque lettre ondulant à son tour : titre de secours de l'écran de
+ *        chargement quand l'image du logo manque.
+ * @param font Police de l'interface.
+ * @param fontReady Vrai si la police est chargée (sinon police par défaut de Raylib).
+ * @param centerX Milieu horizontal du titre, en pixels.
+ * @param baseline Haut des lettres, en pixels.
+ * @param scale Échelle de l'écran de chargement.
+ * @param seconds Temps d'animation, en secondes.
+ * @param alpha Opacité, de 0 à 1.
+ * @return Bas du titre, en pixels.
+ */
+float drawLoadingTitle(const Font &font, bool fontReady, float centerX, float baseline, float scale,
+                       double seconds, double alpha) {
+    namespace theme = ui::theme;
+    const std::string_view name = core::projectName();
+    const Font &face = fontReady ? font : GetFontDefault();
+    const float size = std::round(50.0F * scale);
+    float total = 0.0F;
+    std::vector<float> advances;
+    for (const char letter : name) {
+        const char glyph[2] = {letter, '\0'};
+        advances.push_back(MeasureTextEx(face, glyph, size, 0.0F).x + 1.0F * scale);
+        total += advances.back();
+    }
+    float x = centerX - total * 0.5F;
+    for (std::size_t index = 0; index < name.size(); ++index) {
+        const char glyph[2] = {name[index], '\0'};
+        const float wave =
+            5.0F * scale *
+            static_cast<float>(std::sin(seconds * 3.2 - static_cast<double>(index) * 0.55));
+        DrawTextEx(face, glyph,
+                   {std::round(x + 2.0F * scale), std::round(baseline + wave + 3.0F * scale)}, size,
+                   0.0F, toColor(theme::kShadow, alpha));
+        DrawTextEx(face, glyph, {std::round(x), std::round(baseline + wave)}, size, 0.0F,
+                   toColor(index < 4 ? theme::kSageDark : theme::kBrick, alpha));
+        x += advances[index];
+    }
+    return baseline + size;
+}
+
+/**
+ * @brief Dessine le logo du jeu sous le rond : il se pose avec un petit rebond puis flotte
+ *        doucement.
+ * @param logo Texture du logo détouré, d'identifiant non nul.
+ * @param screenWidth Largeur de l'écran, en pixels.
+ * @param top Bord haut du logo au repos, en pixels.
+ * @param scale Échelle de l'écran de chargement.
+ * @param seconds Temps d'animation, en secondes.
+ * @param alpha Opacité, de 0 à 1.
+ * @return Bas du logo au repos, en pixels.
+ */
+float drawLoadingLogo(const Texture2D &logo, float screenWidth, float top, float scale,
+                      double seconds, double alpha) {
+    const auto box = loadingLogoBox(screenWidth, top, scale,
+                                    static_cast<float>(logo.width) /
+                                        static_cast<float>(std::max(logo.height, 1)));
+    if (box.width <= 0.0F) {
+        return top;
+    }
+    const auto pop = static_cast<float>(ui::easeOutBack(std::clamp(seconds / 0.5, 0.0, 1.0)));
+    const float bob = 3.0F * scale * static_cast<float>(std::sin(seconds * 2.4));
+    const Rectangle source{0.0F, 0.0F, static_cast<float>(logo.width),
+                           static_cast<float>(logo.height)};
+    const Rectangle destination{box.x + box.width * 0.5F, box.y + box.height * 0.5F + bob,
+                                box.width * pop, box.height * pop};
+    DrawTexturePro(logo, source, destination, {destination.width * 0.5F, destination.height * 0.5F},
+                   0.0F, toColor({255, 255, 255, 255}, alpha));
+    return box.y + box.height;
 }
 
 } // namespace
@@ -485,14 +558,16 @@ collectNightLights(const RenderFrame &frame,
 
 /**
  * @brief Dessine l'écran de chargement : fond crème, rond de rails qui se pose pièce par pièce,
- *        train qui tourne en crachant de la vapeur, nom du jeu qui ondule et trois points qui
- *        sautillent ; légère prise de recul pendant le fondu.
+ *        train qui tourne en crachant de la vapeur, logo du jeu (ou, sans lui, nom du jeu qui
+ *        ondule) et trois points qui sautillent ; légère prise de recul pendant le fondu.
  * @param animation État de l'animation.
  * @param font Police de l'interface.
  * @param fontReady Vrai si la police est chargée (sinon police par défaut de Raylib).
+ * @param logo Texture du logo détouré ; identifiant nul : titre en texte.
  * @return Aucun (void).
  */
-void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool fontReady) {
+void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool fontReady,
+                       const Texture2D &logo) {
     namespace theme = ui::theme;
     const double alpha = animation.overlayAlpha();
     if (alpha <= 0.0) {
@@ -504,7 +579,8 @@ void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool
     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), toColor(theme::kBackground, alpha));
     const float scale =
         std::clamp(height / 600.0F, 0.6F, 2.0F) * (1.0F + 0.08F * static_cast<float>(1.0 - alpha));
-    const Vector2 center{width * 0.5F, height * 0.44F};
+    // Le logo, plus haut que le titre en texte, remonte un peu le rond.
+    const Vector2 center{width * 0.5F, height * (logo.id != 0 ? 0.40F : 0.44F)};
     // Halo miel qui respire derrière le rond.
     const float glow = 230.0F * scale * (1.0F + 0.04F * static_cast<float>(std::sin(t * 2.0)));
     DrawCircleGradient(center, glow, toColor(theme::kHoneyLight, alpha * 0.9),
@@ -586,37 +662,18 @@ void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool
         rlDrawRenderBatchActive();
         rlEnableBackfaceCulling();
     }
-    // Nom du jeu : chaque lettre ondule à son tour ; trois points sautillent dessous.
-    const std::string_view name = core::projectName();
-    const Font &face = fontReady ? font : GetFontDefault();
-    const float size = std::round(50.0F * scale);
-    float total = 0.0F;
-    std::vector<float> advances;
-    for (const char letter : name) {
-        const char glyph[2] = {letter, '\0'};
-        advances.push_back(MeasureTextEx(face, glyph, size, 0.0F).x + 1.0F * scale);
-        total += advances.back();
-    }
-    float x = center.x - total * 0.5F;
-    const float baseline = center.y + radiusY + 58.0F * scale;
-    for (std::size_t index = 0; index < name.size(); ++index) {
-        const char glyph[2] = {name[index], '\0'};
-        const float wave =
-            5.0F * scale *
-            static_cast<float>(std::sin(t * 3.2 - static_cast<double>(index) * 0.55));
-        DrawTextEx(face, glyph,
-                   {std::round(x + 2.0F * scale), std::round(baseline + wave + 3.0F * scale)}, size,
-                   0.0F, toColor(theme::kShadow, alpha));
-        DrawTextEx(face, glyph, {std::round(x), std::round(baseline + wave)}, size, 0.0F,
-                   toColor(index < 4 ? theme::kSageDark : theme::kBrick, alpha));
-        x += advances[index];
-    }
+    // Logo, ou nom du jeu en secours ; trois points sautillent dessous.
+    const float bottom =
+        logo.id != 0
+            ? drawLoadingLogo(logo, width, center.y + radiusY + 34.0F * scale, scale, t, alpha)
+            : drawLoadingTitle(font, fontReady, center.x, center.y + radiusY + 58.0F * scale, scale,
+                               t, alpha);
     for (int dot = 0; dot < 3; ++dot) {
         const double phase = std::fmod(t * 2.2 - dot * 0.22, 1.0);
         const float hop =
             phase < 0.5 ? static_cast<float>(std::sin(phase * 2.0 * std::numbers::pi)) : 0.0F;
         DrawCircleV({center.x + (static_cast<float>(dot) - 1.0F) * 16.0F * scale,
-                     baseline + size + 18.0F * scale - hop * 9.0F * scale},
+                     bottom + 18.0F * scale - hop * 9.0F * scale},
                     4.5F * scale, toColor(theme::kHoney, alpha));
     }
 }
