@@ -176,6 +176,11 @@ void Simulation::step(const railway::RailCatalog &catalog, const railway::Placed
         // marche (son avant pointe dans notre sens s'il est touché par son tampon arrière).
         const double otherAlong = trains[other].speed() * (hitRear ? 1.0 : -1.0);
         const double closing = std::abs(train.speed()) - otherAlong;
+        if (closing <= 1e-9) {
+            // L'autre convoi s'éloigne au moins aussi vite : simple butée, sans attelage (par
+            // exemple une partie dételée qui roule encore derrière son train).
+            continue;
+        }
         if ((!hitRear && !hitFront) || closing > kDockingSpeed + 1e-9) {
             train.halt();
             events_.push_back(SimulationEvent::TooFastToCouple);
@@ -748,7 +753,10 @@ std::optional<VehiclePick> Simulation::pickVehicle(const core::Ray &ray) const {
             }
             for (std::size_t item = 0; item < count; ++item) {
                 const auto &box = boxes[item];
-                const auto t = rayBox(ray, *box.part, box.back, box.front);
+                // Chaque boîte s'étend d'un demi-écart d'attelage : un clic entre deux tampons
+                // attelés touche toujours l'un des deux véhicules.
+                const double half = kCouplingGap * 0.5;
+                const auto t = rayBox(ray, *box.part, box.back - half, box.front + half);
                 if (!t || *t >= bestT) {
                     continue;
                 }

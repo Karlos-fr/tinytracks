@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <iterator>
 #include <numbers>
@@ -317,6 +318,238 @@ void checkPlacement(const railway::RailCatalog &catalog) {
             "placement redone, circuit unchanged");
 }
 
+/**
+ * @brief Pose un groupe de véhicules en exigeant le succès.
+ * @param sim Simulation qui reçoit la pose.
+ * @param track Ligne de droits.
+ * @param kinds Véhicules de l'avant vers l'arrière.
+ * @param at Distance du centre du premier véhicule depuis l'entrée de la ligne, vers -Z.
+ * @return Rang du convoi qui contient la pose.
+ */
+std::size_t place(simulation::Simulation &sim, const Track &track,
+                  std::initializer_list<simulation::VehicleKind> kinds, double at) {
+    std::vector<simulation::Vehicle> group;
+    for (const auto kind : kinds) {
+        group.push_back({{}, kind});
+    }
+    return requireValue(
+        sim.placeVehicles(group, lineCursor(track, at), track.catalog, track.rails, track.network),
+        "vehicles placed");
+}
+
+/**
+ * @brief Avance la simulation d'un nombre de pas fixes.
+ * @param sim Simulation avancée.
+ * @param track Circuit parcouru.
+ * @param steps Nombre de pas.
+ * @return Aucun (void).
+ */
+void run(simulation::Simulation &sim, const Track &track, int steps) {
+    for (int step = 0; step < steps; ++step) {
+        sim.step(track.catalog, track.rails, track.network);
+    }
+}
+
+/**
+ * @brief Donne la distance le long de la ligne entre le centre de deux véhicules d'un convoi.
+ * @param sim Simulation.
+ * @param track Ligne de droits.
+ * @param train Rang du convoi.
+ * @param vehicle Rang du véhicule dans le convoi.
+ * @return Distance du centre du véhicule depuis l'entrée de la ligne.
+ */
+double vehicleAt(const simulation::Simulation &sim, const Track &track, std::size_t train,
+                 std::size_t vehicle) {
+    const auto cursor =
+        requireValue(sim.trains()[train].vehicleCursor(vehicle, track.catalog, track.rails,
+                                                       track.network, &sim.turnouts()),
+                     "vehicle cursor");
+    return lineDistance(track, cursor);
+}
+
+/**
+ * @brief Vérifie l'attelage, le dételage et les manœuvres (N3.3) : attelage à la pose avec
+ *        rebond, poussée lente qui attelle des wagons garés, accostage trop rapide arrêté net,
+ *        dételage à l'arrêt et en marche, suppression d'un véhicule, soulèvement et repose,
+ *        clic sur une caisse ou un attelage, déterminisme.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkCoupling(const railway::RailCatalog &catalog) {
+    using simulation::VehicleKind;
+    const auto track = makeStraights(catalog, 30);
+    // Pose contre le bout d'un train : attelage exact et petit rebond des deux véhicules.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel}, 10.0);
+        static_cast<void>(sim.takeEvents());
+        place(sim, track, {VehicleKind::Coach}, 13.9);
+        const auto events = sim.takeEvents();
+        require(sim.trains().size() == 1 && sim.trains()[0].vehicles().size() == 2 &&
+                    std::ranges::count(events, simulation::SimulationEvent::Coupled) == 1,
+                "coach placed against the diesel couples");
+        const auto &train = sim.trains()[0];
+        require(std::abs(train.vehicleOffset(1) - (2.0 * simulation::kWagonHalfLength +
+                                                   simulation::kCouplingGap)) < kTolerance &&
+                    train.vehicles()[0].bounce > 0.0 && train.vehicles()[1].bounce > 0.0,
+                "coupled at the buffer gap with a small bounce");
+        require(simulation::couplingBounce(simulation::kCouplingBounceSeconds * 0.75) > 0.0 &&
+                    simulation::couplingBounce(simulation::kCouplingBounceSeconds * 0.75) <=
+                        simulation::kCouplingBounceHeight &&
+                    simulation::couplingBounce(0.0) == 0.0,
+                "bounded bounce");
+        run(sim, track, 60);
+        require(sim.trains()[0].vehicles()[1].bounce == 0.0, "bounce fades");
+    }
+    // Poussée lente : la diesel rejoint des wagons garés et s'y attelle, puis les pousse.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel}, 10.0);
+        place(sim, track, {VehicleKind::TankWagon, VehicleKind::CoalWagon}, 22.0);
+        require(sim.trains().size() == 2 && !sim.trains()[1].hasLocomotive(), "wagons parked");
+        sim.accelerateTrain();
+        static_cast<void>(sim.takeEvents());
+        bool coupled = false;
+        for (int step = 0; step < 1200 && !coupled; ++step) {
+            run(sim, track, 1);
+            coupled = sim.trains().size() == 1;
+        }
+        const auto events = sim.takeEvents();
+        require(coupled && sim.trains()[0].vehicles().size() == 3 &&
+                    std::ranges::count(events, simulation::SimulationEvent::TooFastToCouple) == 0,
+                "slow push couples the parked wagons");
+        const auto &train = sim.trains()[0];
+        require(train.hasLocomotive() && sim.train() == &train &&
+                    std::abs(train.speed()) < simulation::kTrainSpeedStep,
+                "coupling shares the momentum and keeps the train active");
+        const double before = vehicleAt(sim, track, 0, 0);
+        run(sim, track, 120);
+        require(vehicleAt(sim, track, 0, 0) > before + 0.5, "the train pushes its new wagons");
+    }
+    // Accostage trop rapide : arrêt net sans chevauchement, collision laissée à N3.6.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel}, 6.0);
+        place(sim, track, {VehicleKind::ContainerWagon}, 40.0);
+        for (int notch = 0; notch < 8; ++notch) {
+            sim.accelerateTrain();
+        }
+        static_cast<void>(sim.takeEvents());
+        bool refused = false;
+        for (int step = 0; step < 1200 && !refused; ++step) {
+            run(sim, track, 1);
+            const auto events = sim.takeEvents();
+            refused = std::ranges::count(events, simulation::SimulationEvent::TooFastToCouple) > 0;
+        }
+        require(refused && sim.trains().size() == 2 && sim.trains()[0].speed() == 0.0 &&
+                    sim.trains()[0].targetSpeed() == 0.0,
+                "fast contact stops the train dead");
+        const double gap = (vehicleAt(sim, track, 1, 0) - simulation::kWagonHalfLength) -
+                           (vehicleAt(sim, track, 0, 0) + simulation::kTrainHalfLength);
+        require(std::abs(gap - simulation::kCouplingGap) < 1e-6, "no overlap after the stop");
+    }
+    // Dételage à l'arrêt : deux convois à l'écart d'attelage ; la diesel repart seule.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::Coach, VehicleKind::Coach}, 10.0);
+        require(sim.trains().size() == 1, "three coupled vehicles");
+        const double coachAt = vehicleAt(sim, track, 0, 1);
+        require(sim.uncouple(0, 0, track.catalog, track.rails, track.network) &&
+                    sim.trains().size() == 2 && sim.trains()[0].vehicles().size() == 1 &&
+                    sim.trains()[1].vehicles().size() == 2 && !sim.trains()[1].hasLocomotive(),
+                "uncoupled behind the locomotive");
+        require(std::abs(vehicleAt(sim, track, 1, 0) - coachAt) < kTolerance,
+                "uncoupled coaches stay in place");
+        // La diesel s'éloigne en marche avant, à l'opposé des voitures.
+        sim.accelerateTrain();
+        sim.accelerateTrain();
+        run(sim, track, 120);
+        require(std::abs(vehicleAt(sim, track, 1, 0) - coachAt) < kTolerance &&
+                    vehicleAt(sim, track, 0, 0) > 10.0 + 0.5 && sim.trains().size() == 2,
+                "the locomotive drives away, the coaches stay parked");
+    }
+    // Dételage en marche : la partie sans locomotive ralentit jusqu'à l'arrêt.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::TankWagon}, 30.0);
+        sim.accelerateTrain();
+        sim.accelerateTrain();
+        run(sim, track, 120);
+        require(sim.uncouple(0, 0, track.catalog, track.rails, track.network) &&
+                    sim.trains().size() == 2 && sim.trains()[1].speed() > 0.0,
+                "uncoupled while running");
+        run(sim, track, 120);
+        require(sim.trains()[1].speed() == 0.0 && sim.trains()[0].speed() > 1.5,
+                "the loose wagon rolls to a stop, the train goes on");
+    }
+    // Suppression d'un véhicule au milieu : ses voisins forment deux convois.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::TankWagon, VehicleKind::Coach}, 20.0);
+        const auto tank = sim.trains()[0].vehicles()[1].id;
+        require(sim.removeVehicle(0, 1, track.catalog, track.rails, track.network) &&
+                    sim.trains().size() == 2 && sim.vehicleCount() == 2 &&
+                    !sim.trains()[0].findVehicle(tank) && !sim.trains()[1].findVehicle(tank),
+                "middle vehicle removed");
+        require(sim.removeVehicle(1, 0, track.catalog, track.rails, track.network) &&
+                    sim.trains().size() == 1 && sim.train() != nullptr,
+                "lone coach removed, the train stays active");
+    }
+    // Soulever un convoi et le reposer ailleurs : mêmes identifiants ; rendu s'il est refusé.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Steam, VehicleKind::Coach}, 10.0);
+        place(sim, track, {VehicleKind::ContainerWagon}, 40.0);
+        const auto ids = sim.trains()[0].vehicles()[0].id;
+        auto lifted = requireValue(sim.takeTrain(0), "lifted");
+        require(sim.trains().size() == 1, "lifted train left the fleet");
+        std::vector<simulation::Vehicle> group(lifted.vehicles().begin(), lifted.vehicles().end());
+        const auto onWagon = sim.planPlacement(group, lineCursor(track, 40.0), track.catalog,
+                                               track.rails, track.network);
+        require(onWagon.allowed && onWagon.couplings.size() == 1,
+                "a lifted train dropped on a wagon slides and couples");
+        require(sim.placeVehicles(group, lineCursor(track, 25.0), track.catalog, track.rails,
+                                  track.network)
+                        .has_value() &&
+                    sim.trains().size() == 2 && sim.trains()[1].vehicles()[0].id == ids,
+                "lifted train placed elsewhere with its identifiers");
+        auto again = requireValue(sim.takeTrain(1), "lifted again");
+        sim.returnTrain(std::move(again), 1);
+        require(sim.trains().size() == 2 && sim.trains()[1].vehicles()[0].id == ids,
+                "a refused drop returns the train");
+    }
+    // Clic : sur une caisse, le véhicule ; près de deux tampons attelés, l'attelage.
+    {
+        simulation::Simulation sim;
+        place(sim, track, {VehicleKind::Diesel, VehicleKind::ContainerWagon}, 10.0);
+        sim.refreshViews(track.catalog, track.rails, track.network);
+        const auto body = [&](double at) {
+            const auto pose = requireValue(
+                simulation::sampleCursor(lineCursor(track, at), track.catalog, track.rails),
+                "pick point");
+            return core::verticalRay({pose.x, 0.0, pose.z});
+        };
+        const auto loco = requireValue(sim.pickVehicle(body(10.2)), "loco picked");
+        require(loco.train == 0 && loco.vehicle == 0 && !loco.joint, "body click");
+        const double jointAt = 10.0 - simulation::kTrainHalfLength - simulation::kCouplingGap / 2;
+        const auto joint = requireValue(sim.pickVehicle(body(jointAt)), "joint picked");
+        require(joint.joint == std::size_t{0}, "click between the buffers aims at the coupling");
+        require(!sim.pickVehicle(body(20.0)), "empty track picks nothing");
+    }
+    // Déterminisme : deux simulations identiques donnent exactement les mêmes positions.
+    {
+        const auto scenario = [&]() {
+            simulation::Simulation sim;
+            place(sim, track, {VehicleKind::Diesel}, 10.0);
+            place(sim, track, {VehicleKind::Coach, VehicleKind::Coach}, 20.0);
+            sim.accelerateTrain();
+            run(sim, track, 900);
+            return sim.trains()[0].cursor().distance + sim.trains()[0].odometer();
+        };
+        require(scenario() == scenario(), "fixed-step simulation is deterministic");
+    }
+}
+
 } // namespace
 
 /**
@@ -332,7 +565,8 @@ int main(int argc, char **argv) {
         checkVehicleKinds();
         checkAiming(catalog);
         checkPlacement(catalog);
-        std::cout << "Rolling stock: kinds, aiming, placement, undo: PASS\n";
+        checkCoupling(catalog);
+        std::cout << "Rolling stock: kinds, aiming, placement, undo, coupling: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

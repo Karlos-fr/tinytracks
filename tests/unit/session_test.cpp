@@ -979,6 +979,100 @@ void checkRollingStockInSession(const char *catalogPath) {
 }
 
 /**
+ * @brief Vérifie les manœuvres dans la session (N3.3) : clic entre deux tampons pour dételer,
+ *        clic sur une caisse puis Supprimer, glissement d'un convoi soulevé, et Annuler pour
+ *        chacun.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkShuntingInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLayout(railway::DemoLayout::Crossings);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session for shunting");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first shunting frame");
+    constexpr std::size_t kParts = simulation::kTrainPartCount;
+    require(renderer.last.rollingStock.size() == 2 * kParts &&
+                renderer.last.activeStock.size() == 2 * kParts,
+            "demo train of two vehicles, active");
+    rendering::CameraController camera;
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
+    const core::Viewport viewport{800.0, 600.0};
+    // Pixel d'un point d'une caisse, à mi-hauteur.
+    const auto pixelOf = [&](double x, double y, double z) {
+        return testing::requireValue(camera.projectPoint({x, y + 0.6, z}, viewport),
+                                     "projected body");
+    };
+    // Le train roule jusqu'à être entièrement visible loin des bords, puis s'arrête.
+    const auto inView = [&](const core::VehicleInstance &part) {
+        const auto pixel = camera.projectPoint({part.x, part.y + 0.6, part.z}, viewport);
+        return pixel && pixel->x > 120.0 && pixel->x < 680.0 && pixel->y > 160.0 &&
+               pixel->y < 540.0;
+    };
+    commandFrame(session, raw, {400.0, 300.0}, raw.trainAccelerate);
+    bool visible = false;
+    for (int frame = 0; frame < 6000 && !visible; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+        visible =
+            inView(renderer.last.rollingStock[0]) && inView(renderer.last.rollingStock[kParts]);
+    }
+    require(visible, "demo train comes into view");
+    commandFrame(session, raw, {400.0, 300.0}, raw.trainStop);
+    for (int frame = 0; frame < 120; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    const auto loco = renderer.last.rollingStock[0];
+    const auto wagon = renderer.last.rollingStock[kParts];
+    const auto joint =
+        pixelOf((loco.x + wagon.x) * 0.5, (loco.y + wagon.y) * 0.5, (loco.z + wagon.z) * 0.5);
+    // Clic entre les tampons : le wagon est dételé, le train actif n'a plus que la locomotive.
+    clickAt(session, raw, joint);
+    require(renderer.last.rollingStock.size() == 2 * kParts &&
+                renderer.last.activeStock.size() == kParts,
+            "click between the buffers uncouples the wagon");
+    commandFrame(session, raw, {400.0, 300.0}, raw.undo);
+    require(renderer.last.activeStock.size() == 2 * kParts, "undo couples it back");
+    // Clic sur le wagon : il est choisi (halo miel) ; Supprimer le retire, Annuler le rend.
+    clickAt(session, raw, pixelOf(wagon.x, wagon.y, wagon.z));
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false));
+    require(!renderer.last.selectedStock.empty(), "a vehicle chosen");
+    require(renderer.last.selectedStock.size() == kParts &&
+                renderer.last.selectedStock.front().model == simulation::kWagonModelId,
+            "wagon chosen");
+    require(renderer.last.toolbar.tiles[ui::kDeleteTile].enabled, "delete available");
+    commandFrame(session, raw, {400.0, 300.0}, raw.remove);
+    require(renderer.last.rollingStock.size() == kParts && renderer.last.selectedStock.empty(),
+            "delete removes the chosen wagon");
+    commandFrame(session, raw, {400.0, 300.0}, raw.undo);
+    require(renderer.last.rollingStock.size() == 2 * kParts, "undo gives the wagon back");
+    // Appuyer sur la locomotive puis glisser : tout le convoi est soulevé et suit le pointeur.
+    const auto grab = pixelOf(loco.x, loco.y, loco.z);
+    static_cast<void>(pointerFrame(session, raw, grab, false));
+    static_cast<void>(pointerFrame(session, raw, grab, true));
+    static_cast<void>(pointerFrame(session, raw, {grab.x + 40.0, grab.y}, true));
+    require(renderer.last.rollingStock.empty() && renderer.last.vehicleGhost.size() == 2 * kParts,
+            "the whole train is lifted as a ghost");
+    static_cast<void>(pointerFrame(session, raw, {grab.x + 40.0, grab.y}, false));
+    require(renderer.last.rollingStock.size() == 2 * kParts && renderer.last.vehicleGhost.empty(),
+            "released: placed or returned, never lost");
+    const bool moved = std::abs(renderer.last.rollingStock[0].x - loco.x) > 1e-6 ||
+                       std::abs(renderer.last.rollingStock[0].z - loco.z) > 1e-6;
+    if (moved) {
+        commandFrame(session, raw, {400.0, 300.0}, raw.undo);
+        require(std::abs(renderer.last.rollingStock[0].x - loco.x) < 1e-6 &&
+                    std::abs(renderer.last.rollingStock[0].z - loco.z) < 1e-6,
+                "undo puts the lifted train back");
+    }
+}
+
+/**
  * @brief Cherche le libellé composé d'un élément du menu dans la dernière image.
  * @param frame Dernière image reçue, menu visible.
  * @param item Élément recherché.
@@ -1453,6 +1547,7 @@ int main(int argc, char **argv) {
         checkContemplationInSession();
         checkSteamInSession(argv[1]);
         checkRollingStockInSession(argv[1]);
+        checkShuntingInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";
