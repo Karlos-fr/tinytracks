@@ -30,6 +30,9 @@ constexpr double kWorldDepthBias = 0.015;
 /** @brief Décalage minimal le long de la normale contre l'acné, en unités du monde. */
 constexpr double kMinimumNormalOffset = 0.02;
 
+/** @brief Nombre de programmes de la chaîne : éclairage, profondeur, flou, étalonnage. */
+constexpr int kProgramCount = 4;
+
 /** @brief Rugosité du plateau et du socle générés, sans unité. */
 constexpr float kPrimitiveRoughness = 0.9F;
 
@@ -245,28 +248,74 @@ ToyPipeline::~ToyPipeline() {
  * @return Vrai si les quatre programmes sont compilés ; faux laisse la chaîne inactive.
  */
 bool ToyPipeline::load(const std::filesystem::path &shaderRoot, RenderSettings settings) {
+    beginLoad(shaderRoot);
+    while (compileNextProgram()) {
+    }
+    return finishLoad(settings);
+}
+
+/**
+ * @brief Prépare un chargement par étapes.
+ * @param shaderRoot Dossier assets/shaders contenant glsl330 et glsl300es.
+ * @return Aucun (void).
+ */
+void ToyPipeline::beginLoad(const std::filesystem::path &shaderRoot) {
     release();
     if (!IsWindowReady()) {
+        return;
+    }
+    const int version = rlGetVersion();
+    loadEmbedded_ = version == RL_OPENGL_ES_30 || version == RL_OPENGL_ES_20;
+    loadDirectory_ = shaderRoot / (loadEmbedded_ ? "glsl300es" : "glsl330");
+    loadStepIndex_ = 0;
+}
+
+/**
+ * @brief Compile le prochain programme du chargement préparé.
+ * @param none Aucun paramètre.
+ * @return Vrai s'il reste un programme à compiler.
+ */
+bool ToyPipeline::compileNextProgram() {
+    // Un programme par appel : l'édition de liens de toy.fs, la plus longue, est isolée.
+    switch (loadStepIndex_) {
+    case 0:
+        toyShader_ = loadPair(loadDirectory_, "toy.vs", "toy.fs");
+        break;
+    case 1:
+        depthShader_ = loadPair(loadDirectory_, "depth.vs", "depth.fs");
+        break;
+    case 2:
+        tiltShader_ = loadPair(loadDirectory_, "post.vs", "tiltshift.fs");
+        break;
+    case 3:
+        gradeShader_ = loadPair(loadDirectory_, "post.vs", "grade.fs");
+        break;
+    default:
         return false;
     }
-    settings_ = settings;
-    ambience_ = ambienceFor(settings.ambience);
-    quality_ = qualitySettingsFor(settings.quality);
-    const int version = rlGetVersion();
-    const bool embedded = version == RL_OPENGL_ES_30 || version == RL_OPENGL_ES_20;
-    const auto directory = shaderRoot / (embedded ? "glsl300es" : "glsl330");
-    toyShader_ = loadPair(directory, "toy.vs", "toy.fs");
-    depthShader_ = loadPair(directory, "depth.vs", "depth.fs");
-    tiltShader_ = loadPair(directory, "post.vs", "tiltshift.fs");
-    gradeShader_ = loadPair(directory, "post.vs", "grade.fs");
-    if (!compiled(toyShader_) || !compiled(depthShader_) || !compiled(tiltShader_) ||
-        !compiled(gradeShader_)) {
+    ++loadStepIndex_;
+    return loadStepIndex_ < kProgramCount;
+}
+
+/**
+ * @brief Termine le chargement une fois les quatre programmes tentés.
+ * @param settings Ambiance, qualité et flou de profondeur initiaux.
+ * @return Vrai si les quatre programmes sont compilés et la chaîne prête.
+ */
+bool ToyPipeline::finishLoad(RenderSettings settings) {
+    loadStepIndex_ = -1;
+    if (!IsWindowReady() || !compiled(toyShader_) || !compiled(depthShader_) ||
+        !compiled(tiltShader_) || !compiled(gradeShader_)) {
         unloadShader(toyShader_);
         unloadShader(depthShader_);
         unloadShader(tiltShader_);
         unloadShader(gradeShader_);
         return false;
     }
+    settings_ = settings;
+    ambience_ = ambienceFor(settings.ambience);
+    quality_ = qualitySettingsFor(settings.quality);
+    const int version = rlGetVersion();
     cacheLocations();
     // Instanciation (N1.3) : VAO et glDrawElementsInstanced exigent OpenGL 3.3 ou ES 3.0.
     instancing_ = version == RL_OPENGL_33 || version == RL_OPENGL_43 || version == RL_OPENGL_ES_30;
@@ -280,7 +329,7 @@ bool ToyPipeline::load(const std::filesystem::path &shaderRoot, RenderSettings s
     targetsDirty_ = true;
     ready_ = true;
     TraceLog(LOG_INFO, "TinyTracks: rendu jouet %s, qualite %d, ombres %d, MSAA demande %d (%s)",
-             embedded ? "GLSL ES 3.00" : "GLSL 330", static_cast<int>(settings_.quality),
+             loadEmbedded_ ? "GLSL ES 3.00" : "GLSL 330", static_cast<int>(settings_.quality),
              shadowMapSize(), quality_.msaaSamples, gl_.describeContext().c_str());
     return true;
 }
@@ -364,6 +413,7 @@ void ToyPipeline::cacheLocations() {
  * @return Aucun (void).
  */
 void ToyPipeline::release() noexcept {
+    loadStepIndex_ = -1;
     runCount_ = 0;
     if (instanceBuffer_ != 0) {
         rlUnloadVertexBuffer(instanceBuffer_);

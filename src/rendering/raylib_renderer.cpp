@@ -21,15 +21,21 @@
 #include <raymath.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -81,6 +87,67 @@ static_assert(tinytracks::platform::kKeypadEnterCode == KEY_KP_ENTER);
 static_assert(tinytracks::platform::kRightShiftCode == KEY_RIGHT_SHIFT);
 static_assert(tinytracks::platform::kRightControlCode == KEY_RIGHT_CONTROL);
 static_assert(tinytracks::platform::kRightAltCode == KEY_RIGHT_ALT);
+
+/** @brief Avancement de l'écran une fois le catalogue lu. */
+constexpr double kProgressCatalog{0.05};
+/** @brief Avancement une fois les modèles des pièces du catalogue chargés. */
+constexpr double kProgressRails{0.6};
+/** @brief Avancement une fois le matériel roulant chargé. */
+constexpr double kProgressRollingStock{0.7};
+/** @brief Avancement une fois les supports et les ponts chargés. */
+constexpr double kProgressStructures{0.76};
+/** @brief Avancement une fois les arbres chargés. */
+constexpr double kProgressTrees{0.82};
+/** @brief Avancement une fois les vignettes rendues. */
+constexpr double kProgressThumbnails{0.9};
+/** @brief Avancement une fois les shaders de la chaîne « jouet » compilés. */
+constexpr double kProgressShaders{0.94};
+
+/**
+ * @brief Interpole l'avancement d'une étape du chargement.
+ * @param from Avancement au début de l'étape, de 0 à 1.
+ * @param to Avancement à la fin de l'étape, de 0 à 1.
+ * @param done Nombre de tâches de l'étape terminées.
+ * @param count Nombre total de tâches de l'étape ; nul : fin de l'étape.
+ * @return Avancement entre from et to.
+ */
+double progressBetween(double from, double to, std::size_t done, std::size_t count) noexcept {
+    if (count == 0) {
+        return to;
+    }
+    const double share = static_cast<double>(std::min(done, count)) / static_cast<double>(count);
+    return from + (to - from) * share;
+}
+
+/**
+ * @brief Lit et analyse le catalogue distribué ; appelée hors du fil principal sur le bureau.
+ * @param root Racine des ressources distribuées.
+ * @return Pièces du catalogue, ou absence s'il est illisible, invalide ou vide.
+ */
+std::optional<std::vector<tinytracks::railway::CatalogPiece>>
+readCatalogPieces(const std::filesystem::path &root) {
+    const auto source = tinytracks::rendering::readAsset(root / "assets/rail_catalog.json");
+    if (!source) {
+        return std::nullopt;
+    }
+    try {
+        auto pieces = tinytracks::railway::parseRailCatalog(*source).pieces;
+        if (pieces.empty()) {
+            return std::nullopt;
+        }
+        return pieces;
+    } catch (const std::exception &) {
+        return std::nullopt;
+    }
+}
+
+/** @brief Modèles d'un style d'ouvrage chargés par les tâches du chargement. */
+struct StyleLoad {
+    /** @brief Identifiants des modèles du style déjà chargés. */
+    std::vector<std::string> loaded;
+    /** @brief Faux dès qu'un modèle du style manque : le style est alors libéré. */
+    bool complete{true};
+};
 
 /** @brief Vitesse de convergence du flou et de la grille vers leur cible, en s^-1. */
 constexpr float kEasingRate = 6.0F;
@@ -156,145 +223,424 @@ RaylibRenderer::~RaylibRenderer() {
 }
 
 /**
- * @brief Lit le catalogue distribué et prépare la liste des pièces à charger par étapes.
+ * @brief Prépare la tâche de chargement d'un modèle : son fichier est demandé tout de suite au
+ *        préchargeur, la tâche cède son tour tant qu'il n'est pas lu, puis l'envoie au GPU.
+ * @param id Identifiant du modèle dans le cache.
+ * @param path Chemin du GLB.
+ * @param progress Avancement atteint quand la tâche est terminée, de 0 à 1.
+ * @param then Suite exécutée sur le fil principal avec le modèle chargé, ou nullptr s'il manque
+ *        ou est refusé ; elle décide de l'issue de la tâche.
+ * @param failure Message journalisé si la suite échoue, sans accents.
+ * @return Tâche prête à placer dans la file.
+ */
+LoadingJob RaylibRenderer::modelJob(std::string id, const std::filesystem::path &path,
+                                    double progress,
+                                    std::function<LoadingJobStatus(const Model *model)> then,
+                                    std::string failure) {
+    std::string file = path.string();
+    prefetcher_.request(file);
+    return {[this, id = std::move(id), file = std::move(file), then = std::move(then)]() {
+                // Fichier pas encore lu par le fil de travail : l'image passe, la tâche attend.
+                if (!prefetcher_.ready(file)) {
+                    return LoadingJobStatus::Yield;
+                }
+                const Model *model = nullptr;
+                if (assetExists(file) && models_.acquire(id, file)) {
+                    model = drawing::findModel(models_, id);
+                }
+                return then(model);
+            },
+            progress, std::move(failure)};
+}
+
+/**
+ * @brief Remplit la file du chargement : prototype facultatif, catalogue, puis une tâche par
+ *        étape qui détaille ses propres tâches au moment de s'exécuter (les fichiers sont ainsi
+ *        demandés au préchargeur dans l'ordre de leur chargement).
  * @param none Aucun paramètre.
- * @return Vrai si le catalogue est lisible et valide.
+ * @return Aucun (void).
  */
-bool RaylibRenderer::readRailCatalog() {
-    loadingPieces_.clear();
-    loadingIndex_ = 0;
-    const auto source = readAsset(assetRoot_ / "assets/rail_catalog.json");
-    if (!source) {
-        return false;
+void RaylibRenderer::queueLoadingJobs() {
+    loadingJobs_.clear();
+    const auto asset = assetRoot_ / "assets/models/pastel.glb";
+    // Le prototype original n'est dessiné que par le diorama : le plateau s'en passe.
+    if (prototypeWanted_ && assetExists(asset)) {
+        loadingJobs_.push(
+            modelJob("prototype.pastel", asset, kProgressCatalog * 0.5, [this](const Model *model) {
+                prototypeReady_ = model != nullptr;
+                if (!prototypeReady_) {
+                    TraceLog(LOG_WARNING, "TinyTracks: impossible de "
+                                          "charger le prototype GLB");
+                }
+                return LoadingJobStatus::Done;
+            }));
     }
-    try {
-        loadingPieces_ = railway::parseRailCatalog(*source).pieces;
-    } catch (const std::exception &) {
-        return false;
-    }
-    return !loadingPieces_.empty();
+    const std::string railFailure = "catalogue GLB ferroviaire indisponible";
+    loadingJobs_.push({[this] { return queueRailJobs(); }, kProgressCatalog, railFailure});
+    loadingJobs_.push({[this] { return queueRollingStockJobs(); }, kProgressRails, {}});
+    loadingJobs_.push({[this] { return queueStructureJobs(); }, kProgressRollingStock, {}});
+    loadingJobs_.push({[this] { return queueTreeJobs(); }, kProgressStructures, {}});
+    loadingJobs_.push({[this] { return queueThumbnailJobs(); }, kProgressTrees,
+                       "vignettes des pieces impossibles a creer"});
+    loadingJobs_.push({[this] { return queuePipelineJobs(); }, kProgressThumbnails, {}});
+    loadingJobs_.push({[this] {
+                           // Dernière tâche : l'écran se complète, puis s'efface en fondu.
+                           prefetcher_.clear();
+                           loadingInProgress_ = false;
+                           loading_.finish();
+                           return LoadingJobStatus::Done;
+                       },
+                       1.0,
+                       {}});
 }
 
 /**
- * @brief Charge le modèle d'une pièce du catalogue et, pour un aiguillage, ses autres poses.
- * @param piece Définition du catalogue.
- * @return Vrai si la pièce possède un modèle utilisable ; sinon tout le cache ferroviaire est
- *         libéré.
+ * @brief Reprend le catalogue lu en arrière-plan et place une tâche par modèle de pièce.
+ * @param none Aucun paramètre.
+ * @return Done ; Yield tant que la lecture n'est pas finie ; Failed si le catalogue est
+ *         illisible, invalide ou vide.
  */
-bool RaylibRenderer::loadRailModel(const railway::CatalogPiece &piece) {
-    const auto path = assetRoot_ / piece.modelPath;
-    if (!assetExists(path) || !models_.acquire(piece.id, path.string())) {
-        releaseRailModels();
-        return false;
+LoadingJobStatus RaylibRenderer::queueRailJobs() {
+    std::optional<std::vector<railway::CatalogPiece>> pieces;
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    if (catalogTask_.valid()) {
+        if (catalogTask_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return LoadingJobStatus::Yield;
+        }
+        pieces = catalogTask_.get();
+    } else {
+        pieces = readCatalogPieces(assetRoot_);
     }
-    railModelIds_.push_back(piece.id);
-    pieceIds_.push_back(piece.id);
-    if (std::ranges::any_of(piece.routes, [](const railway::CatalogRoute &route) {
-            return route.risePlates != 0;
-        })) {
-        slopedPieceIds_.push_back(piece.id);
+#else
+    pieces = readCatalogPieces(assetRoot_);
+#endif
+    if (!pieces) {
+        return LoadingJobStatus::Failed;
     }
-    if (!piece.divergingModelPath.empty() && !loadTurnoutPose(piece.id, assetRoot_, piece)) {
-        releaseRailModels();
-        return false;
+    std::vector<LoadingJob> jobs;
+    const std::size_t count = pieces->size();
+    for (std::size_t index = 0; index < count; ++index) {
+        appendRailPieceJobs(jobs, (*pieces)[index],
+                            progressBetween(kProgressCatalog, kProgressRails, index, count),
+                            progressBetween(kProgressCatalog, kProgressRails, index + 1, count));
     }
-    return true;
+    loadingJobs_.pushNext(std::move(jobs));
+    return LoadingJobStatus::Done;
 }
 
 /**
- * @brief Charge la voie déviée d'un aiguillage et prépare l'animation de son mécanisme.
- * @param id Identifiant du type, dont la voie directe est déjà dans le cache.
- * @param root Répertoire de l'exécutable et de ses assets.
- * @param piece Définition d'aiguillage du catalogue.
- * @return Vrai si la voie déviée est chargée ; une animation impossible n'est qu'un avertissement
- *         (les poses statiques restent disponibles).
+ * @brief Ajoute les tâches d'une pièce du catalogue : son modèle, puis pour un aiguillage chaque
+ *        autre pose et la préparation de son animation.
+ * @param jobs Liste complétée, dans l'ordre d'exécution.
+ * @param piece Définition du catalogue, copiée dans les tâches.
+ * @param before Avancement avant la pièce, de 0 à 1.
+ * @param after Avancement une fois la pièce chargée, de 0 à 1.
+ * @return Aucun (void).
  */
-bool RaylibRenderer::loadTurnoutPose(const std::string &id, const std::filesystem::path &root,
-                                     const railway::CatalogPiece &piece) {
-    const auto path = root / piece.divergingModelPath;
-    const std::string key = id + std::string(kDivergingModelSuffix);
-    if (!assetExists(path) || !models_.acquire(key, path.string())) {
-        return false;
+void RaylibRenderer::appendRailPieceJobs(std::vector<LoadingJob> &jobs,
+                                         const railway::CatalogPiece &piece, double before,
+                                         double after) {
+    const std::string failure = "catalogue GLB ferroviaire indisponible";
+    const bool turnout = !piece.divergingModelPath.empty();
+    const bool sloped = std::ranges::any_of(
+        piece.routes, [](const railway::CatalogRoute &route) { return route.risePlates != 0; });
+    // Un modèle de pièce manquant prive le jeu de son catalogue : tout le cache ferroviaire est
+    // libéré, puis le chargement abandonné.
+    jobs.push_back(modelJob(
+        piece.id, assetRoot_ / piece.modelPath, turnout ? before : after,
+        [this, id = piece.id, sloped](const Model *model) {
+            if (model == nullptr) {
+                releaseRailModels();
+                return LoadingJobStatus::Failed;
+            }
+            railModelIds_.push_back(id);
+            pieceIds_.push_back(id);
+            if (sloped) {
+                slopedPieceIds_.push_back(id);
+            }
+            return LoadingJobStatus::Done;
+        },
+        failure));
+    if (!turnout) {
+        return;
     }
-    railModelIds_.push_back(key);
-    // Troisième pose de l'aiguillage triple (position droite), chargée de la même façon.
-    const Model *right = nullptr;
-    if (!piece.divergingRightModelPath.empty()) {
-        const auto rightPath = root / piece.divergingRightModelPath;
-        const std::string rightKey = id + std::string(kDivergingRightModelSuffix);
-        if (!assetExists(rightPath) || !models_.acquire(rightKey, rightPath.string())) {
-            return false;
+    // Voie déviée, troisième pose de l'aiguillage triple et quatrième pose d'une pièce en
+    // réseau (N6) : une tâche par pose.
+    const std::array<std::pair<const std::string *, std::string_view>, 3> poses{{
+        {&piece.divergingModelPath, kDivergingModelSuffix},
+        {&piece.divergingRightModelPath, kDivergingRightModelSuffix},
+        {&piece.divergingFarModelPath, kDivergingFarModelSuffix},
+    }};
+    for (const auto &[posePath, suffix] : poses) {
+        if (posePath->empty()) {
+            continue;
         }
-        railModelIds_.push_back(rightKey);
-        right = drawing::findModel(models_, rightKey);
-        if (right == nullptr) {
-            return false;
-        }
+        jobs.push_back(modelJob(
+            piece.id + std::string(suffix), assetRoot_ / *posePath, before,
+            [this, key = piece.id + std::string(suffix)](const Model *model) {
+                if (model == nullptr) {
+                    releaseRailModels();
+                    return LoadingJobStatus::Failed;
+                }
+                railModelIds_.push_back(key);
+                return LoadingJobStatus::Done;
+            },
+            failure));
     }
-    // Quatrième pose d'une pièce en réseau (N6, position diverging_far), chargée de même.
-    const Model *fourth = nullptr;
-    if (!piece.divergingFarModelPath.empty()) {
-        const auto farPath = root / piece.divergingFarModelPath;
-        const std::string farKey = id + std::string(kDivergingFarModelSuffix);
-        if (!assetExists(farPath) || !models_.acquire(farKey, farPath.string())) {
-            return false;
-        }
-        railModelIds_.push_back(farKey);
-        fourth = drawing::findModel(models_, farKey);
-        if (fourth == nullptr) {
-            return false;
-        }
-    }
-    const Model *straight = drawing::findModel(models_, id);
-    const Model *diverging = drawing::findModel(models_, key);
-    if (straight == nullptr || diverging == nullptr ||
-        !turnouts_.add(id, *straight, *diverging, (root / piece.modelPath).string(), right,
-                       fourth)) {
-        TraceLog(LOG_WARNING, "TinyTracks: animation de l'aiguillage %s indisponible", id.c_str());
-    }
-    return true;
+    // Copie de travail de la voie directe pour l'animation : le même fichier est relu d'avance.
+    const std::string straightPath = (assetRoot_ / piece.modelPath).string();
+    prefetcher_.request(straightPath);
+    jobs.push_back(
+        {[this, piece, straightPath] {
+             if (!prefetcher_.ready(straightPath)) {
+                 return LoadingJobStatus::Yield;
+             }
+             const auto document = prefetcher_.take(straightPath);
+             const auto find = [this, &piece](std::string_view suffix) {
+                 return drawing::findModel(models_, piece.id + std::string(suffix));
+             };
+             const Model *straight = drawing::findModel(models_, piece.id);
+             const Model *diverging = find(kDivergingModelSuffix);
+             const Model *right =
+                 piece.divergingRightModelPath.empty() ? nullptr : find(kDivergingRightModelSuffix);
+             const Model *fourth =
+                 piece.divergingFarModelPath.empty() ? nullptr : find(kDivergingFarModelSuffix);
+             // Une animation impossible n'est qu'un avertissement : les poses
+             // statiques restent disponibles.
+             if (straight == nullptr || diverging == nullptr ||
+                 !turnouts_.add(piece.id, *straight, *diverging, straightPath, right, fourth,
+                                document ? &*document : nullptr)) {
+                 TraceLog(LOG_WARNING, "TinyTracks: animation de l'aiguillage %s indisponible",
+                          piece.id.c_str());
+             }
+             return LoadingJobStatus::Done;
+         },
+         after, failure});
 }
 
 /**
- * @brief Charge les modèles du matériel roulant : locomotive, wagon, bogie et essieu monté ; puis
- *        la vapeur (N2), les wagons de N3.2 et les voitures des routes (P8.A3), facultatifs.
- * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
- * @return Vrai si les quatre modèles du matériel roulant sont chargés ; sinon tout le cache
- *         ferroviaire est libéré.
+ * @brief Place une tâche par modèle du matériel roulant : locomotive, wagon, bogie et essieu
+ *        monté, indispensables ; puis la vapeur (N2), les wagons de N3.2 et les voitures des
+ *        routes (P8.A3), facultatifs.
+ * @param none Aucun paramètre.
+ * @return Done.
  */
-bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirectory) {
-    const std::filesystem::path root(applicationDirectory);
-    for (const auto id : {simulation::kLocomotiveModelId, simulation::kWagonModelId,
-                          simulation::kBogieModelId, simulation::kWheelsetModelId}) {
-        const auto path = root / "assets/models" / (std::string(id) + ".glb");
-        if (!assetExists(path) || !models_.acquire(std::string(id), path.string())) {
-            releaseRailModels();
-            return false;
-        }
-        railModelIds_.push_back(std::string(id));
-        cacheBodyBounds(std::string(id));
-    }
-    // Vapeur (N2) et voitures des routes (P8.A3) : facultatives, une pièce sans modèle n'est pas
-    // dessinée.
+LoadingJobStatus RaylibRenderer::queueRollingStockJobs() {
+    const auto models = assetRoot_ / "assets/models";
+    const std::array<std::string_view, 4> required{
+        simulation::kLocomotiveModelId, simulation::kWagonModelId, simulation::kBogieModelId,
+        simulation::kWheelsetModelId};
     std::vector<std::string_view> optional(simulation::kSteamModelIds.begin(),
                                            simulation::kSteamModelIds.end());
-    // Wagons de N3.2 (citerne, tombereau, voiture), facultatifs comme la vapeur.
     optional.insert(optional.end(), simulation::kExtraWagonModelIds.begin(),
                     simulation::kExtraWagonModelIds.end());
     for (const auto &car : simulation::kCarModels) {
         optional.push_back(car.body);
         optional.push_back(car.trim);
     }
+    const std::size_t count = required.size() + optional.size();
+    std::vector<LoadingJob> jobs;
+    for (const auto id : required) {
+        jobs.push_back(modelJob(
+            std::string(id), models / (std::string(id) + ".glb"),
+            progressBetween(kProgressRails, kProgressRollingStock, jobs.size() + 1, count),
+            [this, key = std::string(id)](const Model *model) {
+                if (model == nullptr) {
+                    releaseRailModels();
+                    return LoadingJobStatus::Failed;
+                }
+                railModelIds_.push_back(key);
+                cacheBodyBounds(key);
+                return LoadingJobStatus::Done;
+            },
+            "modeles du materiel roulant indisponibles"));
+    }
+    // Une pièce facultative sans modèle n'est pas dessinée.
     for (const auto id : optional) {
-        const auto path = root / "assets/models" / (std::string(id) + ".glb");
-        if (assetExists(path) && models_.acquire(std::string(id), path.string())) {
-            railModelIds_.push_back(std::string(id));
-            cacheBodyBounds(std::string(id));
-        } else {
-            TraceLog(LOG_WARNING, "TinyTracks: modele %s indisponible", std::string(id).c_str());
+        jobs.push_back(modelJob(
+            std::string(id), models / (std::string(id) + ".glb"),
+            progressBetween(kProgressRails, kProgressRollingStock, jobs.size() + 1, count),
+            [this, key = std::string(id)](const Model *model) {
+                if (model == nullptr) {
+                    TraceLog(LOG_WARNING, "TinyTracks: modele %s indisponible", key.c_str());
+                    return LoadingJobStatus::Done;
+                }
+                railModelIds_.push_back(key);
+                cacheBodyBounds(key);
+                return LoadingJobStatus::Done;
+            }));
+    }
+    loadingJobs_.pushNext(std::move(jobs));
+    return LoadingJobStatus::Done;
+}
+
+/**
+ * @brief Place les tâches des supports et des ponts des deux styles d'ouvrage : un modèle par
+ *        tâche, puis une tâche qui valide ou libère chaque style. Ni les supports ni le pont ne
+ *        sont indispensables : sans eux, les voies restent jouables, le bois servant de repli.
+ * @param none Aucun paramètre.
+ * @return Done.
+ */
+LoadingJobStatus RaylibRenderer::queueStructureJobs() {
+    const auto models = assetRoot_ / "assets/models";
+    std::vector<std::pair<settings::StructureStyle, std::vector<std::string>>> supports;
+    std::vector<std::pair<settings::StructureStyle, std::vector<std::string>>> bridges;
+    std::size_t count = 0;
+    for (const auto style : settings::structureStyleChoices()) {
+        std::vector<std::string> ids;
+        const auto prefix = std::string(supportPrefix(style));
+        for (const auto element : railway::kSupportElements) {
+            ids.push_back(prefix + std::string(railway::supportElementName(element)));
+        }
+        count += ids.size() + 1;
+        supports.emplace_back(style, std::move(ids));
+    }
+    for (const auto style : settings::structureStyleChoices()) {
+        auto ids = bridgeModelIds(style);
+        count += ids.size() + 1;
+        bridges.emplace_back(style, std::move(ids));
+    }
+    std::vector<LoadingJob> jobs;
+    const auto next = [&jobs, count] {
+        return progressBetween(kProgressRollingStock, kProgressStructures, jobs.size() + 1, count);
+    };
+    for (const auto &[style, ids] : supports) {
+        auto state = std::make_shared<StyleLoad>();
+        for (const auto &id : ids) {
+            jobs.push_back(
+                modelJob(id, models / (id + ".glb"), next(), [state, id](const Model *model) {
+                    if (model != nullptr) {
+                        state->loaded.push_back(id);
+                    } else {
+                        state->complete = false;
+                    }
+                    return LoadingJobStatus::Done;
+                }));
+        }
+        jobs.push_back({[this, state, style] {
+                            if (!state->complete) {
+                                for (const auto &id : state->loaded) {
+                                    models_.release(id);
+                                }
+                                TraceLog(LOG_WARNING, "TinyTracks: supports %s* indisponibles%s",
+                                         std::string(supportPrefix(style)).c_str(),
+                                         style == settings::StructureStyle::WoodBrass
+                                             ? ""
+                                             : ", repli sur le bois");
+                                return LoadingJobStatus::Done;
+                            }
+                            railModelIds_.insert(railModelIds_.end(), state->loaded.begin(),
+                                                 state->loaded.end());
+                            supportStylesReady_[static_cast<std::size_t>(style)] = true;
+                            return LoadingJobStatus::Done;
+                        },
+                        next(),
+                        {}});
+    }
+    for (const auto &[style, ids] : bridges) {
+        auto state = std::make_shared<StyleLoad>();
+        for (const auto &id : ids) {
+            jobs.push_back(
+                modelJob(id, models / (id + ".glb"), next(), [state, id](const Model *model) {
+                    if (model != nullptr) {
+                        state->loaded.push_back(id);
+                    } else if (state->complete) {
+                        state->complete = false;
+                        TraceLog(LOG_WARNING,
+                                 "TinyTracks: modele de pont %s.glb "
+                                 "indisponible",
+                                 id.c_str());
+                    }
+                    return LoadingJobStatus::Done;
+                }));
+        }
+        jobs.push_back({[this, state, style] {
+                            if (!state->complete) {
+                                for (const auto &id : state->loaded) {
+                                    models_.release(id);
+                                }
+                                return LoadingJobStatus::Done;
+                            }
+                            railModelIds_.insert(railModelIds_.end(), state->loaded.begin(),
+                                                 state->loaded.end());
+                            bridgeStylesReady_[static_cast<std::size_t>(style)] = true;
+                            return LoadingJobStatus::Done;
+                        },
+                        next(),
+                        {}});
+    }
+    loadingJobs_.pushNext(std::move(jobs));
+    return LoadingJobStatus::Done;
+}
+
+/**
+ * @brief Place une tâche par partie d'arbre (N4.2) et pour le tapis de feuilles, facultatifs :
+ *        un arbre sans modèle est dessiné par l'aperçu de son essence ; la dernière tâche résout
+ *        aussi les modèles des ouvrages.
+ * @param none Aucun paramètre.
+ * @return Done.
+ */
+LoadingJobStatus RaylibRenderer::queueTreeJobs() {
+    const auto models = assetRoot_ / "assets/models";
+    treeModels_ = {};
+    auto missing = std::make_shared<int>(0);
+    const std::size_t count =
+        world::treeSpeciesList().size() * world::kTreeVariantCount * world::kTreePartCount + 1;
+    std::vector<LoadingJob> jobs;
+    for (const auto species : world::treeSpeciesList()) {
+        const auto speciesIndex = static_cast<std::size_t>(species);
+        // Fleurs et fruits n'existent que pour le fruitier et le buisson.
+        const bool flowering = world::treeTraits(species).flowering;
+        for (std::size_t variant = 0; variant < world::kTreeVariantCount; ++variant) {
+            for (std::size_t part = 0; part < world::kTreePartCount; ++part) {
+                const auto kind = static_cast<world::TreePart>(part);
+                const bool expected = flowering || (kind != world::TreePart::Blossom &&
+                                                    kind != world::TreePart::Fruit);
+                const auto id = world::treeModelId(species, variant, kind);
+                jobs.push_back(modelJob(
+                    id, models / (id + ".glb"),
+                    progressBetween(kProgressStructures, kProgressTrees, jobs.size() + 1, count),
+                    [this, missing, id, speciesIndex, variant, part, kind,
+                     expected](const Model *model) {
+                        auto &variantModels = treeModels_.variants[speciesIndex][variant];
+                        variantModels.parts[part] = model;
+                        if (model == nullptr) {
+                            *missing += expected ? 1 : 0;
+                            return LoadingJobStatus::Done;
+                        }
+                        railModelIds_.push_back(id);
+                        // Centre et portée du feuillage : les parties qui disparaissent s'y
+                        // rassemblent.
+                        if (kind == world::TreePart::Leaves) {
+                            const BoundingBox box = GetModelBoundingBox(*model);
+                            variantModels.crown = {(box.min.x + box.max.x) * 0.5F,
+                                                   (box.min.y + box.max.y) * 0.5F,
+                                                   (box.min.z + box.max.z) * 0.5F};
+                            variantModels.reach =
+                                std::max({std::abs(box.min.x), std::abs(box.max.x),
+                                          std::abs(box.min.z), std::abs(box.max.z), 0.3F});
+                        }
+                        return LoadingJobStatus::Done;
+                    }));
+            }
         }
     }
-    return true;
+    const std::string carpet(world::kLeafCarpetModelId);
+    jobs.push_back(modelJob(
+        carpet, models / (carpet + ".glb"), kProgressTrees,
+        [this, missing, carpet](const Model *model) {
+            treeModels_.carpet = model;
+            if (model != nullptr) {
+                railModelIds_.push_back(carpet);
+            }
+            if (*missing > 0 || model == nullptr) {
+                TraceLog(LOG_WARNING, "TinyTracks: %d parties d'arbres indisponibles", *missing);
+            }
+            cacheStructureModels();
+            return LoadingJobStatus::Done;
+        }));
+    loadingJobs_.pushNext(std::move(jobs));
+    return LoadingJobStatus::Done;
 }
 
 /**
@@ -304,39 +650,6 @@ bool RaylibRenderer::loadRollingStockModels(std::string_view applicationDirector
  */
 std::string_view RaylibRenderer::supportPrefix(settings::StructureStyle style) noexcept {
     return style == settings::StructureStyle::TrixBrix ? "support_tb_" : "support_";
-}
-
-/**
- * @brief Charge les éléments de support des deux styles d'ouvrage.
- * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
- * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
- */
-void RaylibRenderer::loadSupportModels(std::string_view applicationDirectory) {
-    const std::filesystem::path root(applicationDirectory);
-    for (const auto style : settings::structureStyleChoices()) {
-        const auto prefix = std::string(supportPrefix(style));
-        std::vector<std::string> loaded;
-        bool complete = true;
-        for (const auto element : railway::kSupportElements) {
-            const auto id = prefix + std::string(railway::supportElementName(element));
-            const auto path = root / "assets/models" / (id + ".glb");
-            if (!assetExists(path) || !models_.acquire(id, path.string())) {
-                complete = false;
-                break;
-            }
-            loaded.push_back(id);
-        }
-        if (!complete) {
-            for (const auto &id : loaded) {
-                models_.release(id);
-            }
-            TraceLog(LOG_WARNING, "TinyTracks: supports %s* indisponibles%s", prefix.c_str(),
-                     style == settings::StructureStyle::WoodBrass ? "" : ", repli sur le bois");
-            continue;
-        }
-        railModelIds_.insert(railModelIds_.end(), loaded.begin(), loaded.end());
-        supportStylesReady_[static_cast<std::size_t>(style)] = true;
-    }
 }
 
 /**
@@ -395,36 +708,6 @@ std::vector<std::string> RaylibRenderer::bridgeModelIds(settings::StructureStyle
 }
 
 /**
- * @brief Charge les modèles du pont des deux styles d'ouvrage.
- * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
- * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
- */
-void RaylibRenderer::loadBridgeModels(std::string_view applicationDirectory) {
-    const std::filesystem::path root(applicationDirectory);
-    for (const auto style : settings::structureStyleChoices()) {
-        std::vector<std::string> loaded;
-        bool complete = true;
-        for (const auto &id : bridgeModelIds(style)) {
-            const auto path = root / "assets/models" / (id + ".glb");
-            if (!assetExists(path) || !models_.acquire(id, path.string())) {
-                complete = false;
-                TraceLog(LOG_WARNING, "TinyTracks: modele de pont %s.glb indisponible", id.c_str());
-                break;
-            }
-            loaded.push_back(id);
-        }
-        if (!complete) {
-            for (const auto &id : loaded) {
-                models_.release(id);
-            }
-            continue;
-        }
-        railModelIds_.insert(railModelIds_.end(), loaded.begin(), loaded.end());
-        bridgeStylesReady_[static_cast<std::size_t>(style)] = true;
-    }
-}
-
-/**
  * @brief Résout les modèles du pont du style demandé.
  * @param style Style choisi par le joueur.
  * @return Modèles du style ; ceux du bois si le style demandé n'est pas chargé, tous nuls si
@@ -461,54 +744,6 @@ BridgeModels RaylibRenderer::bridgeModels(settings::StructureStyle style) const 
 }
 
 /**
- * @brief Charge les parties des arbres (N4.2) et le tapis de feuilles, facultatifs : un arbre
- *        sans modèle est dessiné par l'aperçu de son essence.
- * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
- * @return Aucun (void).
- */
-void RaylibRenderer::loadTreeModels(std::string_view applicationDirectory) {
-    const std::filesystem::path root(applicationDirectory);
-    const auto acquire = [this, &root](const std::string &id) -> const Model * {
-        const auto path = root / "assets/models" / (id + ".glb");
-        if (!assetExists(path) || !models_.acquire(id, path.string())) {
-            return nullptr;
-        }
-        railModelIds_.push_back(id);
-        return drawing::findModel(models_, id);
-    };
-    treeModels_ = {};
-    int missing = 0;
-    for (const auto species : world::treeSpeciesList()) {
-        const auto speciesIndex = static_cast<std::size_t>(species);
-        for (std::size_t variant = 0; variant < world::kTreeVariantCount; ++variant) {
-            auto &models = treeModels_.variants[speciesIndex][variant];
-            for (std::size_t part = 0; part < world::kTreePartCount; ++part) {
-                const auto kind = static_cast<world::TreePart>(part);
-                models.parts[part] = acquire(world::treeModelId(species, variant, kind));
-                // Fleurs et fruits n'existent que pour le fruitier et le buisson.
-                const bool expected =
-                    world::treeTraits(species).flowering ||
-                    (kind != world::TreePart::Blossom && kind != world::TreePart::Fruit);
-                missing += expected && models.parts[part] == nullptr ? 1 : 0;
-            }
-            // Centre et portée du feuillage : les parties qui disparaissent s'y rassemblent.
-            if (const Model *leaves =
-                    models.parts[static_cast<std::size_t>(world::TreePart::Leaves)]) {
-                const BoundingBox box = GetModelBoundingBox(*leaves);
-                models.crown = {(box.min.x + box.max.x) * 0.5F, (box.min.y + box.max.y) * 0.5F,
-                                (box.min.z + box.max.z) * 0.5F};
-                models.reach = std::max({std::abs(box.min.x), std::abs(box.max.x),
-                                         std::abs(box.min.z), std::abs(box.max.z), 0.3F});
-            }
-        }
-    }
-    treeModels_.carpet = acquire(std::string(world::kLeafCarpetModelId));
-    if (missing > 0 || treeModels_.carpet == nullptr) {
-        TraceLog(LOG_WARNING, "TinyTracks: %d parties d'arbres indisponibles", missing);
-    }
-}
-
-/**
  * @brief Résout une fois, après le chargement, les modèles des supports et du pont de chaque
  *        style (N1.1) : l'image n'assemble plus de noms ni ne cherche dans le cache.
  * @param none Aucun paramètre.
@@ -522,30 +757,6 @@ void RaylibRenderer::cacheStructureModels() {
             bridgeCache_[index] = bridgeModels(style);
         }
     }
-}
-
-/**
- * @brief Prépare la version palette (N1.2) de chaque modèle chargé dans le cache : une primitive
- *        par envoi devient un envoi par modèle. Un modèle impossible à fusionner reste dessiné
- *        primitive par primitive.
- * @param none Aucun paramètre.
- * @return Aucun (void).
- */
-void RaylibRenderer::preparePalettes() {
-    int prepared = 0;
-    const auto prepare = [this, &prepared](std::string_view id) {
-        if (const Model *model = drawing::findModel(models_, id)) {
-            prepared += pipeline_.preparePalette(*model) ? 1 : 0;
-        }
-    };
-    for (const auto &id : railModelIds_) {
-        prepare(id);
-    }
-    if (prototypeReady_) {
-        prepare("prototype.pastel");
-    }
-    TraceLog(LOG_INFO, "TinyTracks: %d modeles en palette sur %d", prepared,
-             static_cast<int>(railModelIds_.size()) + (prototypeReady_ ? 1 : 0));
 }
 
 /**
@@ -627,11 +838,11 @@ bool RaylibRenderer::loadLogo() {
 }
 
 /**
- * @brief Rend une vignette 3D transparente de chaque pièce du catalogue chargée.
- * @param none Aucun paramètre.
- * @return Vrai si toutes les vignettes ont été créées.
+ * @brief Rend la vignette 3D transparente d'une pièce du catalogue chargée.
+ * @param id Identifiant catalogue de la pièce, dont le modèle est dans le cache.
+ * @return Vrai si la vignette a été créée.
  */
-bool RaylibRenderer::renderThumbnails() {
+bool RaylibRenderer::renderPieceThumbnail(const std::string &id) {
     constexpr int kThumbnailSize = 256;
     // Inclinaison de trois-quarts assez haute pour distinguer courbes et aiguillages.
     constexpr float kPitch = 0.95F;
@@ -641,112 +852,218 @@ bool RaylibRenderer::renderThumbnails() {
     // tourné de 25 degrés vers son pied, et plus bas que les autres vignettes.
     constexpr float kSlopedYaw = 65.0F * DEG2RAD;
     constexpr float kSlopedPitch = 0.42F;
-    for (const auto &id : pieceIds_) {
-        const Model *found = drawing::findModel(models_, id);
-        if (found == nullptr) {
-            return false;
-        }
-        const Model &model = *found;
-        const BoundingBox box = GetModelBoundingBox(model);
-        // On cherche l'azimut qui remplit le mieux la vignette carrée (pièce dans l'axe de la
-        // tuile), puis on le décale un peu pour une pose de trois-quarts plus vivante.
-        float bestYaw = 0.0F;
-        float bestSize = frameBox(box, 0.0F, kPitch).fovy;
-        for (int step = 1; step < 72; ++step) {
-            const float yaw = static_cast<float>(step) * 2.5F * DEG2RAD;
-            const float size = frameBox(box, yaw, kPitch).fovy;
-            if (size < bestSize * 0.999F) {
-                bestYaw = yaw;
-                bestSize = size;
-            }
-        }
-        // Une pièce en pente est vue de profil, un peu de face et de plus bas : sa montée se lit
-        // d'un coup d'œil et la distingue du droit.
-        const bool sloped = std::ranges::find(slopedPieceIds_, id) != slopedPieceIds_.end();
-        const Camera3D camera = sloped ? frameBox(box, kSlopedYaw, kSlopedPitch)
-                                       : frameBox(box, bestYaw + kYawOffset, kPitch);
-        const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
-        if (!IsRenderTextureValid(texture)) {
-            return false;
-        }
-        auto &stored = thumbnails_.emplace(id, texture).first->second;
-        BeginTextureMode(stored);
-        // Fond transparent teinté crème : le filtrage des bords tend vers le fond des tuiles.
-        ClearBackground(drawing::toColor(ui::theme::kCreamLight, 0.0));
-        BeginMode3D(camera);
-        DrawModel(model, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
-        EndMode3D();
-        EndTextureMode();
-        GenTextureMipmaps(&stored.texture);
-        SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
+    const Model *found = drawing::findModel(models_, id);
+    if (found == nullptr) {
+        return false;
     }
-    renderVehicleThumbnails();
+    const Model &model = *found;
+    const BoundingBox box = GetModelBoundingBox(model);
+    // On cherche l'azimut qui remplit le mieux la vignette carrée (pièce dans l'axe de la
+    // tuile), puis on le décale un peu pour une pose de trois-quarts plus vivante.
+    float bestYaw = 0.0F;
+    float bestSize = frameBox(box, 0.0F, kPitch).fovy;
+    for (int step = 1; step < 72; ++step) {
+        const float yaw = static_cast<float>(step) * 2.5F * DEG2RAD;
+        const float size = frameBox(box, yaw, kPitch).fovy;
+        if (size < bestSize * 0.999F) {
+            bestYaw = yaw;
+            bestSize = size;
+        }
+    }
+    // Une pièce en pente est vue de profil, un peu de face et de plus bas : sa montée se lit
+    // d'un coup d'œil et la distingue du droit.
+    const bool sloped = std::ranges::find(slopedPieceIds_, id) != slopedPieceIds_.end();
+    const Camera3D camera = sloped ? frameBox(box, kSlopedYaw, kSlopedPitch)
+                                   : frameBox(box, bestYaw + kYawOffset, kPitch);
+    const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
+    if (!IsRenderTextureValid(texture)) {
+        return false;
+    }
+    auto &stored = thumbnails_.emplace(id, texture).first->second;
+    BeginTextureMode(stored);
+    // Fond transparent teinté crème : le filtrage des bords tend vers le fond des tuiles.
+    ClearBackground(drawing::toColor(ui::theme::kCreamLight, 0.0));
+    BeginMode3D(camera);
+    DrawModel(model, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
+    EndMode3D();
+    EndTextureMode();
+    GenTextureMipmaps(&stored.texture);
+    SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
     return true;
 }
 
 /**
- * @brief Rend une vignette 3D transparente de chaque véhicule du groupe « Matériel roulant »
- *        (N3.1), composé de ses pièces sur une voie droite et vu de trois-quarts.
+ * @brief Rend la vignette 3D transparente d'un véhicule du groupe « Matériel roulant » (N3.1),
+ *        composé de ses pièces sur une voie droite et vu de trois-quarts.
  *
  * Un véhicule dont un modèle manque (modèle facultatif absent) n'a pas de vignette : sa tuile
  * reste lisible par son info-bulle.
- * @param none Aucun paramètre.
+ * @param kind Véhicule à représenter.
  * @return Aucun (void).
  */
-void RaylibRenderer::renderVehicleThumbnails() {
+void RaylibRenderer::renderVehicleThumbnail(simulation::VehicleKind kind) {
     constexpr int kThumbnailSize = 256;
     // Trois-quarts avant, assez haut pour lire la caisse et ses roues.
     constexpr float kYaw = 0.78F;
     constexpr float kPitch = 0.5F;
-    for (const auto kind : simulation::kVehicleKinds) {
-        const auto parts = simulation::showcaseParts(kind);
-        std::vector<std::pair<const Model *, Matrix>> placed;
-        BoundingBox box{{1e9F, 0.0F, 1e9F}, {-1e9F, -1e9F, -1e9F}};
-        for (const auto &part : parts) {
-            const Model *model = drawing::findModel(models_, part.model);
-            if (model == nullptr) {
-                placed.clear();
-                break;
-            }
-            const Vector3 position{static_cast<float>(part.x), static_cast<float>(part.y),
-                                   static_cast<float>(part.z)};
-            // Mêmes conventions que le dessin du matériel roulant : roulis, puis cap Raylib -a.
-            const Matrix transform =
-                MatrixMultiply(MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
-                                              MatrixRotateY(-static_cast<float>(part.yaw))),
-                               MatrixTranslate(position.x, position.y, position.z));
-            placed.emplace_back(model, transform);
-            if (simulation::isBodyModel(part.model)) {
-                const BoundingBox local = GetModelBoundingBox(*model);
-                box.min = Vector3Min(box.min, Vector3Add(local.min, position));
-                box.max = Vector3Max(box.max, Vector3Add(local.max, position));
-            }
+    const auto parts = simulation::showcaseParts(kind);
+    std::vector<std::pair<const Model *, Matrix>> placed;
+    BoundingBox box{{1e9F, 0.0F, 1e9F}, {-1e9F, -1e9F, -1e9F}};
+    for (const auto &part : parts) {
+        const Model *model = drawing::findModel(models_, part.model);
+        if (model == nullptr) {
+            return;
         }
-        if (placed.empty() || box.max.x < box.min.x) {
-            continue;
+        const Vector3 position{static_cast<float>(part.x), static_cast<float>(part.y),
+                               static_cast<float>(part.z)};
+        // Mêmes conventions que le dessin du matériel roulant : roulis, puis cap Raylib -a.
+        const Matrix transform =
+            MatrixMultiply(MatrixMultiply(MatrixRotateX(-static_cast<float>(part.roll)),
+                                          MatrixRotateY(-static_cast<float>(part.yaw))),
+                           MatrixTranslate(position.x, position.y, position.z));
+        placed.emplace_back(model, transform);
+        if (simulation::isBodyModel(part.model)) {
+            const BoundingBox local = GetModelBoundingBox(*model);
+            box.min = Vector3Min(box.min, Vector3Add(local.min, position));
+            box.max = Vector3Max(box.max, Vector3Add(local.max, position));
         }
-        box.min.y = 0.0F;
-        const Camera3D camera = frameBox(box, kYaw, kPitch);
-        const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
-        if (!IsRenderTextureValid(texture)) {
-            continue;
-        }
-        auto &stored =
-            thumbnails_.emplace(std::string(simulation::vehicleKey(kind)), texture).first->second;
-        BeginTextureMode(stored);
-        ClearBackground(drawing::toColor(ui::theme::kCreamLight, 0.0));
-        BeginMode3D(camera);
-        for (const auto &[model, transform] : placed) {
-            // Copie superficielle : seuls les maillages partagés sont dessinés, à leur place.
-            Model posed = *model;
-            posed.transform = MatrixMultiply(model->transform, transform);
-            DrawModel(posed, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
-        }
-        EndMode3D();
-        EndTextureMode();
-        GenTextureMipmaps(&stored.texture);
-        SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
     }
+    if (placed.empty() || box.max.x < box.min.x) {
+        return;
+    }
+    box.min.y = 0.0F;
+    const Camera3D camera = frameBox(box, kYaw, kPitch);
+    const RenderTexture2D texture = LoadRenderTexture(kThumbnailSize, kThumbnailSize);
+    if (!IsRenderTextureValid(texture)) {
+        return;
+    }
+    auto &stored =
+        thumbnails_.emplace(std::string(simulation::vehicleKey(kind)), texture).first->second;
+    BeginTextureMode(stored);
+    ClearBackground(drawing::toColor(ui::theme::kCreamLight, 0.0));
+    BeginMode3D(camera);
+    for (const auto &[model, transform] : placed) {
+        // Copie superficielle : seuls les maillages partagés sont dessinés, à leur place.
+        Model posed = *model;
+        posed.transform = MatrixMultiply(model->transform, transform);
+        DrawModel(posed, {0.0F, 0.0F, 0.0F}, 1.0F, WHITE);
+    }
+    EndMode3D();
+    EndTextureMode();
+    GenTextureMipmaps(&stored.texture);
+    SetTextureFilter(stored.texture, TEXTURE_FILTER_TRILINEAR);
+}
+
+/**
+ * @brief Place une tâche par vignette de pièce et de véhicule, puis celle des réglages de rendu
+ *        et des textures des halos.
+ * @param none Aucun paramètre.
+ * @return Done.
+ */
+LoadingJobStatus RaylibRenderer::queueThumbnailJobs() {
+    const std::size_t count = pieceIds_.size() + simulation::kVehicleKinds.size() + 1;
+    std::vector<LoadingJob> jobs;
+    for (const auto &id : pieceIds_) {
+        jobs.push_back(
+            {[this, id] {
+                 return renderPieceThumbnail(id) ? LoadingJobStatus::Done
+                                                 : LoadingJobStatus::Failed;
+             },
+             progressBetween(kProgressTrees, kProgressThumbnails, jobs.size() + 1, count),
+             "vignettes des pieces impossibles a creer"});
+    }
+    for (const auto kind : simulation::kVehicleKinds) {
+        jobs.push_back(
+            {[this, kind] {
+                 renderVehicleThumbnail(kind);
+                 return LoadingJobStatus::Done;
+             },
+             progressBetween(kProgressTrees, kProgressThumbnails, jobs.size() + 1, count),
+             {}});
+    }
+    jobs.push_back({[this] {
+                        if (!renderSettingsChosen_) {
+                            renderSettings_ = defaultRenderSettings(kConstrainedDevice);
+                        }
+                        readDevelopmentOverrides();
+                        createGlowTexture();
+                        return LoadingJobStatus::Done;
+                    },
+                    kProgressThumbnails,
+                    {}});
+    loadingJobs_.pushNext(std::move(jobs));
+    return LoadingJobStatus::Done;
+}
+
+/**
+ * @brief Place la tâche du prochain programme de la chaîne « jouet » ; le programme d'éclairage
+ *        est déjà compilé par openWindow.
+ * @param none Aucun paramètre.
+ * @return Done.
+ */
+LoadingJobStatus RaylibRenderer::queuePipelineJobs() {
+    loadingJobs_.pushNext({pipelineStepJob()});
+    return LoadingJobStatus::Done;
+}
+
+/**
+ * @brief Prépare la tâche d'une étape de la chaîne « jouet » : un programme compilé, puis la
+ *        chaîne terminée et une tâche par modèle à préparer en palette (N1.2).
+ * @param none Aucun paramètre.
+ * @return Tâche qui place l'étape suivante tant qu'un programme reste à compiler.
+ */
+LoadingJob RaylibRenderer::pipelineStepJob() {
+    return {[this] {
+                if (pipeline_.compileNextProgram()) {
+                    loadingJobs_.pushNext({pipelineStepJob()});
+                    return LoadingJobStatus::Done;
+                }
+                // Sans shaders, le jeu reste jouable avec le rendu plat de Raylib.
+                if (!pipeline_.finishLoad(renderSettings_)) {
+                    TraceLog(LOG_WARNING,
+                             "TinyTracks: rendu jouet indisponible, rendu plat de repli");
+                    return LoadingJobStatus::Done;
+                }
+                queuePaletteJobs();
+                return LoadingJobStatus::Done;
+            },
+            kProgressShaders,
+            {}};
+}
+
+/**
+ * @brief Place une tâche par modèle chargé à préparer en palette (N1.2) : une primitive par
+ *        envoi devient un envoi par modèle ; un modèle impossible à fusionner reste dessiné
+ *        primitive par primitive.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::queuePaletteJobs() {
+    std::vector<std::string> ids = railModelIds_;
+    if (prototypeReady_) {
+        ids.emplace_back("prototype.pastel");
+    }
+    auto prepared = std::make_shared<int>(0);
+    std::vector<LoadingJob> jobs;
+    for (const auto &id : ids) {
+        jobs.push_back({[this, prepared, id] {
+                            if (const Model *model = drawing::findModel(models_, id)) {
+                                *prepared += pipeline_.preparePalette(*model) ? 1 : 0;
+                            }
+                            return LoadingJobStatus::Done;
+                        },
+                        progressBetween(kProgressShaders, 1.0, jobs.size() + 1, ids.size() + 1),
+                        {}});
+    }
+    jobs.push_back({[this, prepared, total = static_cast<int>(ids.size())] {
+                        TraceLog(LOG_INFO, "TinyTracks: %d modeles en palette sur %d", *prepared,
+                                 total);
+                        pipeline_.setShadowCaching(shadowCaching_);
+                        return LoadingJobStatus::Done;
+                    },
+                    1.0,
+                    {}});
+    loadingJobs_.pushNext(std::move(jobs));
 }
 
 /**
@@ -804,6 +1121,16 @@ void RaylibRenderer::cacheBodyBounds(const std::string &id) {
 }
 
 /**
+ * @brief Indique la scène dessinée avant l'ouverture : seul le diorama dessine le prototype
+ *        pastel.glb, que le plateau ne charge donc pas.
+ * @param scene Plateau jouable ou diorama de démonstration.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::setScene(SceneKind scene) noexcept {
+    prototypeWanted_ = scene != SceneKind::Board;
+}
+
+/**
  * @brief Initialise la fenêtre ou le canevas de la plateforme.
  * @param none Aucun paramètre.
  * @return Vrai si Raylib est prêt.
@@ -816,11 +1143,30 @@ bool RaylibRenderer::open() {
         return false;
     }
     while (loadingPending()) {
+#ifndef __EMSCRIPTEN__
+        // Fenêtre fermée pendant le chargement : abandon propre, sans erreur.
+        if (WindowShouldClose()) {
+            TraceLog(LOG_INFO, "TinyTracks: chargement interrompu par la fermeture de la fenetre");
+            close();
+            loadingCancelled_ = true;
+            return false;
+        }
+#endif
         if (!continueLoading()) {
             return false;
         }
     }
     return open_;
+}
+
+/**
+ * @brief Indique si open() a échoué parce que le joueur a fermé la fenêtre pendant le
+ *        chargement.
+ * @param none Aucun paramètre.
+ * @return Vrai après une fermeture pendant le chargement.
+ */
+bool RaylibRenderer::loadingCancelled() const noexcept {
+    return loadingCancelled_;
 }
 
 /**
@@ -851,8 +1197,20 @@ bool RaylibRenderer::openWindow() {
     if (!open_) {
         return false;
     }
+    // Fond crème tout de suite : la fenêtre ne reste pas blanche pendant la police, le logo et le
+    // programme d'éclairage, préparés avant la première image animée.
+    BeginDrawing();
+    ClearBackground(drawing::toColor(ui::theme::kBackground));
+    EndDrawing();
     SetExitKey(KEY_NULL);
     assetRoot_ = assetRoot();
+    loadingCancelled_ = false;
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    // Le catalogue (près de 700 ko de JSON) est analysé en arrière-plan pendant le chargement de
+    // la police et du logo ; la tâche du catalogue le reprend.
+    catalogTask_ =
+        std::async(std::launch::async, [root = assetRoot_] { return readCatalogPieces(root); });
+#endif
     // La police d'abord : l'écran de chargement s'affiche pendant tout le reste.
     if (!loadFont(assetRoot_.string())) {
         TraceLog(LOG_ERROR, "TinyTracks: police de l'interface indisponible");
@@ -863,11 +1221,28 @@ bool RaylibRenderer::openWindow() {
     if (!loadLogo()) {
         TraceLog(LOG_WARNING, "TinyTracks: logo de l'ecran de chargement indisponible");
     }
+    // L'édition de liens du programme d'éclairage (toy.fs) dure environ 0,3 s sur un GPU Intel
+    // HD 630 et ne se découpe pas : elle a lieu avant la première image animée, sur le fond
+    // crème, plutôt que de figer l'animation en plein chargement. Les trois autres programmes,
+    // brefs, sont compilés par les tâches de la chaîne.
+    pipeline_.beginLoad(assetRoot_ / "assets/shaders");
+    static_cast<void>(pipeline_.compileNextProgram());
 #ifndef __EMSCRIPTEN__
-    // La mesure du temps par image exige une boucle non bridée.
+    // Images cadencées à 60 Hz dès l'écran de chargement : chaque tranche de tâches tient dans
+    // la période, EndDrawing attend le reste. La mesure du temps par image exige une boucle non
+    // bridée (TINYTRACKS_FRAME_STATS, lu à la fin du chargement).
     SetTargetFPS(frameStats_ ? 0 : 60);
 #endif
-    loadStage_ = LoadStage::Prototype;
+    // Diagnostic de la fluidité de l'écran de chargement : intervalles entre images, journalisés
+    // à la fin du chargement puis à la fin du fondu (docs/BUILD.md).
+    loadingStats_ = environmentValue("TINYTRACKS_LOADING_STATS") == "1";
+    loadingFrames_.reset();
+    fadeFrames_.reset();
+    presentSeconds_ = 0.0;
+    loadingFirstFrame_ = true;
+    modelLoader_.setPrefetcher(&prefetcher_);
+    loadingInProgress_ = true;
+    queueLoadingJobs();
     presentLoadingStep(0.02);
     return true;
 }
@@ -878,7 +1253,7 @@ bool RaylibRenderer::openWindow() {
  * @return Vrai tant que le chargement n'est pas terminé.
  */
 bool RaylibRenderer::loadingPending() const noexcept {
-    return open_ && loadStage_ != LoadStage::Done;
+    return open_ && loadingInProgress_;
 }
 
 /**
@@ -888,7 +1263,6 @@ bool RaylibRenderer::loadingPending() const noexcept {
  */
 bool RaylibRenderer::failLoading(const char *message) {
     TraceLog(LOG_ERROR, "TinyTracks: %s", message);
-    loadStage_ = LoadStage::Done;
     close();
     return false;
 }
@@ -896,109 +1270,32 @@ bool RaylibRenderer::failLoading(const char *message) {
 /**
  * @brief Exécute une tranche du chargement et présente une image de l'écran de chargement.
  *
- * Les modèles des pièces sont chargés par lots tant que la tranche ne dépasse pas son budget de
- * temps : sous le Web, chaque tranche rend la main au navigateur, qui affiche l'image (la boucle
- * bloquante d'avant N7.2 ne montrait rien).
+ * La tranche exécute des tâches fines (un modèle, une pose, une vignette, un programme) tant que
+ * son budget tient dans la période d'image, puis dessine l'écran : l'animation avance à chaque
+ * image avec le temps réel. Sous le Web, chaque tranche rend la main au navigateur (N7.2).
  * @param none Aucun paramètre.
  * @return Faux si une ressource indispensable manque ; la fenêtre est alors fermée.
  */
 bool RaylibRenderer::continueLoading() {
-    // Budget d'une tranche, en secondes : environ deux images à 60 Hz.
-    constexpr double kSliceSeconds = 0.03;
-    switch (loadStage_) {
-    case LoadStage::Prototype: {
-        // Le prototype original est facultatif pendant la recette du socle.
-        const auto asset = assetRoot_ / "assets/models/pastel.glb";
-        if (assetExists(asset)) {
-            prototypeReady_ = models_.acquire("prototype.pastel", asset.string()).has_value();
-            if (!prototypeReady_) {
-                TraceLog(LOG_WARNING, "TinyTracks: impossible de charger le prototype GLB");
-            }
-        }
-        if (!readRailCatalog()) {
-            return failLoading("catalogue GLB ferroviaire indisponible");
-        }
-        loadStage_ = LoadStage::Rails;
-        presentLoadingStep(0.05);
-        return true;
+    if (!loadingPending()) {
+        return open_;
     }
-    case LoadStage::Rails: {
-        const double start = GetTime();
-        while (loadingIndex_ < loadingPieces_.size()) {
-            if (!loadRailModel(loadingPieces_[loadingIndex_])) {
-                return failLoading("catalogue GLB ferroviaire indisponible");
-            }
-            ++loadingIndex_;
-            if (GetTime() - start > kSliceSeconds) {
-                break;
-            }
-        }
-        const double share = static_cast<double>(loadingIndex_) /
-                             static_cast<double>(std::max<std::size_t>(loadingPieces_.size(), 1));
-        if (loadingIndex_ >= loadingPieces_.size()) {
-            loadingPieces_.clear();
-            loadStage_ = LoadStage::RollingStock;
-        }
-        presentLoadingStep(0.05 + 0.55 * share);
-        return true;
+    const double budget = loadingSliceBudget(kLoadingFramePeriod, presentSeconds_);
+    const auto slice = loadingJobs_.runSlice(budget, [] { return GetTime(); });
+    if (slice.failed) {
+        return failLoading(slice.failure.c_str());
     }
-    case LoadStage::RollingStock:
-        if (!loadRollingStockModels(assetRoot_.string())) {
-            return failLoading("modeles du materiel roulant indisponibles");
-        }
-        loadStage_ = LoadStage::Structures;
-        presentLoadingStep(0.7);
-        return true;
-    case LoadStage::Structures:
-        // Les supports ne sont pas indispensables : sans eux, les voies restent jouables.
-        loadSupportModels(assetRoot_.string());
-        // Le pont non plus : sans ses modèles, les rails pontés restent dessinés nus.
-        loadBridgeModels(assetRoot_.string());
-        loadStage_ = LoadStage::Trees;
-        presentLoadingStep(0.76);
-        return true;
-    case LoadStage::Trees:
-        // Les arbres non plus : sans leurs parties, chacun est dessiné par son aperçu.
-        loadTreeModels(assetRoot_.string());
-        cacheStructureModels();
-        loadStage_ = LoadStage::Thumbnails;
-        presentLoadingStep(0.82);
-        return true;
-    case LoadStage::Thumbnails:
-        if (!renderThumbnails()) {
-            return failLoading("vignettes des pieces impossibles a creer");
-        }
-        if (!renderSettingsChosen_) {
-            renderSettings_ = defaultRenderSettings(kConstrainedDevice);
-        }
-        readDevelopmentOverrides();
-        createGlowTexture();
-        loadStage_ = LoadStage::Pipeline;
-        presentLoadingStep(0.9);
-        return true;
-    case LoadStage::Pipeline:
-        // Sans shaders, le jeu reste jouable avec le rendu plat de Raylib.
-        if (!pipeline_.load(assetRoot_ / "assets/shaders", renderSettings_)) {
-            TraceLog(LOG_WARNING, "TinyTracks: rendu jouet indisponible, rendu plat de repli");
-        } else {
-            preparePalettes();
-            pipeline_.setShadowCaching(shadowCaching_);
-        }
-        loadStage_ = LoadStage::Done;
-        presentLoadingStep(1.0);
-        // L'écran reste par-dessus les premières images du plateau, puis s'efface en fondu.
-        loading_.finish();
+    presentLoadingStep(loadingInProgress_ ? loadingJobs_.progress() : 1.0);
+    if (!loadingInProgress_) {
         // Repère stable pour les recettes automatisées (Xvfb, logcat) : fin du chargement.
         TraceLog(LOG_INFO, "TinyTracks: loading complete (%.2f s)", GetTime());
+        logFrameIntervals("du chargement", loadingFrames_);
 #if !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
         SetWindowMinSize(320, 240);
 #endif
 #ifndef __EMSCRIPTEN__
         SetTargetFPS(frameStats_ ? 0 : 60);
 #endif
-        return true;
-    case LoadStage::Done:
-        return true;
     }
     return true;
 }
@@ -1093,6 +1390,17 @@ void RaylibRenderer::updateSnowTracks(const RenderFrame &frame) {
  * @return Aucun (void).
  */
 void RaylibRenderer::close() noexcept {
+    // Chargement interrompu : tâches abandonnées, fil du catalogue et lectures en cours terminés
+    // avant de libérer ce qu'ils alimentent.
+    loadingInProgress_ = false;
+    loadingJobs_.clear();
+    prefetcher_.clear();
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    if (catalogTask_.valid()) {
+        catalogTask_.wait();
+        catalogTask_ = {};
+    }
+#endif
     if (open_) {
         // Détruire les ressources GPU AVANT le contexte Raylib.
         pipeline_.release();
@@ -1114,8 +1422,6 @@ void RaylibRenderer::close() noexcept {
         prototypeReady_ = false;
         CloseWindow();
         open_ = false;
-        loadStage_ = LoadStage::Done;
-        loadingPieces_.clear();
     }
 }
 
@@ -1448,11 +1754,39 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
  */
 void RaylibRenderer::presentLoadingStep(double progress) {
     loading_.setProgress(progress);
-    loading_.update(GetFrameTime());
+    // La première image part de zéro : l'attente de la police, du logo et du programme
+    // d'éclairage ne fait pas sauter l'animation.
+    loading_.update(loadingFirstFrame_ ? 0.0 : GetFrameTime());
+    loadingFirstFrame_ = false;
+    const double start = GetTime();
     BeginDrawing();
     ClearBackground(drawing::toColor(ui::theme::kBackground));
     drawing::drawLoadingScreen(loading_, font_, fontReady_, logoTexture_);
+    // Coût du dessin, sans l'attente de la cadence que fait EndDrawing : il réduit le budget de
+    // la prochaine tranche.
+    presentSeconds_ = GetTime() - start;
     EndDrawing();
+    if (loadingStats_) {
+        loadingFrames_.mark(GetTime());
+    }
+}
+
+/**
+ * @brief Journalise les intervalles entre images d'une phase de l'écran de chargement.
+ * @param phase Nom de la phase, sans accents.
+ * @param stats Intervalles mesurés pendant la phase.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::logFrameIntervals(const char *phase, const FrameIntervalStats &stats) const {
+    if (!loadingStats_) {
+        return;
+    }
+    TraceLog(LOG_INFO,
+             "TinyTracks: images %s : %d intervalles, moyenne %.1f ms, p95 %.1f ms, max %.1f ms "
+             "apres la premiere (premiere %.1f ms)",
+             phase, static_cast<int>(stats.count()), 1000.0 * stats.mean(),
+             1000.0 * stats.percentile(0.95), 1000.0 * stats.maximumAfterFirst(),
+             1000.0 * stats.first());
 }
 
 /**
@@ -1467,6 +1801,12 @@ void RaylibRenderer::drawLoadingOverlay() {
     }
     loading_.update(GetFrameTime());
     drawing::drawLoadingScreen(loading_, font_, fontReady_, logoTexture_);
+    if (loadingStats_) {
+        fadeFrames_.mark(GetTime());
+        if (!loading_.active()) {
+            logFrameIntervals("du fondu", fadeFrames_);
+        }
+    }
 }
 
 } // namespace tinytracks::rendering

@@ -114,6 +114,31 @@ public:
     bool load(const std::filesystem::path &shaderRoot, RenderSettings settings);
 
     /**
+     * @brief Prépare un chargement par étapes (écran de chargement fluide) : chaque appel à
+     *        compileNextProgram compile un seul programme, puis finishLoad crée la carte d'ombre.
+     * @param shaderRoot Dossier assets/shaders contenant glsl330 et glsl300es.
+     * @return Aucun (void).
+     */
+    void beginLoad(const std::filesystem::path &shaderRoot);
+
+    /**
+     * @brief Compile le prochain programme du chargement préparé par beginLoad ; un échec est
+     *        constaté par finishLoad.
+     * @param none Aucun paramètre.
+     * @return Vrai s'il reste un programme à compiler.
+     */
+    bool compileNextProgram();
+
+    /**
+     * @brief Termine le chargement par étapes une fois les quatre programmes tentés : emplacements
+     *        des uniformes, primitives, extensions OpenGL et carte d'ombre.
+     * @param settings Ambiance, qualité et flou de profondeur initiaux.
+     * @return Vrai si les quatre programmes sont compilés et la chaîne prête ; sinon ils sont
+     *         libérés et la chaîne reste inactive (comme load).
+     */
+    bool finishLoad(RenderSettings settings);
+
+    /**
      * @brief Libère shaders, cibles et textures de profondeur ; à appeler avant CloseWindow.
      * @param none Aucun paramètre.
      * @return Aucun (void).
@@ -716,6 +741,12 @@ private:
     QualitySettings quality_{qualitySettingsFor(RenderQuality::High)};
     /** @brief Vrai entre un load() réussi et release(). */
     bool ready_{};
+    /** @brief Dossier des shaders du dialecte du contexte, fixé par beginLoad. */
+    std::filesystem::path loadDirectory_;
+    /** @brief Prochain programme de compileNextProgram, de 0 à 3 ; -1 sans chargement préparé. */
+    int loadStepIndex_{-1};
+    /** @brief Vrai si le contexte est OpenGL ES (dialecte glsl300es), fixé par beginLoad. */
+    bool loadEmbedded_{};
     /** @brief Éclairage stylisé des modèles. */
     Shader toyShader_{};
     /** @brief Passe de profondeur du soleil. */

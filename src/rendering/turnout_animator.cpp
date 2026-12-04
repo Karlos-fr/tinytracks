@@ -52,11 +52,12 @@ namespace tinytracks::rendering {
  * @param straightPath Chemin du GLB en voie directe, rechargé comme copie de travail.
  * @param right Troisième pose d'un aiguillage triple, déjà chargée ; nullptr sinon.
  * @param fourth Quatrième pose d'une pièce en réseau, déjà chargée ; nullptr sinon.
+ * @param prefetched GLB en voie directe déjà lu, ou nullptr pour relire straightPath.
  * @return Vrai si les poses sont compatibles et la copie de travail chargée.
  */
 bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Model &diverging,
-                          const std::string &straightPath, const Model *right,
-                          const Model *fourth) {
+                          const std::string &straightPath, const Model *right, const Model *fourth,
+                          const GlbDocument *prefetched) {
     if (straight.meshCount <= 0 || straight.meshCount != diverging.meshCount ||
         (right != nullptr && right->meshCount != straight.meshCount) ||
         (fourth != nullptr && fourth->meshCount != straight.meshCount)) {
@@ -120,7 +121,7 @@ bool TurnoutAnimator::add(const std::string &id, const Model &straight, const Mo
         return false;
     }
     entry.work = std::make_unique<RaylibModel>();
-    if (!entry.work->load(straightPath)) {
+    if (!entry.work->load(straightPath, prefetched)) {
         return false;
     }
     Model &work = entry.work->editableModel();

@@ -76,11 +76,13 @@ public:
      *        nullptr pour un aiguillage à deux positions. Non possédé.
      * @param fourth Quatrième pose d'une pièce en réseau (position diverging_far), déjà chargée ;
      *        nullptr sans cette position. Non possédé.
+     * @param prefetched GLB en voie directe déjà lu (GlbPrefetcher) pour la copie de travail, ou
+     *        nullptr pour relire straightPath. Non possédé, utilisé pendant l'appel seulement.
      * @return Vrai si les poses sont compatibles et la copie de travail chargée.
      */
     bool add(const std::string &id, const Model &straight, const Model &diverging,
              const std::string &straightPath, const Model *right = nullptr,
-             const Model *fourth = nullptr);
+             const Model *fourth = nullptr, const GlbDocument *prefetched = nullptr);
 
     /**
      * @brief Pose la copie de travail d'un type et la retourne pour un dessin immédiat.

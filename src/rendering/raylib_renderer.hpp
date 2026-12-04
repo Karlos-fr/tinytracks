@@ -7,7 +7,9 @@
 #include "platform/common/services.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/supports.hpp"
+#include "rendering/asset_files.hpp"
 #include "rendering/draw_world.hpp"
+#include "rendering/loading_queue.hpp"
 #include "rendering/loading_screen.hpp"
 #include "rendering/raylib_model.hpp"
 #include "rendering/renderer.hpp"
@@ -16,10 +18,14 @@
 #include "rendering/turnout_animator.hpp"
 #include "settings/key_bindings.hpp"
 #include "settings/settings.hpp"
+#include "simulation/train.hpp"
 
 #include <array>
 #include <filesystem>
 #include <functional>
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#include <future>
+#endif
 #include <map>
 #include <optional>
 #include <string>
@@ -62,11 +68,28 @@ public:
 
     /**
      * @brief Initialise la fenêtre ou le canevas de la plateforme et charge toutes les
-     *        ressources, en présentant l'écran de chargement entre les étapes (bureau, Android).
+     *        ressources, en présentant l'écran de chargement à chaque image (bureau, Android).
      * @param none Aucun paramètre.
-     * @return Vrai si Raylib est prêt et les ressources indispensables chargées.
+     * @return Vrai si Raylib est prêt et les ressources indispensables chargées ; faux aussi si
+     *         la fenêtre est fermée pendant le chargement (voir loadingCancelled).
      */
     bool open();
+
+    /**
+     * @brief Indique la scène dessinée, avant l'ouverture : seul le diorama dessine le prototype
+     *        pastel.glb (200 maillages), que le plateau ne charge donc pas.
+     * @param scene Plateau jouable ou diorama de démonstration.
+     * @return Aucun (void).
+     */
+    void setScene(SceneKind scene) noexcept;
+
+    /**
+     * @brief Indique si open() a échoué parce que le joueur a fermé la fenêtre pendant le
+     *        chargement (sortie normale, pas une erreur).
+     * @param none Aucun paramètre.
+     * @return Vrai après une fermeture pendant le chargement.
+     */
+    [[nodiscard]] bool loadingCancelled() const noexcept;
 
     /**
      * @brief Ouvre la fenêtre et charge la police seulement ; le reste du chargement se fait par
@@ -84,8 +107,8 @@ public:
     [[nodiscard]] bool loadingPending() const noexcept;
 
     /**
-     * @brief Exécute une tranche du chargement (une étape, ou des modèles de pièces pendant un
-     *        budget de temps) et présente une image de l'écran de chargement.
+     * @brief Exécute une tranche du chargement (des tâches fines tant que le budget de l'image
+     *        le permet) et présente une image de l'écran de chargement.
      * @param none Aucun paramètre.
      * @return Faux si une ressource indispensable manque ; la fenêtre est alors fermée.
      */
@@ -176,40 +199,51 @@ public:
     [[nodiscard]] std::optional<RenderSettings> activeRenderSettings() const override;
 
 private:
-    /** @brief Étapes du chargement des ressources, dans leur ordre d'exécution. */
-    enum class LoadStage {
-        /** @brief Prototype facultatif et lecture du catalogue. */
-        Prototype,
-        /** @brief Modèles des pièces du catalogue, par tranches de temps. */
-        Rails,
-        /** @brief Matériel roulant, vapeur, wagons et voitures. */
-        RollingStock,
-        /** @brief Supports et ponts des deux styles d'ouvrage. */
-        Structures,
-        /** @brief Parties des arbres et résolution des ouvrages. */
-        Trees,
-        /** @brief Vignettes, réglages de rendu et textures des halos. */
-        Thumbnails,
-        /** @brief Shaders de la chaîne « jouet » et palettes. */
-        Pipeline,
-        /** @brief Chargement terminé (ou abandonné). */
-        Done
-    };
+    /**
+     * @brief Prépare la tâche de chargement d'un modèle : son fichier est demandé tout de suite
+     *        au préchargeur, la tâche cède son tour tant qu'il n'est pas lu, puis l'envoie au GPU.
+     * @param id Identifiant du modèle dans le cache.
+     * @param path Chemin du GLB.
+     * @param progress Avancement atteint quand la tâche est terminée, de 0 à 1.
+     * @param then Suite exécutée sur le fil principal avec le modèle chargé, ou nullptr s'il
+     *        manque ou est refusé ; elle décide de l'issue de la tâche.
+     * @param failure Message journalisé si la suite échoue, sans accents.
+     * @return Tâche prête à placer dans la file.
+     */
+    LoadingJob modelJob(std::string id, const std::filesystem::path &path, double progress,
+                        std::function<LoadingJobStatus(const Model *model)> then,
+                        std::string failure = std::string());
 
     /**
-     * @brief Lit le catalogue distribué et prépare la liste des pièces à charger par étapes.
+     * @brief Remplit la file du chargement : prototype facultatif, catalogue, puis une tâche par
+     *        étape qui détaille ses propres tâches au moment de s'exécuter (les fichiers sont
+     *        ainsi demandés au préchargeur dans l'ordre de leur chargement).
      * @param none Aucun paramètre.
-     * @return Vrai si le catalogue est lisible, valide et non vide.
+     * @return Aucun (void).
      */
-    bool readRailCatalog();
+    void queueLoadingJobs();
 
     /**
-     * @brief Charge le modèle d'une pièce du catalogue et, pour un aiguillage, ses autres poses.
-     * @param piece Définition du catalogue.
-     * @return Vrai si la pièce possède un modèle utilisable ; sinon tout le cache ferroviaire
-     *         est libéré.
+     * @brief Reprend le catalogue lu en arrière-plan et place une tâche par modèle de pièce.
+     * @param none Aucun paramètre.
+     * @return Done ; Yield tant que la lecture n'est pas finie ; Failed si le catalogue est
+     *         illisible, invalide ou vide.
      */
-    bool loadRailModel(const railway::CatalogPiece &piece);
+    LoadingJobStatus queueRailJobs();
+
+    /**
+     * @brief Ajoute les tâches d'une pièce du catalogue : son modèle, puis pour un aiguillage
+     *        chaque autre pose et la préparation de son animation. Un modèle manquant libère tout
+     *        le cache ferroviaire et fait échouer le chargement ; une animation impossible n'est
+     *        qu'un avertissement.
+     * @param jobs Liste complétée, dans l'ordre d'exécution.
+     * @param piece Définition du catalogue, copiée dans les tâches.
+     * @param before Avancement avant la pièce, de 0 à 1.
+     * @param after Avancement une fois la pièce chargée, de 0 à 1.
+     * @return Aucun (void).
+     */
+    void appendRailPieceJobs(std::vector<LoadingJob> &jobs, const railway::CatalogPiece &piece,
+                             double before, double after);
 
     /**
      * @brief Abandonne le chargement après l'absence d'une ressource indispensable et ferme la
@@ -220,32 +254,80 @@ private:
     bool failLoading(const char *message);
 
     /**
-     * @brief Charge la voie déviée d'un aiguillage et prépare l'animation de son mécanisme.
-     * @param id Identifiant du type, dont la voie directe est déjà dans le cache.
-     * @param root Répertoire de l'exécutable et de ses assets.
-     * @param piece Définition d'aiguillage du catalogue.
-     * @return Vrai si la voie déviée est chargée ; une animation impossible n'est qu'un
-     *         avertissement (les poses statiques restent disponibles).
+     * @brief Place une tâche par modèle du matériel roulant : locomotive, wagon, bogie et essieu
+     *        monté, indispensables (sinon tout le cache ferroviaire est libéré) ; vapeur, wagons
+     *        de N3.2 et voitures des routes (P8.A3), facultatifs.
+     * @param none Aucun paramètre.
+     * @return Done.
      */
-    bool loadTurnoutPose(const std::string &id, const std::filesystem::path &root,
-                         const railway::CatalogPiece &piece);
+    LoadingJobStatus queueRollingStockJobs();
 
     /**
-     * @brief Charge les modèles du matériel roulant : locomotive, wagon, bogie et essieu monté ;
-     *        puis les voitures des routes (P8.A3), facultatives.
-     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Vrai si les quatre modèles du matériel roulant sont chargés ; sinon tout le cache
-     *         ferroviaire est libéré.
+     * @brief Place les tâches des supports (support_*.glb, support_tb_*.glb) et des ponts
+     *        (bridge_*.glb, bridge_tb_*.glb) des deux styles d'ouvrage : un modèle par tâche,
+     *        puis une tâche qui valide ou libère chaque style, le bois servant de repli.
+     * @param none Aucun paramètre.
+     * @return Done.
      */
-    bool loadRollingStockModels(std::string_view applicationDirectory);
+    LoadingJobStatus queueStructureJobs();
 
     /**
-     * @brief Charge les éléments de support des deux styles d'ouvrage (support_*.glb et
-     *        support_tb_*.glb).
-     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
+     * @brief Place une tâche par partie d'arbre (N4.2) et pour le tapis de feuilles,
+     *        facultatifs : un arbre sans modèle est dessiné par l'aperçu de son essence. La
+     *        dernière tâche résout aussi les modèles des ouvrages.
+     * @param none Aucun paramètre.
+     * @return Done.
      */
-    void loadSupportModels(std::string_view applicationDirectory);
+    LoadingJobStatus queueTreeJobs();
+
+    /**
+     * @brief Place une tâche par vignette de pièce et de véhicule, puis celle des réglages de
+     *        rendu et des textures des halos.
+     * @param none Aucun paramètre.
+     * @return Done.
+     */
+    LoadingJobStatus queueThumbnailJobs();
+
+    /**
+     * @brief Place la tâche du prochain programme de la chaîne « jouet » ; le programme
+     *        d'éclairage est déjà compilé par openWindow, avant la première image animée.
+     * @param none Aucun paramètre.
+     * @return Done.
+     */
+    LoadingJobStatus queuePipelineJobs();
+
+    /**
+     * @brief Prépare la tâche d'une étape de la chaîne « jouet » (un programme compilé) ; une
+     *        fois la chaîne terminée, place les tâches des palettes.
+     * @param none Aucun paramètre.
+     * @return Tâche qui place l'étape suivante tant qu'un programme reste à compiler.
+     */
+    LoadingJob pipelineStepJob();
+
+    /**
+     * @brief Place une tâche par modèle chargé à préparer en palette (N1.2).
+     * @param none Aucun paramètre.
+     * @return Aucun (void).
+     */
+    void queuePaletteJobs();
+
+    /**
+     * @brief Rend la vignette 3D transparente d'une pièce du catalogue chargée.
+     *
+     * La pièce est cadrée par sa boîte englobante sous une caméra orthographique de trois-quarts,
+     * dans une RenderTexture dont les mipmaps adoucissent la réduction.
+     * @param id Identifiant catalogue de la pièce.
+     * @return Vrai si la vignette a été créée.
+     */
+    bool renderPieceThumbnail(const std::string &id);
+
+    /**
+     * @brief Rend la vignette 3D transparente d'un véhicule du groupe « Matériel roulant »,
+     *        composé de ses pièces sur une voie droite (N3.1) ; rien si un modèle manque.
+     * @param kind Véhicule à représenter.
+     * @return Aucun (void).
+     */
+    void renderVehicleThumbnail(simulation::VehicleKind kind);
 
     /**
      * @brief Donne le préfixe des fichiers et des identifiants de cache d'un style d'ouvrage.
@@ -272,14 +354,6 @@ private:
     [[nodiscard]] static std::vector<std::string> bridgeModelIds(settings::StructureStyle style);
 
     /**
-     * @brief Charge les modèles du pont des deux styles d'ouvrage (bridge_*.glb et
-     *        bridge_tb_*.glb).
-     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Aucun (void) ; un style incomplet est journalisé et libéré, le bois servant de repli.
-     */
-    void loadBridgeModels(std::string_view applicationDirectory);
-
-    /**
      * @brief Résout les modèles du pont du style demandé.
      * @param style Style choisi par le joueur.
      * @return Modèles du style ; ceux du bois si le style demandé n'est pas chargé, tous nuls si
@@ -288,27 +362,12 @@ private:
     [[nodiscard]] BridgeModels bridgeModels(settings::StructureStyle style) const;
 
     /**
-     * @brief Charge les parties des arbres (N4.2) et le tapis de feuilles, facultatifs : un arbre
-     *        sans modèle est dessiné par l'aperçu de son essence.
-     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
-     * @return Aucun (void).
-     */
-    void loadTreeModels(std::string_view applicationDirectory);
-
-    /**
      * @brief Résout une fois, après le chargement, les modèles des supports et du pont de chaque
      *        style (N1.1) : l'image n'assemble plus de noms ni ne cherche dans le cache.
      * @param none Aucun paramètre.
      * @return Aucun (void).
      */
     void cacheStructureModels();
-
-    /**
-     * @brief Prépare la version palette (N1.2) de chaque modèle chargé dans le cache.
-     * @param none Aucun paramètre.
-     * @return Aucun (void).
-     */
-    void preparePalettes();
 
     /**
      * @brief Charge la police Fredoka de l'interface avec les glyphes français et anglais.
@@ -324,24 +383,6 @@ private:
      * @return Vrai si la texture du logo est prête.
      */
     bool loadLogo();
-
-    /**
-     * @brief Rend une vignette 3D transparente de chaque pièce du catalogue chargée.
-     *
-     * Chaque pièce est cadrée par sa boîte englobante sous une caméra orthographique de
-     * trois-quarts, dans une RenderTexture dont les mipmaps adoucissent la réduction.
-     * @param none Aucun paramètre.
-     * @return Vrai si toutes les vignettes ont été créées.
-     */
-    bool renderThumbnails();
-
-    /**
-     * @brief Rend une vignette 3D transparente de chaque véhicule du groupe « Matériel roulant »,
-     *        composé de ses pièces sur une voie droite (N3.1).
-     * @param none Aucun paramètre.
-     * @return Aucun (void).
-     */
-    void renderVehicleThumbnails();
 
     /**
      * @brief Libère la police, le logo et les vignettes de l'interface ; à appeler avant
@@ -398,6 +439,16 @@ private:
     void drawLoadingOverlay();
 
     /**
+     * @brief Journalise les intervalles entre images d'une phase de l'écran de chargement si
+     *        TINYTRACKS_LOADING_STATS=1 : nombre, moyenne, 95e centile, maximum après la première
+     *        image et première image, en millisecondes.
+     * @param phase Nom de la phase, sans accents (sortie console).
+     * @param stats Intervalles mesurés pendant la phase.
+     * @return Aucun (void).
+     */
+    void logFrameIntervals(const char *phase, const FrameIntervalStats &stats) const;
+
+    /**
      * @brief Tient à jour la texture des traces dans la neige (P8.B4) : créée à la première
      *        carte reçue, puis seules les lignes modifiées sont envoyées ; transmise au pipeline.
      * @param frame Image donnant la carte, les lignes modifiées et l'état des traces.
@@ -429,14 +480,32 @@ private:
 
     /** @brief Vrai si ce backend a ouvert la fenêtre. */
     bool open_{};
-    /** @brief Prochaine étape du chargement ; Done hors chargement. */
-    LoadStage loadStage_{LoadStage::Done};
-    /** @brief Pièces du catalogue en cours de chargement, vidée à la fin de l'étape Rails. */
-    std::vector<railway::CatalogPiece> loadingPieces_;
-    /** @brief Index de la prochaine pièce de loadingPieces_ à charger. */
-    std::size_t loadingIndex_{};
+    /** @brief Vrai entre openWindow et la fin (ou l'abandon) du chargement par étapes. */
+    bool loadingInProgress_{};
+    /** @brief Vrai si open() a échoué parce que la fenêtre a été fermée pendant le chargement. */
+    bool loadingCancelled_{};
+    /** @brief Vrai si le prototype pastel.glb doit être chargé (diorama, voir setScene). */
+    bool prototypeWanted_{true};
+    /** @brief Tâches fines du chargement, exécutées par tranches entre deux images. */
+    LoadingJobQueue loadingJobs_;
+    /**
+     * @brief Durée du dessin de la dernière image de l'écran de chargement, en secondes ; retirée
+     *        du budget de la tranche suivante.
+     */
+    double presentSeconds_{};
+    /** @brief Vrai jusqu'à la première image de l'écran de chargement, qui n'avance pas le temps. */
+    bool loadingFirstFrame_{};
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+    /** @brief Lecture et analyse du catalogue en arrière-plan, reprise par queueRailJobs. */
+    std::future<std::optional<std::vector<railway::CatalogPiece>>> catalogTask_;
+#endif
     /** @brief Racine des ressources distribuées (voir assetRoot), fixée à l'ouverture. */
     std::filesystem::path assetRoot_;
+    /**
+     * @brief Préchargeur des GLB (fil de travail sur le bureau), consulté par modelLoader_ ;
+     *        déclaré avant lui pour lui survivre.
+     */
+    GlbPrefetcher prefetcher_{[](const std::string &path) { return readAsset(path); }};
     /** @brief Fabrique concrète des modèles GLB du prototype graphique. */
     RaylibModelLoader modelLoader_{};
     /** @brief Cache de ressources GPU possédé par le renderer. */
@@ -520,6 +589,15 @@ private:
     double statsShortest_{};
     /** @brief Plus longue image de la fenêtre de mesure, en secondes. */
     double statsLongest_{};
+    /**
+     * @brief Vrai si les intervalles entre images de l'écran de chargement sont journalisés
+     *        (TINYTRACKS_LOADING_STATS=1), lu à l'ouverture de la fenêtre.
+     */
+    bool loadingStats_{};
+    /** @brief Intervalles entre images pendant le chargement par étapes. */
+    FrameIntervalStats loadingFrames_;
+    /** @brief Intervalles entre images pendant le fondu de l'écran par-dessus le plateau. */
+    FrameIntervalStats fadeFrames_;
 };
 
 } // namespace tinytracks::rendering

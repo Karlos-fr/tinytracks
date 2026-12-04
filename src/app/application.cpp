@@ -262,6 +262,7 @@ int runApplication(rendering::SceneKind scene) {
     session->game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());
     session->game.setDemoLayout(preferredDemoLayout());
     session->game.setDemoLocomotive(preferredLocomotive());
+    session->renderer.setScene(scene);
     if (!session->renderer.openWindow() ||
         !session->game.init(preferredLocale(), platform::makeHostServices())) {
         return EXIT_FAILURE;
@@ -272,13 +273,15 @@ int runApplication(rendering::SceneKind scene) {
     emscripten_set_main_loop_arg(frameWeb, session.release(), 0, false);
 #else
     rendering::RaylibRenderer renderer;
+    renderer.setScene(scene);
     // Fenêtre d'abord, pour lui donner son icône avant le chargement par étapes qu'open() achève.
     if (!renderer.openWindow()) {
         return EXIT_FAILURE;
     }
     static_cast<void>(platform::applyWindowIcon());
     if (!renderer.open()) {
-        return EXIT_FAILURE;
+        // Fenêtre fermée pendant le chargement : sortie normale.
+        return renderer.loadingCancelled() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     GameSession game(renderer, scene);
     game.setKeyGlyphProvider(platform::makeKeyGlyphProvider());

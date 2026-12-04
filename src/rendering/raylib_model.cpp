@@ -5,73 +5,119 @@
 #include "raylib_model.hpp"
 
 #include "rendering/flat_normals.hpp"
-#include "rendering/material_factors.hpp"
-
-#include <nlohmann/json.hpp>
 
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <limits>
+#include <memory>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
 
 /**
- * @brief Décode un entier non signé little-endian du conteneur GLB.
- * @param bytes Adresse de quatre octets accessibles.
- * @return Entier décodé.
+ * @brief Fichier confié à l'importeur de Raylib pendant un appel à LoadModel.
+ *
+ * Raylib n'accepte qu'un rappel C sans contexte (SetLoadFileDataCallback) : cet état, propre au
+ * fil principal (seul à appeler Raylib), n'est renseigné que pendant LoadModel, par
+ * ModelFileHandoff.
  */
-std::uint32_t littleEndian(const unsigned char *bytes) noexcept {
-    return std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8U) |
-           (std::uint32_t(bytes[2]) << 16U) | (std::uint32_t(bytes[3]) << 24U);
-}
+struct PendingModelFile {
+    /** @brief Chemin attendu par le rappel, tel que passé à LoadModel. */
+    const std::string *path{};
+    /** @brief Contenu du fichier, non possédé. */
+    std::string_view bytes;
+};
+
+/** @brief Fichier en cours d'import ; vide hors de LoadModel. */
+PendingModelFile pendingModelFile{};
 
 /**
- * @brief Lit les métadonnées d'un GLB original dans le sous-ensemble supporté (conteneur, maillages,
- *        tampon interne, ni textures ni animations).
- * @param path Chemin d'un fichier de confiance, jamais issu d'une sauvegarde importée.
- * @return Document JSON validé superficiellement ou absence de valeur.
+ * @brief Rappel de lecture de Raylib pendant LoadModel : copie le fichier déjà lu au lieu de le
+ *        relire sur le disque.
+ * @param fileName Chemin demandé par Raylib.
+ * @param dataSize Taille copiée, en octets (sortie, non nulle).
+ * @return Copie allouée par MemAlloc (libérée par Raylib avec UnloadFileData), ou nullptr si le
+ *         chemin n'est pas le fichier attendu.
  */
-std::optional<nlohmann::json> readMetadata(const std::string &path) {
+unsigned char *loadPendingModelFile(const char *fileName, int *dataSize) {
+    *dataSize = 0;
+    if (pendingModelFile.path == nullptr || fileName == nullptr ||
+        *pendingModelFile.path != fileName || pendingModelFile.bytes.empty()) {
+        return nullptr;
+    }
+    const auto size = static_cast<unsigned int>(pendingModelFile.bytes.size());
+    auto *copy = static_cast<unsigned char *>(MemAlloc(size));
+    if (copy == nullptr) {
+        return nullptr;
+    }
+    std::memcpy(copy, pendingModelFile.bytes.data(), size);
+    *dataSize = static_cast<int>(size);
+    return copy;
+}
+
+/** @brief Installe le fichier déjà lu pour la durée d'un LoadModel, puis rend la lecture à Raylib. */
+class ModelFileHandoff {
+public:
+    /**
+     * @brief Confie un fichier lu au prochain LoadModel du fil principal.
+     * @param path Chemin passé à LoadModel, vivant pendant toute la durée du transfert.
+     * @param bytes Contenu du fichier, vivant pendant toute la durée du transfert.
+     * @return Aucun (constructeur).
+     */
+    ModelFileHandoff(const std::string &path, std::string_view bytes) noexcept {
+        pendingModelFile = {&path, bytes};
+        SetLoadFileDataCallback(loadPendingModelFile);
+    }
+
+    /**
+     * @brief Rend la lecture des fichiers à Raylib.
+     * @param none Aucun paramètre.
+     * @return Aucun (destructeur).
+     */
+    ~ModelFileHandoff() {
+        SetLoadFileDataCallback(nullptr);
+        pendingModelFile = {};
+    }
+
+    /**
+     * @brief Interdit la copie du transfert.
+     * @param other Transfert dont la copie est interdite.
+     * @return Aucun (constructeur).
+     */
+    ModelFileHandoff(const ModelFileHandoff &other) = delete;
+
+    /**
+     * @brief Interdit l'affectation du transfert.
+     * @param other Transfert dont l'affectation est interdite.
+     * @return Référence au transfert si l'opération était disponible.
+     */
+    ModelFileHandoff &operator=(const ModelFileHandoff &other) = delete;
+};
+
+/**
+ * @brief Lit et valide un GLB original sur le fil principal, quand il n'a pas été préchargé.
+ * @param path Chemin d'un fichier de confiance, jamais issu d'une sauvegarde importée.
+ * @return Document validé ou absence de valeur.
+ */
+std::optional<tinytracks::rendering::GlbDocument> readGlb(const std::string &path) {
     // Ni FileExists ni GetFileLength : sous Android, seul LoadFileData (fopen de Raylib redirigé
     // vers l'AAssetManager) atteint les assets de l'APK.
     if (!path.ends_with(".glb")) {
         return std::nullopt;
     }
-    const int sizeLimit = 32 * 1024 * 1024;
     int size = 0;
     const std::unique_ptr<unsigned char, decltype(&UnloadFileData)> bytes(
         LoadFileData(path.c_str(), &size), UnloadFileData);
-    if (!bytes || size < 20 || size > sizeLimit || littleEndian(bytes.get()) != 0x46546C67U ||
-        littleEndian(bytes.get() + 4) != 2 ||
-        littleEndian(bytes.get() + 8) != std::uint32_t(size) ||
-        littleEndian(bytes.get() + 16) != 0x4E4F534AU) {
+    if (!bytes || size <= 0) {
         return std::nullopt;
     }
-    const auto jsonSize = littleEndian(bytes.get() + 12);
-    if (jsonSize > std::uint32_t(size - 20)) {
-        return std::nullopt;
-    }
-    auto data =
-        nlohmann::json::parse(bytes.get() + 20, bytes.get() + 20 + jsonSize, nullptr, false);
-    if (!data.is_object() || !data.contains("meshes") || !data["meshes"].is_array() ||
-        data["meshes"].empty() || data["meshes"].size() > 4096 || !data.contains("buffers") ||
-        !data["buffers"].is_array() || data["buffers"].size() != 1 ||
-        !data["buffers"][0].is_object() || data["buffers"][0].contains("uri")) {
-        return std::nullopt;
-    }
-    // La libération sans contexte repose sur l'absence de textures et d'animations propres.
-    for (const auto *key :
-         {"textures", "images", "skins", "animations", "extensionsUsed", "extensionsRequired"}) {
-        if (data.contains(key) && (!data[key].is_array() || !data[key].empty())) {
-            return std::nullopt;
-        }
-    }
-    // Les matières sont validées par readMaterialFactors au chargement.
-    return data;
+    return tinytracks::rendering::parseGlb(
+        {reinterpret_cast<const char *>(bytes.get()), static_cast<std::size_t>(size)});
 }
 
 /**
@@ -177,9 +223,11 @@ RaylibModel::~RaylibModel() {
 /**
  * @brief Charge un modèle statique original, restaure ses facteurs de matière et ses normales.
  * @param path Chemin d'un asset de confiance.
+ * @param prefetched GLB déjà lu et validé pour ce chemin, ou nullptr pour le lire ici.
  * @return Succès ou erreur stable.
  */
-std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
+std::expected<void, ResourceError> RaylibModel::load(std::string_view path,
+                                                     const GlbDocument *prefetched) {
     if (!IsWindowReady()) {
         return std::unexpected(ResourceError::ContextUnavailable);
     }
@@ -188,11 +236,19 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
         return std::unexpected(ResourceError::InvalidDescriptor);
     }
     const std::string owned(path);
-    const auto metadata = readMetadata(owned);
-    if (!metadata) {
-        return std::unexpected(ResourceError::LoadFailed);
+    std::optional<GlbDocument> read;
+    if (prefetched == nullptr) {
+        read = readGlb(owned);
+        if (!read) {
+            return std::unexpected(ResourceError::LoadFailed);
+        }
+        prefetched = &*read;
     }
-    model_ = LoadModel(owned.c_str());
+    {
+        // Raylib relit le fichier dans LoadModel : il reçoit une copie des octets déjà lus.
+        const ModelFileHandoff handoff(owned, prefetched->bytes);
+        model_ = LoadModel(owned.c_str());
+    }
     if (model_.meshCount <= 0 || !model_.meshes || !model_.materials || !model_.meshMaterial ||
         !IsModelValid(model_) || model_.skeleton.boneCount != 0) {
         UnloadModel(model_);
@@ -202,16 +258,16 @@ std::expected<void, ResourceError> RaylibModel::load(std::string_view path) {
     // Raylib 6.0 réserve le matériau 0 et ne lit metallicFactor, roughnessFactor et
     // emissiveFactor qu'avec une texture correspondante : le matériau glTF i devient
     // materials[i + 1], dont on renseigne les cartes à partir des facteurs relus.
-    const auto factors = readMaterialFactors(*metadata);
-    if (!factors || static_cast<std::size_t>(model_.materialCount) != factors->size() + 1) {
+    const auto &factors = prefetched->factors;
+    if (static_cast<std::size_t>(model_.materialCount) != factors.size() + 1) {
         UnloadModel(model_);
         model_ = {};
         return std::unexpected(ResourceError::LoadFailed);
     }
     model_.materials[0].maps[MATERIAL_MAP_METALNESS].value = 0.0F;
     model_.materials[0].maps[MATERIAL_MAP_ROUGHNESS].value = 0.6F;
-    for (std::size_t i = 0; i < factors->size(); ++i) {
-        const auto &source = (*factors)[i];
+    for (std::size_t i = 0; i < factors.size(); ++i) {
+        const auto &source = factors[i];
         MaterialMap *maps = model_.materials[i + 1].maps;
         maps[MATERIAL_MAP_METALNESS].value = source.metallic;
         maps[MATERIAL_MAP_ROUGHNESS].value = source.roughness;
@@ -260,6 +316,16 @@ void RaylibModel::abandonContext() noexcept {
 }
 
 /**
+ * @brief Branche le préchargeur des GLB consulté par load.
+ * @param prefetcher Préchargeur non possédé, vivant tant qu'il est branché ; nullptr : lecture
+ *        directe.
+ * @return Aucun (void).
+ */
+void RaylibModelLoader::setPrefetcher(GlbPrefetcher *prefetcher) noexcept {
+    prefetcher_ = prefetcher;
+}
+
+/**
  * @brief Charge une ressource unique sans propager de modèle invalide.
  * @param path Chemin d'un GLB statique de confiance.
  * @return Ressource valide ou erreur.
@@ -267,7 +333,11 @@ void RaylibModel::abandonContext() noexcept {
 std::expected<std::unique_ptr<IResource>, ResourceError>
 RaylibModelLoader::load(std::string_view path) {
     auto result = std::make_unique<RaylibModel>();
-    const auto loaded = result->load(path);
+    std::optional<GlbDocument> prefetched;
+    if (prefetcher_ != nullptr) {
+        prefetched = prefetcher_->take(std::string(path));
+    }
+    const auto loaded = result->load(path, prefetched ? &*prefetched : nullptr);
     if (!loaded) {
         return std::unexpected(loaded.error());
     }

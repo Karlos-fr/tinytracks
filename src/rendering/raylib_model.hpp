@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "rendering/glb_prefetch.hpp"
 #include "rendering/resource_cache.hpp"
 
 #include <raylib.h>
@@ -56,11 +57,15 @@ public:
      * Les facteurs metallicFactor, roughnessFactor et emissiveFactor ignorés par Raylib 6 sont
      * relus dans les cartes METALNESS, ROUGHNESS et EMISSION de chaque matériau. Les GLB du jeu
      * exportent leurs normales ; une primitive qui n'en a pas (prototype facultatif pastel.glb)
-     * reçoit des normales plates, comme l'exige glTF 2.0.
+     * reçoit des normales plates, comme l'exige glTF 2.0. Le fichier n'est lu qu'une fois : ses
+     * octets, préchargés ou lus ici, sont confiés à l'importeur de Raylib.
      * @param path Chemin d'un asset produit par le projet.
+     * @param prefetched GLB déjà lu et validé pour ce chemin (GlbPrefetcher), ou nullptr pour le
+     *        lire ici ; non possédé, utilisé pendant l'appel seulement.
      * @return Succès ou erreur stable, sans conserver un modèle invalide.
      */
-    std::expected<void, ResourceError> load(std::string_view path);
+    std::expected<void, ResourceError> load(std::string_view path,
+                                            const GlbDocument *prefetched = nullptr);
 
     /**
      * @brief Consulte le modèle pour le dessin pendant la durée de vie du cache.
@@ -100,6 +105,18 @@ public:
      * @return Ressource unique valide ou erreur.
      */
     std::expected<std::unique_ptr<IResource>, ResourceError> load(std::string_view path) override;
+
+    /**
+     * @brief Branche le préchargeur des GLB : load reprend d'abord la demande du chemin chargé.
+     * @param prefetcher Préchargeur non possédé, vivant tant qu'il est branché ; nullptr : chaque
+     *        fichier est lu sur place.
+     * @return Aucun (void).
+     */
+    void setPrefetcher(GlbPrefetcher *prefetcher) noexcept;
+
+private:
+    /** @brief Préchargeur non possédé, ou nullptr. */
+    GlbPrefetcher *prefetcher_{};
 };
 
 } // namespace tinytracks::rendering

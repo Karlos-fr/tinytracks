@@ -109,6 +109,7 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/contemplation.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/day_cycle.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/flat_normals.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/glb_prefetch.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/instance_data.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/material_factors.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/palette_mesh.cpp"
@@ -116,12 +117,19 @@ add_library(tinytracks_render_logic STATIC
     "${PROJECT_SOURCE_DIR}/src/rendering/toy_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vehicle_lights.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/view_volume.cpp"
+    "${PROJECT_SOURCE_DIR}/src/rendering/loading_queue.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/loading_screen.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/snow_tracks.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/weather_look.cpp"
     "${PROJECT_SOURCE_DIR}/src/rendering/vertex_blend.cpp")
 target_include_directories(tinytracks_render_logic PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_render_logic PUBLIC nlohmann_json::nlohmann_json)
+# Préchargement des GLB par un fil de travail (glb_prefetch.cpp), hors Web : la compilation
+# Emscripten du jeu n'active pas les fils, le code y lit chaque fichier à la demande.
+if(NOT EMSCRIPTEN)
+    find_package(Threads REQUIRED)
+    target_link_libraries(tinytracks_render_logic PUBLIC Threads::Threads)
+endif()
 set_target_properties(tinytracks_render_logic PROPERTIES POSITION_INDEPENDENT_CODE ON)
 tinytracks_configure_target(tinytracks_render_logic)
 
@@ -358,6 +366,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_loading_screen_tests PRIVATE tinytracks_render_logic)
     tinytracks_configure_target(tinytracks_loading_screen_tests)
     add_test(NAME tinytracks_loading_screen_tests COMMAND tinytracks_loading_screen_tests)
+
+    # Chargement fluide : file de tâches par tranches, budget, intervalles, GLB, préchargement.
+    add_executable(tinytracks_loading_jobs_tests "${PROJECT_SOURCE_DIR}/tests/unit/loading_jobs_test.cpp")
+    target_link_libraries(tinytracks_loading_jobs_tests PRIVATE tinytracks_render_logic)
+    tinytracks_configure_target(tinytracks_loading_jobs_tests)
+    add_test(NAME tinytracks_loading_jobs_tests COMMAND tinytracks_loading_jobs_tests
+        "${PROJECT_SOURCE_DIR}/assets/models")
 
     # Météo (P8.B4) : pluie et neige, épisodes à graine fixe, voile, particules, prudence.
     add_executable(tinytracks_weather_tests "${PROJECT_SOURCE_DIR}/tests/unit/weather_test.cpp")
