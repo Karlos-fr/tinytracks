@@ -126,6 +126,19 @@ struct WreckImpact {
                               const core::VehicleInstance &body, const DerailKick &kick);
 
 /**
+ * @brief Recrée un véhicule déraillé immobile à une pose donnée, par exemple à la relecture d'un
+ *        fichier (N3.7) : il retombe ou se recouche s'il n'est pas déjà au repos.
+ * @param id Identifiant du véhicule.
+ * @param kind Type du véhicule.
+ * @param tender Vrai pour le tender d'une vapeur.
+ * @param position Origine monde du modèle de la caisse, en unités.
+ * @param orientation Cap, tangage et dévers de la caisse.
+ * @return Véhicule déraillé sans élan.
+ */
+[[nodiscard]] Wreck placeWreck(core::InstanceId id, VehicleKind kind, bool tender,
+                               core::Vec3 position, core::Orientation orientation);
+
+/**
  * @brief Fait avancer les véhicules déraillés d'un pas fixe, dans leur ordre : pesanteur,
  *        rotations, rebonds amortis sur le sol, frottement de glissade, bascule sur le flanc ou
  *        retour sur les roues, rebond sur le bord du plateau, puis écartement des caisses qui se

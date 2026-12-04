@@ -1688,6 +1688,11 @@ void checkCircuitInSession(const char *catalogPath) {
                 documents["circuit"].find("\"format_version\": 1") != std::string::npos &&
                 notice() == "Circuit enregistré.",
             "circuit saved");
+    // Toute la flotte est gardée (N3.7) : le train de démonstration, dans le champ fleet.
+    const std::string saved = documents["circuit"];
+    require(saved.find("\"fleet\"") != std::string::npos &&
+                saved.find("\"kind\": \"diesel\"") != std::string::npos,
+            "fleet saved with the circuit");
     // Circuit vide : un seul clic ne fait qu'armer, le second vide le plateau.
     press(ui::CircuitCommand::Empty, 1);
     require(renderer.last.rails.size() == 80, "one click does not clear the board");
@@ -1714,6 +1719,17 @@ void checkCircuitInSession(const char *catalogPath) {
     require(renderer.last.rails.empty() &&
                 notice() == "Le circuit enregistré est illisible : rien n\u2019a changé.",
             "corrupt save refused without touching the board");
+    // Flotte invalide (type de véhicule inconnu) : refusée de même, rien n'est chargé.
+    {
+        const std::string diesel = "\"kind\": \"diesel\"";
+        std::string invalid = saved;
+        invalid.replace(invalid.find(diesel), diesel.size(), "\"kind\": \"rocket\"");
+        documents["circuit"] = invalid;
+    }
+    press(ui::CircuitCommand::Load, 2);
+    require(renderer.last.rails.empty() && renderer.last.rollingStock.empty() &&
+                notice() == "Le circuit enregistré est illisible : rien n’a changé.",
+            "invalid fleet refused without touching the board");
     // Démonstration, puis absence de sauvegarde.
     press(ui::CircuitCommand::Demo, 2);
     require(renderer.last.rails.size() == 80 && notice() == "Circuit de démonstration rechargé.",

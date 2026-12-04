@@ -1,8 +1,8 @@
 /**
  * @file circuit_file.hpp
  * @brief Déclare le fichier de circuit versionné (P7.A) : pièces posées et leurs ponts,
- *        aiguillages, train et guirlandes, leur lecture stricte, leur capture depuis le jeu et leur
- *        restauration transactionnelle.
+ *        aiguillages, train ou flotte (N3.7) et guirlandes, leur lecture stricte, leur capture
+ *        depuis le jeu et leur restauration transactionnelle.
  *
  * Le document est un JSON UTF-8 sans BOM, propriétés en snake_case, indenté de quatre espaces :
  *
@@ -23,18 +23,36 @@
  *   refusée) ;
  * - `garlands` (facultatif, P8.A1) : effets des guirlandes des décors lumineux hors du mode
  *   automatique, objets `decor` (chaîne décimale d'un décor du fichier) et `mode` (rainbow,
- *   chase, twinkle, breathe, alternate ou auto).
+ *   chase, twinkle, breathe, alternate ou auto) ;
+ * - `fleet` (facultatif depuis N3.7, exclusif de `train`) : tous les véhicules, à l'arrêt.
+ *   Objet `trains` (convois dans l'ordre de la flotte : `rail`, `route`, `direction`,
+ *   `distance` et `held_routes` comme pour `train`, le curseur étant celui du centre du premier
+ *   véhicule, et `vehicles`, de l'avant vers l'arrière, objets `id` (chaîne décimale non nulle,
+ *   unique), `kind` (`diesel`, `steam`, `container_wagon`, `tank_wagon`, `coal_wagon` ou
+ *   `coach`) et `reversed` (booléen, véhicule tourné vers l'arrière du convoi)), `wrecks`
+ *   (véhicules déraillés : `id`, `kind`, `tender` (booléen, tender d'une vapeur, de même `id`
+ *   que sa locomotive), `x`, `y`, `z` (origine de la caisse, en unités du monde, sur le plateau)
+ *   et `yaw`, `pitch`, `bank` (radians, au plus 4 pi en valeur absolue)) et `active` (facultatif :
+ *   `id` de la locomotive du train actif). Au plus simulation::kMaxRollingStock véhicules (une
+ *   vapeur et son tender comptent pour un) ; les wagons garés sont des convois sans locomotive.
+ *
+ * Compatibilité : `format_version` reste 1. Un fichier antérieur à N3.7 (champ `train` seul, ou
+ * aucun) est lu comme avant ; un fichier sans véhicule s'écrit à l'identique ; un fichier qui
+ * porte `fleet` n'est pas lisible par une version antérieure à N3.7 (propriété inconnue).
  *
  * Les identifiants du fichier ne servent qu'à relier ses éléments entre eux : la restauration
  * repose les rails dans l'ordre du fichier et leur attribue de nouveaux identifiants.
  */
 #pragma once
 
+#include "core/geometry.hpp"
+#include "core/orientation.hpp"
 #include "railway/altitude.hpp"
 #include "railway/placed_rail_list.hpp"
 #include "railway/rail_catalog.hpp"
 #include "railway/route_geometry.hpp"
 #include "railway/turnout_board.hpp"
+#include "simulation/simulation.hpp"
 #include "simulation/train.hpp"
 #include "world/garland.hpp"
 
@@ -110,6 +128,56 @@ struct SavedTrain {
     simulation::LocomotiveKind locomotive{simulation::LocomotiveKind::Diesel};
 };
 
+/** @brief Véhicule d'un convoi du fichier (N3.7). */
+struct SavedVehicle {
+    /** @brief Identifiant du véhicule, non nul et unique dans le fichier. */
+    std::uint64_t id{};
+    /** @brief Type du véhicule. */
+    simulation::VehicleKind kind{simulation::VehicleKind::ContainerWagon};
+    /** @brief Vrai si le véhicule regarde vers l'arrière du convoi. */
+    bool reversed{};
+};
+
+/** @brief Convoi à l'arrêt du fichier (N3.7) : train ou wagons garés. */
+struct SavedConvoy {
+    /** @brief Identifiant, dans le fichier, du rail qui porte le centre du premier véhicule. */
+    std::uint64_t rail{};
+    /** @brief Indice de la route dans les routes de la pièce. */
+    std::size_t route{};
+    /** @brief Sens de parcours de la route, vers l'avant du convoi. */
+    railway::TravelDirection direction{railway::TravelDirection::Forward};
+    /** @brief Distance depuis le début de la route dans ce sens, en unités. */
+    double distance{};
+    /** @brief Routes couvertes par le convoi, de l'arrière vers l'avant. */
+    std::vector<SavedRoute> held;
+    /** @brief Véhicules de l'avant vers l'arrière, au moins un. */
+    std::vector<SavedVehicle> vehicles;
+};
+
+/** @brief Véhicule déraillé du fichier (N3.7), au repos ou en l'air. */
+struct SavedWreck {
+    /** @brief Identifiant du véhicule, partagé par une vapeur et son tender. */
+    std::uint64_t id{};
+    /** @brief Type du véhicule. */
+    simulation::VehicleKind kind{simulation::VehicleKind::ContainerWagon};
+    /** @brief Vrai pour le tender d'une vapeur. */
+    bool tender{};
+    /** @brief Origine de la caisse dans le monde, en unités. */
+    core::Vec3 position;
+    /** @brief Cap, tangage et dévers de la caisse, en radians. */
+    core::Orientation orientation;
+};
+
+/** @brief Flotte du fichier (N3.7) : convois, train actif et véhicules déraillés. */
+struct SavedFleet {
+    /** @brief Convois dans l'ordre de la flotte. */
+    std::vector<SavedConvoy> trains;
+    /** @brief Locomotive du train actif, ou absence. */
+    std::optional<std::uint64_t> active;
+    /** @brief Véhicules déraillés, dans leur ordre. */
+    std::vector<SavedWreck> wrecks;
+};
+
 /** @brief Effet de la guirlande d'un décor lumineux, dans le fichier. */
 struct SavedGarland {
     /** @brief Identifiant, dans le fichier, du décor. */
@@ -124,10 +192,12 @@ struct CircuitFile {
     std::vector<SavedRail> rails;
     /** @brief Aiguillages hors voie directe. */
     std::vector<SavedTurnout> turnouts;
-    /** @brief Train à l'arrêt, ou absence. */
+    /** @brief Train à l'arrêt d'un fichier antérieur à N3.7, ou absence. */
     std::optional<SavedTrain> train;
     /** @brief Effets des guirlandes hors du mode automatique. */
     std::vector<SavedGarland> garlands;
+    /** @brief Flotte entière (N3.7), ou absence ; exclusive de train. */
+    std::optional<SavedFleet> fleet;
 };
 
 /** @brief Motifs de refus d'un fichier de circuit. */
@@ -160,7 +230,7 @@ enum class CircuitErrorCode : std::uint8_t {
     InvalidBridge,
     /** @brief Position d'aiguillage sur une pièce qui n'est pas un aiguillage. */
     NotATurnout,
-    /** @brief Train hors de la voie ou qui ne tient pas sur la voie. */
+    /** @brief Train hors de la voie, qui ne tient pas sur la voie ou en chevauche un autre. */
     InvalidTrain,
     /** @brief Effet de guirlande sur une pièce qui n'est pas un décor lumineux. */
     NotADecor,
@@ -208,12 +278,28 @@ captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard
                    std::span<const std::pair<core::InstanceId, world::GarlandMode>>());
 
 /**
- * @brief Indique si un convoi tient dans le format de fichier actuel (un seul train) : une
+ * @brief Capture l'état du jeu à enregistrer avec toute la flotte (N3.7) : rails, aiguillages,
+ *        convois à l'arrêt (trains et wagons garés), train actif, véhicules déraillés et effets
+ *        des guirlandes.
+ * @param rails Rails posés.
+ * @param turnouts Positions commandées des aiguillages (une transition compte pour sa cible).
+ * @param fleet Flotte en jeu ; vide, le fichier n'a pas de champ fleet (identique à avant N3.7).
+ * @param garlands Effets des guirlandes par décor, comme pour l'autre surcharge.
+ * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
+ */
+[[nodiscard]] CircuitFile
+captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
+               const simulation::Fleet &fleet,
+               std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands =
+                   std::span<const std::pair<core::InstanceId, world::GarlandMode>>());
+
+/**
+ * @brief Indique si un convoi tient dans le champ `train` des fichiers antérieurs à N3.7 : une
  *        locomotive en tête tournée vers l'avant, suivie d'au plus kMaxWagons wagons
- *        porte-conteneurs dans le même sens. Les autres convois (wagons de N3.2, wagons garés,
- *        plusieurs trains) seront enregistrés avec N3.7.
+ *        porte-conteneurs dans le même sens. Le jeu enregistre désormais sa flotte (champ
+ *        fleet) ; ce champ reste lu et écrit pour les fichiers d'un seul train.
  * @param train Convoi à enregistrer.
- * @return Vrai si writeCircuit peut l'écrire sans rien perdre.
+ * @return Vrai si la surcharge à un train peut l'écrire sans rien perdre.
  */
 [[nodiscard]] bool fitsCircuitFile(const simulation::Train &train) noexcept;
 
@@ -223,8 +309,10 @@ struct RestoredCircuit {
     railway::PlacedRailList rails;
     /** @brief Positions commandées des aiguillages, par nouvel identifiant. */
     std::vector<std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts;
-    /** @brief Train reconstruit à l'arrêt, ou absence. */
+    /** @brief Train reconstruit à l'arrêt (fichier antérieur à N3.7), ou absence. */
     std::optional<simulation::Train> train;
+    /** @brief Flotte reconstruite à l'arrêt (N3.7), ou absence ; exclusive de train. */
+    std::optional<simulation::Fleet> fleet;
     /** @brief Effets des guirlandes, par nouvel identifiant de décor. */
     std::vector<std::pair<core::InstanceId, world::GarlandMode>> garlands;
 };

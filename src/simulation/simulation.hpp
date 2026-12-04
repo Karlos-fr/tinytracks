@@ -168,6 +168,17 @@ public:
                  std::optional<Train> train);
 
     /**
+     * @brief Remplace l'état par celui d'un circuit chargé avec sa flotte (N3.7) : aiguillages au
+     *        repos sur leur position, convois à l'arrêt et véhicules déraillés, identifiants du
+     *        fichier conservés.
+     * @param turnouts Positions des aiguillages hors voie directe, par instance.
+     * @param fleet Flotte reconstruite et validée.
+     * @return Aucun (void).
+     */
+    void restore(std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
+                 Fleet fleet);
+
+    /**
      * @brief Exécute un pas fixe de durée core::FrameClock::kStepSeconds : aiguillages, véhicules
      *        déraillés, puis chaque convoi dans l'ordre de la flotte (vitesse, déplacement,
      *        attelage ou collision), chevauchements entre convois et déraillements.

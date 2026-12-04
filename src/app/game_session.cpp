@@ -412,22 +412,15 @@ void GameSession::handleCircuitCommand(ui::CircuitCommand command) {
 void GameSession::serviceCircuit() {
     if (const auto command = circuits_.takeRequest(settings_.busy())) {
         const bool saving = *command == ui::CircuitCommand::Save;
-        // Le fichier garde un seul train (N3.7 viendra pour la flotte) : le train actif s'il
-        // tient dans le format, sinon le premier convoi qui y tient.
-        const simulation::Train *saved = simulation_.train();
-        if (saved == nullptr || !persistence::fitsCircuitFile(*saved)) {
-            saved = nullptr;
-            for (const auto &train : simulation_.trains()) {
-                if (persistence::fitsCircuitFile(train)) {
-                    saved = &train;
-                    break;
-                }
-            }
+        // Le fichier garde toute la flotte (N3.7) : trains, wagons garés et véhicules
+        // déraillés, à l'arrêt ; un convoi soulevé y revient d'abord.
+        if (saving) {
+            stock_.abortLift(simulation_);
         }
-        const bool accepted =
-            saving ? circuits_.save(persistence::captureCircuit(
-                         editor_.railList(), simulation_.turnouts(), saved, world_.savedGarlands()))
-                   : circuits_.load();
+        const bool accepted = saving ? circuits_.save(persistence::captureCircuit(
+                                           editor_.railList(), simulation_.turnouts(),
+                                           simulation_.fleet(), world_.savedGarlands()))
+                                     : circuits_.load();
         if (!accepted) {
             options_.showCircuitNotice(saving ? ui::OptionsNoticeKind::CircuitSaveFailed
                                               : ui::OptionsNoticeKind::CircuitLoadFailed);
@@ -440,7 +433,7 @@ void GameSession::serviceCircuit() {
     if (result->restored) {
         auto &restored = *result->restored;
         replaceCircuit(std::move(restored.rails), restored.turnouts, std::move(restored.train),
-                       restored.garlands, false);
+                       restored.garlands, false, std::move(restored.fleet));
     }
     options_.showCircuitNotice(result->notice);
 }
@@ -452,20 +445,26 @@ void GameSession::serviceCircuit() {
  * @param train Train à l'arrêt, ou absence.
  * @param garlands Effets des guirlandes des décors.
  * @param demoTrain Vrai pour poser le train de démonstration si le circuit n'en a pas.
+ * @param fleet Flotte entière d'un fichier (N3.7), prioritaire sur train, ou absence.
  * @return Aucun (void).
  */
 void GameSession::replaceCircuit(
     railway::PlacedRailList rails,
     std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
     std::optional<simulation::Train> train,
-    std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands, bool demoTrain) {
+    std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands, bool demoTrain,
+    std::optional<simulation::Fleet> fleet) {
     // Un convoi soulevé revient d'abord dans la flotte, que l'historique garde entière.
     stock_.abortLift(simulation_);
     // Étape annulable (P7.B) : Annuler retrouve le circuit remplacé et sa flotte.
     if (!editor_.replaceRails(std::move(rails), simulation_.fleet())) {
         return;
     }
-    simulation_.restore(turnouts, std::move(train));
+    if (fleet) {
+        simulation_.restore(turnouts, std::move(*fleet));
+    } else {
+        simulation_.restore(turnouts, std::move(train));
+    }
     world_.restoreGarlands(garlands);
     clearWorldViews();
     if (demoTrain) {

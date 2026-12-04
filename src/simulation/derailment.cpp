@@ -330,6 +330,34 @@ Wreck makeWreck(core::InstanceId id, VehicleKind kind, bool tender,
 }
 
 /**
+ * @brief Recrée un véhicule déraillé immobile à une pose donnée.
+ * @param id Identifiant du véhicule.
+ * @param kind Type du véhicule.
+ * @param tender Vrai pour le tender d'une vapeur.
+ * @param position Origine monde du modèle de la caisse.
+ * @param orientation Cap, tangage et dévers de la caisse.
+ * @return Véhicule déraillé sans élan.
+ */
+Wreck placeWreck(core::InstanceId id, VehicleKind kind, bool tender, core::Vec3 position,
+                 core::Orientation orientation) {
+    // Même construction qu'un déraillement, puis sans élan ni vapeur.
+    core::VehicleInstance body;
+    body.x = position.x;
+    body.y = position.y;
+    body.z = position.z;
+    body.yaw = orientation.yaw;
+    body.pitch = orientation.pitch;
+    Wreck wreck = makeWreck(id, kind, tender, body, {});
+    wreck.orientation = orientation;
+    wreck.velocity = {};
+    wreck.yawRate = 0.0;
+    wreck.pitchRate = 0.0;
+    wreck.bankRate = 0.0;
+    wreck.steam = 0.0;
+    return wreck;
+}
+
+/**
  * @brief Fait avancer les véhicules déraillés d'un pas fixe.
  * @param wrecks Véhicules déraillés, modifiés sur place.
  * @param dt Durée du pas, en secondes.

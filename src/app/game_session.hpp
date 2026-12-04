@@ -209,10 +209,11 @@ private:
      *        train ; la flotte remplacée est gardée par l'historique (Annuler la rend).
      * @param rails Rails du nouveau circuit.
      * @param turnouts Positions des aiguillages hors voie directe.
-     * @param train Train à l'arrêt, ou absence.
+     * @param train Train à l'arrêt d'un fichier antérieur à N3.7, ou absence.
      * @param garlands Effets des guirlandes des décors, par instance du nouveau circuit.
      * @param demoTrain Vrai pour poser le train de démonstration si le circuit n'en a pas
      *        (démonstration) ; faux pour un circuit chargé ou vidé, qui reste sans train.
+     * @param fleet Flotte entière d'un fichier (N3.7), prioritaire sur train, ou absence.
      * @return Aucun (void).
      */
     void
@@ -220,7 +221,7 @@ private:
                    std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts,
                    std::optional<simulation::Train> train,
                    std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands,
-                   bool demoTrain);
+                   bool demoTrain, std::optional<simulation::Fleet> fleet = std::nullopt);
 
     /**
      * @brief Passe la guirlande d'un décor à l'effet suivant : le sapin rebondit et un message

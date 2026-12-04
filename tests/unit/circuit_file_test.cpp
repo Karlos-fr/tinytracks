@@ -1,13 +1,15 @@
 /**
  * @file circuit_file_test.cpp
  * @brief Recette sans GPU du fichier de circuit (P7.A) : aller-retour complet (rails, ponts,
- *        aiguillages, train et wagon), refus typés des documents invalides et restauration
- *        transactionnelle.
+ *        aiguillages, train et wagon), flotte entière (N3.7), refus typés des documents
+ *        invalides et restauration transactionnelle.
  */
 #include "persistence/circuit_file.hpp"
 #include "railway/demo_circuit.hpp"
 #include "railway/rail_network.hpp"
+#include "railway/rail_pose.hpp"
 #include "require_value.hpp"
+#include "simulation/derailment.hpp"
 #include "simulation/simulation.hpp"
 
 #include <algorithm>
@@ -17,6 +19,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -388,6 +391,254 @@ void checkRestoreRefusals(const tinytracks::railway::RailCatalog &catalog) {
         catalog, CircuitErrorCode::InvalidTrain, "missing route refused");
 }
 
+/**
+ * @brief Construit une ligne droite de rails droits, de z = 20 vers -Z.
+ * @param catalog Catalogue réel.
+ * @param count Nombre de droits (deux unités chacun).
+ * @return Rails posés, identifiants 1 à count dans l'ordre de la ligne.
+ */
+tinytracks::railway::PlacedRailList makeLine(const tinytracks::railway::RailCatalog &catalog,
+                                             int count) {
+    using namespace tinytracks;
+    const auto straight = std::ranges::find(catalog.pieces, std::string_view{"rail.straight"},
+                                            &railway::CatalogPiece::id);
+    require(straight != catalog.pieces.end(), "straight piece");
+    railway::PlacedRailList rails;
+    auto pose = requireValue(railway::makeRailPose({0.0, 20.0}, 0, 0), "line start");
+    for (int index = 0; index < count; ++index) {
+        static_cast<void>(
+            requireValue(rails.add(core::TypeId{straight->id}, pose), "straight added"));
+        const auto exit =
+            requireValue(railway::positionPort(straight->ports[1].geometry, pose), "exit");
+        pose = requireValue(railway::snapRailPose(straight->ports[0].geometry, exit), "next");
+    }
+    return rails;
+}
+
+/**
+ * @brief Aller-retour de toute la flotte (N3.7) : deux trains (vapeur avec tender, véhicule
+ *        retourné), un wagon garé, des véhicules déraillés dont une vapeur et son tender, et
+ *        le train actif ; le document relu redonne la même flotte et le même texte.
+ * @param catalog Catalogue réel.
+ * @return Document de la flotte, réutilisé par les refus à la restauration.
+ */
+std::string checkFleetRoundTrip(const tinytracks::railway::RailCatalog &catalog) {
+    using namespace tinytracks;
+    using simulation::VehicleKind;
+    const auto rails = makeLine(catalog, 30);
+    const auto network = requireValue(railway::buildRailNetwork(catalog, rails), "network");
+    const auto cursorAt = [&](double distance) {
+        simulation::TrackCursor cursor{rails.rails().front().id, 0,
+                                       railway::TravelDirection::Forward, 0.0};
+        const auto moved = simulation::advanceCursor(cursor, distance, catalog, rails, network);
+        require(moved && !moved->blocked, "cursor on the line");
+        return cursor;
+    };
+    simulation::Simulation sim;
+    require(sim.placeVehicles({{{}, VehicleKind::Diesel},
+                               {{}, VehicleKind::Coach},
+                               {{}, VehicleKind::TankWagon, true}},
+                              cursorAt(50.0), catalog, rails, network)
+                .has_value(),
+            "diesel train placed");
+    require(sim.placeVehicles({{{}, VehicleKind::ContainerWagon, true}}, cursorAt(32.0), catalog,
+                              rails, network)
+                .has_value(),
+            "parked wagon placed");
+    // Vapeur tournée vers l'entrée de la ligne (curseur retourné sur son rail).
+    auto facing = cursorAt(6.0);
+    facing.direction = railway::TravelDirection::Reverse;
+    facing.distance = 2.0 - facing.distance;
+    const auto steam = sim.placeVehicles({{{}, VehicleKind::Steam}, {{}, VehicleKind::CoalWagon}},
+                                         facing, catalog, rails, network);
+    require(steam.has_value(), "steam train placed");
+    require(sim.trains().size() == 3 && sim.activate(*steam), "steam train active");
+    // Véhicules déraillés à côté de la ligne : une vapeur et son tender, un wagon couché.
+    auto fleet = sim.fleet();
+    fleet.wrecks.push_back(simulation::placeWreck(core::InstanceId{40}, VehicleKind::Steam, false,
+                                                  {4.0, 0.0, 6.0}, {0.5, 0.0, 1.2}));
+    fleet.wrecks.push_back(simulation::placeWreck(core::InstanceId{40}, VehicleKind::Steam, true,
+                                                  {4.5, 0.0, 3.5}, {0.7, 0.1, 0.0}));
+    fleet.wrecks.push_back(simulation::placeWreck(core::InstanceId{41}, VehicleKind::Coach, false,
+                                                  {-4.0, 0.0, -2.0}, {-1.0, 0.0, -1.5}));
+    sim.restoreFleet(fleet);
+    require(sim.trains().size() == 3 && sim.wrecks().size() == 3 && sim.vehicleCount() == 8,
+            "fleet with parked wagon and wrecks");
+
+    const auto text = persistence::serializeCircuit(
+        persistence::captureCircuit(rails, sim.turnouts(), sim.fleet()));
+    require(text.find("\"fleet\"") != std::string::npos &&
+                text.find("\"train\"") == std::string::npos &&
+                text.find("\"format_version\": 1") != std::string::npos &&
+                text.find("\"kind\": \"container_wagon\"") != std::string::npos &&
+                text.find("\"tender\": true") != std::string::npos,
+            "fleet written in format 1, without the single train field");
+    const auto restored =
+        requireValue(persistence::restoreCircuit(
+                         requireValue(persistence::parseCircuit(text), "parse fleet"), catalog),
+                     "restore fleet");
+    require(!restored.train && restored.fleet, "fleet restored, no single train");
+    const auto &again = *restored.fleet;
+    require(again.trains.size() == 3 && again.wrecks.size() == 3 &&
+                again.active == sim.fleet().active,
+            "same trains, wrecks and active train");
+    for (std::size_t index = 0; index < again.trains.size(); ++index) {
+        const auto &before = sim.trains()[index];
+        const auto &after = again.trains[index];
+        require(after.speed() == 0.0 && after.cursor().route == before.cursor().route &&
+                    after.cursor().direction == before.cursor().direction &&
+                    std::abs(after.cursor().distance - before.cursor().distance) < 1e-12 &&
+                    std::ranges::equal(after.vehicles(), before.vehicles(),
+                                       [](const auto &left, const auto &right) {
+                                           return left.id == right.id && left.kind == right.kind &&
+                                                  left.reversed == right.reversed;
+                                       }),
+                "train restored stopped, same vehicles in the same order");
+    }
+    for (std::size_t index = 0; index < again.wrecks.size(); ++index) {
+        const auto &before = sim.wrecks()[index];
+        const auto &after = again.wrecks[index];
+        require(after.id == before.id && after.kind == before.kind &&
+                    after.tender == before.tender && after.position.x == before.position.x &&
+                    after.position.z == before.position.z &&
+                    after.orientation.bank == before.orientation.bank,
+                "wreck restored where it lay");
+    }
+    simulation::Simulation reloaded;
+    reloaded.restore(restored.turnouts, *restored.fleet);
+    require(reloaded.vehicleCount() == 8 &&
+                persistence::serializeCircuit(persistence::captureCircuit(
+                    restored.rails, reloaded.turnouts(), reloaded.fleet())) == text,
+            "saving the restored fleet gives the same document");
+    // Plateau sans véhicule : le document reste celui d'avant N3.7, sans champ fleet.
+    simulation::Simulation empty;
+    require(persistence::serializeCircuit(
+                persistence::captureCircuit(rails, empty.turnouts(), empty.fleet())) ==
+                persistence::serializeCircuit(
+                    persistence::captureCircuit(rails, empty.turnouts(), nullptr)),
+            "no vehicle, no fleet field");
+    return text;
+}
+
+/**
+ * @brief Refus typés de la flotte à la lecture : champs manquants ou inconnus, types de
+ *        véhicule inconnus, valeurs non finies ou excessives, identifiants dupliqués,
+ *        références manquantes, train et flotte ensemble, borne kMaxRollingStock.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkFleetParseRefusals() {
+    using tinytracks::persistence::CircuitErrorCode;
+    const auto base = oneStraight();
+    const std::string fleet = R"("turnouts": [], "fleet": {"trains": [{"rail": "7", "route": 0,
+        "direction": "forward", "distance": 1.0, "held_routes": [],
+        "vehicles": [{"id": "1", "kind": "coach", "reversed": false}]}],
+        "wrecks": [{"id": "2", "kind": "tank_wagon", "tender": false, "x": 3.0, "y": 0.0,
+        "z": 1.0, "yaw": 0.5, "pitch": 0.0, "bank": 1.5}]})";
+    const auto with = [&](const std::string &from, const std::string &to) {
+        return replaced(base, "\"turnouts\": []", replaced(fleet, from, to));
+    };
+    const auto document = replaced(base, "\"turnouts\": []", fleet);
+    const auto parsed = requireValue(tinytracks::persistence::parseCircuit(document), "fleet");
+    require(parsed.fleet && parsed.fleet->trains.size() == 1 && parsed.fleet->wrecks.size() == 1 &&
+                !parsed.fleet->active,
+            "minimal fleet read");
+    requireParseError(with("\"wrecks\": [", "\"crates\": [], \"wrecks\": ["),
+                      CircuitErrorCode::UnknownField, "unknown fleet field refused");
+    requireParseError(with(", \"reversed\": false", ""), CircuitErrorCode::MissingField,
+                      "vehicle without direction refused");
+    requireParseError(with("\"held_routes\": [],", ""), CircuitErrorCode::MissingField,
+                      "convoy without held routes refused");
+    requireParseError(with("\"bank\": 1.5", "\"bank\": 1.5, \"spin\": 2"),
+                      CircuitErrorCode::UnknownField, "unknown wreck field refused");
+    requireParseError(with("\"kind\": \"coach\"", "\"kind\": \"rocket\""),
+                      CircuitErrorCode::OutOfRange, "unknown vehicle kind refused");
+    requireParseError(with("\"kind\": \"coach\"", "\"kind\": 3"), CircuitErrorCode::WrongType,
+                      "numeric vehicle kind refused");
+    requireParseError(with("\"x\": 3.0", "\"x\": 1e9"), CircuitErrorCode::OutOfRange,
+                      "wreck off the board refused");
+    requireParseError(with("\"y\": 0.0", "\"y\": 900.0"), CircuitErrorCode::OutOfRange,
+                      "wreck in the sky refused");
+    requireParseError(with("\"yaw\": 0.5", "\"yaw\": 1e300"), CircuitErrorCode::OutOfRange,
+                      "excessive angle refused");
+    requireParseError(with("\"distance\": 1.0", "\"distance\": -1.0"), CircuitErrorCode::OutOfRange,
+                      "negative distance refused");
+    requireParseError(with("\"tender\": false", "\"tender\": true"), CircuitErrorCode::OutOfRange,
+                      "tender of a wagon refused");
+    requireParseError(with("\"id\": \"2\"", "\"id\": \"1\""), CircuitErrorCode::DuplicateId,
+                      "wreck sharing a vehicle id refused");
+    requireParseError(with("\"rail\": \"7\"", "\"rail\": \"8\""),
+                      CircuitErrorCode::MissingReference, "convoy on a missing rail refused");
+    requireParseError(with("\"wrecks\": [", "\"active\": \"1\", \"wrecks\": ["),
+                      CircuitErrorCode::MissingReference, "active train without locomotive");
+    requireParseError(with("\"wrecks\": [", "\"active\": \"9\", \"wrecks\": ["),
+                      CircuitErrorCode::MissingReference, "missing active train refused");
+    requireParseError(with("\"vehicles\": [", "\"vehicles\": [], \"cars\": ["),
+                      CircuitErrorCode::UnknownField, "unknown convoy field refused");
+    requireParseError(with("\"vehicles\": [{\"id\": \"1\", \"kind\": \"coach\", \"reversed\": "
+                           "false}]",
+                           "\"vehicles\": []"),
+                      CircuitErrorCode::OutOfRange, "empty convoy refused");
+    requireParseError(replaced(document, "\"fleet\": {",
+                               R"("train": {"rail": "7", "route": 0, "direction": "forward",
+                    "distance": 1.0, "wagons": 0, "held_routes": []}, "fleet": {)"),
+                      CircuitErrorCode::DuplicateId, "single train and fleet together refused");
+    // Borne technique : kMaxRollingStock véhicules au plus, convois et déraillés confondus.
+    std::string crowd;
+    for (std::size_t index = 0; index < tinytracks::simulation::kMaxRollingStock; ++index) {
+        crowd += (index == 0 ? "" : ", ");
+        crowd += R"({"id": ")" + std::to_string(100 + index) +
+                 R"(", "kind": "coach", "reversed": false})";
+    }
+    requireParseError(with("{\"id\": \"1\", \"kind\": \"coach\", \"reversed\": false}", crowd),
+                      CircuitErrorCode::OutOfRange, "more than kMaxRollingStock refused");
+    require(
+        tinytracks::persistence::parseCircuit(
+            replaced(with("{\"id\": \"1\", \"kind\": \"coach\", \"reversed\": false}", crowd),
+                     "\"wrecks\": [{\"id\": \"2\", \"kind\": \"tank_wagon\", \"tender\": false, "
+                     "\"x\": 3.0, \"y\": 0.0,\n        \"z\": 1.0, \"yaw\": 0.5, \"pitch\": 0.0, "
+                     "\"bank\": 1.5}]",
+                     "\"wrecks\": []"))
+            .has_value(),
+        "exactly kMaxRollingStock vehicles read");
+    crowd += R"(, {"id": "1", "kind": "coach", "reversed": false})";
+    requireParseError(with("{\"id\": \"1\", \"kind\": \"coach\", \"reversed\": false}", crowd),
+                      CircuitErrorCode::OutOfRange, "oversized convoy refused");
+}
+
+/**
+ * @brief Refus de la flotte à la restauration, sans aucun circuit partiel : convoi hors voie,
+ *        convois qui se chevauchent, route absente.
+ * @param catalog Catalogue réel.
+ * @param text Document valide de la flotte (checkFleetRoundTrip).
+ * @return Aucun (void).
+ */
+void checkFleetRestoreRefusals(const tinytracks::railway::RailCatalog &catalog,
+                               const std::string &text) {
+    using tinytracks::persistence::CircuitErrorCode;
+    const auto parsed = requireValue(tinytracks::persistence::parseCircuit(text), "fleet text");
+    require(parsed.fleet && parsed.fleet->trains.size() == 3, "three convoys in the text");
+    const auto shifted = [&](std::size_t convoy, std::uint64_t rail) {
+        auto file = parsed;
+        file.fleet->trains[convoy].rail = rail;
+        file.fleet->trains[convoy].held.clear();
+        return tinytracks::persistence::restoreCircuit(file, catalog);
+    };
+    // Le wagon garé (avant à 32 unités) posé sur le rail de l'avant du diesel : chevauchement.
+    const auto overlap = shifted(1, parsed.fleet->trains[0].rail);
+    require(!overlap && overlap.error().code == CircuitErrorCode::InvalidTrain,
+            "overlapping convoys refused");
+    // Le diesel au début de la ligne : il dépasserait l'entrée.
+    const auto off = shifted(0, 1);
+    require(!off && off.error().code == CircuitErrorCode::InvalidTrain,
+            "convoy beyond the end of the track refused");
+    auto missingRoute = parsed;
+    missingRoute.fleet->trains[0].route = 3;
+    const auto route = tinytracks::persistence::restoreCircuit(missingRoute, catalog);
+    require(!route && route.error().code == CircuitErrorCode::InvalidTrain,
+            "convoy on a missing route refused");
+}
+
 } // namespace
 
 /**
@@ -408,6 +659,9 @@ int main(int argc, char **argv) {
         checkBridgeRoundTrip(catalog);
         checkParseRefusals();
         checkRestoreRefusals(catalog);
+        const auto fleet = checkFleetRoundTrip(catalog);
+        checkFleetParseRefusals();
+        checkFleetRestoreRefusals(catalog, fleet);
         std::cout << "Circuit file: round trip, typed refusals, transactional restore: PASS\n";
         return 0;
     } catch (const std::exception &error) {

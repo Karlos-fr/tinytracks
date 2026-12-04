@@ -205,6 +205,21 @@ void Simulation::restore(
 }
 
 /**
+ * @brief Remplace l'état par celui d'un circuit chargé avec sa flotte.
+ * @param turnouts Positions des aiguillages hors voie directe, par instance.
+ * @param fleet Flotte reconstruite et validée.
+ * @return Aucun (void).
+ */
+void Simulation::restore(
+    std::span<const std::pair<core::InstanceId, railway::TurnoutPosition>> turnouts, Fleet fleet) {
+    reset();
+    for (const auto &[rail, position] : turnouts) {
+        turnouts_.restore(rail, position);
+    }
+    restoreFleet(std::move(fleet));
+}
+
+/**
  * @brief Exécute un pas fixe.
  * @param catalog Catalogue des pièces du circuit.
  * @param rails Rails posés du circuit.

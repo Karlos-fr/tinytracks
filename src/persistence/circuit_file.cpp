@@ -4,6 +4,7 @@
  */
 #include "persistence/circuit_file.hpp"
 
+#include "core/flat_board.hpp"
 #include "railway/bridges.hpp"
 #include "railway/rail_network.hpp"
 
@@ -14,6 +15,7 @@
 #include <charconv>
 #include <cmath>
 #include <map>
+#include <numbers>
 #include <set>
 #include <span>
 #include <system_error>
@@ -64,8 +66,49 @@ constexpr std::string_view kGarlandsField{"garlands"};
 constexpr std::string_view kDecorField{"decor"};
 /** @brief Clé JSON « mode » : effet de guirlande. */
 constexpr std::string_view kModeField{"mode"};
+/** @brief Clé JSON « fleet » : flotte entière, facultative (N3.7). */
+constexpr std::string_view kFleetField{"fleet"};
+/** @brief Clé JSON « trains » : convois de la flotte. */
+constexpr std::string_view kTrainsField{"trains"};
+/** @brief Clé JSON « vehicles » : véhicules d'un convoi, de l'avant vers l'arrière. */
+constexpr std::string_view kVehiclesField{"vehicles"};
+/** @brief Clé JSON « kind » : type d'un véhicule. */
+constexpr std::string_view kKindField{"kind"};
+/** @brief Clé JSON « reversed » : véhicule tourné vers l'arrière du convoi. */
+constexpr std::string_view kReversedField{"reversed"};
+/** @brief Clé JSON « active » : locomotive du train actif. */
+constexpr std::string_view kActiveField{"active"};
+/** @brief Clé JSON « wrecks » : véhicules déraillés. */
+constexpr std::string_view kWrecksField{"wrecks"};
+/** @brief Clé JSON « tender » : tender d'une vapeur déraillée. */
+constexpr std::string_view kTenderField{"tender"};
+/** @brief Clé JSON « x » : abscisse monde, en unités. */
+constexpr std::string_view kWorldXField{"x"};
+/** @brief Clé JSON « y » : hauteur monde, en unités. */
+constexpr std::string_view kWorldYField{"y"};
+/** @brief Clé JSON « z » : ordonnée monde au sol, en unités. */
+constexpr std::string_view kWorldZField{"z"};
+/** @brief Clé JSON « yaw » : cap, en radians. */
+constexpr std::string_view kYawField{"yaw"};
+/** @brief Clé JSON « pitch » : tangage, en radians. */
+constexpr std::string_view kPitchField{"pitch"};
+/** @brief Clé JSON « bank » : dévers, en radians. */
+constexpr std::string_view kBankField{"bank"};
 /** @brief Plus grand indice de route accepté, bien au-delà des pièces du catalogue. */
 constexpr std::size_t kMaxRouteIndex{64};
+/** @brief Hauteur maximale d'un véhicule déraillé dans un fichier, en unités. */
+constexpr double kMaxWreckHeight{40.0};
+/** @brief Plus grand angle accepté d'un véhicule déraillé, en radians (deux tours). */
+constexpr double kMaxWreckAngle{4.0 * std::numbers::pi};
+
+/** @brief Noms stables des types de véhicules dans le fichier, dans l'ordre de VehicleKind. */
+constexpr std::array<std::pair<tinytracks::simulation::VehicleKind, std::string_view>, 6>
+    kVehicleNames{{{tinytracks::simulation::VehicleKind::Diesel, "diesel"},
+                   {tinytracks::simulation::VehicleKind::Steam, "steam"},
+                   {tinytracks::simulation::VehicleKind::ContainerWagon, "container_wagon"},
+                   {tinytracks::simulation::VehicleKind::TankWagon, "tank_wagon"},
+                   {tinytracks::simulation::VehicleKind::CoalWagon, "coal_wagon"},
+                   {tinytracks::simulation::VehicleKind::Coach, "coach"}}};
 
 using tinytracks::persistence::CircuitError;
 using tinytracks::persistence::CircuitErrorCode;
@@ -310,6 +353,313 @@ readTrain(const nlohmann::json &node) {
     return train;
 }
 
+/**
+ * @brief Donne le nom d'un type de véhicule dans le fichier.
+ * @param kind Type du véhicule.
+ * @return Nom stable en snake_case.
+ */
+std::string_view vehicleName(tinytracks::simulation::VehicleKind kind) noexcept {
+    const auto found =
+        std::ranges::find(kVehicleNames, kind,
+                          &std::pair<tinytracks::simulation::VehicleKind, std::string_view>::first);
+    return found != kVehicleNames.end() ? found->second : std::string_view{};
+}
+
+/**
+ * @brief Lit le type d'un véhicule.
+ * @param node Valeur JSON.
+ * @return Type, ou refus WrongType ou OutOfRange pour un nom inconnu.
+ */
+std::expected<tinytracks::simulation::VehicleKind, CircuitError>
+readVehicleKind(const nlohmann::json &node) {
+    if (!node.is_string()) {
+        return fail(CircuitErrorCode::WrongType, kKindField);
+    }
+    const auto &text = node.get_ref<const std::string &>();
+    const auto found = std::ranges::find(
+        kVehicleNames, std::string_view{text},
+        &std::pair<tinytracks::simulation::VehicleKind, std::string_view>::second);
+    if (found == kVehicleNames.end()) {
+        return fail(CircuitErrorCode::OutOfRange, kKindField);
+    }
+    return found->first;
+}
+
+/**
+ * @brief Lit un nombre fini dans un intervalle.
+ * @param node Valeur JSON.
+ * @param field Nom de la propriété, pour le diagnostic.
+ * @param minimum Borne basse incluse.
+ * @param maximum Borne haute incluse.
+ * @return Nombre, ou refus WrongType ou OutOfRange (non fini ou hors bornes).
+ */
+std::expected<double, CircuitError> readNumber(const nlohmann::json &node, std::string_view field,
+                                               double minimum, double maximum) {
+    if (!node.is_number()) {
+        return fail(CircuitErrorCode::WrongType, field);
+    }
+    const double value = node.get<double>();
+    if (!std::isfinite(value) || value < minimum || value > maximum) {
+        return fail(CircuitErrorCode::OutOfRange, field);
+    }
+    return value;
+}
+
+/**
+ * @brief Lit la position d'un convoi sur la voie : rail, route, sens, distance et routes
+ *        couvertes.
+ * @param node Objet JSON du convoi, dont les propriétés ont été vérifiées.
+ * @param convoy Convoi complété.
+ * @return Succès, ou refus typé.
+ */
+std::expected<void, CircuitError> readTrackPlace(const nlohmann::json &node,
+                                                 tinytracks::persistence::SavedConvoy &convoy) {
+    const auto rail = readId(node[kRailField], kRailField);
+    if (!rail) {
+        return std::unexpected(rail.error());
+    }
+    convoy.rail = *rail;
+    const auto route =
+        readInteger(node[kRouteField], kRouteField, 0, static_cast<std::int64_t>(kMaxRouteIndex));
+    if (!route) {
+        return std::unexpected(route.error());
+    }
+    convoy.route = static_cast<std::size_t>(*route);
+    const auto &direction = node[kDirectionField];
+    if (!direction.is_string()) {
+        return fail(CircuitErrorCode::WrongType, kDirectionField);
+    }
+    if (direction == "forward") {
+        convoy.direction = tinytracks::railway::TravelDirection::Forward;
+    } else if (direction == "reverse") {
+        convoy.direction = tinytracks::railway::TravelDirection::Reverse;
+    } else {
+        return fail(CircuitErrorCode::OutOfRange, kDirectionField);
+    }
+    const auto distance = readNumber(node[kDistanceField], kDistanceField, 0.0, 1e6);
+    if (!distance) {
+        return std::unexpected(distance.error());
+    }
+    convoy.distance = *distance;
+    const auto &held = node[kHeldField];
+    if (!held.is_array()) {
+        return fail(CircuitErrorCode::WrongType, kHeldField);
+    }
+    if (held.size() > tinytracks::railway::PlacedRailList::kCapacity) {
+        return fail(CircuitErrorCode::OutOfRange, kHeldField);
+    }
+    constexpr std::array<std::string_view, 2> kRouteFields{kRailField, kRouteField};
+    for (const auto &entry : held) {
+        if (auto checked = checkFields(entry, kHeldField, kRouteFields, {}); !checked) {
+            return std::unexpected(checked.error());
+        }
+        const auto heldRail = readId(entry[kRailField], kRailField);
+        if (!heldRail) {
+            return std::unexpected(heldRail.error());
+        }
+        const auto heldRoute = readInteger(entry[kRouteField], kRouteField, 0,
+                                           static_cast<std::int64_t>(kMaxRouteIndex));
+        if (!heldRoute) {
+            return std::unexpected(heldRoute.error());
+        }
+        convoy.held.push_back({*heldRail, static_cast<std::size_t>(*heldRoute)});
+    }
+    return {};
+}
+
+/**
+ * @brief Lit un convoi de la flotte.
+ * @param node Objet JSON du convoi.
+ * @return Convoi du fichier, ou refus typé.
+ */
+std::expected<tinytracks::persistence::SavedConvoy, CircuitError>
+readConvoy(const nlohmann::json &node) {
+    constexpr std::array<std::string_view, 6> kRequired{
+        kRailField, kRouteField, kDirectionField, kDistanceField, kHeldField, kVehiclesField};
+    if (auto checked = checkFields(node, kTrainsField, kRequired, {}); !checked) {
+        return std::unexpected(checked.error());
+    }
+    tinytracks::persistence::SavedConvoy convoy;
+    if (auto placed = readTrackPlace(node, convoy); !placed) {
+        return std::unexpected(placed.error());
+    }
+    const auto &vehicles = node[kVehiclesField];
+    if (!vehicles.is_array()) {
+        return fail(CircuitErrorCode::WrongType, kVehiclesField);
+    }
+    if (vehicles.empty() || vehicles.size() > tinytracks::simulation::kMaxRollingStock) {
+        return fail(CircuitErrorCode::OutOfRange, kVehiclesField);
+    }
+    constexpr std::array<std::string_view, 3> kVehicleFields{kIdField, kKindField, kReversedField};
+    for (const auto &entry : vehicles) {
+        if (auto checked = checkFields(entry, kVehiclesField, kVehicleFields, {}); !checked) {
+            return std::unexpected(checked.error());
+        }
+        const auto id = readId(entry[kIdField], kIdField);
+        if (!id) {
+            return std::unexpected(id.error());
+        }
+        const auto kind = readVehicleKind(entry[kKindField]);
+        if (!kind) {
+            return std::unexpected(kind.error());
+        }
+        if (!entry[kReversedField].is_boolean()) {
+            return fail(CircuitErrorCode::WrongType, kReversedField);
+        }
+        convoy.vehicles.push_back({*id, *kind, entry[kReversedField].get<bool>()});
+    }
+    return convoy;
+}
+
+/**
+ * @brief Lit un véhicule déraillé de la flotte.
+ * @param node Objet JSON du véhicule.
+ * @return Véhicule déraillé du fichier, ou refus typé.
+ */
+std::expected<tinytracks::persistence::SavedWreck, CircuitError>
+readWreck(const nlohmann::json &node) {
+    constexpr std::array<std::string_view, 9> kRequired{kIdField,     kKindField,   kTenderField,
+                                                        kWorldXField, kWorldYField, kWorldZField,
+                                                        kYawField,    kPitchField,  kBankField};
+    if (auto checked = checkFields(node, kWrecksField, kRequired, {}); !checked) {
+        return std::unexpected(checked.error());
+    }
+    tinytracks::persistence::SavedWreck wreck;
+    const auto id = readId(node[kIdField], kIdField);
+    if (!id) {
+        return std::unexpected(id.error());
+    }
+    wreck.id = *id;
+    const auto kind = readVehicleKind(node[kKindField]);
+    if (!kind) {
+        return std::unexpected(kind.error());
+    }
+    wreck.kind = *kind;
+    if (!node[kTenderField].is_boolean()) {
+        return fail(CircuitErrorCode::WrongType, kTenderField);
+    }
+    wreck.tender = node[kTenderField].get<bool>();
+    if (wreck.tender && wreck.kind != tinytracks::simulation::VehicleKind::Steam) {
+        return fail(CircuitErrorCode::OutOfRange, kTenderField);
+    }
+    // Sur le plateau, au-dessus du sol, angles bornés.
+    constexpr double kHalf = tinytracks::core::FlatBoard::kHalfExtent;
+    const auto x = readNumber(node[kWorldXField], kWorldXField, -kHalf, kHalf);
+    const auto y = readNumber(node[kWorldYField], kWorldYField,
+                              tinytracks::simulation::kWreckFloor - 1.0, kMaxWreckHeight);
+    const auto z = readNumber(node[kWorldZField], kWorldZField, -kHalf, kHalf);
+    const auto yaw = readNumber(node[kYawField], kYawField, -kMaxWreckAngle, kMaxWreckAngle);
+    const auto pitch = readNumber(node[kPitchField], kPitchField, -kMaxWreckAngle, kMaxWreckAngle);
+    const auto bank = readNumber(node[kBankField], kBankField, -kMaxWreckAngle, kMaxWreckAngle);
+    for (const auto *value : {&x, &y, &z, &yaw, &pitch, &bank}) {
+        if (!*value) {
+            return std::unexpected(value->error());
+        }
+    }
+    wreck.position = {*x, *y, *z};
+    wreck.orientation = {*yaw, *pitch, *bank};
+    return wreck;
+}
+
+/**
+ * @brief Lit la flotte facultative (N3.7) et vérifie ses identifiants et sa taille.
+ * @param node Objet JSON de la flotte.
+ * @param rails Identifiants des rails du fichier.
+ * @return Flotte du fichier, ou refus typé.
+ */
+std::expected<tinytracks::persistence::SavedFleet, CircuitError>
+readFleet(const nlohmann::json &node, const std::set<std::uint64_t> &rails) {
+    constexpr std::array<std::string_view, 2> kRequired{kTrainsField, kWrecksField};
+    constexpr std::array<std::string_view, 1> kOptional{kActiveField};
+    if (auto checked = checkFields(node, kFleetField, kRequired, kOptional); !checked) {
+        return std::unexpected(checked.error());
+    }
+    const auto &trains = node[kTrainsField];
+    const auto &wrecks = node[kWrecksField];
+    if (!trains.is_array()) {
+        return fail(CircuitErrorCode::WrongType, kTrainsField);
+    }
+    if (!wrecks.is_array()) {
+        return fail(CircuitErrorCode::WrongType, kWrecksField);
+    }
+    // Bornes avant toute lecture : une vapeur déraillée compte deux corps.
+    constexpr std::size_t kLimit = tinytracks::simulation::kMaxRollingStock;
+    if (trains.size() > kLimit || wrecks.size() > 2 * kLimit) {
+        return fail(CircuitErrorCode::OutOfRange, kFleetField);
+    }
+    tinytracks::persistence::SavedFleet fleet;
+    std::set<std::uint64_t> ids;
+    std::size_t count = 0;
+    for (const auto &entry : trains) {
+        auto convoy = readConvoy(entry);
+        if (!convoy) {
+            return std::unexpected(convoy.error());
+        }
+        if (!rails.contains(convoy->rail) ||
+            std::ranges::any_of(convoy->held, [&rails](const auto &route) {
+                return !rails.contains(route.rail);
+            })) {
+            return fail(CircuitErrorCode::MissingReference, kTrainsField);
+        }
+        for (const auto &vehicle : convoy->vehicles) {
+            if (!ids.insert(vehicle.id).second) {
+                return fail(CircuitErrorCode::DuplicateId, kVehiclesField);
+            }
+        }
+        count += convoy->vehicles.size();
+        if (count > kLimit) {
+            return fail(CircuitErrorCode::OutOfRange, kFleetField);
+        }
+        fleet.trains.push_back(std::move(*convoy));
+    }
+    // Véhicules déraillés : un identifiant par véhicule, partagé seulement par une vapeur et
+    // son tender.
+    std::set<std::pair<std::uint64_t, bool>> bodies;
+    for (const auto &entry : wrecks) {
+        auto wreck = readWreck(entry);
+        if (!wreck) {
+            return std::unexpected(wreck.error());
+        }
+        if (!bodies.insert({wreck->id, wreck->tender}).second) {
+            return fail(CircuitErrorCode::DuplicateId, kWrecksField);
+        }
+        const bool partner = bodies.contains({wreck->id, !wreck->tender});
+        if (partner) {
+            // Une vapeur et son tender : même type, compté une seule fois.
+            const auto other = std::ranges::find(fleet.wrecks, wreck->id,
+                                                 &tinytracks::persistence::SavedWreck::id);
+            if (other == fleet.wrecks.end() || other->kind != wreck->kind) {
+                return fail(CircuitErrorCode::DuplicateId, kWrecksField);
+            }
+        } else {
+            if (!ids.insert(wreck->id).second) {
+                return fail(CircuitErrorCode::DuplicateId, kWrecksField);
+            }
+            ++count;
+        }
+        if (count > kLimit) {
+            return fail(CircuitErrorCode::OutOfRange, kFleetField);
+        }
+        fleet.wrecks.push_back(*wreck);
+    }
+    if (const auto active = node.find(kActiveField); active != node.end()) {
+        const auto id = readId(*active, kActiveField);
+        if (!id) {
+            return std::unexpected(id.error());
+        }
+        const bool driven = std::ranges::any_of(fleet.trains, [&id](const auto &convoy) {
+            return std::ranges::any_of(convoy.vehicles, [&id](const auto &vehicle) {
+                return vehicle.id == *id && tinytracks::simulation::isLocomotive(vehicle.kind);
+            });
+        });
+        if (!driven) {
+            return fail(CircuitErrorCode::MissingReference, kActiveField);
+        }
+        fleet.active = *id;
+    }
+    return fleet;
+}
+
 } // namespace
 
 /** @brief Persistance versionnée des circuits : document JSON et stockage, sans moteur. */
@@ -376,6 +726,57 @@ std::string serializeCircuit(const CircuitFile &file) {
         }
         document[std::string(kGarlandsField)] = std::move(garlands);
     }
+    if (file.fleet) {
+        const auto &fleet = *file.fleet;
+        nlohmann::ordered_json entry;
+        nlohmann::ordered_json trains = nlohmann::ordered_json::array();
+        for (const auto &convoy : fleet.trains) {
+            nlohmann::ordered_json item;
+            item[std::string(kRailField)] = idText(convoy.rail);
+            item[std::string(kRouteField)] = convoy.route;
+            item[std::string(kDirectionField)] =
+                convoy.direction == railway::TravelDirection::Forward ? "forward" : "reverse";
+            item[std::string(kDistanceField)] = convoy.distance;
+            nlohmann::ordered_json held = nlohmann::ordered_json::array();
+            for (const auto &route : convoy.held) {
+                nlohmann::ordered_json part;
+                part[std::string(kRailField)] = idText(route.rail);
+                part[std::string(kRouteField)] = route.route;
+                held.push_back(std::move(part));
+            }
+            item[std::string(kHeldField)] = std::move(held);
+            nlohmann::ordered_json vehicles = nlohmann::ordered_json::array();
+            for (const auto &vehicle : convoy.vehicles) {
+                nlohmann::ordered_json part;
+                part[std::string(kIdField)] = idText(vehicle.id);
+                part[std::string(kKindField)] = std::string(vehicleName(vehicle.kind));
+                part[std::string(kReversedField)] = vehicle.reversed;
+                vehicles.push_back(std::move(part));
+            }
+            item[std::string(kVehiclesField)] = std::move(vehicles);
+            trains.push_back(std::move(item));
+        }
+        entry[std::string(kTrainsField)] = std::move(trains);
+        if (fleet.active) {
+            entry[std::string(kActiveField)] = idText(*fleet.active);
+        }
+        nlohmann::ordered_json wrecks = nlohmann::ordered_json::array();
+        for (const auto &wreck : fleet.wrecks) {
+            nlohmann::ordered_json item;
+            item[std::string(kIdField)] = idText(wreck.id);
+            item[std::string(kKindField)] = std::string(vehicleName(wreck.kind));
+            item[std::string(kTenderField)] = wreck.tender;
+            item[std::string(kWorldXField)] = wreck.position.x;
+            item[std::string(kWorldYField)] = wreck.position.y;
+            item[std::string(kWorldZField)] = wreck.position.z;
+            item[std::string(kYawField)] = wreck.orientation.yaw;
+            item[std::string(kPitchField)] = wreck.orientation.pitch;
+            item[std::string(kBankField)] = wreck.orientation.bank;
+            wrecks.push_back(std::move(item));
+        }
+        entry[std::string(kWrecksField)] = std::move(wrecks);
+        document[std::string(kFleetField)] = std::move(entry);
+    }
     return document.dump(4) + "\n";
 }
 
@@ -428,7 +829,7 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
         return fail(CircuitErrorCode::UnsupportedVersion, kVersionField);
     }
     constexpr std::array<std::string_view, 3> kRequired{kVersionField, kRailsField, kTurnoutsField};
-    constexpr std::array<std::string_view, 2> kOptional{kTrainField, kGarlandsField};
+    constexpr std::array<std::string_view, 3> kOptional{kTrainField, kGarlandsField, kFleetField};
     if (auto checked = checkFields(document, "document", kRequired, kOptional); !checked) {
         return std::unexpected(checked.error());
     }
@@ -531,7 +932,83 @@ std::expected<CircuitFile, CircuitError> parseCircuit(std::string_view text) {
             file.garlands.push_back({*decor, *mode});
         }
     }
+    if (const auto fleet = document.find(kFleetField); fleet != document.end()) {
+        // La flotte (N3.7) remplace le train d'un fichier antérieur : les deux ensemble sont
+        // ambigus.
+        if (file.train) {
+            return fail(CircuitErrorCode::DuplicateId, kFleetField);
+        }
+        auto saved = readFleet(*fleet, ids);
+        if (!saved) {
+            return std::unexpected(saved.error());
+        }
+        file.fleet = std::move(*saved);
+    }
     return file;
+}
+
+/**
+ * @brief Reconstruit la flotte d'un fichier (N3.7) : convois assemblés à l'arrêt sur leurs
+ *        routes, sans chevauchement, véhicules déraillés et train actif.
+ * @param saved Flotte lue.
+ * @param ids Identifiants des rails du fichier vers les nouveaux identifiants.
+ * @param catalog Catalogue des pièces.
+ * @param rails Rails reposés.
+ * @param network Graphe des raccords des rails reposés.
+ * @param board Positions des aiguillages du fichier.
+ * @return Flotte prête à l'emploi, ou refus InvalidTrain.
+ */
+std::expected<simulation::Fleet, CircuitError>
+restoreFleet(const SavedFleet &saved, const std::map<std::uint64_t, core::InstanceId> &ids,
+             const railway::RailCatalog &catalog, const railway::PlacedRailList &rails,
+             const railway::RailNetwork &network, const railway::TurnoutBoard &board) {
+    simulation::Fleet fleet;
+    std::vector<std::pair<std::size_t, simulation::TrackSpan>> spans;
+    for (const auto &convoy : saved.trains) {
+        const simulation::TrackCursor cursor{ids.at(convoy.rail), convoy.route, convoy.direction,
+                                             convoy.distance};
+        std::vector<simulation::OccupiedRoute> held;
+        for (const auto &route : convoy.held) {
+            held.push_back({ids.at(route.rail), route.route});
+        }
+        std::vector<simulation::Vehicle> vehicles;
+        for (const auto &vehicle : convoy.vehicles) {
+            simulation::Vehicle restored;
+            restored.id = core::InstanceId{vehicle.id};
+            restored.kind = vehicle.kind;
+            restored.reversed = vehicle.reversed;
+            vehicles.push_back(restored);
+        }
+        auto train = simulation::Train::assemble(cursor, std::move(vehicles), catalog, rails,
+                                                 network, &board, std::move(held));
+        if (!train) {
+            return fail(CircuitErrorCode::InvalidTrain, kTrainsField);
+        }
+        // Deux convois ne se chevauchent jamais sur une même route.
+        const auto footprint = train->footprint(catalog, rails, network, &board);
+        for (const auto &span : footprint) {
+            const bool clash = std::ranges::any_of(spans, [&span](const auto &other) {
+                return other.second.rail == span.rail && other.second.route == span.route &&
+                       other.second.from < span.to && span.from < other.second.to;
+            });
+            if (clash) {
+                return fail(CircuitErrorCode::InvalidTrain, kTrainsField);
+            }
+        }
+        for (const auto &span : footprint) {
+            spans.emplace_back(fleet.trains.size(), span);
+        }
+        fleet.trains.push_back(std::move(*train));
+    }
+    if (saved.active) {
+        fleet.active = core::InstanceId{*saved.active};
+    }
+    for (const auto &wreck : saved.wrecks) {
+        fleet.wrecks.push_back(simulation::placeWreck(core::InstanceId{wreck.id}, wreck.kind,
+                                                      wreck.tender, wreck.position,
+                                                      wreck.orientation));
+    }
+    return fleet;
 }
 
 /**
@@ -591,6 +1068,52 @@ captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard
             file.garlands.push_back({decor.value, mode});
         }
     }
+    return file;
+}
+
+/**
+ * @brief Capture l'état du jeu à enregistrer avec toute la flotte (N3.7).
+ * @param rails Rails posés.
+ * @param turnouts Positions commandées des aiguillages.
+ * @param fleet Flotte en jeu ; vide, le fichier n'a pas de champ fleet.
+ * @param garlands Effets des guirlandes par décor.
+ * @return Contenu du fichier ; les identifiants du fichier sont ceux des instances.
+ */
+CircuitFile
+captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard &turnouts,
+               const simulation::Fleet &fleet,
+               std::span<const std::pair<core::InstanceId, world::GarlandMode>> garlands) {
+    CircuitFile file = captureCircuit(rails, turnouts, nullptr, garlands);
+    if (fleet.trains.empty() && fleet.wrecks.empty()) {
+        return file;
+    }
+    SavedFleet saved;
+    for (const auto &train : fleet.trains) {
+        // Convoi à l'arrêt : seuls sa position, ses routes et ses véhicules sont gardés.
+        const auto &cursor = train.cursor();
+        SavedConvoy convoy{cursor.rail.value, cursor.route, cursor.direction,
+                           cursor.distance,   {},           {}};
+        for (const auto &route : train.heldRoutes()) {
+            convoy.held.push_back({route.rail.value, route.route});
+        }
+        for (const auto &vehicle : train.vehicles()) {
+            convoy.vehicles.push_back({vehicle.id.value, vehicle.kind, vehicle.reversed});
+        }
+        saved.trains.push_back(std::move(convoy));
+    }
+    if (fleet.active.valid() &&
+        std::ranges::any_of(saved.trains, [&fleet](const SavedConvoy &convoy) {
+            return std::ranges::any_of(convoy.vehicles, [&fleet](const SavedVehicle &vehicle) {
+                return vehicle.id == fleet.active.value;
+            });
+        })) {
+        saved.active = fleet.active.value;
+    }
+    for (const auto &wreck : fleet.wrecks) {
+        saved.wrecks.push_back(
+            {wreck.id.value, wreck.kind, wreck.tender, wreck.position, wreck.orientation});
+    }
+    file.fleet = std::move(saved);
     return file;
 }
 
@@ -666,6 +1189,13 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
             return fail(CircuitErrorCode::InvalidTrain, kTrainField);
         }
         restored.train = std::move(*train);
+    }
+    if (file.fleet) {
+        auto fleet = restoreFleet(*file.fleet, ids, catalog, restored.rails, *network, board);
+        if (!fleet) {
+            return std::unexpected(fleet.error());
+        }
+        restored.fleet = std::move(*fleet);
     }
     return restored;
 }
