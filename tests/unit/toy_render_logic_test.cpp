@@ -940,8 +940,8 @@ struct NormalExpectation {
  * @brief Vérifie que les GLB générés exportent leurs normales et leurs arêtes vives.
  *
  * Toute primitive porte l'attribut NORMAL ; celles à ombrage plat (tout le matériel roulant,
- * traverses et patins des rails) ont des sommets propres à chaque triangle, donc autant de
- * sommets que d'indices.
+ * les arbres de N4.1, traverses et patins des rails) ont des sommets propres à chaque triangle,
+ * donc autant de sommets que d'indices.
  * @param models Dossier assets/models contenant les GLB versionnés.
  * @return Aucun (void).
  */
@@ -969,7 +969,17 @@ void checkExportedNormals(const std::filesystem::path &models) {
                                             {"steam_valve_rod.glb", true},
                                             {"wagon_tank.glb", true},
                                             {"wagon_coal.glb", true},
-                                            {"coach_passenger.glb", true}};
+                                            {"coach_passenger.glb", true},
+                                            {"tree_oak_a_wood.glb", true},
+                                            {"tree_oak_b_leaves.glb", true},
+                                            {"tree_birch_c_wood.glb", true},
+                                            {"tree_fruit_b_blossom.glb", true},
+                                            {"tree_fruit_c_fruit.glb", true},
+                                            {"tree_fir_a_snow.glb", true},
+                                            {"tree_umbrella_pine_b_leaves.glb", true},
+                                            {"tree_bush_c_fruit.glb", true},
+                                            {"tree_leaf_carpet.glb", true},
+                                            {"decor_tree_random.glb", true}};
     for (const auto &expectation : kFiles) {
         const auto document = readGlbJson(models / expectation.file);
         bool sawFacetedTie = expectation.allFaceted;
