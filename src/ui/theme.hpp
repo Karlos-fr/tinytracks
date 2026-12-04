@@ -58,6 +58,22 @@ inline constexpr Rgba kSky{126, 172, 210, 255};
 inline constexpr Rgba kCreamDeep{250, 238, 218, 255};
 /** @brief Gris tendre de l'interrupteur éteint. */
 inline constexpr Rgba kSwitchOff{214, 200, 182, 255};
+/**
+ * @brief Vert sapin (#3D7451) de la locomotive du logo : caisse et chaudière, mesuré sur
+ *        assets/branding/logo_wordmark.png.
+ */
+inline constexpr Rgba kFir{61, 116, 81, 255};
+/** @brief Vert sapin clair (#55946D) des reflets de la locomotive du logo. */
+inline constexpr Rgba kFirLight{85, 148, 109, 255};
+/** @brief Corail (#EF5F4A) du toit de la cabine et des roues de la locomotive du logo. */
+inline constexpr Rgba kCoral{239, 95, 74, 255};
+/**
+ * @brief Jaune miel vif (#FCCF59) de la locomotive du logo : chapeau de cheminée, cerclage,
+ *        face avant, chasse-pierres et moyeux.
+ */
+inline constexpr Rgba kHoneyBright{252, 207, 89, 255};
+/** @brief Crème beurre (#FDE9B0) de la fenêtre de la cabine de la locomotive du logo. */
+inline constexpr Rgba kButter{253, 233, 176, 255};
 
 #if defined(__ANDROID__)
 /**

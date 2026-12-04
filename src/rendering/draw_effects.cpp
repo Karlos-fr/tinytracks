@@ -52,8 +52,8 @@ Vector2 loadingRingPoint(Vector2 center, float radiusX, float radiusY, double an
 }
 
 /**
- * @brief Dessine la petite locomotive jouet de l'écran de chargement, vue de profil, roues sur
- *        l'origine, tournée vers les x positifs.
+ * @brief Dessine la petite locomotive jouet de l'écran de chargement aux couleurs de celle du
+ *        logo, vue de profil, roues sur l'origine, tournée vers les x positifs.
  * @param seconds Temps d'animation, en secondes (roues et cahots).
  * @param alpha Opacité, de 0 à 1.
  * @return Aucun (void).
@@ -61,33 +61,38 @@ Vector2 loadingRingPoint(Vector2 center, float radiusX, float radiusY, double an
 void drawLoadingLocomotive(double seconds, double alpha) {
     namespace theme = ui::theme;
     const float bob = 1.2F * static_cast<float>(std::sin(seconds * 14.0));
-    // Caisse : chaudière brique, cabine miel, toit et cheminée chocolat, cerclages laiton.
+    // Couleurs de la locomotive du logo : caisse et chaudière vert sapin, toit et roues corail,
+    // chapeau de cheminée, cerclage, face avant et chasse-pierres miel, fenêtre crème. Toutes
+    // les coordonnées restent flottantes : rien n'est arrondi au pixel, le cahot reste fluide.
     DrawRectangleRounded({-12.0F, -27.0F + bob, 38.0F, 17.0F}, 0.6F, 12,
-                         toColor(theme::kBrick, alpha));
-    DrawRectangle(-2, static_cast<int>(-27.0F + bob), 3, 17, toColor(theme::kBrass, alpha));
-    DrawRectangle(11, static_cast<int>(-27.0F + bob), 3, 17, toColor(theme::kBrass, alpha));
-    DrawCircleV({4.0F, -27.0F + bob}, 5.0F, toColor(theme::kBrass, alpha));
+                         toColor(theme::kFir, alpha));
+    // Reflet en haut de la chaudière, pour le volume.
+    DrawRectangleRounded({-8.0F, -25.5F + bob, 30.0F, 4.0F}, 1.0F, 8,
+                         toColor(theme::kFirLight, alpha));
+    DrawRectangleRec({4.0F, -27.0F + bob, 4.0F, 17.0F}, toColor(theme::kHoneyBright, alpha));
+    // Face avant ronde de la chaudière.
+    DrawCircleV({25.5F, -18.5F + bob}, 6.0F, toColor(theme::kHoneyBright, alpha));
     DrawRectangleRounded({-29.0F, -39.0F + bob, 21.0F, 29.0F}, 0.25F, 8,
-                         toColor(theme::kHoney, alpha));
+                         toColor(theme::kFir, alpha));
     DrawRectangleRounded({-24.0F, -35.0F + bob, 11.0F, 10.0F}, 0.4F, 8,
-                         toColor(theme::kCreamLight, alpha));
+                         toColor(theme::kButter, alpha));
     DrawRectangleRounded({-32.0F, -44.0F + bob, 27.0F, 6.0F}, 0.8F, 8,
-                         toColor(theme::kTextBrown, alpha));
-    DrawRectangle(15, static_cast<int>(-37.0F + bob), 7, 11, toColor(theme::kTextBrown, alpha));
+                         toColor(theme::kCoral, alpha));
+    DrawRectangleRec({15.0F, -37.0F + bob, 7.0F, 11.0F}, toColor(theme::kFir, alpha));
     DrawRectangleRounded({12.5F, -41.0F + bob, 12.0F, 5.0F}, 0.8F, 8,
-                         toColor(theme::kTextBrown, alpha));
+                         toColor(theme::kHoneyBright, alpha));
     DrawTriangle({26.0F, -12.0F + bob}, {26.0F, -3.0F}, {34.0F, -3.0F},
-                 toColor(theme::kTextBrown, alpha));
-    // Roues qui tournent : bandage chocolat, moyeu crème, rayon.
+                 toColor(theme::kHoneyBright, alpha));
+    // Roues qui tournent : bandage corail, moyeu miel, rayon miel.
     const auto spin = static_cast<float>(seconds * 9.0);
     for (const float x : {-18.0F, 0.0F, 17.0F}) {
         const float radius = x < -10.0F ? 8.5F : 7.0F;
         const Vector2 hub{x, -radius};
-        DrawCircleV(hub, radius, toColor(theme::kTextBrown, alpha));
-        DrawCircleV(hub, radius * 0.45F, toColor(theme::kCream, alpha));
+        DrawCircleV(hub, radius, toColor(theme::kCoral, alpha));
+        DrawCircleV(hub, radius * 0.45F, toColor(theme::kHoneyBright, alpha));
         DrawLineEx(
             hub, {hub.x + radius * 0.85F * std::cos(spin), hub.y + radius * 0.85F * std::sin(spin)},
-            2.0F, toColor(theme::kCream, alpha));
+            2.0F, toColor(theme::kHoneyBright, alpha));
     }
 }
 
@@ -587,9 +592,8 @@ void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool
                        toColor(theme::kBackground, 0.0));
     const float radiusX = 150.0F * scale;
     const float radiusY = 64.0F * scale;
-    DrawEllipse(static_cast<int>(center.x), static_cast<int>(center.y + 6.0F * scale),
-                radiusX + 26.0F * scale, radiusY + 14.0F * scale,
-                toColor(theme::kShadow, alpha * 0.35));
+    DrawEllipseV({center.x, center.y + 6.0F * scale}, radiusX + 26.0F * scale,
+                 radiusY + 14.0F * scale, toColor(theme::kShadow, alpha * 0.35));
     // Rond de rails : chaque pièce tombe à sa place avec un rebond quand le chargement avance.
     const double piece = 2.0 * std::numbers::pi / static_cast<double>(kLoadingSegments);
     for (std::size_t segment = 0; segment < kLoadingSegments; ++segment) {
@@ -649,8 +653,9 @@ void drawLoadingScreen(const LoadingAnimation &animation, const Font &font, bool
         const float depth = static_cast<float>(std::sin(angle));
         const float facing = depth > 0.0F ? -1.0F : 1.0F;
         const float size = scale * (0.92F + 0.12F * depth);
-        DrawEllipse(static_cast<int>(at.x), static_cast<int>(at.y + 2.0F * scale), 46.0F * size,
-                    8.0F * size, toColor(theme::kShadow, alpha * 0.8));
+        // Ombre en coordonnées flottantes : arrondie au pixel, elle sautillait sous le train.
+        DrawEllipseV({at.x, at.y + 2.0F * scale}, 46.0F * size, 8.0F * size,
+                     toColor(theme::kShadow, alpha * 0.8));
         // Le miroir inverse le sens des triangles : sans culling, le train reste visible.
         rlDrawRenderBatchActive();
         rlDisableBackfaceCulling();
