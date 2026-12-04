@@ -8,6 +8,7 @@
 #include "core/flat_board.hpp"
 #include "railway/decor.hpp"
 #include "railway/rail_catalog.hpp"
+#include "railway/rail_pose.hpp"
 #include "railway/turnout_board.hpp"
 #include "ui/theme.hpp"
 #include "ui/toolbar_text.hpp"
@@ -47,6 +48,46 @@ std::string_view bridgeMessageKey(tinytracks::railway::BridgeError error) noexce
         break;
     }
     return "ui.bridge.unsupported";
+}
+
+/**
+ * @brief Retire d'une image les gestes du pointeur captés par la colonne de caméra (N8) : la
+ *        barre d'outils et le plateau ne les voient pas.
+ * @param actions Gestes de l'image, modifiés sur place ; le clavier est conservé.
+ * @return Aucun (void).
+ */
+void stripPointer(tinytracks::platform::InputActions &actions) noexcept {
+    actions.pointer = kNowhere;
+    actions.pressed = false;
+    actions.down = false;
+    actions.released = false;
+    actions.tap = false;
+    actions.secondaryTap = false;
+    actions.pan = {};
+    actions.orbit = {};
+    actions.zoom = 0.0;
+}
+
+/**
+ * @brief Compose l'info-bulle traduite d'un bouton de caméra, avec la touche courante de sa
+ *        commande.
+ * @param button Bouton décrit.
+ * @param bindings Affectations courantes du joueur.
+ * @param catalogs Traductions empruntées le temps de l'appel.
+ * @param glyphs Libellés des touches selon la disposition du clavier, éventuellement vide.
+ * @return Texte de l'info-bulle.
+ */
+std::string cameraTooltipText(tinytracks::ui::CameraButton button,
+                              const tinytracks::settings::KeyBindings &bindings,
+                              const tinytracks::i18n::Catalogs &catalogs,
+                              const tinytracks::settings::KeyGlyphProvider &glyphs) {
+    using tinytracks::settings::Action;
+    switch (button) {
+    case tinytracks::ui::CameraButton::Overview:
+        return tinytracks::settings::formatShortcut(
+            "ui.camera.overview", bindings.chords(Action::OverviewCamera), catalogs, glyphs);
+    }
+    return {};
 }
 
 } // namespace
@@ -100,6 +141,8 @@ bool GameSession::init(std::string_view locale, platform::HostServices services)
     world_.reset();
     carMode_ = false;
     camera_ = {};
+    cameraModes_.reset();
+    cameraBar_.reset();
     editor_.clear();
     if (scene_ == rendering::SceneKind::Board) {
         camera_.setTargetBounds(core::FlatBoard::kHalfExtent);
@@ -203,6 +246,13 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         actions = {};
         actions.pointer = kNowhere;
     }
+    // Colonne de caméra (N8) : un geste commencé sur elle ne va ni à la barre ni au plateau.
+    ui::CameraBarContext cameraContext{};
+    cameraContext.hidden = options_.isVisible();
+    const auto cameraControls = cameraBar_.update(cameraContext, actions, viewport, seconds);
+    if (cameraControls.consumed) {
+        stripPointer(actions);
+    }
     const bool hasSelection = !editor_.selection().empty();
     const bool vehicleChosen = stock_.selected().valid();
     const auto controls = toolbar_.update(
@@ -212,8 +262,10 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
         actions, viewport, seconds);
     if (!modal) {
         if (actions.recenter) {
+            cameraModes_.takeOver();
             camera_.recenter();
         }
+        applyCameraControls(cameraControls, actions, viewport);
         applyTrainControls(actions);
         if (!applyEditorControls(controls, actions, viewport)) {
             return false;
@@ -228,6 +280,7 @@ bool GameSession::frame(double seconds, const platform::RawInput &raw, core::Vie
     updateSpeedometer(viewport, seconds);
     updateSkyClock(viewport);
     camera_.update(seconds);
+    cameraModes_.update(seconds, camera_);
     if (contemplation_.active()) {
         camera_.setPose(contemplation_.shot(seconds, makeContemplationScene(editor_, trainMarks_)));
     }
@@ -301,6 +354,8 @@ bool GameSession::updateContemplation(const platform::RawInput &raw,
         stock_.cancel(simulation_);
         stock_.release();
         carMode_ = false;
+        // Le réalisateur prend la caméra : les fonctions de caméra du joueur s'arrêtent.
+        cameraModes_.reset();
         contemplation_.enter(camera_.pose(), makeContemplationScene(editor_, trainMarks_));
         return true;
     case ContemplationChange::None:
@@ -793,6 +848,11 @@ bool GameSession::applyEditorControls(const ui::ToolbarActions &controls,
                              ? leverUnder(actions.pointer, viewport)
                              : std::nullopt);
     if (!controls.consumed) {
+        if (actions.pan.x != 0.0 || actions.pan.y != 0.0 || actions.orbit.x != 0.0 ||
+            actions.orbit.y != 0.0 || actions.zoom != 0.0) {
+            // Le joueur reprend la caméra en main : un glissement en cours s'arrête.
+            cameraModes_.takeOver();
+        }
         camera_.pan(actions.pan, viewport);
         camera_.orbit(actions.orbit);
         camera_.zoomAt(actions.zoom, actions.pointer, viewport);
@@ -1062,6 +1122,12 @@ void GameSession::draw() {
     }
     frame.pieceBadges = ui::paletteBadges(catalogs);
     frame.tooltip = tooltipText_;
+    const auto &cameraBar = cameraBar_.view();
+    cameraTooltip_ = cameraBar.tooltip ? cameraTooltipText(*cameraBar.tooltip, current.bindings,
+                                                           catalogs, keyGlyphs_)
+                                       : std::string{};
+    frame.cameraBar = &cameraBar;
+    frame.cameraTooltip = cameraTooltip_;
     frame.selectedGround = selected_;
     frame.simulationTicks = simulation_.ticks();
     frame.rollingStock = vehicles();
@@ -1102,6 +1168,59 @@ void GameSession::draw() {
  */
 std::span<const core::VehicleInstance> GameSession::vehicles() const noexcept {
     return vehicles_;
+}
+
+/**
+ * @brief Indique si une commande réaffectable vient d'être appuyée à cette image.
+ * @param actions Gestes de l'image, dont la première touche appuyée.
+ * @param action Commande cherchée.
+ * @return Vrai si la touche de l'image est affectée à cette commande.
+ */
+bool GameSession::keyFor(const platform::InputActions &actions,
+                         settings::Action action) const noexcept {
+    return actions.key && settings_.current().bindings.actionFor(*actions.key) == action;
+}
+
+/**
+ * @brief Applique les commandes de caméra de l'image.
+ * @param controls Commandes produites par la colonne de caméra.
+ * @param actions Gestes de l'image.
+ * @param viewport Dimensions de la surface, pour les proportions des cadrages.
+ * @return Aucun (void).
+ */
+void GameSession::applyCameraControls(const ui::CameraBarActions &controls,
+                                      const platform::InputActions &actions,
+                                      core::Viewport viewport) {
+    if (controls.clicked == ui::CameraButton::Overview ||
+        keyFor(actions, settings::Action::OverviewCamera)) {
+        cameraModes_.overview(camera_, circuitBounds(), viewport);
+    }
+}
+
+/**
+ * @brief Calcule le rectangle au sol couvert par toutes les pièces posées.
+ * @param none Aucun paramètre.
+ * @return Rectangle en unités du monde, ou absence sur un plateau vide.
+ */
+std::optional<rendering::GroundBounds> GameSession::circuitBounds() const {
+    std::optional<rendering::GroundBounds> bounds;
+    for (const auto &rail : editor_.rails()) {
+        const double x = static_cast<double>(rail.pose.x) / railway::kPoseScale;
+        const double z = static_cast<double>(rail.pose.z) / railway::kPoseScale;
+        if (!bounds) {
+            bounds = rendering::GroundBounds{x, x, z, z};
+        }
+        bounds->include(x, z);
+        const auto *piece = railway::findCatalogPiece(editor_.catalog(), rail.type.value);
+        if (piece == nullptr) {
+            continue;
+        }
+        for (const auto &point : piece->footprint) {
+            const auto turned = railway::rotateRailPoint(point, rail.pose.heading);
+            bounds->include(x + turned.x, z + turned.z);
+        }
+    }
+    return bounds;
 }
 
 /**

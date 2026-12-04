@@ -1777,6 +1777,99 @@ void checkCircuitInSession(const char *catalogPath) {
             "undo tile undoes, redo becomes available");
 }
 
+/**
+ * @brief Retrouve la pose de caméra transmise au renderer (cible, azimut, inclinaison, zoom).
+ * @param view Vue orthographique de la dernière image.
+ * @return Pose équivalente, pour reprojeter des points comme le renderer.
+ */
+tinytracks::rendering::CameraPose poseOf(const tinytracks::rendering::CameraView &view) {
+    const double dx = view.position.x - view.target.x;
+    const double dz = view.position.z - view.target.z;
+    return {view.target, std::atan2(dx, dz), std::atan2(view.position.y, std::hypot(dx, dz)),
+            view.verticalSize};
+}
+
+/**
+ * @brief Envoie une image où une touche vient d'être appuyée, puis la relâche.
+ * @param session Session testée.
+ * @param raw Entrées brutes réutilisées ; la touche est relâchée après l'image.
+ * @param chord Touche appuyée, avec l'état de Ctrl.
+ * @return Aucun (void).
+ */
+void keyFrame(tinytracks::app::GameSession &session, tinytracks::platform::RawInput &raw,
+              tinytracks::settings::KeyChord chord) {
+    raw.pressedKey = chord;
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.pressedKey.reset();
+}
+
+/**
+ * @brief Vérifie les fonctions de caméra dans la session (N8) : vue d'ensemble par la touche
+ *        Début et par le bouton de la colonne, glissement sans coupure, reprise en main.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkCameraInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "camera session");
+    platform::RawInput raw{};
+    raw.pointer = {400.0, 300.0};
+    idleFrames(session, raw, 2);
+    const double before = renderer.last.camera.verticalSize;
+    const auto *bar = renderer.last.cameraBar;
+    require(bar != nullptr && bar->layout.visible, "camera column drawn");
+    // Début : vue d'ensemble en glissant, jamais d'un coup.
+    keyFrame(session, raw, {settings::Key::Home, false});
+    const double first = renderer.last.camera.verticalSize;
+    idleFrames(session, raw, 70);
+    const auto overview = poseOf(renderer.last.camera);
+    require(first != overview.size && std::abs(first - before) < std::abs(overview.size - before),
+            "overview glides from the current view");
+    require(std::abs(overview.pitch - rendering::kOverviewPitch) < 1e-6 &&
+                std::abs(std::remainder(overview.yaw, std::numbers::pi / 2.0)) < 1e-6,
+            "overview from above, aligned on a quarter turn");
+    rendering::CameraController check;
+    check.setPose(overview);
+    for (const auto &rail : renderer.last.rails) {
+        const auto pixel = testing::requireValue(
+            check.projectGround({static_cast<double>(rail.pose.x) / railway::kPoseScale, 0.0,
+                                 static_cast<double>(rail.pose.z) / railway::kPoseScale},
+                                {800.0, 600.0}),
+            "projected piece");
+        require(pixel.x >= 0.0 && pixel.x <= 800.0 && pixel.y >= 0.0 && pixel.y <= 600.0,
+                "every piece inside the overview");
+    }
+    // R : retour à la vue de référence.
+    raw.pressedKey = settings::KeyChord{settings::Key::R, false};
+    raw.recenter = true;
+    static_cast<void>(pointerFrame(session, raw, raw.pointer, false, kOptionsFrame));
+    raw.recenter = false;
+    raw.pressedKey.reset();
+    idleFrames(session, raw, 90);
+    require(std::abs(renderer.last.camera.verticalSize - 12.0) < 1e-3, "recentred view");
+    const auto button =
+        renderer.last.cameraBar->layout.buttons[ui::cameraButtonIndex(ui::CameraButton::Overview)];
+    clickAt(session, raw, button.center());
+    require(!renderer.last.selectedGround, "camera button keeps the click from the board");
+    // Molette pendant un glissement : le joueur reprend la main, la caméra ne repart pas.
+    idleFrames(session, raw, 10);
+    raw.wheel = 1.0;
+    static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, kOptionsFrame));
+    raw.wheel = 0.0;
+    const double stopped = renderer.last.camera.verticalSize;
+    idleFrames(session, raw, 90);
+    require(std::abs(renderer.last.camera.verticalSize - overview.size) > 0.5 &&
+                renderer.last.camera.verticalSize < stopped,
+            "wheel during the glide takes the camera back");
+}
+
 } // namespace
 
 /**
@@ -1803,6 +1896,7 @@ int main(int argc, char **argv) {
         checkShuntingInSession(argv[1]);
         checkActiveTrainInSession(argv[1]);
         checkDerailmentInSession(argv[1]);
+        checkCameraInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

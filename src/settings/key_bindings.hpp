@@ -232,10 +232,12 @@ enum class Action : std::uint8_t {
     Redo,
     /** @brief Entrée dans le mode contemplation (P8.B3, V par défaut). */
     Contemplate,
+    /** @brief Vue d'ensemble du circuit vu du dessus (N8.1, Début par défaut). */
+    OverviewCamera,
 };
 
 /** @brief Nombre d'actions réaffectables. */
-inline constexpr std::size_t kActionCount{static_cast<std::size_t>(Action::Contemplate) + 1};
+inline constexpr std::size_t kActionCount{static_cast<std::size_t>(Action::OverviewCamera) + 1};
 
 /** @brief Nombre d'emplacements par action : principal (0) et secondaire (1). */
 inline constexpr std::size_t kSlotsPerAction{2};
@@ -418,7 +420,7 @@ public:
 
     /**
      * @brief Donne les affectations par défaut : E, Suppr/Retour arrière, R, flèches haut et
-     *        bas, Espace, Ctrl+C, Ctrl+V.
+     *        bas, Espace, Ctrl+C, Ctrl+V, Ctrl+Z, Ctrl+Y, V et Début.
      * @param none Aucun paramètre.
      * @return Affectations par défaut.
      */

@@ -1,7 +1,8 @@
 /**
  * @file draw_interface.cpp
- * @brief Dessine l'interface 2D : barre d'outils, menu déroulant, info-bulle, menu Options,
- *        message bref, compteur de vitesse, horloge du ciel et rectangle de sélection.
+ * @brief Dessine l'interface 2D : barre d'outils, menu déroulant, info-bulle, colonne de
+ *        caméra, menu Options, message bref, compteur de vitesse, horloge du ciel et rectangle de
+ *        sélection.
  */
 #include "rendering/draw_interface.hpp"
 
@@ -1311,6 +1312,133 @@ float ringDegrees(double angle) noexcept {
     return static_cast<float>(angle * 180.0 / std::numbers::pi - 90.0);
 }
 
+/**
+ * @brief Dessine l'icône Vue d'ensemble : un plan carré (quatre coins de cadre) et un petit
+ *        circuit ovale au centre.
+ * @param center Centre de l'icône.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @return Aucun (void).
+ */
+void drawOverviewIcon(Vector2 center, float size, Color color) {
+    const float bar = 2.6F * size;
+    const float half = 11.0F * size;
+    const float arm = 5.5F * size;
+    for (const float sx : {-1.0F, 1.0F}) {
+        for (const float sy : {-1.0F, 1.0F}) {
+            const Vector2 corner{center.x + sx * half, center.y + sy * half};
+            drawRoundedLine(corner, {corner.x - sx * arm, corner.y}, bar, color);
+            drawRoundedLine(corner, {corner.x, corner.y - sy * arm}, bar, color);
+        }
+    }
+    DrawRing(center, 4.0F * size, 4.0F * size + bar, 0.0F, 360.0F, 24, color);
+}
+
+/**
+ * @brief Dessine l'icône d'un bouton de la colonne de caméra.
+ * @param button Bouton dessiné.
+ * @param center Centre du bouton.
+ * @param size Échelle d'affichage de l'icône.
+ * @param color Couleur de l'icône.
+ * @param background Couleur du fond du bouton, pour évider certaines formes.
+ * @return Aucun (void).
+ */
+void drawCameraIcon(ui::CameraButton button, Vector2 center, float size, Color color,
+                    [[maybe_unused]] Color background) {
+    switch (button) {
+    case ui::CameraButton::Overview:
+        drawOverviewIcon(center, size, color);
+        break;
+    }
+}
+
+/**
+ * @brief Dessine l'info-bulle d'un bouton de caméra, à gauche de la colonne, pointe à droite.
+ * @param frame Image contenant la vue de la colonne et le texte traduit.
+ * @param font Police de l'interface.
+ * @return Aucun (void).
+ */
+void drawCameraTooltip(const RenderFrame &frame, const Font &font) {
+    namespace theme = ui::theme;
+    const auto &view = *frame.cameraBar;
+    if (!view.tooltip || view.tooltipAlpha <= 0.0 || frame.cameraTooltip.empty()) {
+        return;
+    }
+    const auto scale = static_cast<float>(view.layout.scale);
+    const double alpha = view.tooltipAlpha * view.alpha;
+    const std::string text(frame.cameraTooltip);
+    const float fontSize = std::round(static_cast<float>(theme::kTooltipTextSize) * scale);
+    const Vector2 measured = MeasureTextEx(font, text.c_str(), fontSize, 0.0F);
+    const float padX = 12.0F * scale;
+    const float padY = 6.0F * scale;
+    const float tip = 7.0F * scale;
+    const float margin = 4.0F * scale;
+    const float radius = 10.0F * scale;
+    const float width = measured.x + 2.0F * padX;
+    const float height = measured.y + 2.0F * padY;
+    const auto &bounds = view.layout.buttons[ui::cameraButtonIndex(*view.tooltip)];
+    const auto anchorX = static_cast<float>(view.layout.panel.x) - 2.0F * scale;
+    const auto anchorY = static_cast<float>(bounds.center().y);
+    const float bottom = std::max(margin, static_cast<float>(GetScreenHeight()) - height - margin);
+    const Rectangle bubble{std::round(std::max(margin, anchorX - tip - width)),
+                           std::round(std::clamp(anchorY - height * 0.5F, margin, bottom)),
+                           std::round(width), std::round(height)};
+    const Color fill = toColor(theme::kCreamLight, alpha);
+    drawSoftShadow(bubble, radius, scale * 0.8F, alpha);
+    fillRounded(bubble, radius, fill);
+    const float edge = bubble.x + bubble.width - 1.0F;
+    fillTriangle({anchorX - 0.5F, anchorY}, {edge, anchorY - tip}, {edge, anchorY + tip}, fill);
+    DrawTextEx(font, text.c_str(), {bubble.x + padX, std::round(bubble.y + padY)}, fontSize, 0.0F,
+               toColor(theme::kTextBrown, alpha));
+}
+
+/**
+ * @brief Dessine la colonne des boutons de caméra (N8) : panneau crème arrondi, boutons ronds
+ *        avec leur icône, anneau miel du mode en cours, puis l'info-bulle.
+ * @param frame Image contenant la vue de la colonne ; rien n'est dessiné sans elle.
+ * @param font Police de l'interface.
+ * @return Aucun (void).
+ */
+void drawCameraBar(const RenderFrame &frame, const Font &font) {
+    namespace theme = ui::theme;
+    if (frame.cameraBar == nullptr) {
+        return;
+    }
+    const auto &view = *frame.cameraBar;
+    if (!view.layout.visible || view.alpha <= 0.0) {
+        return;
+    }
+    const auto scale = static_cast<float>(view.layout.scale);
+    const double alpha = view.alpha;
+    const Rectangle panel = toRaylib(view.layout.panel);
+    const float panelRadius = panel.width * 0.5F;
+    drawSoftShadow(panel, panelRadius, scale, alpha);
+    fillRounded(panel, panelRadius, toColor(theme::kCream, alpha));
+    for (std::size_t index = 0; index < view.buttons.size(); ++index) {
+        const auto &button = view.buttons[index];
+        const auto middle = button.bounds.center();
+        const Vector2 center{static_cast<float>(middle.x), static_cast<float>(middle.y)};
+        const float zoom = static_cast<float>(button.scale);
+        const float radius = static_cast<float>(button.bounds.width) * 0.5F * zoom;
+        if (button.hovered || button.active) {
+            drawSoftCircleShadow(center, radius, scale * 0.7F, alpha);
+        }
+        const auto background = button.active ? theme::kHoneyLight : theme::kCreamLight;
+        DrawCircleV(center, radius, toColor(background, alpha));
+        if (button.active) {
+            const float ring = 3.0F * scale;
+            DrawRing(center, radius - ring, radius, 0.0F, 360.0F, 40,
+                     toColor(theme::kHoney, alpha));
+        }
+        const auto ink = !button.enabled  ? theme::kDisabled
+                         : button.hovered ? theme::kSageDark
+                                          : theme::kTextBrown;
+        drawCameraIcon(static_cast<ui::CameraButton>(index), center, scale * zoom * 0.8F,
+                       toColor(ink, alpha), toColor(background, alpha));
+    }
+    drawCameraTooltip(frame, font);
+}
+
 } // namespace
 
 /**
@@ -1393,8 +1521,8 @@ void drawTooltip(const RenderFrame &frame, const Font &font) {
 }
 
 /**
- * @brief Dessine le panneau dépliable, ses tuiles, son menu déroulant et le bouton rond
- *        par-dessus.
+ * @brief Dessine la colonne des boutons de caméra (N8), puis le panneau dépliable, ses tuiles,
+ *        son menu déroulant et le bouton rond par-dessus.
  * @param frame Image contenant la vue de la barre, les identifiants et étiquettes des pièces.
  * @param thumbnails Vignettes des pièces indexées par identifiant catalogue.
  * @param font Police de l'interface, pour les étiquettes de rayon.
@@ -1406,6 +1534,8 @@ void drawToolbar(const RenderFrame &frame,
     namespace theme = ui::theme;
     const auto &view = frame.toolbar;
     const auto &layout = view.layout;
+    // Colonne de caméra (N8) d'abord : le menu déroulant de la barre peut passer par-dessus.
+    drawCameraBar(frame, font);
     if (!layout.visible) {
         return;
     }

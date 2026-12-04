@@ -183,6 +183,7 @@
     "ui.options.action.undo": "Undo",
     "ui.options.action.redo": "Redo",
     "ui.options.action.contemplate": "Contemplation mode",
+    "ui.options.action.overview_camera": "Overview camera",
     "ui.options.keys.press": "Press a key…",
     "ui.options.keys.unbound": "—",
     "ui.options.keys.reset": "Reset keys",
@@ -234,5 +235,6 @@
     "ui.stock.too_many": "Too many vehicles: remove some before placing more.",
     "ui.stock.derailed": "Derailment! Click a vehicle to put it back on the track, Delete to remove it, Undo to go back.",
     "ui.stock.uncoupled": "Uncoupled: vehicles stopped on the uncoupling section are separated.",
-    "ui.stock.no_track": "No free track nearby to put this vehicle back on."
+    "ui.stock.no_track": "No free track nearby to put this vehicle back on.",
+    "ui.camera.overview": "Overview: the whole layout from above ({key})"
 }

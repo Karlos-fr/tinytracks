@@ -58,9 +58,12 @@ Rect layoutDropdownList(const Rect &field, std::size_t count, double bottom, dou
     if (top + height > bottom) {
         top = field.y - gap - height;
     }
+    // Cumul plutôt que produit : chaque entrée commence exactement où finit la précédente,
+    // sans recouvrement d'arrondi quelle que soit l'échelle.
+    double y = top + pad;
     for (std::size_t index = 0; index < count && index < entries.size(); ++index) {
-        entries[index] = {field.x + pad, top + pad + static_cast<double>(index) * entry,
-                          field.width - 2.0 * pad, entry};
+        entries[index] = {field.x + pad, y, field.width - 2.0 * pad, entry};
+        y += entry;
     }
     return {field.x, top, field.width, height};
 }

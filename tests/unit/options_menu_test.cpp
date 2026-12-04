@@ -230,7 +230,7 @@ void requireTranslated(std::string_view key) {
  */
 void testLayout() {
     const auto layout = makeOptionsMenuLayout(kDesktop, false);
-    // 720 pixels donneraient 1,2 ; la hauteur de l'onglet Touches (onze actions) borne l'échelle.
+    // 720 pixels donneraient 1,2 ; la hauteur de l'onglet Touches (douze actions) borne l'échelle.
     require(layout.visible && layout.scale > 0.9 && layout.scale <= 1.2 + 1e-9, "desktop scale");
     require(std::abs(layout.panel.center().x - 640.0) < 1e-9 &&
                 std::abs(layout.panel.center().y - 360.0) < 1e-9,

@@ -1,8 +1,10 @@
 /**
  * @file toolbar_test.cpp
- * @brief Recette sans GPU de la barre d'outils : disposition, capture, actions, bulles, ressorts.
+ * @brief Recette sans GPU de la barre d'outils : disposition, capture, actions, bulles, ressorts ;
+ *        et de la colonne des boutons de caméra (N8).
  */
 #include "platform/common/input.hpp"
+#include "ui/camera_bar.hpp"
 #include "ui/theme.hpp"
 #include "ui/toolbar.hpp"
 #include "ui/tween.hpp"
@@ -578,6 +580,100 @@ void checkFlyout() {
             "folding the bar closes the flyout");
 }
 
+/**
+ * @brief Exécute une image de la colonne de caméra avec un pointeur et un état du bouton.
+ * @param bar Colonne testée.
+ * @param context Disponibilité et effacement des boutons.
+ * @param pointer Position du pointeur, en pixels logiques.
+ * @param pressed Vrai à l'image de l'appui.
+ * @param down Vrai tant que le bouton est enfoncé.
+ * @param released Vrai à l'image du relâchement.
+ * @param seconds Durée de l'image, en secondes.
+ * @return Commandes de la colonne.
+ */
+tinytracks::ui::CameraBarActions cameraFrame(tinytracks::ui::CameraBarController &bar,
+                                             const tinytracks::ui::CameraBarContext &context,
+                                             tinytracks::core::Vec2 pointer, bool pressed,
+                                             bool down, bool released,
+                                             double seconds = 1.0 / 60.0) {
+    tinytracks::platform::InputActions input{};
+    input.pointer = pointer;
+    input.pressed = pressed;
+    input.down = down;
+    input.released = released;
+    return bar.update(context, input, kViewport, seconds);
+}
+
+/**
+ * @brief Vérifie la colonne de caméra (N8) : place au bord droit entre la barre d'outils et le
+ *        compteur, clic, capture, geste venu d'ailleurs, bouton grisé, effacement et info-bulle.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkCameraBar() {
+    using namespace tinytracks::ui;
+    for (const tinytracks::core::Viewport viewport :
+         {kViewport, tinytracks::core::Viewport{800.0, 600.0},
+          tinytracks::core::Viewport{1280.0, 720.0}, tinytracks::core::Viewport{400.0, 300.0}}) {
+        const auto layout = makeCameraBarLayout(viewport);
+        const auto toolbar = makeToolbarLayout(viewport);
+        const auto speedometer = makeSpeedometerLayout(viewport);
+        require(layout.visible && layout.panel.x + layout.panel.width < viewport.width &&
+                    layout.panel.y >= toolbar.panel.y + toolbar.panel.height &&
+                    layout.panel.y + layout.panel.height <= speedometer.bounds.y,
+                "camera column on the right, between toolbar and speedometer");
+        for (const auto &button : layout.buttons) {
+            require(button.x >= layout.panel.x && button.y >= layout.panel.y &&
+                        button.y + button.height <= layout.panel.y + layout.panel.height,
+                    "camera buttons inside their panel");
+        }
+    }
+    require(!makeCameraBarLayout({100.0, 60.0}).visible &&
+                !makeCameraBarLayout({std::numeric_limits<double>::quiet_NaN(), 600.0}).visible,
+            "no camera column on a tiny or invalid surface");
+    CameraBarController bar;
+    CameraBarContext context{};
+    const auto overview =
+        makeCameraBarLayout(kViewport).buttons[cameraButtonIndex(CameraButton::Overview)].center();
+    require(cameraFrame(bar, context, overview, false, false, false).consumed,
+            "hovering the column keeps the world from the pointer");
+    require(cameraFrame(bar, context, overview, true, true, false).consumed, "press captured");
+    const auto click = cameraFrame(bar, context, overview, false, false, true);
+    require(click.consumed && click.clicked == CameraButton::Overview, "overview button clicked");
+    // Appui sur le bouton puis relâchement ailleurs : aucune commande.
+    static_cast<void>(cameraFrame(bar, context, overview, true, true, false));
+    require(cameraFrame(bar, context, {200.0, 300.0}, false, true, false).consumed,
+            "captured gesture keeps the pointer");
+    require(!cameraFrame(bar, context, {200.0, 300.0}, false, false, true).clicked,
+            "release elsewhere does not click");
+    // Geste commencé dans le monde qui traverse la colonne : il n'est pas capté.
+    static_cast<void>(cameraFrame(bar, context, {200.0, 300.0}, true, true, false));
+    require(!cameraFrame(bar, context, overview, false, true, false).consumed,
+            "world drag crosses the column");
+    const auto crossed = cameraFrame(bar, context, overview, false, false, true);
+    require(!crossed.consumed && !crossed.clicked, "world drag released over the column");
+    context.enabled[cameraButtonIndex(CameraButton::Overview)] = false;
+    static_cast<void>(cameraFrame(bar, context, overview, true, true, false));
+    require(!cameraFrame(bar, context, overview, false, false, true).clicked &&
+                !bar.view().buttons[0].enabled,
+            "disabled button does not click");
+    context.enabled = allCameraButtons();
+    for (int frame = 0; frame < 40; ++frame) {
+        static_cast<void>(cameraFrame(bar, context, overview, false, false, false));
+    }
+    require(bar.view().tooltip == CameraButton::Overview && near(bar.view().tooltipAlpha, 1.0) &&
+                near(bar.view().alpha, 1.0),
+            "tooltip after the hover delay");
+    context.hidden = true;
+    for (int frame = 0; frame < 20; ++frame) {
+        require(!cameraFrame(bar, context, overview, frame == 0, frame == 0, false).consumed,
+                "hidden column lets the pointer through");
+    }
+    require(near(bar.view().alpha, 0.0), "hidden column fades out");
+    bar.reset();
+    require(near(bar.view().alpha, 0.0) && !bar.view().tooltip, "reset camera column");
+}
+
 } // namespace
 
 /**
@@ -595,7 +691,9 @@ int main() {
         checkTooltip();
         checkAnimations();
         checkFlyout();
-        std::cout << "Toolbar layout, capture, actions, tooltips, springs, flyout: PASS\n";
+        checkCameraBar();
+        std::cout << "Toolbar layout, capture, actions, tooltips, springs, flyout, camera column: "
+                     "PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';

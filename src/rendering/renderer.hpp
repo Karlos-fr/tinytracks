@@ -13,6 +13,7 @@
 #include "rendering/toy_look.hpp"
 #include "rendering/vehicle_lights.hpp"
 #include "settings/settings.hpp"
+#include "ui/camera_bar.hpp"
 #include "ui/options_menu.hpp"
 #include "ui/sky_clock.hpp"
 #include "ui/speedometer.hpp"
@@ -319,6 +320,10 @@ struct RenderFrame {
     std::array<std::string_view, ui::kPaletteSize> pieceBadges;
     /** @brief Texte traduit de l'info-bulle désignée par toolbar.tooltipTarget. */
     std::string_view tooltip;
+    /** @brief Colonne des boutons de caméra (N8), ou nullptr pour ne pas la dessiner. */
+    const ui::CameraBarView *cameraBar{};
+    /** @brief Texte traduit de l'info-bulle du bouton de caméra désigné par cameraBar. */
+    std::string_view cameraTooltip;
     /**
      * @brief Point touché au dernier tap, sur la voie visée (à sa hauteur) ou au sol, sans
      *        modification du monde.

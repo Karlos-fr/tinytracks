@@ -183,6 +183,7 @@
     "ui.options.action.undo": "Annuler",
     "ui.options.action.redo": "Rétablir",
     "ui.options.action.contemplate": "Mode contemplation",
+    "ui.options.action.overview_camera": "Vue d'ensemble",
     "ui.options.keys.press": "Appuyez sur une touche…",
     "ui.options.keys.unbound": "—",
     "ui.options.keys.reset": "Réinitialiser les touches",
@@ -234,5 +235,6 @@
     "ui.stock.too_many": "Trop de véhicules en jeu : supprimez-en avant d'en poser d'autres.",
     "ui.stock.derailed": "Déraillement ! Cliquez sur un véhicule pour le remettre sur la voie, Suppr pour l'enlever, Annuler pour revenir en arrière.",
     "ui.stock.uncoupled": "Dételé : les véhicules arrêtés sur la section de dételage sont séparés.",
-    "ui.stock.no_track": "Aucune voie libre à proximité pour y remettre ce véhicule."
+    "ui.stock.no_track": "Aucune voie libre à proximité pour y remettre ce véhicule.",
+    "ui.camera.overview": "Vue d'ensemble : tout le circuit vu du dessus ({key})"
 }

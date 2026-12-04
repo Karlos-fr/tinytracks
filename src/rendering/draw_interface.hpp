@@ -33,8 +33,8 @@ void drawSelectionBox(const RenderFrame &frame);
 void drawTooltip(const RenderFrame &frame, const Font &font);
 
 /**
- * @brief Dessine le panneau dépliable, ses tuiles, son menu déroulant et le bouton rond
- *        par-dessus.
+ * @brief Dessine la colonne des boutons de caméra (N8), puis le panneau dépliable, ses tuiles,
+ *        son menu déroulant et le bouton rond par-dessus.
  * @param frame Image contenant la vue de la barre, les identifiants et étiquettes des pièces.
  * @param thumbnails Vignettes des pièces indexées par identifiant catalogue.
  * @param font Police de l'interface, pour les étiquettes de rayon.

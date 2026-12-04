@@ -43,6 +43,11 @@ struct CameraPose {
  */
 class CameraController {
 public:
+    /** @brief Hauteur visible minimale (zoom le plus proche), en unités du monde. */
+    static constexpr double kMinSize{2.0};
+    /** @brief Hauteur visible maximale (zoom le plus éloigné), en unités du monde. */
+    static constexpr double kMaxSize{80.0};
+
     /**
      * @brief Donne la pose souhaitée de la caméra (celle vers laquelle elle converge).
      * @param none Aucun paramètre.
@@ -50,6 +55,16 @@ public:
      */
     [[nodiscard]] CameraPose pose() const noexcept {
         return {desiredTarget_, desiredYaw_, desiredPitch_, desiredSize_};
+    }
+
+    /**
+     * @brief Donne la pose affichée à cette image, qui rejoint la pose souhaitée par lissage ;
+     *        départ des glissements de caméra (N8).
+     * @param none Aucun paramètre.
+     * @return Pose affichée.
+     */
+    [[nodiscard]] CameraPose displayedPose() const noexcept {
+        return {target_, yaw_, pitch_, size_};
     }
 
     /**
@@ -343,10 +358,6 @@ private:
         return {-horizontal * std::sin(yaw_), -std::sin(pitch_), -horizontal * std::cos(yaw_)};
     }
 
-    /** @brief Hauteur visible minimale (zoom le plus proche), en unités du monde. */
-    static constexpr double kMinSize{2.0};
-    /** @brief Hauteur visible maximale (zoom le plus éloigné), en unités du monde. */
-    static constexpr double kMaxSize{80.0};
     /** @brief Vitesse de convergence du déplacement, en s^-1. */
     static constexpr double kPanRate{22.0};
     /** @brief Vitesse de convergence de l'orbite, en s^-1. */

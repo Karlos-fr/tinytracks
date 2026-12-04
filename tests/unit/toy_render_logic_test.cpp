@@ -1,10 +1,11 @@
 /**
  * @file toy_render_logic_test.cpp
  * @brief Recette sans GPU de la logique du rendu « jouet » : ambiances, qualité, cadrage de la
- *        carte d'ombre aligné sur les texels, normales plates, facteurs de matière glTF et
- *        mélange des deux poses des aiguillages.
+ *        carte d'ombre aligné sur les texels, normales plates, facteurs de matière glTF,
+ *        mélange des deux poses des aiguillages et calculs des fonctions de caméra (N8).
  */
 #include "rendering/camera.hpp"
+#include "rendering/camera_rig.hpp"
 #include "rendering/contemplation.hpp"
 #include "rendering/day_cycle.hpp"
 #include "rendering/flat_normals.hpp"
@@ -103,6 +104,125 @@ void checkAmbiences() {
                 requireValue(parseAmbiencePreset("evening"), "evening") == AmbiencePreset::LateDay,
             "ambience names");
     require(!parseAmbiencePreset("Afternoon") && !parseAmbiencePreset(""), "unknown ambience");
+}
+
+/**
+ * @brief Vérifie la vue d'ensemble (N8.1) : tout le circuit dans la fenêtre quelles que soient
+ *        ses proportions, azimut au quart de tour, plateau vide et bornes invalides.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkOverviewFraming() {
+    using namespace tinytracks::rendering;
+    using tinytracks::core::Viewport;
+    const GroundBounds box{-20.0, 10.0, -6.0, 4.0};
+    for (const Viewport viewport : {Viewport{1280.0, 720.0}, Viewport{600.0, 900.0},
+                                    Viewport{2000.0, 500.0}, Viewport{800.0, 800.0}}) {
+        for (const double yaw : {0.0, 0.7, 2.0, -2.6}) {
+            const auto pose = overviewPose(box, yaw, viewport);
+            require(near(pose.pitch, kOverviewPitch) && near(pose.target.x, -5.0) &&
+                        near(pose.target.z, -1.0),
+                    "overview from above, centred on the layout");
+            const double quarter = pose.yaw / (std::acos(-1.0) / 2.0);
+            require(near(quarter, std::round(quarter), 1e-9) &&
+                        std::abs(std::remainder(pose.yaw - yaw, 2.0 * std::acos(-1.0))) <=
+                            std::acos(-1.0) / 4.0 + 1e-9,
+                    "overview keeps the nearest quarter turn");
+            CameraController camera;
+            camera.setPose(pose);
+            double widest = 0.0;
+            for (const double x : {box.minX, box.maxX}) {
+                for (const double z : {box.minZ, box.maxZ}) {
+                    const auto pixel =
+                        requireValue(camera.projectGround({x, 0.0, z}, viewport), "corner");
+                    require(pixel.x >= 0.0 && pixel.x <= viewport.width && pixel.y >= 0.0 &&
+                                pixel.y <= viewport.height,
+                            "every corner of the layout on screen");
+                    widest = std::max({widest, std::abs(pixel.x / viewport.width - 0.5) * 2.0,
+                                       std::abs(pixel.y / viewport.height - 0.5) * 2.0});
+                }
+            }
+            require(near(widest, 1.0 / kOverviewMargin, 1e-6),
+                    "tightest framing: one side touches the margin");
+        }
+    }
+    // Un circuit immense est borné au zoom le plus éloigné ; un circuit minuscule au plus proche.
+    require(near(overviewPose(GroundBounds{-500.0, 500.0, -500.0, 500.0}, 0.0, {800.0, 600.0}).size,
+                 CameraController::kMaxSize) &&
+                near(overviewPose(GroundBounds{0.0, 0.1, 0.0, 0.1}, 0.0, {800.0, 600.0}).size,
+                     CameraController::kMinSize),
+            "overview size within zoom limits");
+    const auto empty = overviewPose(std::nullopt, 1.0, {800.0, 600.0});
+    const auto reference = defaultCameraPose();
+    require(near(empty.size, reference.size) && near(empty.yaw, reference.yaw) &&
+                near(empty.target.x, 0.0) && near(empty.pitch, reference.pitch),
+            "empty board: default view");
+    const auto invalid = overviewPose(
+        GroundBounds{0.0, std::numeric_limits<double>::infinity(), 0.0, 1.0}, 0.0, {0.0, 0.0});
+    require(near(invalid.size, reference.size), "invalid bounds: default view");
+    const auto flat = overviewPose(box, std::numeric_limits<double>::quiet_NaN(), {0.0, 0.0});
+    require(std::isfinite(flat.size) && near(flat.yaw, 0.0), "invalid yaw and viewport");
+}
+
+/**
+ * @brief Vérifie les glissements de caméra (N8) : durée bornée, arrivée exacte, départ exact,
+ *        progression monotone, azimut par le plus court chemin, cible mobile et déterminisme.
+ * @param none Aucun paramètre.
+ * @return Aucun (void).
+ */
+void checkCameraGlide() {
+    using namespace tinytracks::rendering;
+    const CameraPose from{{0.0, 0.0, 0.0}, 3.0, 0.5, 10.0};
+    const CameraPose to{{8.0, 0.0, -4.0}, -3.0, 1.2, 40.0};
+    require(near(blendPoses(from, to, 0.0).target.x, 0.0) &&
+                near(blendPoses(from, to, 1.0).size, 40.0) &&
+                near(blendPoses(from, to, 0.5).size, 20.0) &&
+                near(blendPoses(from, to, std::numeric_limits<double>::quiet_NaN()).yaw, 3.0),
+            "blend ends and geometric zoom");
+    // De 3 à -3 radians : le court chemin passe par pi, pas par zéro.
+    require(blendPoses(from, to, 0.5).yaw > 3.0, "yaw takes the short way");
+    CameraGlide glide;
+    require(!glide.active() && near(glide.advance(0.1, to).size, 40.0), "idle glide gives goal");
+    glide.start(from);
+    double previous = -1.0;
+    int frames = 0;
+    while (glide.active()) {
+        const auto pose = glide.advance(1.0 / 60.0, to);
+        require(pose.target.x >= previous - 1e-12 && pose.target.x <= 8.0 + 1e-12,
+                "glide progresses monotonically between both ends");
+        previous = pose.target.x;
+        ++frames;
+        require(frames <= 60, "glide bounded in time");
+    }
+    const int expected = static_cast<int>(std::lround(kGlideSeconds * 60.0));
+    require((frames == expected || frames == expected + 1) && near(previous, 8.0, 0.0),
+            "glide reaches the goal exactly at its end");
+    glide.start(from, 0.5);
+    static_cast<void>(glide.advance(-1.0, to));
+    static_cast<void>(glide.advance(std::numeric_limits<double>::infinity(), to));
+    require(glide.active() && near(glide.advance(0.0, to).target.x, 0.0),
+            "invalid durations do not move the glide");
+    // Cible mobile : la pose rejoint la cible de l'image, jamais une ancienne.
+    CameraPose moving = to;
+    for (int frame = 0; frame < 40; ++frame) {
+        moving.target.x += 0.1;
+        static_cast<void>(glide.advance(1.0 / 60.0, moving));
+    }
+    require(!glide.active() && near(glide.advance(1.0 / 60.0, moving).target.x, moving.target.x),
+            "moving goal reached");
+    CameraGlide first;
+    CameraGlide second;
+    first.start(from);
+    second.start(from);
+    for (int frame = 0; frame < 20; ++frame) {
+        const auto a = first.advance(0.013, to);
+        const auto b = second.advance(0.013, to);
+        require(a.target.x == b.target.x && a.yaw == b.yaw && a.size == b.size,
+                "deterministic glide");
+    }
+    glide.start(from);
+    glide.stop();
+    require(!glide.active(), "stopped glide");
 }
 
 /**
@@ -1104,6 +1224,8 @@ int main(int argc, char **argv) {
         checkDayCycle();
         checkNightLights();
         checkContemplation();
+        checkOverviewFraming();
+        checkCameraGlide();
         checkQuality();
         checkShadowFit();
         checkFlatNormals();

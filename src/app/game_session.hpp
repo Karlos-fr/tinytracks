@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "app/camera_modes.hpp"
 #include "app/circuit_service.hpp"
 #include "app/contemplation_mode.hpp"
 #include "app/edit_feedback.hpp"
@@ -158,6 +159,35 @@ private:
      */
     bool updateContemplation(const platform::RawInput &raw, const platform::InputActions &actions,
                              double seconds);
+
+    /**
+     * @brief Indique si une commande réaffectable vient d'être appuyée à cette image, d'après la
+     *        première touche de l'image et les affectations du joueur (commandes de caméra N8).
+     * @param actions Gestes de l'image, dont la première touche appuyée.
+     * @param action Commande cherchée.
+     * @return Vrai si la touche de l'image (avec l'état de Ctrl) est affectée à cette commande.
+     */
+    [[nodiscard]] bool keyFor(const platform::InputActions &actions,
+                              settings::Action action) const noexcept;
+
+    /**
+     * @brief Applique les commandes de caméra de l'image (N8) : boutons de la colonne de caméra
+     *        et touches réaffectables.
+     * @param controls Commandes produites par la colonne de caméra.
+     * @param actions Gestes de l'image.
+     * @param viewport Dimensions de la surface, pour les proportions des cadrages.
+     * @return Aucun (void).
+     */
+    void applyCameraControls(const ui::CameraBarActions &controls,
+                             const platform::InputActions &actions, core::Viewport viewport);
+
+    /**
+     * @brief Calcule le rectangle au sol couvert par toutes les pièces posées (empreintes
+     *        comprises), cadré par la vue d'ensemble (N8.1).
+     * @param none Aucun paramètre.
+     * @return Rectangle en unités du monde, ou absence sur un plateau vide.
+     */
+    [[nodiscard]] std::optional<rendering::GroundBounds> circuitBounds() const;
 
     /**
      * @brief Indique si un outil est en cours : Échap l'annule au lieu d'ouvrir le menu.
@@ -449,6 +479,12 @@ private:
     PointerGestures gestures_;
     /** @brief Mode contemplation (P8.B3). */
     ContemplationMode contemplation_;
+    /** @brief Fonctions de caméra du joueur (N8) : vue d'ensemble et glissements. */
+    CameraModes cameraModes_;
+    /** @brief Colonne des boutons de caméra (N8), au bord droit de l'écran. */
+    ui::CameraBarController cameraBar_;
+    /** @brief Texte traduit de l'info-bulle de la colonne de caméra de l'image courante. */
+    std::string cameraTooltip_;
     /** @brief Outil du matériel roulant : pose, clic, soulèvement et suppression (N3.1). */
     RollingStockTool stock_;
     /** @brief Menu Options : ouverture, navigation, capture et animations. */
