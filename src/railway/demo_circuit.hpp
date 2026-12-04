@@ -79,6 +79,8 @@ enum class DemoLayout : std::uint8_t {
     Network,
     /** @brief Recette des traversées-jonctions simples et doubles (N6.1). */
     NetworkSlips,
+    /** @brief Recette des communications double et géantes (N6.2). */
+    NetworkCrossovers,
 };
 
 /** @brief Préfixes des aiguillages de la recette complète N5 (sans les pièces N6). */
@@ -97,8 +99,12 @@ inline constexpr std::array<std::string_view, 1> kTurnoutsThreeWayPrefixes{
 inline constexpr std::array<std::string_view, 1> kTurnoutsCrossoverPrefixes{"rail.crossover_r40"};
 /** @brief Préfixe des traversées-jonctions (N6.1). */
 inline constexpr std::array<std::string_view, 1> kNetworkSlipsPrefixes{"rail.slip_"};
+/** @brief Préfixes des communications double et géantes (N6.2). */
+inline constexpr std::array<std::string_view, 2> kNetworkCrossoversPrefixes{"rail.crossover_double",
+                                                                            "rail.crossover_giant"};
 /** @brief Préfixes de toutes les pièces complexes N6, aiguillages et croisements. */
-inline constexpr std::array<std::string_view, 1> kNetworkPrefixes{"rail.slip_"};
+inline constexpr std::array<std::string_view, 3> kNetworkPrefixes{
+    "rail.slip_", "rail.crossover_double", "rail.crossover_giant"};
 
 /**
  * @brief Donne les débuts d'identifiants des pièces d'un circuit de recette N5 ou N6.
@@ -125,6 +131,8 @@ turnoutFamilyPrefixes(DemoLayout layout) noexcept {
         return kNetworkPrefixes;
     case DemoLayout::NetworkSlips:
         return kNetworkSlipsPrefixes;
+    case DemoLayout::NetworkCrossovers:
+        return kNetworkCrossoversPrefixes;
     default:
         return {};
     }
@@ -192,7 +200,7 @@ inline constexpr std::size_t kTurnoutFamilyArm{4};
  * kTurnoutFamilyGap unités l'une de l'autre d'après l'encombrement de leurs rails.
  *
  * Réservé au développement (TINYTRACKS_DEMO_CIRCUIT=n5, n5_simple, n5_wye, n5_curved,
- * n5_three_way, n5_crossover, n6 ou n6_slips) ; les croisements retenus (N6) sont posés de la
+ * n5_three_way, n5_crossover, n6, n6_slips ou n6_crossovers) ; les croisements retenus (N6) sont posés de la
  * même façon. Pour chaque aiguillage, les droits de l'entrée sont posés en
  * premier, du plus éloigné au plus proche, puis l'aiguillage, puis les droits des autres ports :
  * la locomotive est posée sur le bras d'entrée du premier aiguillage, face à lui. Chaque route

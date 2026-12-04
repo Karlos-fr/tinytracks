@@ -86,11 +86,16 @@ Les types de pièces viennent de la gamme TrixBrix (traversées-jonctions, commu
 |---|---|
 | Identifiants (N6.1) | `rail.slip_double_r40_left` / `_right` (traversées-jonctions doubles, TJD) ; `rail.slip_single_r40_left` / `_right` (traversées-jonctions simples, TJS) |
 | Fichiers (N6.1) | `assets/models/slip_<type>_r40_<sens>.glb`, `_diverging.glb`, `_animated.glb` (12 GLB, 1 325 580 octets) |
+| Identifiants (N6.2) | `rail.crossover_double_r40` (communication double, en X) ; `rail.crossover_giant_r40_left` / `_right` (communication géante sur trois voies) |
+| Fichiers (N6.2) | `assets/models/<stem>.glb`, `_diverging.glb`, `_diverging_right.glb`, `_diverging_far.glb`, `_animated.glb` (15 GLB, 3 426 644 octets) |
 | Origine | modèles originaux TinyTracks produits par `network_kit.py` ; aucune géométrie externe |
 | Paramètres (N6.1) | deux droits de 6 unités qui se croisent en leur milieu à 22,5° (2 pas) ; jonction : droit de 3 − 5 tan 11,25° ≈ 2,0054, arc R40 de 22,5°, droit identique ; la TJD a deux jonctions (une par voie), la TJS une seule ; levier à deux positions (voies directes, jonctions) à 0,49 de l'axe d'entrée, du côté opposé à la voie croisée, 0,46 après l'entrée. Le sens (`left`, `right`) est celui de la voie croisée vue depuis l'entrée |
+| Paramètres (N6.2) | voies parallèles de 8 unités à 2 unités d'entraxe ; diagonale : approche 0,5912, arc R40 de 22,5°, droit de 2 × 3,2370, arc inverse, approche (la diagonale de la communication N5) ; double : deux diagonales en X qui se croisent au milieu ; géante : trois voies (x = 0, ±2, ±4), une diagonale de la première à la deuxième et une de la deuxième à la troisième ; levier à quatre positions `straight` (voies directes), `diverging` (première diagonale), `diverging_right` (seconde), `diverging_far` (les deux) |
 | Triangles (N6.1) | par pose : 4 568 / 4 540 (TJD), 3 360 (TJS) |
+| Triangles (N6.2) | par pose : 7 656 (double), 7 564 (géantes) |
 | Licence | modèles 3D originaux : hors de la concession PolyForm Noncommercial, droits réservés comme les autres modèles du dépôt (voir `LICENSE`) ; les scripts générateurs relèvent de PolyForm Noncommercial 1.0.0 ; aucune attribution tierce |
 
+- **Adaptation (N6.2)** : les leviers indépendants de chaque aiguillage deviennent les quatre positions d'un levier unique (toutes les combinaisons des deux communications) ; la communication géante à quatre voies est écartée : trois communications indépendantes demanderaient huit combinaisons, au-delà des quatre positions du levier. Le GLB animé ne décrit que le passage `straight` → `diverging` (le jeu ne le charge pas).
 - **Adaptation à la grille (N6.1)** : les traversées-jonctions TrixBrix croisent à un angle propre à leur rayon ; ici l'angle est ramené à 22,5°, l'angle d'une courbe R40 du kit, pour que les quatre ports tombent sur le pas de cap de 11,25° et qu'une courbe R40 prolonge chaque voie.
 
 ## Reproduction

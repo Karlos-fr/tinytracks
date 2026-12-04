@@ -60,7 +60,7 @@ int main(int argc, char **argv) {
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
         // 63 pièces jusqu'à N5, puis les pièces de voie complexes N6.
-        const std::size_t kitPieces = 67;
+        const std::size_t kitPieces = 70;
         require(catalog.pieces.size() == kitPieces, "unexpected kit piece count");
         // Traversées-jonctions (N6.1) : quatre ports, deux voies droites croisées, levier à deux
         // positions ; la double a deux jonctions, la simple une seule.
@@ -74,6 +74,21 @@ int main(int argc, char **argv) {
                         slip.divergingFarModelPath.empty() && slip.lever.z < 0.0 &&
                         slip.routes[1].from == "cross_entry" && slip.routes[1].segments.size() == 1,
                     "slip contract");
+        }
+        // Communications double et géantes (N6.2) : quatre positions (voies directes, une
+        // diagonale, l'autre, les deux) et quatre poses ; deux voies (double) ou trois (géantes).
+        for (std::size_t index = 67; index < 70; ++index) {
+            const auto &crossover = catalog.pieces[index];
+            const bool giant = crossover.id.starts_with("rail.crossover_giant");
+            require(tinytracks::railway::isTurnout(crossover) &&
+                        crossover.ports.size() == (giant ? 6U : 4U) &&
+                        crossover.routes.size() == (giant ? 7U : 6U) &&
+                        crossover.states == std::vector<std::string>{"straight", "diverging",
+                                                                     "diverging_right",
+                                                                     "diverging_far"} &&
+                        !crossover.divergingRightModelPath.empty() &&
+                        !crossover.divergingFarModelPath.empty(),
+                    "double and giant crossover contract");
         }
         // Aiguillages simples des autres rayons (N5.1) aprÃ¨s les arbres : trois ports, deux Ã©tats.
         for (std::size_t index = 35; index < 47; ++index) {

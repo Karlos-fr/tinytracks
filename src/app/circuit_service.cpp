@@ -74,6 +74,7 @@ CircuitService::demoRails(const railway::RailCatalog &catalog) const {
         case railway::DemoLayout::TurnoutsCrossover:
         case railway::DemoLayout::Network:
         case railway::DemoLayout::NetworkSlips:
+        case railway::DemoLayout::NetworkCrossovers:
             return railway::makeTurnoutFamilyDemoCircuit(
                 catalog, railway::turnoutFamilyPrefixes(demoLayout_));
         case railway::DemoLayout::Crossings:
