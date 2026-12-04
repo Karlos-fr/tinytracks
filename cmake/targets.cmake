@@ -76,6 +76,7 @@ add_library(tinytracks_domain STATIC
     "${PROJECT_SOURCE_DIR}/src/world/garland.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/level_crossing.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/traffic_light.cpp"
+    "${PROJECT_SOURCE_DIR}/src/world/trees.cpp"
     "${PROJECT_SOURCE_DIR}/src/world/weather.cpp")
 target_include_directories(tinytracks_domain PUBLIC "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(tinytracks_domain PUBLIC nlohmann_json::nlohmann_json)
@@ -368,6 +369,13 @@ if(TINYTRACKS_BUILD_TESTS)
     target_link_libraries(tinytracks_circuit_file_tests PRIVATE tinytracks_core)
     tinytracks_configure_target(tinytracks_circuit_file_tests)
     add_test(NAME tinytracks_circuit_file_tests COMMAND tinytracks_circuit_file_tests
+        "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
+
+    # Arbres (N4) : essences, variété tirée de la graine et graines sauvegardées.
+    add_executable(tinytracks_tree_tests "${PROJECT_SOURCE_DIR}/tests/unit/tree_test.cpp")
+    target_link_libraries(tinytracks_tree_tests PRIVATE tinytracks_core)
+    tinytracks_configure_target(tinytracks_tree_tests)
+    add_test(NAME tinytracks_tree_tests COMMAND tinytracks_tree_tests
         "${PROJECT_SOURCE_DIR}/assets/rail_catalog.json")
 
     # Aiguillages (P6.A) : bascule, refus, talonnage, routage, conservation de l'état et levier.

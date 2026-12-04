@@ -10,8 +10,9 @@
  * - `rails` : tableau d'objets `id` (identifiant d'instance, chaîne décimale non nulle), `type`
  *   (identifiant catalogue), `x_millionths` et `z_millionths` (position du pivot en millionièmes
  *   d'unité, 1 unité = 64 mm, X/Z au sol), `heading` (cap en 32es de tour, 0 à 31),
- *   `altitude_plates` (altitude en plaques de 0,05 unité) et `bridged` (booléen, rail habillé
- *   d'un pont) ;
+ *   `altitude_plates` (altitude en plaques de 0,05 unité), `bridged` (booléen, rail habillé
+ *   d'un pont) et `seed` (facultatif depuis N4.2 : graine de variété d'un arbre, entier de 0 à
+ *   2^32 - 1, écrit seulement s'il n'est pas nul ; refusé sur une pièce qui n'est pas un arbre) ;
  * - `turnouts` : positions commandées des aiguillages hors voie directe, objets `rail` (chaîne
  *   décimale d'un rail du fichier) et `position` (`straight` ou `diverging`) ;
  * - `train` (facultatif) : le train à l'arrêt, objet `rail`, `route` (indice de route de la
@@ -36,7 +37,9 @@
  *   `id` de la locomotive du train actif). Au plus simulation::kMaxRollingStock véhicules (une
  *   vapeur et son tender comptent pour un) ; les wagons garés sont des convois sans locomotive.
  *
- * Compatibilité : `format_version` reste 1. Un fichier antérieur à N3.7 (champ `train` seul, ou
+ * Compatibilité : `format_version` reste 1. Un fichier sans arbre s'écrit comme avant N4.2 ; un
+ * arbre sans `seed` a la graine nulle ; un fichier dont un arbre porte `seed` n'est pas lisible
+ * par une version antérieure à N4.2 (propriété inconnue). Un fichier antérieur à N3.7 (champ `train` seul, ou
  * aucun) est lu comme avant ; un fichier sans véhicule s'écrit à l'identique ; un fichier qui
  * porte `fleet` n'est pas lisible par une version antérieure à N3.7 (propriété inconnue).
  *
@@ -92,6 +95,8 @@ struct SavedRail {
     railway::Plates altitude{};
     /** @brief Vrai si le rail est habillé d'un pont. */
     bool bridged{};
+    /** @brief Graine de variété d'un arbre (N4.2), nulle pour les autres pièces. */
+    std::uint32_t seed{};
 };
 
 /** @brief Position commandée d'un aiguillage du fichier. */
@@ -234,6 +239,8 @@ enum class CircuitErrorCode : std::uint8_t {
     InvalidTrain,
     /** @brief Effet de guirlande sur une pièce qui n'est pas un décor lumineux. */
     NotADecor,
+    /** @brief Graine de variété sur une pièce qui n'est pas un arbre (N4.2). */
+    NotATree,
     /** @brief Raccords du circuit incohérents. */
     InvalidNetwork,
 };

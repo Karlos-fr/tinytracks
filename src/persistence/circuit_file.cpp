@@ -7,6 +7,7 @@
 #include "core/flat_board.hpp"
 #include "railway/bridges.hpp"
 #include "railway/rail_network.hpp"
+#include "world/trees.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -14,6 +15,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <set>
@@ -44,6 +46,8 @@ constexpr std::string_view kHeadingField{"heading"};
 constexpr std::string_view kAltitudeField{"altitude_plates"};
 /** @brief Clé JSON « bridged » : booléen, rail habillé d'un pont. */
 constexpr std::string_view kBridgedField{"bridged"};
+/** @brief Clé JSON « seed » : graine de variété d'un arbre (N4.2), entier sur 32 bits. */
+constexpr std::string_view kSeedField{"seed"};
 /** @brief Clé JSON « rail » : référence à un rail du fichier. */
 constexpr std::string_view kRailField{"rail"};
 /** @brief Clé JSON « position » : position commandée d'un aiguillage. */
@@ -223,7 +227,8 @@ std::expected<tinytracks::persistence::SavedRail, CircuitError>
 readRail(const nlohmann::json &node) {
     constexpr std::array<std::string_view, 7> kRequired{
         kIdField, kTypeField, kXField, kZField, kHeadingField, kAltitudeField, kBridgedField};
-    if (auto checked = checkFields(node, kRailsField, kRequired, {}); !checked) {
+    constexpr std::array<std::string_view, 1> kOptional{kSeedField};
+    if (auto checked = checkFields(node, kRailsField, kRequired, kOptional); !checked) {
         return std::unexpected(checked.error());
     }
     tinytracks::persistence::SavedRail rail;
@@ -261,6 +266,15 @@ readRail(const nlohmann::json &node) {
     rail.heading = static_cast<unsigned>(*heading);
     rail.altitude = static_cast<tinytracks::railway::Plates>(*altitude);
     rail.bridged = node[kBridgedField].get<bool>();
+    // Graine d'un arbre (N4.2) : facultative, nulle si absente (fichiers antérieurs).
+    if (node.contains(kSeedField)) {
+        const auto seed =
+            readInteger(node[kSeedField], kSeedField, 0, std::numeric_limits<std::uint32_t>::max());
+        if (!seed) {
+            return std::unexpected(seed.error());
+        }
+        rail.seed = static_cast<std::uint32_t>(*seed);
+    }
     return rail;
 }
 
@@ -683,6 +697,9 @@ std::string serializeCircuit(const CircuitFile &file) {
         entry[std::string(kHeadingField)] = rail.heading;
         entry[std::string(kAltitudeField)] = rail.altitude;
         entry[std::string(kBridgedField)] = rail.bridged;
+        if (rail.seed != 0) {
+            entry[std::string(kSeedField)] = rail.seed;
+        }
         rails.push_back(std::move(entry));
     }
     document[std::string(kRailsField)] = std::move(rails);
@@ -1046,7 +1063,7 @@ captureCircuit(const railway::PlacedRailList &rails, const railway::TurnoutBoard
     file.rails.reserve(rails.size());
     for (const auto &rail : rails.rails()) {
         file.rails.push_back({rail.id.value, rail.type.value, rail.pose.x, rail.pose.z,
-                              rail.pose.heading, rail.pose.altitude, rail.bridged});
+                              rail.pose.heading, rail.pose.altitude, rail.bridged, rail.seed});
     }
     for (const auto &state : turnouts.states()) {
         if (state.position != railway::TurnoutPosition::Straight &&
@@ -1135,8 +1152,12 @@ std::expected<RestoredCircuit, CircuitError> restoreCircuit(const CircuitFile &f
         if (piece == nullptr) {
             return fail(CircuitErrorCode::UnknownType, saved.type);
         }
+        // Une graine n'a de sens que pour un arbre (N4.2).
+        if (saved.seed != 0 && !world::treeSpeciesOf(saved.type)) {
+            return fail(CircuitErrorCode::NotATree, idText(saved.id));
+        }
         const railway::RailPose pose{saved.x, saved.z, saved.altitude, saved.heading};
-        const auto added = restored.rails.add(core::TypeId{saved.type}, pose);
+        const auto added = restored.rails.add(core::TypeId{saved.type}, pose, saved.seed);
         if (!added) {
             return fail(CircuitErrorCode::InvalidRail, idText(saved.id));
         }

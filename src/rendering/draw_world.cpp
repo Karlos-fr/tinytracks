@@ -127,6 +127,102 @@ const Model *deckModel(const BridgeModels &bridges, const railway::BridgeDeck &d
 }
 
 /**
+ * @brief Multiplie deux couleurs composante par composante (teinte d'une partie et de la pièce).
+ * @param first Première couleur.
+ * @param second Seconde couleur.
+ * @return Produit normalisé sur 255, opacité comprise.
+ */
+Color multiplyColor(Color first, Color second) noexcept {
+    const auto product = [](unsigned char a, unsigned char b) {
+        return static_cast<unsigned char>((static_cast<unsigned>(a) * b + 127U) / 255U);
+    };
+    return {product(first.r, second.r), product(first.g, second.g), product(first.b, second.b),
+            product(first.a, second.a)};
+}
+
+/**
+ * @brief Dessine un arbre posé par les parties de sa variante (N4.2) : bois, feuillage teinté,
+ *        fleurs, fruits et neige à la mesure de la saison, tapis de feuilles au pied.
+ *
+ * Toutes les parties d'une variante partagent leurs modèles : seuls la transformation et la
+ * teinte changent d'un arbre à l'autre, ce qui permet le dessin instancié (N1.3). Une partie qui
+ * disparaît (feuilles qui tombent, fleurs fanées) se rassemble vers le centre du houppier.
+ * @param view Paramètres de l'arbre.
+ * @param variant Modèles de sa variante.
+ * @param carpet Modèle du tapis de feuilles, ou nullptr.
+ * @param base Transformation de la pose (pivot, cap, rebond de pose).
+ * @param tint Teinte de la pièce : blanc, miel de la sélection, ou couleur du halo.
+ * @param style Style de dessin ; Flat désigne la passe additive du halo, où chaque partie prend
+ *        la teinte du halo.
+ * @param shadowPass Vrai pendant la passe d'ombre : sans balancement ni tapis, parts arrondies
+ *        au trente-deuxième pour que la carte d'ombre reste réutilisable (N1.6).
+ * @param painter Chaîne d'image qui dessine chaque modèle.
+ * @return Vrai si l'arbre a été dessiné ; faux sans modèle de bois (l'appelant dessine l'aperçu).
+ */
+bool drawTree(const TreeView &view, const TreeVariantModels &variant, const Model *carpet,
+              const Matrix &base, Color tint, DrawStyle style, bool shadowPass,
+              ToyPipeline &painter) {
+    const Model *wood = variant.parts[static_cast<std::size_t>(world::TreePart::Wood)];
+    if (wood == nullptr) {
+        return false;
+    }
+    const bool halo = style == DrawStyle::Flat;
+    float leanX = view.tilt * std::cos(view.tiltHeading);
+    float leanZ = view.tilt * std::sin(view.tiltHeading);
+    if (!shadowPass) {
+        leanX += view.swayX;
+        leanZ += view.swayZ;
+    }
+    // Inclinaison vers (leanX, leanZ) : rotation autour de l'axe horizontal perpendiculaire.
+    Matrix lean = MatrixIdentity();
+    const float angle = std::hypot(leanX, leanZ);
+    if (angle > 1e-5F) {
+        lean = MatrixRotate({leanZ / angle, 0.0F, -leanX / angle}, angle);
+    }
+    const Matrix whole = MatrixMultiply(
+        MatrixMultiply(MatrixMultiply(MatrixScale(view.spread, view.height, view.spread),
+                                      MatrixRotateY(view.yaw)),
+                       lean),
+        base);
+    painter.drawModel(*wood, whole, tint, style);
+    const auto drawPart = [&](world::TreePart part, float amount, Color color) {
+        const Model *model = variant.parts[static_cast<std::size_t>(part)];
+        if (shadowPass) {
+            amount = std::round(amount * 32.0F) / 32.0F;
+        }
+        if (model == nullptr || amount <= 0.01F) {
+            return;
+        }
+        Matrix shrink = MatrixIdentity();
+        if (amount < 0.999F) {
+            const Vector3 &crown = variant.crown;
+            shrink = MatrixMultiply(MatrixMultiply(MatrixTranslate(-crown.x, -crown.y, -crown.z),
+                                                   MatrixScale(amount, amount, amount)),
+                                    MatrixTranslate(crown.x, crown.y, crown.z));
+        }
+        painter.drawModel(*model, MatrixMultiply(shrink, whole),
+                          halo ? tint : multiplyColor(color, tint), style);
+    };
+    const Color leaves{view.leafColor[0], view.leafColor[1], view.leafColor[2], 255};
+    drawPart(world::TreePart::Leaves, view.leaves, leaves);
+    drawPart(world::TreePart::Blossom, view.blossom, WHITE);
+    drawPart(world::TreePart::Fruit, view.fruit, WHITE);
+    drawPart(world::TreePart::Snow, view.snow, WHITE);
+    if (shadowPass || carpet == nullptr || view.carpet <= 0.01F) {
+        return true;
+    }
+    // Tapis au pied, droit même sous un arbre penché : il grandit depuis le tronc.
+    const float radius = variant.reach * view.spread * view.carpet;
+    const Color ground{view.carpetColor[0], view.carpetColor[1], view.carpetColor[2], 255};
+    painter.drawModel(
+        *carpet,
+        MatrixMultiply(MatrixMultiply(MatrixScale(radius, 1.0F, radius), MatrixRotateY(view.yaw)),
+                       base),
+        halo ? tint : multiplyColor(ground, tint), style);
+    return true;
+}
+
+/**
  * @brief Dessine les instances ferroviaires, leurs travées de pont, leurs rebonds de pose et
  *        l'aperçu animé.
  *
@@ -137,18 +233,30 @@ const Model *deckModel(const BridgeModels &bridges, const railway::BridgeDeck &d
  * @param animator Copies de travail des aiguillages en mouvement.
  * @param painter Chaîne d'image qui dessine chaque modèle selon la passe en cours.
  * @param bridges Modèles du pont du style actif.
+ * @param trees Modèles des arbres (N4.2).
+ * @param shadowPass Vrai pendant la passe d'ombre (arbres sans balancement).
  * @param decks Liste de travail réutilisée, remplie de la travée de chaque rail.
+ * @param treeOf Liste de travail réutilisée, remplie de la vue d'arbre de chaque rail.
  * @return Aucun (void).
  */
 void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAnimator &animator,
-               ToyPipeline &painter, const BridgeModels &bridges,
-               std::vector<const Model *> &decks) {
+               ToyPipeline &painter, const BridgeModels &bridges, const TreeModels &trees,
+               bool shadowPass, std::vector<const Model *> &decks,
+               std::vector<const TreeView *> &treeOf) {
     // Travée de chaque rail, par index dans frame.rails (les travées sont dans l'ordre de la
     // liste, mais l'index est vérifié contre l'identifiant).
     decks.assign(frame.rails.size(), nullptr);
     for (const auto &deck : frame.bridgeDecks) {
         if (deck.rail < frame.rails.size() && frame.rails[deck.rail].id == deck.id) {
             decks[deck.rail] = deckModel(bridges, deck);
+        }
+    }
+    // Arbre de chaque rail (N4.2), par index dans frame.rails.
+    treeOf.assign(frame.rails.size(), nullptr);
+    for (const auto &tree : frame.trees) {
+        if (tree.rail < frame.rails.size() && tree.species < world::kTreeSpeciesCount &&
+            tree.variant < world::kTreeVariantCount) {
+            treeOf[tree.rail] = &tree;
         }
     }
     // Dessine un rail et son éventuelle travée (deck, nul sinon) avec la même transformation :
@@ -158,15 +266,22 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
     // dans son propre modèle (haut des rails sur le profil linéaire de sa route, port bas au
     // pivot) : elle est dessinée sans rotation supplémentaire. Un aiguillage posé est dessiné à
     // la pose de son mécanisme ; l'aperçu reste en voie directe.
-    const auto drawRail = [&frame, &models, &animator, &painter](
+    const auto drawRail = [&frame, &models, &animator, &painter, &trees, shadowPass](
                               const railway::PlacedRail &rail, const Model *deck, Color tint,
                               float angleDegrees, double x, double z, double scale, double centerX,
-                              double centerZ, DrawStyle style, bool posed = true) {
+                              double centerZ, DrawStyle style, bool posed = true,
+                              const TreeView *tree = nullptr) {
         const Vector3 position{static_cast<float>(centerX + (x - centerX) * scale),
                                static_cast<float>(railway::plateHeight(rail.pose.altitude)),
                                static_cast<float>(centerZ + (z - centerZ) * scale)};
         const auto factor = static_cast<float>(scale);
         const Matrix transform = placement(position, angleDegrees, {factor, factor, factor});
+        // Arbre posé (N4.2) : ses parties remplacent l'aperçu du catalogue.
+        if (tree != nullptr &&
+            drawTree(*tree, trees.variants[tree->species][tree->variant], trees.carpet, transform,
+                     tint, style, shadowPass, painter)) {
+            return;
+        }
         if (const Model *model = railModel(frame, models, animator, rail, posed)) {
             painter.drawModel(*model, transform, tint, style);
         }
@@ -183,6 +298,7 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
     for (std::size_t railIndex = 0; railIndex < frame.rails.size(); ++railIndex) {
         const auto &rail = frame.rails[railIndex];
         const Model *deck = decks[railIndex];
+        const TreeView *tree = treeOf[railIndex];
         // Une pièce soulevée est dessinée plus loin, à sa pose animée.
         const auto liftedId = [](const LiftedRail &lifted) { return lifted.rail.id; };
         // Les identifiants provisoires d'un fantôme de collage ne désignent aucune pièce posée.
@@ -209,12 +325,12 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
             // peut qu'assombrir).
             const double scale = 1.0 + theme::kWinkScale * wink->amount;
             drawRail(rail, deck, chosen ? selected : WHITE, angle, x, z, scale, wink->centerX,
-                     wink->centerZ, DrawStyle::GroundLit);
+                     wink->centerZ, DrawStyle::GroundLit, true, tree);
             // Les pièces opaques en attente (N1.3) sont dessinées avant le mélange additif.
             painter.flush();
             BeginBlendMode(BLEND_ADDITIVE);
             drawRail(rail, deck, toColor(theme::kHoney, theme::kWinkGlow * wink->amount), angle, x,
-                     z, scale, wink->centerX, wink->centerZ, DrawStyle::Flat);
+                     z, scale, wink->centerX, wink->centerZ, DrawStyle::Flat, true, tree);
             EndBlendMode();
             continue;
         }
@@ -230,7 +346,7 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
         const double refusal = shake != frame.shakes.end() ? shake->glow : 0.0;
         const bool honey = chosen && !hinted && refusal <= 0.0;
         drawRail(rail, deck, honey ? selected : WHITE, angle, x, z, scale, centerX, centerZ,
-                 DrawStyle::GroundLit);
+                 DrawStyle::GroundLit, true, tree);
         std::optional<Color> halo;
         if (refusal > 0.0) {
             halo = toColor(theme::kRose, kRefusalGlow * refusal);
@@ -242,7 +358,8 @@ void drawRails(const RenderFrame &frame, const ResourceCache &models, TurnoutAni
         if (halo) {
             painter.flush();
             BeginBlendMode(BLEND_ADDITIVE);
-            drawRail(rail, deck, *halo, angle, x, z, scale, centerX, centerZ, DrawStyle::Flat);
+            drawRail(rail, deck, *halo, angle, x, z, scale, centerX, centerZ, DrawStyle::Flat, true,
+                     tree);
             EndBlendMode();
         }
     }
@@ -891,13 +1008,14 @@ collectContactShadows(const RenderFrame &frame,
  * @param supportElements Modèles des éléments de support du style actif, dans l'ordre de
  *        SupportElement ; vide ou nul si les supports ne sont pas disponibles.
  * @param bridges Modèles du pont du style actif (travées, extrémités et piles).
+ * @param trees Modèles des arbres (N4.2) ; un arbre sans modèle est dessiné par son aperçu.
  * @param scratch Listes de travail réutilisées d'une image à l'autre.
  * @return Aucun (void).
  */
 void drawWorldContent(const RenderFrame &frame, const Model *prototype, const ResourceCache &models,
                       TurnoutAnimator &animator, ToyPipeline &painter, bool shadowPass,
                       float gridAlpha, std::span<const Model *const> supportElements,
-                      const BridgeModels &bridges, FrameScratch &scratch) {
+                      const BridgeModels &bridges, const TreeModels &trees, FrameScratch &scratch) {
     // Sauge du plateau provisoire : sous le soleil doré et l'étalonnage chaud, une base un peu
     // plus froide restitue à l'écran la teinte d'avant P5.A au lieu d'un vert-jaune délavé.
     const bool lit = painter.ready();
@@ -912,7 +1030,8 @@ void drawWorldContent(const RenderFrame &frame, const Model *prototype, const Re
             }
             drawConstructionGrid(frame.boardHalfExtent, lit ? gridAlpha : 1.0F);
         }
-        drawRails(frame, models, animator, painter, bridges, scratch.decks);
+        drawRails(frame, models, animator, painter, bridges, trees, shadowPass, scratch.decks,
+                  scratch.trees);
         drawSupports(frame, supportElements, painter, shadowPass);
         drawBridgeAbutments(frame, bridges, painter);
         if (!shadowPass) {

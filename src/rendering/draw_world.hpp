@@ -10,6 +10,7 @@
 #include "rendering/resource_cache.hpp"
 #include "rendering/toy_pipeline.hpp"
 #include "rendering/turnout_animator.hpp"
+#include "world/trees.hpp"
 
 #include <raylib.h>
 
@@ -38,6 +39,26 @@ struct BridgeModels {
     const Model *end{};
     /** @brief Éléments de pile, dans l'ordre de PierElement. */
     std::array<const Model *, railway::kPierElementCount> pier{};
+};
+
+/** @brief Modèles d'une variante d'arbre (N4.2), un par partie ; nullptr si absent. */
+struct TreeVariantModels {
+    /** @brief Modèles des parties, dans l'ordre de world::TreePart. */
+    std::array<const Model *, world::kTreePartCount> parts{};
+    /** @brief Centre du feuillage dans le repère du modèle : fleurs, fruits et feuilles s'y
+     *         rassemblent quand ils disparaissent. */
+    Vector3 crown{};
+    /** @brief Portée horizontale du feuillage depuis l'axe du tronc, en unités. */
+    float reach{1.0F};
+};
+
+/** @brief Modèles des arbres (N4.2) : variantes de chaque essence et tapis de feuilles. */
+struct TreeModels {
+    /** @brief Variantes, indexées par world::TreeSpecies puis par variante. */
+    std::array<std::array<TreeVariantModels, world::kTreeVariantCount>, world::kTreeSpeciesCount>
+        variants{};
+    /** @brief Tapis de feuilles commun, ou nullptr. */
+    const Model *carpet{};
 };
 
 } // namespace tinytracks::rendering
@@ -81,12 +102,13 @@ collectContactShadows(const RenderFrame &frame,
  * @param supportElements Modèles des éléments de support du style actif, dans l'ordre de
  *        SupportElement ; vide ou nul si les supports ne sont pas disponibles.
  * @param bridges Modèles du pont du style actif (travées, extrémités et piles).
+ * @param trees Modèles des arbres (N4.2) ; un arbre sans modèle est dessiné par son aperçu.
  * @param scratch Listes de travail réutilisées d'une image à l'autre.
  * @return Aucun (void).
  */
 void drawWorldContent(const RenderFrame &frame, const Model *prototype, const ResourceCache &models,
                       TurnoutAnimator &animator, ToyPipeline &painter, bool shadowPass,
                       float gridAlpha, std::span<const Model *const> supportElements,
-                      const BridgeModels &bridges, FrameScratch &scratch);
+                      const BridgeModels &bridges, const TreeModels &trees, FrameScratch &scratch);
 
 } // namespace tinytracks::rendering::drawing

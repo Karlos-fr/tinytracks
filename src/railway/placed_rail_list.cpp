@@ -39,10 +39,11 @@ namespace tinytracks::railway {
  * @brief Ajoute un rail après validation du type, de la pose et des limites.
  * @param type Identifiant de catalogue copié dans la nouvelle instance.
  * @param pose Pose quantifiée dont le pivot doit appartenir au plateau.
+ * @param seed Graine de variété d'un arbre (N4.2), nulle pour les autres pièces.
  * @return Identifiant stable créé, ou erreur métier sans modification de la liste.
  */
-std::expected<core::InstanceId, RailPlacementError> PlacedRailList::add(core::TypeId type,
-                                                                        RailPose pose) {
+std::expected<core::InstanceId, RailPlacementError>
+PlacedRailList::add(core::TypeId type, RailPose pose, std::uint32_t seed) {
     if (!type.valid()) {
         return std::unexpected(RailPlacementError::InvalidType);
     }
@@ -64,14 +65,14 @@ std::expected<core::InstanceId, RailPlacementError> PlacedRailList::add(core::Ty
         return std::unexpected(RailPlacementError::IdExhausted);
     }
     const auto id = nextId_;
-    rails_.push_back({id, std::move(type), pose, false});
+    rails_.push_back({id, std::move(type), pose, false, seed});
     nextId_.value = id.value == std::numeric_limits<std::uint64_t>::max() ? 0 : id.value + 1;
     return id;
 }
 
 /**
  * @brief Ajoute atomiquement un ensemble de rails : tous sont créés, ou aucun.
- * @param pieces Rails à créer (types et poses).
+ * @param pieces Rails à créer (types, poses, drapeaux de pont et graines).
  * @return Identifiants créés dans l'ordre des entrées, ou première erreur sans modification.
  */
 std::expected<std::vector<core::InstanceId>, RailPlacementError>
@@ -86,7 +87,7 @@ PlacedRailList::addRails(std::span<const PlacedRail> pieces) {
     std::vector<core::InstanceId> ids;
     ids.reserve(pieces.size());
     for (const auto &piece : pieces) {
-        const auto id = add(piece.type, piece.pose);
+        const auto id = add(piece.type, piece.pose, piece.seed);
         if (!id) {
             rails_ = savedRails;
             nextId_ = savedNextId;

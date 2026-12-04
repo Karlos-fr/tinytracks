@@ -9771,6 +9771,414 @@
                     0.0
                 ]
             ]
+        },
+        {
+            "id": "decor.tree_oak",
+            "family": "decor",
+            "name_key": "decor.tree_oak",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_oak.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_oak.png",
+            "geometry": {
+                "height": 4.735
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.877686,
+                    0.363549
+                ],
+                [
+                    0.363549,
+                    0.877686
+                ],
+                [
+                    -0.363549,
+                    0.877686
+                ],
+                [
+                    -0.877686,
+                    0.363549
+                ],
+                [
+                    -0.877686,
+                    -0.363549
+                ],
+                [
+                    -0.363549,
+                    -0.877686
+                ],
+                [
+                    0.363549,
+                    -0.877686
+                ],
+                [
+                    0.877686,
+                    -0.363549
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_birch",
+            "family": "decor",
+            "name_key": "decor.tree_birch",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_birch.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_birch.png",
+            "geometry": {
+                "height": 5.502
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.554328,
+                    0.22961
+                ],
+                [
+                    0.22961,
+                    0.554328
+                ],
+                [
+                    -0.22961,
+                    0.554328
+                ],
+                [
+                    -0.554328,
+                    0.22961
+                ],
+                [
+                    -0.554328,
+                    -0.22961
+                ],
+                [
+                    -0.22961,
+                    -0.554328
+                ],
+                [
+                    0.22961,
+                    -0.554328
+                ],
+                [
+                    0.554328,
+                    -0.22961
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_poplar",
+            "family": "decor",
+            "name_key": "decor.tree_poplar",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_poplar.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_poplar.png",
+            "geometry": {
+                "height": 5.716
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.508134,
+                    0.210476
+                ],
+                [
+                    0.210476,
+                    0.508134
+                ],
+                [
+                    -0.210476,
+                    0.508134
+                ],
+                [
+                    -0.508134,
+                    0.210476
+                ],
+                [
+                    -0.508134,
+                    -0.210476
+                ],
+                [
+                    -0.210476,
+                    -0.508134
+                ],
+                [
+                    0.210476,
+                    -0.508134
+                ],
+                [
+                    0.508134,
+                    -0.210476
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_fruit",
+            "family": "decor",
+            "name_key": "decor.tree_fruit",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_fruit.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_fruit.png",
+            "geometry": {
+                "height": 3.018
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.785298,
+                    0.325281
+                ],
+                [
+                    0.325281,
+                    0.785298
+                ],
+                [
+                    -0.325281,
+                    0.785298
+                ],
+                [
+                    -0.785298,
+                    0.325281
+                ],
+                [
+                    -0.785298,
+                    -0.325281
+                ],
+                [
+                    -0.325281,
+                    -0.785298
+                ],
+                [
+                    0.325281,
+                    -0.785298
+                ],
+                [
+                    0.785298,
+                    -0.325281
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_fir",
+            "family": "decor",
+            "name_key": "decor.tree_fir",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_fir.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_fir.png",
+            "geometry": {
+                "height": 4.2
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.785298,
+                    0.325281
+                ],
+                [
+                    0.325281,
+                    0.785298
+                ],
+                [
+                    -0.325281,
+                    0.785298
+                ],
+                [
+                    -0.785298,
+                    0.325281
+                ],
+                [
+                    -0.785298,
+                    -0.325281
+                ],
+                [
+                    -0.325281,
+                    -0.785298
+                ],
+                [
+                    0.325281,
+                    -0.785298
+                ],
+                [
+                    0.785298,
+                    -0.325281
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_umbrella_pine",
+            "family": "decor",
+            "name_key": "decor.tree_umbrella_pine",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_umbrella_pine.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_umbrella_pine.png",
+            "geometry": {
+                "height": 4.708
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.831492,
+                    0.344415
+                ],
+                [
+                    0.344415,
+                    0.831492
+                ],
+                [
+                    -0.344415,
+                    0.831492
+                ],
+                [
+                    -0.831492,
+                    0.344415
+                ],
+                [
+                    -0.831492,
+                    -0.344415
+                ],
+                [
+                    -0.344415,
+                    -0.831492
+                ],
+                [
+                    0.344415,
+                    -0.831492
+                ],
+                [
+                    0.831492,
+                    -0.344415
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_bush",
+            "family": "decor",
+            "name_key": "decor.tree_bush",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_bush.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_bush.png",
+            "geometry": {
+                "height": 1.125
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.554328,
+                    0.22961
+                ],
+                [
+                    0.22961,
+                    0.554328
+                ],
+                [
+                    -0.22961,
+                    0.554328
+                ],
+                [
+                    -0.554328,
+                    0.22961
+                ],
+                [
+                    -0.554328,
+                    -0.22961
+                ],
+                [
+                    -0.22961,
+                    -0.554328
+                ],
+                [
+                    0.22961,
+                    -0.554328
+                ],
+                [
+                    0.554328,
+                    -0.22961
+                ]
+            ]
+        },
+        {
+            "id": "decor.tree_random",
+            "family": "decor",
+            "name_key": "decor.tree_random",
+            "pivot": [
+                0,
+                0
+            ],
+            "model": "assets/models/decor_tree_random.glb",
+            "thumbnail": "assets/thumbnails/decor_tree_random.png",
+            "geometry": {
+                "height": 5.716
+            },
+            "ports": [],
+            "routes": [],
+            "mobile_nodes": [],
+            "footprint": [
+                [
+                    0.785298,
+                    0.325281
+                ],
+                [
+                    0.325281,
+                    0.785298
+                ],
+                [
+                    -0.325281,
+                    0.785298
+                ],
+                [
+                    -0.785298,
+                    0.325281
+                ],
+                [
+                    -0.785298,
+                    -0.325281
+                ],
+                [
+                    -0.325281,
+                    -0.785298
+                ],
+                [
+                    0.325281,
+                    -0.785298
+                ],
+                [
+                    0.785298,
+                    -0.325281
+                ]
+            ]
         }
     ]
 }

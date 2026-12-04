@@ -57,7 +57,15 @@ int main(int argc, char **argv) {
         require(stream.good(), "catalog not found");
         const std::string source(std::istreambuf_iterator<char>{stream}, {});
         const auto catalog = tinytracks::railway::parseRailCatalog(source);
-        require(catalog.pieces.size() == 27, "expected twenty-seven kit pieces");
+        require(catalog.pieces.size() == 35, "expected thirty-five kit pieces");
+        // Arbres (N4) : sept essences puis la tuile « au hasard », décors sans port ni lumière.
+        for (std::size_t index = 27; index < 35; ++index) {
+            const auto &tree = catalog.pieces[index];
+            require(tree.id.starts_with("decor.tree_") && tinytracks::railway::isDecor(tree) &&
+                        tree.ports.empty() && tree.routes.empty() && tree.bulbs.empty() &&
+                        tree.nightLights.empty() && tree.footprint.size() >= 3,
+                    "tree decor contract");
+        }
         // Lampadaire (P8.B2) : décor sans guirlande, une lanterne allumée la nuit.
         const auto &lamp = catalog.pieces[26];
         require(lamp.id == "decor.street_lamp" && tinytracks::railway::isDecor(lamp) &&

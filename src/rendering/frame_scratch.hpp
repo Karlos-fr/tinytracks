@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "rendering/renderer.hpp"
 #include "rendering/toy_pipeline.hpp"
 #include "rendering/vehicle_lights.hpp"
 #include "rendering/weather_look.hpp"
@@ -47,6 +48,9 @@ struct FrameScratch {
     std::vector<std::pair<float, std::size_t>> smokeOrder;
     /** @brief Travée de chaque rail, par index dans RenderFrame::rails (pointeurs non possédés). */
     std::vector<const Model *> decks;
+    /** @brief Vue d'arbre de chaque rail (N4.2), par index dans RenderFrame::rails ; nullptr pour
+     *         une pièce qui n'est pas un arbre (pointeurs non possédés, valables une image). */
+    std::vector<const TreeView *> trees;
 };
 
 } // namespace tinytracks::rendering::drawing

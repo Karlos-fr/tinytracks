@@ -228,6 +228,14 @@ private:
     [[nodiscard]] BridgeModels bridgeModels(settings::StructureStyle style) const;
 
     /**
+     * @brief Charge les parties des arbres (N4.2) et le tapis de feuilles, facultatifs : un arbre
+     *        sans modèle est dessiné par l'aperçu de son essence.
+     * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+     * @return Aucun (void).
+     */
+    void loadTreeModels(std::string_view applicationDirectory);
+
+    /**
      * @brief Résout une fois, après le chargement, les modèles des supports et du pont de chaque
      *        style (N1.1) : l'image n'assemble plus de noms ni ne cherche dans le cache.
      * @param none Aucun paramètre.
@@ -368,6 +376,8 @@ private:
     std::array<std::array<const Model *, railway::kSupportElementCount>, 2> supportCache_{};
     /** @brief Modèles du pont résolus de chaque style, indexés par StructureStyle (N1.1). */
     std::array<BridgeModels, 2> bridgeCache_{};
+    /** @brief Modèles des arbres résolus au chargement (N4.2). */
+    TreeModels treeModels_{};
     /** @brief Listes de travail de l'image, réutilisées d'une image à l'autre (N1.1). */
     drawing::FrameScratch scratch_;
     /** @brief Copies de travail des aiguillages, posées entre leurs deux positions. */

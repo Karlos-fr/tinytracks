@@ -19,6 +19,7 @@
 #include "ui/toolbar.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -188,6 +189,47 @@ struct SmokeView {
     bool steam{};
     /** @brief Vrai pour un nuage de poussière beige soulevé par un déraillement (N3.6). */
     bool dust{};
+};
+
+/**
+ * @brief Arbre posé à dessiner (N4.2) : variante partagée et paramètres propres à l'instance,
+ *        compatibles avec le dessin instancié (une variante = un modèle par partie).
+ */
+struct TreeView {
+    /** @brief Index de la pièce de l'arbre dans RenderFrame::rails. */
+    std::size_t rail{};
+    /** @brief Essence, valeur de world::TreeSpecies. */
+    std::uint8_t species{};
+    /** @brief Variante de forme, de 0 à world::kTreeVariantCount - 1. */
+    std::uint8_t variant{};
+    /** @brief Rotation propre autour de la verticale, en radians, ajoutée au cap de la pose. */
+    float yaw{};
+    /** @brief Inclinaison du tronc, en radians. */
+    float tilt{};
+    /** @brief Direction de l'inclinaison au sol, en radians (angle depuis +X vers +Z). */
+    float tiltHeading{};
+    /** @brief Facteur de hauteur. */
+    float height{1.0F};
+    /** @brief Facteur d'ampleur horizontale. */
+    float spread{1.0F};
+    /** @brief Teinte du feuillage, composantes de 0 à 255. */
+    std::array<std::uint8_t, 3> leafColor{255, 255, 255};
+    /** @brief Part du feuillage, de 0 (tombé) à 1 (plein) : échelle autour du houppier. */
+    float leaves{1.0F};
+    /** @brief Part des fleurs, de 0 à 1. */
+    float blossom{};
+    /** @brief Part des fruits, de 0 à 1. */
+    float fruit{};
+    /** @brief Neige posée sur l'arbre, de 0 à 1. */
+    float snow{};
+    /** @brief Tapis de feuilles au pied, de 0 (absent) à 1 (plein). */
+    float carpet{};
+    /** @brief Teinte du tapis de feuilles, composantes de 0 à 255. */
+    std::array<std::uint8_t, 3> carpetColor{255, 255, 255};
+    /** @brief Balancement dans le vent vers +X, en radians (non projeté dans l'ombre). */
+    float swayX{};
+    /** @brief Balancement dans le vent vers +Z, en radians (non projeté dans l'ombre). */
+    float swayZ{};
 };
 
 /** @brief Voiture jouet à dessiner (P8.A3) : carrosserie teintée et détails. */
@@ -386,6 +428,8 @@ struct RenderFrame {
     std::span<const BarrierView> barriers;
     /** @brief Voitures en circulation sur les routes. */
     std::span<const CarDraw> cars;
+    /** @brief Arbres posés (N4.2), chacun relié à sa pièce de rails par son index. */
+    std::span<const TreeView> trees;
     /**
      * @brief Ambiance de l'image (cycle jour/nuit, P8.B1) ; absente, le renderer garde celle de
      *        ses réglages.

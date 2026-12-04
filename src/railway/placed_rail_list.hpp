@@ -8,6 +8,7 @@
 #include "railway/rail_pose.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <span>
 #include <vector>
@@ -32,6 +33,13 @@ struct PlacedRail {
      *        l'instance (déplacement, collage) et disparaît avec elle.
      */
     bool bridged{false};
+    /**
+     * @brief Graine de variété d'un arbre (N4.2) : elle choisit sa variante et fait varier sa
+     *        hauteur, son ampleur, son inclinaison, sa rotation et sa nuance ; elle suit
+     *        l'instance (déplacement, collage, historique) et est sauvegardée avec le circuit.
+     *        Nulle pour les autres pièces.
+     */
+    std::uint32_t seed{0};
 };
 
 /** @brief Échecs métier possibles lors de la modification de la liste. */
@@ -62,10 +70,11 @@ public:
      * @brief Ajoute un rail après validation du type, de la pose et des limites.
      * @param type Identifiant de catalogue copié dans la nouvelle instance.
      * @param pose Pose quantifiée dont le pivot doit appartenir au plateau.
+     * @param seed Graine de variété d'un arbre (N4.2), nulle pour les autres pièces.
      * @return Identifiant stable créé, ou erreur métier sans modification de la liste.
      */
-    [[nodiscard]] std::expected<core::InstanceId, RailPlacementError> add(core::TypeId type,
-                                                                          RailPose pose);
+    [[nodiscard]] std::expected<core::InstanceId, RailPlacementError>
+    add(core::TypeId type, RailPose pose, std::uint32_t seed = 0);
 
     /**
      * @brief Ajoute atomiquement un ensemble de rails : tous sont créés, ou aucun.

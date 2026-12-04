@@ -30,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import trimesh as tm
 
-from generate import frustum
+from generate import footprint, frustum
 
 SHAPE_SEED = 20261204
 """Graine de base des tirages de forme : chaque variante en dérive la sienne."""
@@ -44,6 +44,11 @@ PARTS = ('wood', 'leaves', 'blossom', 'fruit', 'snow')
 VARIANT_BUDGET = 2000
 """Budget de triangles d'une variante, toutes parties comprises : fleurs et fruits ne sont
 pas dessinés en même temps, et la plupart des variantes restent sous 1 100 triangles."""
+FOOTPRINTS = {'oak': .95, 'birch': .6, 'poplar': .55, 'fruit': .85, 'fir': .85,
+              'umbrella_pine': .9, 'bush': .6, 'random': .85}
+"""Rayon de l'octogone d'empreinte au sol de chaque essence (N4.2) : zone du tronc et du cœur du
+houppier ; les houppiers voisins peuvent se chevaucher au-dessus du sol, mais aucun tronc ne se
+pose sur une voie, une route ou un autre décor."""
 HEIGHT_LIMIT = 6.
 """Hauteur maximale d'un arbre, sous la borne des décors du catalogue (8 unités)."""
 
@@ -479,15 +484,41 @@ def export_trees(output):
     return report
 
 
+def update_catalog(path, report):
+    """Écrit dans le catalogue une pièce de décor par essence et la tuile « au hasard » (N4.2) :
+    aperçu, hauteur de la plus haute variante et empreinte, après les décors existants."""
+    data = json.loads(path.read_text(encoding='utf-8'))
+    pieces = [p for p in data['pieces'] if not p['id'].startswith('decor.tree_')]
+    for species in SPECIES + ('random',):
+        heights = [values['height'] for name, values in report.items()
+                   if name.startswith(species + '_') and 'height' in values]
+        height = max(heights) if heights else max(v.get('height', 0.) for v in report.values())
+        piece_id = f'decor.tree_{species}'
+        pieces.append({'id': piece_id, 'family': 'decor', 'name_key': piece_id, 'pivot': [0, 0],
+                       'model': f'assets/models/decor_tree_{species}.glb',
+                       'thumbnail': f'assets/thumbnails/decor_tree_{species}.png',
+                       'geometry': {'height': round(height * 1.25, 3)}, 'ports': [],
+                       'routes': [], 'mobile_nodes': [],
+                       'footprint': footprint(FOOTPRINTS[species])})
+    data['pieces'] = pieces
+    path.write_text(json.dumps(data, indent=4, ensure_ascii=False) + '\n', encoding='utf-8',
+                    newline='\n')
+
+
 def main():
-    """Exporte les arbres dans le dossier demandé et affiche leur descriptif."""
+    """Exporte les arbres dans le dossier demandé, affiche leur descriptif et met à jour le
+    catalogue si demandé."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='Dossier de sortie, par exemple assets/models')
+    parser.add_argument('--catalog', type=Path,
+                        help='Catalogue à mettre à jour (pièces de décor des essences)')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     report = export_trees(args.output)
     for name, values in report.items():
         print(name, json.dumps(values), flush=True)
+    if args.catalog:
+        update_catalog(args.catalog, report)
 
 
 if __name__ == '__main__':

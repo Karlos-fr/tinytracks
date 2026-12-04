@@ -269,6 +269,14 @@ private:
     void appendCrashViews();
 
     /**
+     * @brief Prépare la vue de chaque arbre posé (N4.2) : variante et variété tirées de sa
+     *        graine, aspect de la saison.
+     * @param editor Circuit courant.
+     * @return Aucun (void).
+     */
+    void updateTrees(const editor::EditorController &editor);
+
+    /**
      * @brief Fait vivre la fumée et la vapeur de la locomotive à vapeur (N2.4) et prépare leurs
      *        vues : bouffées au rythme des roues, poussées par le vent de la météo.
      * Chaque locomotive à vapeur a son échappement, retrouvé par son identifiant ; celui d'une
@@ -319,6 +327,8 @@ private:
     std::vector<core::Vec3> vehiclePositions_;
     /** @brief Voitures de l'image, transmises au renderer. */
     std::vector<rendering::CarDraw> carViews_;
+    /** @brief Arbres à dessiner (N4.2), un par arbre posé, dans l'ordre des pièces. */
+    std::vector<rendering::TreeView> treeViews_;
     /** @brief Traces des roues dans la neige. */
     rendering::SnowTrackMap snowTracks_{core::FlatBoard::kHalfExtent};
     /** @brief Roues arrière de chaque voiture à l'image précédente (x, z gauche puis droite). */

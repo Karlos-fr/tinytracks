@@ -6,12 +6,14 @@
 #include "app/world_life.hpp"
 
 #include "app/render_preferences.hpp"
+#include "core/math_utils.hpp"
 #include "railway/decor.hpp"
 #include "railway/rail_pose.hpp"
 #include "railway/road.hpp"
 #include "rendering/weather_look.hpp"
 #include "world/level_crossing.hpp"
 #include "world/traffic_light.hpp"
+#include "world/trees.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -177,6 +179,48 @@ void WorldLife::update(const editor::EditorController &editor,
     updateSnowTracks(elapsed);
     updateExhaust(elapsed, steam);
     appendCrashViews();
+    updateTrees(editor);
+}
+
+/**
+ * @brief Prépare la vue de chaque arbre posé (N4.2) : variante et variété tirées de sa graine,
+ *        aspect de la saison.
+ * @param editor Circuit courant.
+ * @return Aucun (void).
+ */
+void WorldLife::updateTrees(const editor::EditorController &editor) {
+    treeViews_.clear();
+    const auto rails = editor.rails();
+    const auto byte = [](double value) {
+        return static_cast<std::uint8_t>(std::lround(core::clamp01(value) * 255.0));
+    };
+    for (std::size_t index = 0; index < rails.size(); ++index) {
+        const auto species = world::treeSpeciesOf(rails[index].type.value);
+        if (!species) {
+            continue;
+        }
+        const auto shape = world::treeShape(*species, rails[index].seed);
+        const auto look = world::summerLook(*species, shape);
+        rendering::TreeView view;
+        view.rail = index;
+        view.species = static_cast<std::uint8_t>(*species);
+        view.variant = static_cast<std::uint8_t>(shape.variant);
+        view.yaw = static_cast<float>(shape.yaw);
+        view.tilt = static_cast<float>(shape.tilt);
+        view.tiltHeading = static_cast<float>(shape.tiltHeading);
+        view.height = static_cast<float>(shape.height);
+        view.spread = static_cast<float>(shape.spread);
+        view.leafColor = {byte(look.leafColor.red), byte(look.leafColor.green),
+                          byte(look.leafColor.blue)};
+        view.leaves = static_cast<float>(look.leaves);
+        view.blossom = static_cast<float>(look.blossom);
+        view.fruit = static_cast<float>(look.fruit);
+        view.snow = static_cast<float>(look.snow);
+        view.carpet = static_cast<float>(look.carpet);
+        view.carpetColor = {byte(look.carpetColor.red), byte(look.carpetColor.green),
+                            byte(look.carpetColor.blue)};
+        treeViews_.push_back(view);
+    }
 }
 
 /**
@@ -580,6 +624,7 @@ void WorldLife::describe(rendering::RenderFrame &frame, const settings::Settings
     frame.bulbs = bulbViews_;
     frame.barriers = barrierViews_;
     frame.cars = carViews_;
+    frame.trees = treeViews_;
     frame.ambience = frameAmbience(current);
     frame.lamps = lampViews_;
     frame.rain = static_cast<float>(sky.rain);

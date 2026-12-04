@@ -14,6 +14,7 @@
 #include "simulation/traffic.hpp"
 #include "simulation/train.hpp"
 #include "ui/theme.hpp"
+#include "world/trees.hpp"
 
 #include <raylib.h>
 #include <raymath.h>
@@ -439,6 +440,56 @@ BridgeModels RaylibRenderer::bridgeModels(settings::StructureStyle style) const 
 }
 
 /**
+ * @brief Charge les parties des arbres (N4.2) et le tapis de feuilles, facultatifs : un arbre
+ *        sans modèle est dessiné par l'aperçu de son essence.
+ * @param applicationDirectory Répertoire absolu contenant l'exécutable et ses assets.
+ * @return Aucun (void).
+ */
+void RaylibRenderer::loadTreeModels(std::string_view applicationDirectory) {
+    const std::filesystem::path root(applicationDirectory);
+    const auto acquire = [this, &root](const std::string &id) -> const Model * {
+        const auto path = root / "assets/models" / (id + ".glb");
+        std::error_code fileError;
+        if (!std::filesystem::is_regular_file(path, fileError) ||
+            !models_.acquire(id, path.string())) {
+            return nullptr;
+        }
+        railModelIds_.push_back(id);
+        return drawing::findModel(models_, id);
+    };
+    treeModels_ = {};
+    int missing = 0;
+    for (const auto species : world::treeSpeciesList()) {
+        const auto speciesIndex = static_cast<std::size_t>(species);
+        for (std::size_t variant = 0; variant < world::kTreeVariantCount; ++variant) {
+            auto &models = treeModels_.variants[speciesIndex][variant];
+            for (std::size_t part = 0; part < world::kTreePartCount; ++part) {
+                const auto kind = static_cast<world::TreePart>(part);
+                models.parts[part] = acquire(world::treeModelId(species, variant, kind));
+                // Fleurs et fruits n'existent que pour le fruitier et le buisson.
+                const bool expected =
+                    world::treeTraits(species).flowering ||
+                    (kind != world::TreePart::Blossom && kind != world::TreePart::Fruit);
+                missing += expected && models.parts[part] == nullptr ? 1 : 0;
+            }
+            // Centre et portée du feuillage : les parties qui disparaissent s'y rassemblent.
+            if (const Model *leaves =
+                    models.parts[static_cast<std::size_t>(world::TreePart::Leaves)]) {
+                const BoundingBox box = GetModelBoundingBox(*leaves);
+                models.crown = {(box.min.x + box.max.x) * 0.5F, (box.min.y + box.max.y) * 0.5F,
+                                (box.min.z + box.max.z) * 0.5F};
+                models.reach = std::max({std::abs(box.min.x), std::abs(box.max.x),
+                                         std::abs(box.min.z), std::abs(box.max.z), 0.3F});
+            }
+        }
+    }
+    treeModels_.carpet = acquire(std::string(world::kLeafCarpetModelId));
+    if (missing > 0 || treeModels_.carpet == nullptr) {
+        TraceLog(LOG_WARNING, "TinyTracks: %d parties d'arbres indisponibles", missing);
+    }
+}
+
+/**
  * @brief Résout une fois, après le chargement, les modèles des supports et du pont de chaque
  *        style (N1.1) : l'image n'assemble plus de noms ni ne cherche dans le cache.
  * @param none Aucun paramètre.
@@ -493,6 +544,7 @@ void RaylibRenderer::releaseRailModels() noexcept {
     bridgeStylesReady_.fill(false);
     supportCache_ = {};
     bridgeCache_ = {};
+    treeModels_ = {};
     pieceIds_.clear();
     slopedPieceIds_.clear();
     bodyBounds_.clear();
@@ -757,6 +809,8 @@ bool RaylibRenderer::open() {
         presentLoadingStep(0.76);
         // Le pont non plus : sans ses modèles, les rails pontés restent dessinés nus.
         loadBridgeModels(GetApplicationDirectory());
+        // Les arbres non plus : sans leurs parties, chacun est dessiné par son aperçu.
+        loadTreeModels(GetApplicationDirectory());
         cacheStructureModels();
         presentLoadingStep(0.82);
         if (!renderThumbnails()) {
@@ -1124,7 +1178,7 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     pipeline_.beginFrame(width, height, camera, frustum, contacts);
     if (pipeline_.beginShadowPass()) {
         drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, true, gridAlpha_,
-                                  supports, bridges, scratch_);
+                                  supports, bridges, treeModels_, scratch_);
         pipeline_.endShadowPass();
     }
     // Fond hors du plateau teinté par l'heure : crème le jour, bleu nuit la nuit.
@@ -1145,7 +1199,7 @@ void RaylibRenderer::drawToyWorld(const RenderFrame &frame, const Model *prototy
     pipeline_.beginScenePass(
         Color{shade(base.r, tint.r), shade(base.g, tint.g), shade(base.b, tint.b), base.a});
     drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, gridAlpha_,
-                              supports, bridges, scratch_);
+                              supports, bridges, treeModels_, scratch_);
     // Ampoules, puis leurs halos doux, après tous les objets opaques de la scène.
     const auto &volume = pipeline_.passVolume();
     drawing::drawNightLights(lights, night, volume);
@@ -1188,7 +1242,8 @@ void RaylibRenderer::draw(const RenderFrame &frame) {
         const auto styleIndex =
             std::min(static_cast<std::size_t>(frame.structureStyle), supportCache_.size() - 1);
         drawing::drawWorldContent(frame, prototype, models_, turnouts_, pipeline_, false, 1.0F,
-                                  supportCache_[styleIndex], bridgeCache_[styleIndex], scratch_);
+                                  supportCache_[styleIndex], bridgeCache_[styleIndex], treeModels_,
+                                  scratch_);
         EndMode3D();
     }
     // Mode contemplation (P8.B3) : ni interface ni marqueur, seulement le voile des fondus.

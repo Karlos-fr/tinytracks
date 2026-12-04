@@ -31,7 +31,7 @@ def main():
     """Exécute les cas positifs et les mutations invalides sans dépendance tierce."""
     path = Path(__file__).resolve().parents[1] / "assets" / "rail_catalog.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert validate(data) == 27
+    assert validate(data) == 35
     for locale in ('fr', 'en'):
         messages=json.loads((path.parent/'i18n'/f'{locale}.json').read_text(encoding='utf-8'))
         assert all(piece['name_key'] in messages for piece in data['pieces']), f'Traductions {locale} incomplètes'
@@ -153,10 +153,10 @@ def main():
     # Une rampe à 10 % (4 plaques sur 2 unités), cohérente, est acceptée dans les deux sens.
     sample = copy.deepcopy(data)
     ramp(sample, 4)
-    assert validate(sample) == 27
+    assert validate(sample) == 35
     descending = copy.deepcopy(data)
     ramp(descending, -4)
-    assert validate(descending) == 27
+    assert validate(descending) == 35
     # Seule la rampe livrée rail.ramp a du dénivelé : droit de 2 unités qui monte de 4 plaques,
     # même tracé en plan, mêmes ports et même empreinte que rail.straight.
     ramp_piece = next(piece for piece in data["pieces"] if piece["id"] == "rail.ramp")
@@ -205,7 +205,15 @@ def main():
     assert tree["family"] == "decor" and tree["ports"] == [] and tree["routes"] == []
     assert len(tree["lights"]["bulbs"]) == 40
     assert all(0 < bulb[1] < tree["geometry"]["height"] for bulb in tree["lights"]["bulbs"])
-    print(f"Catalogue : 27 définitions valides dont la rampe, sept courbes R32 à R120, le sapin, le lampadaire, douze routes et le passage à niveau, rampe de test acceptée, "
+    # Arbres (N4.2) : six essences, le buisson et la tuile « au hasard », décors sans lumière.
+    trees = [piece for piece in data["pieces"] if piece["id"].startswith("decor.tree_")]
+    assert [piece["id"] for piece in trees] == [
+        f"decor.tree_{name}" for name in ("oak", "birch", "poplar", "fruit", "fir",
+                                          "umbrella_pine", "bush", "random")]
+    assert all(piece["family"] == "decor" and "lights" not in piece and
+               piece["model"] == f"assets/models/{piece['id'].replace('.', '_')}.glb"
+               for piece in trees)
+    print(f"Catalogue : 35 définitions valides dont la rampe, sept courbes R32 à R120, le sapin, le lampadaire, huit arbres, douze routes et le passage à niveau, rampe de test acceptée, "
           f"{len(cases)} mutations rejetées")
     return 0
 
