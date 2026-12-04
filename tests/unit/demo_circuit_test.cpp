@@ -16,10 +16,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <numbers>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -455,9 +457,9 @@ void requireCoupled(const std::vector<tinytracks::core::VehicleInstance> &parts)
 }
 
 /**
- * @brief Vérifie la petite ville par défaut : composition, voie fermée, pont au-dessus de la rue
- *        principale sans pile sur la chaussée, puis deux tours de train, pont et passage à
- *        niveau compris.
+ * @brief Vérifie la petite ville par défaut : composition, arbres bien placés, voie fermée, pont
+ *        au-dessus de la rue principale sans pile sur la chaussée, puis deux tours de train, pont
+ *        et passage à niveau compris.
  * @param catalog Catalogue réel.
  * @return Aucun (void).
  */
@@ -471,6 +473,29 @@ void checkTown(const tinytracks::railway::RailCatalog &catalog) {
                 countType(rails, "road.cross_lights") == 1 &&
                 countType(rails, "decor.street_lamp") == 6,
             "unexpected town composition");
+    // Arbres (N4.6) : sept essences, une graine non nulle et distincte par arbre, chacun à une
+    // place que l'éditeur accepterait une fois retiré, et loin des abords du pont.
+    std::size_t trees = 0;
+    std::set<std::string> species;
+    std::set<std::uint32_t> seeds;
+    for (const auto &rail : rails.rails()) {
+        if (!rail.type.value.starts_with("decor.tree_")) {
+            continue;
+        }
+        ++trees;
+        species.insert(rail.type.value);
+        seeds.insert(rail.seed);
+        require(rail.seed != 0 && rail.type.value != "decor.tree_random", "concrete seeded tree");
+        auto others = rails;
+        require(others.remove(rail.id) &&
+                    railway::preparePlacement(catalog, others, rail.type, rail.pose).has_value(),
+                "every town tree at a valid place");
+        const double x = static_cast<double>(rail.pose.x) / railway::kPoseScale;
+        const double z = static_cast<double>(rail.pose.z) / railway::kPoseScale;
+        require(std::abs(x + 8.0) > 5.0 || std::abs(z) > 8.0, "bridge kept in view");
+    }
+    require(trees == 83 && species.size() == 7 && seeds.size() == trees,
+            "83 trees of seven species with distinct seeds");
     // Trois droits pontés en hauteur au-dessus de la rue principale (Z = 0), une pile à chaque
     // about, à 3 unités de l'axe de la rue : la chaussée de 4 unités reste libre.
     std::size_t bridged = 0;

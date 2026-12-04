@@ -6,6 +6,7 @@
  */
 #include "railway/demo_circuit.hpp"
 
+#include "railway/rail_editor.hpp"
 #include "railway/rail_pose.hpp"
 
 #include <algorithm>
@@ -162,6 +163,128 @@ struct Builder {
         return DemoCircuitError::NotClosed;
     }
 };
+
+/** @brief Arbre de la petite ville : position, essence et cap (N4.6). */
+struct TownTree {
+    /** @brief Abscisse du pied en unités du monde. */
+    double x;
+    /** @brief Ordonnée du pied en unités du monde. */
+    double z;
+    /** @brief Identifiant de la pièce d'arbre (essence concrète, jamais au hasard). */
+    std::string_view type;
+    /** @brief Cap en pas de 11,25 degrés, de 0 à 31. */
+    unsigned heading;
+};
+
+/**
+ * @brief Arbres de la petite ville : bosquets et alignements hors des chaussées, loin des
+ *        abords du pont (X = -8, Z de -3 à 3) pour qu'il reste visible.
+ */
+constexpr std::array<TownTree, 83> kTownTrees{{
+    // Intérieur de l'ovale, au nord de la rue : bois de bouleaux et de chênes.
+    {-4.0, -12.0, "decor.tree_oak", 5},
+    {-1.0, -10.0, "decor.tree_birch", 18},
+    {2.5, -11.0, "decor.tree_birch", 31},
+    {4.5, -14.0, "decor.tree_oak", 12},
+    {-3.0, -16.0, "decor.tree_birch", 25},
+    {0.5, -15.0, "decor.tree_oak", 6},
+    {3.0, -18.5, "decor.tree_birch", 19},
+    {-4.5, -20.0, "decor.tree_fir", 0},
+    {-1.0, -20.5, "decor.tree_birch", 13},
+    {2.0, -22.5, "decor.tree_oak", 26},
+    {4.5, -23.0, "decor.tree_bush", 7},
+    {-2.5, -24.0, "decor.tree_bush", 20},
+    {0.0, -27.0, "decor.tree_umbrella_pine", 1},
+    // Intérieur de l'ovale, au sud de la rue : verger de trois rangs de fruitiers.
+    {-4.0, 10.0, "decor.tree_fruit", 14},
+    {0.0, 10.0, "decor.tree_fruit", 27},
+    {4.0, 10.0, "decor.tree_fruit", 8},
+    {-4.0, 14.0, "decor.tree_fruit", 21},
+    {0.0, 14.0, "decor.tree_fruit", 2},
+    {4.0, 14.0, "decor.tree_fruit", 15},
+    {-4.0, 18.0, "decor.tree_fruit", 28},
+    {0.0, 18.0, "decor.tree_fruit", 9},
+    {4.0, 18.0, "decor.tree_fruit", 22},
+    {-4.0, 22.0, "decor.tree_fruit", 3},
+    {0.0, 22.0, "decor.tree_fruit", 16},
+    {4.0, 22.0, "decor.tree_fruit", 29},
+    {0.0, 26.5, "decor.tree_bush", 10},
+    // Abords nord-ouest du rond-point : pin parasol, puis petit bois de sapins.
+    {-18.0, -9.0, "decor.tree_umbrella_pine", 23},
+    {-15.0, -12.5, "decor.tree_oak", 4},
+    {-20.0, -14.0, "decor.tree_fir", 17},
+    {-13.0, -17.0, "decor.tree_fir", 30},
+    {-19.0, -20.5, "decor.tree_fir", 11},
+    {-15.5, -24.0, "decor.tree_fir", 24},
+    {-12.0, -28.0, "decor.tree_fir", 5},
+    // Abords sud-ouest du rond-point : pin parasol, chênes et bouleaux.
+    {-18.0, 9.0, "decor.tree_umbrella_pine", 18},
+    {-14.0, 12.5, "decor.tree_bush", 31},
+    {-20.0, 15.0, "decor.tree_oak", 12},
+    {-16.0, 19.0, "decor.tree_birch", 25},
+    {-12.0, 23.0, "decor.tree_oak", 6},
+    {-19.0, 26.0, "decor.tree_birch", 19},
+    // Entre le rond-point et la rocade ouest : alignement de peupliers.
+    {-31.0, -16.0, "decor.tree_poplar", 0},
+    {-31.0, -20.0, "decor.tree_poplar", 13},
+    {-31.0, -24.0, "decor.tree_poplar", 26},
+    {-31.0, -28.0, "decor.tree_poplar", 7},
+    // Bord extérieur de la rocade est : alignement de peupliers.
+    {36.5, -10.0, "decor.tree_poplar", 20},
+    {36.5, -14.0, "decor.tree_poplar", 1},
+    {36.5, -18.0, "decor.tree_poplar", 14},
+    {36.5, -22.0, "decor.tree_poplar", 27},
+    {36.5, -26.0, "decor.tree_poplar", 8},
+    {36.5, -30.0, "decor.tree_poplar", 21},
+    {36.5, -34.0, "decor.tree_poplar", 2},
+    // Bord extérieur de la rocade nord : alignement de peupliers.
+    {-24.0, -48.5, "decor.tree_poplar", 15},
+    {-20.0, -48.5, "decor.tree_poplar", 28},
+    {-16.0, -48.5, "decor.tree_poplar", 9},
+    {-12.0, -48.5, "decor.tree_poplar", 22},
+    {-8.0, -48.5, "decor.tree_poplar", 3},
+    {-4.0, -48.5, "decor.tree_poplar", 16},
+    {0.0, -48.5, "decor.tree_poplar", 29},
+    {4.0, -48.5, "decor.tree_poplar", 10},
+    {8.0, -48.5, "decor.tree_poplar", 23},
+    {12.0, -48.5, "decor.tree_poplar", 4},
+    {16.0, -48.5, "decor.tree_poplar", 17},
+    {20.0, -48.5, "decor.tree_poplar", 30},
+    {24.0, -48.5, "decor.tree_poplar", 11},
+    // Entre l'ovale et le carrefour à feux, au nord et au sud de la rue.
+    {12.0, -9.0, "decor.tree_oak", 24},
+    {15.5, -13.0, "decor.tree_birch", 5},
+    {12.0, -17.0, "decor.tree_birch", 18},
+    {16.0, -20.5, "decor.tree_oak", 31},
+    {13.0, -24.5, "decor.tree_birch", 12},
+    {12.0, 9.0, "decor.tree_umbrella_pine", 25},
+    {16.0, 12.0, "decor.tree_bush", 6},
+    {13.0, 15.5, "decor.tree_oak", 19},
+    {17.0, 19.0, "decor.tree_fruit", 0},
+    // Au sud de l'arc sud : bosquet mêlé.
+    {-10.0, 42.0, "decor.tree_oak", 13},
+    {-6.0, 44.0, "decor.tree_birch", 26},
+    {-2.0, 42.0, "decor.tree_fir", 7},
+    {3.0, 45.0, "decor.tree_fir", 20},
+    {7.0, 42.0, "decor.tree_oak", 1},
+    {11.0, 44.0, "decor.tree_birch", 14},
+    {14.0, 41.0, "decor.tree_bush", 27},
+    // À l'est du carrefour, au sud de la rocade : bosquet de sapins et de chênes.
+    {32.0, 10.0, "decor.tree_oak", 8},
+    {35.5, 14.0, "decor.tree_fir", 21},
+    {31.0, 18.0, "decor.tree_birch", 2},
+    {36.0, 22.0, "decor.tree_fir", 15},
+}};
+
+/**
+ * @brief Graine fixe d'un arbre de la petite ville, tirée de son rang.
+ * @param index Rang de l'arbre dans kTownTrees.
+ * @return Graine non nulle, identique d'un lancement à l'autre.
+ */
+constexpr std::uint32_t townTreeSeed(std::size_t index) noexcept {
+    // Constante de Knuth : graines bien dispersées pour des rangs consécutifs.
+    return static_cast<std::uint32_t>((index + 1) * 2654435761ULL) | 1U;
+}
 
 } // namespace
 
@@ -875,6 +998,20 @@ std::expected<PlacedRailList, DemoCircuitError> makeTownDemoCircuit(const RailCa
                             static_cast<std::int64_t>(std::llround(z * kPoseScale)),
                             kMinAltitudePlates, 0};
         if (!builder.rails.add(core::TypeId{"decor.street_lamp"}, pose)) {
+            return std::unexpected(DemoCircuitError::PlacementRejected);
+        }
+    }
+
+    // Arbres (N4.6) : chacun passe par preparePlacement comme une pose du joueur, donc aucun ne
+    // mord sur une voie, une route, une pile du pont ou un autre décor.
+    for (std::size_t index = 0; index < kTownTrees.size(); ++index) {
+        const auto &tree = kTownTrees[index];
+        const RailPose pose{static_cast<std::int64_t>(std::llround(tree.x * kPoseScale)),
+                            static_cast<std::int64_t>(std::llround(tree.z * kPoseScale)),
+                            kMinAltitudePlates, tree.heading};
+        const core::TypeId type{std::string(tree.type)};
+        const auto prepared = preparePlacement(catalog, builder.rails, type, pose);
+        if (!prepared || !builder.rails.add(type, prepared->pose, townTreeSeed(index))) {
             return std::unexpected(DemoCircuitError::PlacementRejected);
         }
     }

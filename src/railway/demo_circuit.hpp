@@ -268,8 +268,15 @@ makeRoadsDemoCircuit(const RailCatalog &catalog);
  * quarts de tour R56 compensent la différence de taille entre le rond-point (12 unités) et le
  * carrefour (8 unités), pour que tout reste sur des droites entières. Six lampadaires bordent la
  * rue principale et les arcs.
+ *
+ * Arbres (N4.6, 83 en tout, graines fixes) : bois de bouleaux et de chênes et verger de douze
+ * fruitiers à l'intérieur de l'ovale, sapins, chênes et pins parasols aux abords du rond-point,
+ * alignements de peupliers le long de la rocade (bords extérieurs est et nord, entre le
+ * rond-point et la rocade ouest), bosquets entre l'ovale et le carrefour, au sud de l'arc sud et
+ * à l'est du carrefour. Aucun ne touche une chaussée, une voie ou une pile, et les abords du pont
+ * restent dégagés ; chacun est validé par preparePlacement comme une pose du joueur.
  * @param catalog Catalogue validé contenant les rails droits, rampes, courbes R40, le passage à
- *        niveau, les routes, le rond-point, le carrefour à feux et le lampadaire.
+ *        niveau, les routes, le rond-point, le carrefour à feux, le lampadaire et les arbres.
  * @return Liste des pièces raccordées, ou motif d'échec.
  */
 [[nodiscard]] std::expected<PlacedRailList, DemoCircuitError>
