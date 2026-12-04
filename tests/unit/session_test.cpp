@@ -1073,6 +1073,129 @@ void checkShuntingInSession(const char *catalogPath) {
 }
 
 /**
+ * @brief Vérifie plusieurs trains et le train actif dans la session (N3.4) : une locomotive
+ *        posée devient active et reçoit les touches pendant que l'autre train reste à l'arrêt ;
+ *        un clic sur l'autre train le rend actif (halo, compteur) sans arrêter le premier.
+ * @param catalogPath Chemin du catalogue ferroviaire réel.
+ * @return Aucun (void).
+ */
+void checkActiveTrainInSession(const char *catalogPath) {
+    using namespace tinytracks;
+    std::ifstream stream(catalogPath, std::ios::binary);
+    require(stream.good(), "catalog not found");
+    const std::string source(std::istreambuf_iterator<char>{stream}, {});
+    const auto catalog = railway::parseRailCatalog(source);
+    FakeRenderer renderer;
+    app::GameSession session(renderer);
+    session.setDemoLayout(railway::DemoLayout::Crossings);
+    platform::HostServices services;
+    services.resources = std::make_unique<CatalogResources>(source);
+    require(session.init("fr-FR", std::move(services)), "session for two trains");
+    platform::RawInput raw{};
+    require(pointerFrame(session, raw, {400.0, 300.0}, false), "first two-train frame");
+    constexpr std::size_t kParts = simulation::kTrainPartCount;
+    rendering::CameraController camera;
+    camera.setTargetBounds(core::FlatBoard::kHalfExtent);
+    const core::Viewport viewport{800.0, 600.0};
+    const auto pixelOf = [&](const core::VehicleInstance &part) {
+        return camera.projectPoint({part.x, part.y + 0.6, part.z}, viewport);
+    };
+    const auto inView = [&](const core::VehicleInstance &part) {
+        const auto pixel = pixelOf(part);
+        return pixel && pixel->x > 120.0 && pixel->x < 680.0 && pixel->y > 160.0 &&
+               pixel->y < 540.0;
+    };
+    // Le train de démonstration roule jusqu'à être visible, puis s'arrête.
+    commandFrame(session, raw, {400.0, 300.0}, raw.trainAccelerate);
+    bool visible = false;
+    for (int frame = 0; frame < 6000 && !visible; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+        visible =
+            inView(renderer.last.rollingStock[0]) && inView(renderer.last.rollingStock[kParts]);
+    }
+    require(visible, "demo train in view");
+    commandFrame(session, raw, {400.0, 300.0}, raw.trainStop);
+    for (int frame = 0; frame < 120; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    const auto first = renderer.last.rollingStock[0];
+    const auto firstPixel = testing::requireValue(pixelOf(first), "first train pixel");
+    // Une vapeur posée loin du premier train devient le train actif.
+    const auto layout = renderer.last.toolbar.layout;
+    clickAt(session, raw, layout.buttonCenter);
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    constexpr std::size_t kStockTile = ui::kPieceTileCount - 1;
+    clickAt(session, raw, layout.tiles[kStockTile].center());
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(
+            pointerFrame(session, raw, layout.tiles[kStockTile].center(), false, 1.0 / 60.0));
+    }
+    clickAt(session, raw, ui::makeFlyoutLayout(layout, kStockTile).items[1].center());
+    railway::PlacedRailList list;
+    for (const auto &rail : renderer.last.rails) {
+        (void)testing::requireValue(list.add(rail.type, rail.pose), "mirror rail");
+    }
+    // Une place où la vapeur reste seule : une pose qui s'attelle au premier train est annulée
+    // et la place suivante est essayée.
+    const std::size_t steamParts = simulation::vehiclePartCount(simulation::VehicleKind::Steam);
+    bool alone = false;
+    for (const auto &rail : list.rails()) {
+        const auto pixel = railPixel(camera, catalog, rail);
+        if (pixel.y < 120.0 || pixel.x < 20.0 || pixel.x > 780.0 || pixel.y > 590.0) {
+            continue;
+        }
+        static_cast<void>(pointerFrame(session, raw, pixel, false));
+        if (renderer.last.vehicleGhost.empty() || !renderer.last.vehicleGhostAllowed) {
+            continue;
+        }
+        clickAt(session, raw, pixel);
+        static_cast<void>(pointerFrame(session, raw, pixel, false));
+        if (renderer.last.activeStock.size() == steamParts) {
+            alone = true;
+            break;
+        }
+        commandFrame(session, raw, pixel, raw.undo);
+    }
+    require(alone, "free track for the steam locomotive");
+    commandFrame(session, raw, {400.0, 300.0}, raw.cancel);
+    require(renderer.last.rollingStock.size() > 2 * kParts, "steam locomotive placed");
+    require(!renderer.last.activeStock.empty() &&
+                renderer.last.activeStock.front().model == simulation::kSteamLocomotiveModelId,
+            "the placed steam locomotive is the active train");
+    require(renderer.last.activeStock.size() ==
+                simulation::vehiclePartCount(simulation::VehicleKind::Steam),
+            "the steam locomotive stands alone");
+    // Les touches conduisent la vapeur ; le premier train reste à l'arrêt.
+    // Un seul cran (1 u/s) et peu de temps : la vapeur reste loin du premier train (au contact,
+    // elle s'y atteleraient, voir N3.3).
+    commandFrame(session, raw, {400.0, 300.0}, raw.trainAccelerate);
+    for (int frame = 0; frame < 45; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    require(std::abs(renderer.last.rollingStock[0].x - first.x) < 1e-9 &&
+                std::abs(renderer.last.rollingStock[0].z - first.z) < 1e-9,
+            "the first train stays still");
+    require(renderer.last.speedText != "0", "keys drive the active steam train");
+    // Un clic sur le premier train le rend actif ; la vapeur garde sa vitesse.
+    clickAt(session, raw, firstPixel);
+    const auto steamBefore = renderer.last.activeStock.empty()
+                                 ? core::VehicleInstance{}
+                                 : renderer.last.rollingStock[2 * kParts];
+    for (int frame = 0; frame < 30; ++frame) {
+        static_cast<void>(pointerFrame(session, raw, {400.0, 300.0}, false, 1.0 / 60.0));
+    }
+    require(renderer.last.activeStock.size() == 2 * kParts &&
+                renderer.last.activeStock.front().model == simulation::kLocomotiveModelId &&
+                renderer.last.speedText == "0",
+            "click makes the first train active, speedometer follows it");
+    const auto steamAfter = renderer.last.rollingStock[2 * kParts];
+    require(std::hypot(steamAfter.x - steamBefore.x, steamAfter.z - steamBefore.z) > 0.25,
+            "the steam train keeps running");
+}
+
+/**
  * @brief Cherche le libellé composé d'un élément du menu dans la dernière image.
  * @param frame Dernière image reçue, menu visible.
  * @param item Élément recherché.
@@ -1548,6 +1671,7 @@ int main(int argc, char **argv) {
         checkSteamInSession(argv[1]);
         checkRollingStockInSession(argv[1]);
         checkShuntingInSession(argv[1]);
+        checkActiveTrainInSession(argv[1]);
         checkCircuitInSession(argv[1]);
         std::cout << "Catalogs, toolbar capture, application session, selection gestures, "
                      "copy-paste, turnout lever, options menu, settings and circuit save: PASS\n";

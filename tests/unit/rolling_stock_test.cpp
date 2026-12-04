@@ -5,6 +5,7 @@
  */
 #include "editor/editor_controller.hpp"
 #include "railway/rail_catalog.hpp"
+#include "railway/rail_editor.hpp"
 #include "railway/rail_network.hpp"
 #include "railway/rail_pose.hpp"
 #include "require_value.hpp"
@@ -550,6 +551,91 @@ void checkCoupling(const railway::RailCatalog &catalog) {
     }
 }
 
+/**
+ * @brief Vérifie la flotte de plusieurs trains (N3.4) : seul le train actif reçoit les
+ *        commandes, les autres gardent leur vitesse ; un clic rend un autre train actif ; la
+ *        borne technique ; un train dont la voie disparaît s'arrête et reste immobilisé jusqu'à
+ *        son retour, sans gêner les autres.
+ * @param catalog Catalogue réel.
+ * @return Aucun (void).
+ */
+void checkFleet(const railway::RailCatalog &catalog) {
+    using simulation::VehicleKind;
+    auto track = makeStraights(catalog, 40);
+    simulation::Simulation sim;
+    place(sim, track, {VehicleKind::Diesel, VehicleKind::Coach}, 12.0);
+    place(sim, track, {VehicleKind::Steam}, 40.0);
+    place(sim, track, {VehicleKind::TankWagon}, 60.0);
+    require(sim.trains().size() == 3 && sim.activeIndex() == std::size_t{1} &&
+                sim.train() == &sim.trains()[1],
+            "three convoys, the last placed locomotive active");
+    sim.accelerateTrain();
+    sim.accelerateTrain();
+    run(sim, track, 60);
+    require(sim.trains()[0].speed() == 0.0 && sim.trains()[1].speed() > 1.5 &&
+                sim.trains()[2].speed() == 0.0,
+            "only the active train obeys the commands");
+    // Un clic (activate) rend l'autre train actif ; le premier garde sa vitesse.
+    require(!sim.activate(2) && sim.activeIndex() == std::size_t{1},
+            "parked wagons cannot be driven");
+    require(sim.activate(0) && sim.train() == &sim.trains()[0], "first train made active");
+    sim.accelerateTrain();
+    run(sim, track, 30);
+    require(sim.trains()[0].targetSpeed() == simulation::kTrainSpeedStep &&
+                sim.trains()[1].targetSpeed() == 2.0 * simulation::kTrainSpeedStep &&
+                sim.trains()[1].speed() > 1.5,
+            "the other train keeps its speed");
+    sim.stopTrain();
+    run(sim, track, 120);
+    require(sim.trains()[0].speed() == 0.0 && sim.trains()[1].speed() > 1.5,
+            "stopping the active train leaves the other running");
+    // Voie retirée sous le premier train : il s'arrête et reste figé ; l'autre continue.
+    sim.refreshViews(track.catalog, track.rails, track.network);
+    const auto saved = track.rails;
+    const auto under =
+        requireValue(simulation::sampleCursor(sim.trains()[0].cursor(), track.catalog, track.rails),
+                     "first train pose");
+    const auto removed = railway::findRailAt(track.catalog, track.rails, {under.x, under.z});
+    require(removed.has_value() && track.rails.remove(*removed).has_value(), "rail removed");
+    track.network = requireValue(railway::buildRailNetwork(track.catalog, track.rails),
+                                 "network after removal");
+    sim.activate(0);
+    sim.accelerateTrain();
+    const double otherBefore = sim.trains()[1].odometer();
+    run(sim, track, 30);
+    sim.refreshViews(track.catalog, track.rails, track.network);
+    require(sim.trains().size() == 3 && sim.stranded(0) && sim.trains()[0].speed() == 0.0 &&
+                !sim.parts(0).empty() && sim.trains()[1].odometer() > otherBefore,
+            "stranded train stops and stays, the other runs on");
+    // La voie revient (Annuler) : le train repart.
+    track.rails = saved;
+    track.network =
+        requireValue(railway::buildRailNetwork(track.catalog, track.rails), "network restored");
+    sim.accelerateTrain();
+    const double stuck = sim.trains()[0].odometer();
+    run(sim, track, 60);
+    sim.refreshViews(track.catalog, track.rails, track.network);
+    require(!sim.stranded(0) && sim.trains()[0].odometer() > stuck, "train runs again");
+    // Borne technique : un parc presque plein refuse ce qui la dépasserait, accepte le reste.
+    simulation::Simulation full;
+    place(full, track, {VehicleKind::ContainerWagon}, 12.0);
+    simulation::Fleet crowded = full.fleet();
+    while (crowded.trains.size() < simulation::kMaxRollingStock - 1) {
+        crowded.trains.push_back(crowded.trains.front());
+    }
+    full.restoreFleet(crowded);
+    require(full.vehicleCount() == simulation::kMaxRollingStock - 1, "nearly full fleet");
+    const std::vector<simulation::Vehicle> one{{{}, VehicleKind::Coach}};
+    const std::vector<simulation::Vehicle> two{{{}, VehicleKind::Coach}, {{}, VehicleKind::Coach}};
+    require(
+        full.planPlacement(one, lineCursor(track, 40.0), track.catalog, track.rails, track.network)
+                .allowed &&
+            full.planPlacement(two, lineCursor(track, 40.0), track.catalog, track.rails,
+                               track.network)
+                    .refusal == simulation::PlacementRefusal::TooMany,
+        "the cap accepts up to kMaxRollingStock vehicles");
+}
+
 } // namespace
 
 /**
@@ -566,7 +652,8 @@ int main(int argc, char **argv) {
         checkAiming(catalog);
         checkPlacement(catalog);
         checkCoupling(catalog);
-        std::cout << "Rolling stock: kinds, aiming, placement, undo, coupling: PASS\n";
+        checkFleet(catalog);
+        std::cout << "Rolling stock: kinds, aiming, placement, undo, coupling, fleet: PASS\n";
         return 0;
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
